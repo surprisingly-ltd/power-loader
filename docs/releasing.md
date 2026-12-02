@@ -40,7 +40,9 @@ AMO rejects `update_url` for listed add-ons: always submit as **unlisted** ("On 
    downloads every published release's XPI and `SHA256SUMS`, `tools/build-site.mjs` checks each XPI's hash
    and manifest and writes `/download/` and `/updates.json`, and the smoke check waits (Pages' CDN caches
    for up to 10 minutes) until the live site serves the new version and an XPI with the hash it lists.
-   Installed copies pick it up on Firefox's next update check (about daily).
+   Installed copies pick it up on Firefox's next update check (about daily). Every site build, from a
+   release or a push to `main`, makes `/reviewers` from the newest published release: the text from its
+   tag's `site/reviewers.html`, the vendored files and model revision from inside its signed XPI.
 
 Firefox versions are dot-separated numbers only (no `-rc.1`), so there are no pre-release tags, and a pushed
 `v*` tag can't be deleted: tag only a version you mean to release. If something fails before step 4,

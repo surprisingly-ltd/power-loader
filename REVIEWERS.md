@@ -4,6 +4,9 @@ The full notes are at <https://powerloader.surprisingly.ltd/reviewers>. They cov
 remotely hosted code, and every third-party file with its npm release and SHA-256. The privacy policy is at
 <https://powerloader.surprisingly.ltd/privacy>.
 
+This file describes the source tree it is in: in a release's source archive, that release. The page at
+`/reviewers` always describes the latest published release; on `main`, this file may already describe the next one.
+
 ## Rebuild
 
 Use Node.js 24.19.0 and pnpm 11.3.0, on Linux, macOS or Windows. The build uses open-source tools only.

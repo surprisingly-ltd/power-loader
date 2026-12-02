@@ -12,3 +12,13 @@ ignoredBuiltDependencies:
 overrides:
   node-forge: 1.4.4
   fast-uri: 3.1.9
+# Install no release younger than 7 days (10080 minutes): most malicious or broken releases are pulled by
+# then. Every install enforces it, including CI's frozen install. Dependabot's cooldown is the same 7 days.
+minimumReleaseAge: 10080
+# Exact versions only (name@version), each with its reason and the date it is no longer needed: pnpm
+# accepts an entry once that version is 7 days old. Whoever next reviews security patches (people or
+# agents): remove every entry past its date, then check `pnpm install --frozen-lockfile` still passes.
+minimumReleaseAgeExclude:
+  # GHSA-ghv9-86vm-4v8m (critical): no fixed release was a week old yet. Development-only (eslint).
+  # Published 2026-11-29T03:57Z: remove after 2026-12-06T03:57Z.
+  - cross-spawn@7.1.2

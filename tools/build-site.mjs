@@ -28,15 +28,23 @@ const out = path.resolve(root, process.env.SITE_OUT || 'dist/site');
 const manifest = JSON.parse(await fs.readFile(path.join(root, 'extension/manifest.json'), 'utf8'));
 
 const escape = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-let rows;
+// The vendored files' table on /reviewers, from a SOURCES.tsv (tools/vendor.mjs writes it; every XPI ships it).
+const vendorTable = (tsv) => ['<table>', '<thead><tr><th scope="col">File</th><th scope="col">npm release</th><th scope="col">SHA-256</th></tr></thead>', '<tbody>',
+  ...tsv.trim().split('\n').slice(1).map((l) => l.split('\t')).map(([file, sha, npm, url]) => `<tr><td><code>${escape(file)}</code></td><td><a href="${escape(url)}">${escape(npm)}</a></td><td class="sha">${sha}</td></tr>`),
+  '</tbody>', '</table>'].join('\n');
+// The Node and pnpm a build uses: CI's setup action and package.json's packageManager.
+function toolchain(actionYml, packageJson) {
+  const node = /^\s*node-version:\s*([\d.]+)\s*$/m.exec(actionYml)?.[1];
+  const pnpm = /^pnpm@([\d.]+)$/.exec(JSON.parse(packageJson).packageManager || '')?.[1];
+  if (!node || !pnpm) throw new Error('No Node version in .github/actions/setup/action.yml or pnpm version in package.json');
+  return { NODE: node, PNPM: pnpm };
+}
+let table;
 try {
-  rows = (await fs.readFile(path.join(root, 'extension/vendor/SOURCES.tsv'), 'utf8')).trim().split('\n').slice(1).map((l) => l.split('\t'));
+  table = vendorTable(await fs.readFile(path.join(root, 'extension/vendor/SOURCES.tsv'), 'utf8'));
 } catch {
   throw new Error('extension/vendor/SOURCES.tsv is missing: run `pnpm vendor` first');
 }
-const table = ['<table>', '<thead><tr><th scope="col">File</th><th scope="col">npm release</th><th scope="col">SHA-256</th></tr></thead>', '<tbody>',
-  ...rows.map(([file, sha, npm, url]) => `<tr><td><code>${escape(file)}</code></td><td><a href="${escape(url)}">${escape(npm)}</a></td><td class="sha">${sha}</td></tr>`),
-  '</tbody>', '</table>'].join('\n');
 
 // The tabs on every page, in training order. Privacy, How it works and reviewer notes are in the footer.
 const TABS = [
@@ -95,12 +103,39 @@ releases.sort((a, b) => {
 });
 const published = releases.slice(0, KEEP);
 
+// /reviewers describes the latest published release, not main: reviewers (and AMO's approval notes, which
+// link here) check the signed add-on people install, while main may already hold the next version. Its text
+// comes from the release's tag; the vendored files and the model revision from inside the signed XPI itself.
+// With no published release (a build without tools/fetch-releases.mjs), it describes this checkout.
+let reviewers = null;
+const latest = published[0];
+if (latest) {
+  const tag = `v${latest.version}`;
+  const atTag = (file) => {
+    try { return execFileSync('git', ['-C', root, 'show', `${tag}:${file}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) } catch {
+      throw new Error(`/reviewers is built from ${tag}, the latest published release, but git has no ${file} at ${tag}: fetch the tags`);
+    }
+  };
+  const inXpi = (file) => execFileSync('unzip', ['-p', latest.file, file], { encoding: 'utf8' });
+  const revision = /DEFAULT_MODEL = Object\.freeze\(\{[\s\S]*?revision: '([0-9a-f]{40})'/.exec(inXpi('lib/model-fetch.js'))?.[1];
+  if (!revision) throw new Error(`${latest.name}: no DEFAULT_MODEL revision in lib/model-fetch.js`);
+  reviewers = {
+    template: atTag('site/reviewers.html'),
+    values: {
+      VERSION: latest.version, VENDOR_TABLE: vendorTable(inXpi('vendor/SOURCES.tsv')), MODEL_REVISION: revision,
+      ...toolchain(atTag('.github/actions/setup/action.yml'), atTag('package.json')),
+    },
+  };
+  process.stdout.write(`/reviewers: release ${tag}\n`);
+} else {
+  process.stdout.write('/reviewers: no published release in dist/releases, so it describes this checkout\n');
+}
+
 const values = {
   VERSION: manifest.version,
   ID: manifest.browser_specific_settings.gecko.id,
   VENDOR_TABLE: table,
-  NODE: '24.19.0',
-  PNPM: '11.3.0',
+  ...toolchain(await fs.readFile(path.join(root, '.github/actions/setup/action.yml'), 'utf8'), await fs.readFile(path.join(root, 'package.json'), 'utf8')),
   MODEL_REVISION: DEFAULT_MODEL.revision,
   SITE,
   HOST: new URL(SITE).host,
@@ -121,9 +156,10 @@ await fs.mkdir(out, { recursive: true });
 for (const entry of await fs.readdir(src, { withFileTypes: true })) {
   const { name } = entry;
   if (!entry.isFile()) continue;
-  let body = await fs.readFile(path.join(src, name), 'utf8');
+  const released = name === 'reviewers.html' && reviewers;
+  let body = released ? reviewers.template : await fs.readFile(path.join(src, name), 'utf8');
   if (name.endsWith('.html')) {
-    const page = { ...values, HEADER: header(name), NEXT_LEVEL: nextLevel(name) };
+    const page = { ...values, ...(released ? reviewers.values : {}), HEADER: header(name), NEXT_LEVEL: nextLevel(name) };
     body = body.replace(/\{\{(\w+)\}\}/g, (m, k) => {
       if (!(k in page)) throw new Error(`${name}: unknown placeholder ${m}`);
       return page[k];

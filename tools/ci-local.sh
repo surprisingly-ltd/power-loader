@@ -244,6 +244,8 @@ job_policy() {
   done
 }
 job_site() {
+  # The release tags, as the Pages checkout has: /reviewers is built from the latest published one.
+  git fetch -q --tags "$repo" || return 1
   setup || return 1
   # The Pages build also serves the published signed releases; it needs a token, as in pages.yml.
   if GH_TOKEN=${GH_TOKEN:-$(gh auth token 2>/dev/null)} && [ -n "$GH_TOKEN" ]; then

@@ -114,6 +114,8 @@ async function run(phase) {
     '--source-dir', extension, '--firefox', process.env.POWERLOADER_FIREFOX || 'firefox',
     '--firefox-profile', path.join(temp, 'profile'), '--profile-create-if-missing', '--keep-profile-changes',
     '--no-input', '--no-reload', ...(process.env.POWERLOADER_FIREFOX_HEADFUL === '1' ? [] : ['--arg=-headless']),
+    // Firefox on Linux ships with WebGPU off; the model check needs it. Elsewhere it is on by default.
+    ...(modelEnabled && process.platform === 'linux' ? ['--pref=dom.webgpu.enabled=true'] : []),
   ], { cwd: root, detached: true, stdio: ['ignore', log.fd, log.fd] });
   child.once('error', reject);
   child.once('exit', (code) => reject(new Error(`Firefox stopped before phase ${phase} completed (exit ${code})`)));

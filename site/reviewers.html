@@ -73,7 +73,7 @@ frame-src 'none'; media-src 'none'; style-src 'self' 'unsafe-inline'</code></pre
 pnpm install --frozen-lockfile
 pnpm build:ext            # runs tools/vendor.mjs, then web-ext build
 # output: dist/power-loader-{{VERSION}}.zip, and the packaged tree is extension/</code></pre>
-<p>Power Loader’s own code in <code>extension/</code> is not minified, bundled or transpiled. The build copies the libraries listed above and bundles the unmodified Transformers.js web entry with released ONNX Runtime 1.30.0 using esbuild 0.27.2. The upstream all-in-one bundle embeds a prerelease runtime and is excluded. The exact inputs and generated bundle hash are in vendor/BUNDLE.json. Run pnpm vendor to reproduce it; the generated bundle will not match a CDN copy.</p>
+<p>Power Loader’s own code in <code>extension/</code> is not minified, bundled or transpiled. The build copies the libraries listed above and bundles the unmodified Transformers.js web entry with released ONNX Runtime 1.31.1 using esbuild 0.27.2. The upstream all-in-one bundle embeds a prerelease runtime and is excluded. The exact inputs and generated bundle hash are in vendor/BUNDLE.json. Run pnpm vendor to reproduce it; the generated bundle will not match a CDN copy.</p>
 
 <h2>Trying it</h2>
 <p>The quickest way is the hosted demo: fictional casework pages and a forms library at <a href="/demo/">{{SITE}}/demo/</a>. <a href="/try">Try the demo</a> walks through every feature step by step. In short:</p>

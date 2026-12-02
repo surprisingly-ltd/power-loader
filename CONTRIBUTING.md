@@ -42,6 +42,9 @@ CodeQL, gitleaks, osv-scanner and zizmor. It runs only the jobs your changes can
   `previewBeforeSend()` in `extension/lib/ai/boundary.js`; nothing reaches the gateway without the
   redaction preview and an explicit Send. AI features use the organisation's own gateway and key, never a
   provider key.
+- **No release younger than a week.** pnpm refuses any package version published in the last 7 days
+  (`minimumReleaseAge` in `pnpm-workspace.yaml`). If a security fix can't wait, add that exact version to
+  `minimumReleaseAgeExclude` with its reason and the date it's a week old; remove it after that date.
 - **Library content is untrusted.** Profiles are data, validated on load; they never run code.
 - **The DSL fixtures are the specification.** `fixtures/dsl-cases.json` and the frozen outputs in
   `fixtures/expected/` (with `fixtures/reference-hashes.json`) are not regenerated to make a failing

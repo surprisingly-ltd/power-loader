@@ -53,13 +53,27 @@ late results and abort-listener cleanup without needing a GPU or Firefox.
 ## Privacy model on target hardware
 
 ```sh
-POWERLOADER_FIREFOX=/path/to/firefox POWERLOADER_FIREFOX_HEADFUL=1 POWERLOADER_TEST_MODEL=1 pnpm test:firefox
+POWERLOADER_FIREFOX=/path/to/firefox POWERLOADER_TEST_MODEL=1 pnpm test:firefox
 ```
 
 This explicitly enables downloading the pinned privacy model (about 920 MB) from Hugging Face.
 It requires WebGPU and allows 20 minutes per browser phase. It verifies the model's built-in scan,
 synthetic name/address spans, and a worker restart loading verified cached files. Without this flag,
 the suite never downloads the model or contacts an AI provider. Test gateways are local and free.
+
+It runs headless like the rest of the suite: headless Firefox still uses the graphics card for WebGPU.
+Firefox on Linux ships with WebGPU off (`dom.webgpu.enabled`), so on Linux the runner turns it on
+for model runs; on Windows and macOS Firefox's default is used.
+
+On Linux without a usable GPU, Mesa's software Vulkan driver (lavapipe, in the
+`mesa-vulkan-drivers` package on Ubuntu and Fedora) runs the same check on the CPU:
+
+```sh
+VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json POWERLOADER_TEST_MODEL=1 pnpm test:firefox
+```
+
+Use that to check the model and runtime work at all, not for load times or memory use, which only the
+target laptops can give.
 
 ## Reports and limits
 

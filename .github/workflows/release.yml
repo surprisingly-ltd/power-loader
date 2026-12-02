@@ -1,8 +1,8 @@
 name: Release
 
-# On a v* tag: check, build (twice: CI and from the source archive), sign through AMO (unlisted, after a
-# maintainer approves the `release` environment), then a draft GitHub Release with checksums, an SBOM and
-# build provenance. Publishing the draft deploys it to the site, where installed copies pick it up.
+# On a v* tag: check, build (twice: CI and from the source archive), run the full CI suite (ci.yml, the
+# Firefox suites included), sign through AMO (unlisted, once both pass and a maintainer approves the
+# `release` environment), then a draft GitHub Release with checksums, an SBOM and build provenance. Publishing the draft deploys it to the site, where installed copies pick it up.
 on:
   push:
     tags: ["v*"]
@@ -61,9 +61,16 @@ jobs:
           path: dist/power-loader-*.zip
           if-no-files-found: error
 
+  ci:
+    # The tagged commit passes everything a pull request must (Firefox ESR and latest included) before
+    # anything reaches AMO.
+    if: github.repository == 'surprisingly-ltd/power-loader'
+    name: ci
+    uses: $/.github/workflows/ci.yml
+
   sign:
     name: sign (AMO, unlisted)
-    needs: build
+    needs: [build, ci]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: release
@@ -120,10 +127,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # By name: the ci job uploads its own unsigned build too, which isn't a release asset.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: release-inputs
           path: out
-          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+          path: out
       - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: .

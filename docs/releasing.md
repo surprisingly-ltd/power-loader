@@ -27,7 +27,8 @@ AMO rejects `update_url` for listed add-ons: always submit as **unlisted** ("On 
    deleted once pushed.
 3. **`release.yml` runs:** it checks the tag matches the manifest and is on `main`, runs the tests, builds
    `power-loader-<v>.zip` and `power-loader-<v>-src.zip`, and rebuilds from the source zip to prove they
-   match.
+   match. Alongside, it runs all of `ci.yml` (the Firefox ESR and release suites included) on the tagged
+   commit; signing waits for both.
 4. **Approve** the `release` environment (Actions → the run → Review deployments). Only then can the job
    read `AMO_JWT_ISSUER` and `AMO_JWT_SECRET`. It submits that exact package, the source zip and
    `amo-metadata.json` to AMO (unlisted) with `web-ext sign` and waits for the signed XPI. If AMO already

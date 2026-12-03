@@ -46,7 +46,7 @@
 </div>
 {{HIW_RANGE_DIAGRAM}}
 <div class="prose">
-<div class="scroll">
+<div class="scroll" tabindex="0" role="region" aria-label="From locked down to smart and easy: table, scrolls sideways">
 <table>
 <thead><tr><th scope="col">Choice</th><th scope="col">Locked down</th><th scope="col">Smart and easy</th><th scope="col">Who sets it</th></tr></thead>
 <tbody>
@@ -64,7 +64,7 @@
 
 <h2 id="parts">The parts and the boundaries between them</h2>
 <p>Power Loader is one Firefox extension with several parts. Each part runs in its own place in the browser, and can reach only what is listed here.</p>
-<div class="scroll">
+<div class="scroll" tabindex="0" role="region" aria-label="The parts: table, scrolls sideways">
 <table>
 <thead><tr><th scope="col">Part</th><th scope="col">What it does</th><th scope="col">Data it handles</th><th scope="col">Where it runs, and what it can reach</th></tr></thead>
 <tbody>
@@ -108,7 +108,7 @@
 </div>
 {{HIW_LAYERS_DIAGRAM}}
 <div class="prose">
-<div class="scroll">
+<div class="scroll" tabindex="0" role="region" aria-label="The layers and their order: table, scrolls sideways">
 <table>
 <thead><tr><th scope="col">Layer</th><th scope="col">Set in</th><th scope="col">Who can change it</th><th scope="col">Covers</th></tr></thead>
 <tbody>
@@ -136,7 +136,7 @@
 </ul>
 <p>Hosts are compared the way Firefox reads them: lower case, international names in their <code>xn--</code> form. A deny written with <code>https://</code> also covers <code>http://</code>.</p>
 <p><b>Actions.</b> Each rule can name the actions it covers: {{HIW_ACTIONS}}. A rule that names none covers all of them, except that an allow rule without actions never opens <code>fetch-post</code>.</p>
-<div class="scroll">
+<div class="scroll" tabindex="0" role="region" aria-label="Allow and deny lists: table, scrolls sideways">
 <table>
 <thead><tr><th scope="col">Action</th><th scope="col">What it is</th></tr></thead>
 <tbody>
@@ -151,11 +151,11 @@
 </table>
 </div>
 <p><b>A worked example.</b> Two rules: allow <code>https://*.council.example*</code>, and deny <code>https://finance.council.example*</code>. Each decision in this table is worked out by <code>allowed()</code> in <code>lib/access.js</code> when this page is built, and the build fails if it differs from what is written here.</p>
-<div class="scroll">
+<div class="scroll" tabindex="0" role="region" aria-label="A worked example: table, scrolls sideways">
 {{HIW_EXAMPLE}}
 </div>
 <p><b>Rules scoped to an action.</b> A library can allow background fetching on one service only, without narrowing anything else. The <a href="#sample-access">sample <code>access.json</code></a> below has one locked allow rule, for <code>fetch-get</code> on <code>https://messages.council.example/message/*</code>. Because the library has no allow rules for the other actions, it doesn’t narrow them. The demo library does the same for its Customer Messages service. Again, each decision comes from the code:</p>
-<div class="scroll">
+<div class="scroll" tabindex="0" role="region" aria-label="Rules scoped to an action: table, scrolls sideways">
 {{HIW_SCOPED}}
 </div>
 
@@ -175,7 +175,7 @@
 <p>A fetch step can also fetch <b>every link in a list</b> on the page the caseworker is on, such as the messages on a page of an inbox. The addresses come from that page, not from the flow, so each one is checked before anything is fetched: it must be on the same site as the tab, match the page profile the flow’s author tested for those pages, and pass the site rules for <code>fetch-get</code>. Duplicates are dropped and at most 25 are kept. What each page gives is a row, not a case value, so a list of messages from different people raises no identity warning, and the step lists the rows that match its show, exactly, and marks them on the page with fixed words.</p>
 
 <h3 id="other-controls">Other controls</h3>
-<div class="scroll">
+<div class="scroll" tabindex="0" role="region" aria-label="Other controls: table, scrolls sideways">
 <table>
 <thead><tr><th scope="col">Control</th><th scope="col">Where it is set</th></tr></thead>
 <tbody>
@@ -198,23 +198,23 @@
 <h3 id="policy-keys">Every policy key</h3>
 <p>Policy goes under <code>3rdparty → Extensions → {{ID}}</code> in <code>policies.json</code>. This table is generated from <code>POLICY_DEFAULTS</code> in <code>lib/policy.js</code> when the page is built, so it lists every key Power Loader reads. Setting a key also locks it. Firefox reads policy at start-up, so a change needs a browser restart.</p>
 <p>An organisation can also build its own version of Power Loader with the same keys in a <b>policy file</b> built into the signed package, under its own add-on ID. That version ignores <code>policies.json</code>: its rules change when the organisation ships a new version. A policy file can also constrain a setting by pattern (<code>allowed</code>), and limit the sites the build may ever connect to, which Firefox grants at install and enforces. See <code>docs/organisation-builds.md</code> in the repository.</p>
-<div class="scroll">
+<div class="scroll" tabindex="0" role="region" aria-label="Every policy key: table, scrolls sideways">
 {{HIW_POLICY_KEYS}}
 </div>
 
 <h3 id="samples">Samples</h3>
 <p>These two files are in the repository under <code>site/how-it-works/</code>. The site build, and a test, run them through the extension’s own validators: <code>validateAccess()</code> for <code>access.json</code>, and the policy keys and site rules for <code>policies.json</code>.</p>
 <p id="sample-access"><b>A library’s <code>access.json</code>:</b> a locked allow for fetching message pages only, a locked deny for the finance system, a delegated rule the caseworker may turn off, and background reading left on but unlocked.</p>
-<pre><code>{{HIW_SAMPLE_ACCESS}}</code></pre>
+<pre tabindex="0" role="region" aria-label="A library’s access.json: code"><code>{{HIW_SAMPLE_ACCESS}}</code></pre>
 <p id="sample-policy"><b>A <code>policies.json</code> fragment:</b> the library, gateway and model server set for everyone, the profile assistant off, stricter redaction with no pictures, minute timestamps in the log, and an organisation-wide allow and deny list.</p>
-<pre><code>{{HIW_SAMPLE_POLICY}}</code></pre>
+<pre tabindex="0" role="region" aria-label="A policies.json fragment: code"><code>{{HIW_SAMPLE_POLICY}}</code></pre>
 
 <h2 id="leaves">What leaves the browser, and when</h2>
 <p>This is every destination the extension’s code sends requests to. The extension contains no other network code, and every library it uses is packaged with it, so nothing is loaded from the internet at runtime.</p>
 </div>
 {{HIW_FLOWS_DIAGRAM}}
 <div class="prose">
-<div class="scroll">
+<div class="scroll" tabindex="0" role="region" aria-label="What leaves the browser: table, scrolls sideways">
 <table>
 <thead><tr><th scope="col">Destination</th><th scope="col">What is sent</th><th scope="col">Triggered by</th><th scope="col">Controlled by</th></tr></thead>
 <tbody>
@@ -231,7 +231,7 @@
 
 <h2 id="stored">What is stored, where and for how long</h2>
 <p>Everything is in the Firefox profile on the caseworker’s computer. Power Loader doesn’t encrypt it itself, so it is protected as the profile is: by the computer’s user account and disk encryption.</p>
-<div class="scroll">
+<div class="scroll" tabindex="0" role="region" aria-label="What is stored: table, scrolls sideways">
 <table>
 <thead><tr><th scope="col">What</th><th scope="col">Where</th><th scope="col">How long, and how to delete it</th></tr></thead>
 <tbody>
@@ -265,7 +265,7 @@
 <li><b>The tests.</b> <code>pnpm test</code> runs the unit tests, including those for this page’s samples and examples. <code>pnpm test:firefox</code> runs the Firefox suite described above.</li>
 <li><b>Mozilla’s review notes</b> are in <code>REVIEWERS.md</code> and on the <a href="/reviewers">reviewers page</a>.</li>
 </ul>
-<div class="scroll">
+<div class="scroll" tabindex="0" role="region" aria-label="How to check this yourself: table, scrolls sideways">
 <table>
 <thead><tr><th scope="col">Claim</th><th scope="col">Where it is implemented</th></tr></thead>
 <tbody>

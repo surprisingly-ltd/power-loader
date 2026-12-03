@@ -6,6 +6,7 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; } /* .button's display would otherwise show a hidden button */
 html { scroll-padding-top: 5rem; }
 body {
   margin: 0; background: var(--bg); color: var(--fg);
@@ -30,20 +31,17 @@ a:hover { color: var(--amber-2); }
   text-decoration: none; font-weight: 600; font-size: 0.95rem; border-bottom: 3px solid transparent;
 }
 .tabs a:hover { color: var(--fg); }
-.tabs a[aria-current="page"] { color: var(--fg); border-bottom-color: var(--amber); }
-.lvl {
-  display: inline-grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 3px;
-  background: var(--panel-2); border: 1px solid var(--line); color: var(--amber); font-size: 0.75rem; font-weight: 800;
-}
-[aria-current="page"] .lvl { background: var(--amber); color: var(--ink); border-color: var(--amber); }
+.tabs a[aria-current] { color: var(--fg); border-bottom-color: var(--amber); }
 
 /* Content */
 main { max-width: 68rem; margin: 0 auto; padding: 0 20px 2rem; }
 .prose { max-width: 46rem; }
+.prose a { overflow-wrap: anywhere; } /* a long address as its own text wraps at 320 px */
 h1, h2, h3 { line-height: 1.2; letter-spacing: -0.02em; }
 h1 { font-size: clamp(2rem, 4.5vw, 3.1rem); margin: 2.75rem 0 0.75rem; }
 h2 { font-size: 1.5rem; margin: 2.75rem 0 0.6rem; }
 h3 { font-size: 1.1rem; margin: 1.75rem 0 0.4rem; }
+h4 { font-size: 1rem; margin: 1.4rem 0 0.3rem; }
 p, li { color: var(--soft); }
 strong, b { color: var(--fg); }
 .kicker { display: block; margin-top: 2.5rem; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--amber); }
@@ -63,6 +61,8 @@ th, td { text-align: left; vertical-align: top; padding: 0.55rem 0.8rem 0.55rem 
 th { color: var(--fg); font-weight: 700; }
 td { color: var(--soft); }
 .scroll { overflow-x: auto; }
+/* Scrollers are focusable (tabindex, role=region), so they can be scrolled by keyboard; narrow code wraps. */
+@media (max-width: 40rem) { pre, pre code { white-space: pre-wrap; overflow-wrap: anywhere; } }
 .sha { font-family: ui-monospace, Menlo, monospace; font-size: 0.78rem; word-break: break-all; }
 .updated { color: var(--muted); font-size: 0.95rem; }
 hr { border: 0; border-top: 1px solid var(--line-2); margin: 3rem 0; }
@@ -96,12 +96,33 @@ hr { border: 0; border-top: 1px solid var(--line-2); margin: 3rem 0; }
 .card h3 { margin-top: 0.1rem; }
 .card p { margin: 0.4rem 0 0; }
 .card .tag { display: inline-block; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: var(--amber); }
-.levels { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem; }
-.levels li { margin: 0; }
-.levels a { display: block; height: 100%; background: var(--panel); border: 1px solid var(--line-2); border-radius: 6px; padding: 1.1rem 1.25rem; text-decoration: none; color: var(--soft); }
-.levels a:hover { border-color: var(--amber); }
-.levels b { display: block; color: var(--fg); font-size: 1.1rem; margin: 0.3rem 0; }
-.levels .lvl { width: 1.7rem; height: 1.7rem; font-size: 0.9rem; }
+.paths { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr)); gap: 1rem; }
+.paths li { margin: 0; }
+.paths a { display: block; height: 100%; background: var(--panel); border: 1px solid var(--line-2); border-left: 4px solid var(--amber); border-radius: 6px; padding: 1.1rem 1.25rem; text-decoration: none; color: var(--soft); }
+.paths a:hover { border-color: var(--amber); }
+.paths b { display: block; color: var(--fg); font-size: 1.1rem; margin: 0 0 0.3rem; }
+.paths b::after { content: " →"; color: var(--amber); }
+.contents { columns: 2 16rem; column-gap: 2rem; }
+.contents { margin-top: 1rem; }
+.contents li { break-inside: avoid; margin: 0 0 0.35rem; }
+
+/* The films: a player at the film's own shape, never wider than the page, and the transcript under it */
+.film { margin: 2.5rem 0 0; }
+.film h2 { margin-top: 0; }
+.film-frame { max-width: 60rem; background: #000; border: 1px solid var(--line-2); border-radius: 6px; overflow: hidden; }
+.film video { display: block; width: 100%; height: auto; }
+.film-links { color: var(--muted); font-size: 0.95rem; margin: 0.6rem 0 0; }
+.film-links a { display: inline-block; min-height: 24px; padding: 0.1rem 0; }
+.transcript { max-width: 46rem; margin: 1rem 0 0; background: var(--panel); border: 1px solid var(--line-2); border-radius: 6px; }
+.transcript summary { cursor: pointer; padding: 0.7rem 1.1rem; min-height: 24px; font-weight: 700; color: var(--fg); }
+.transcript[open] summary { border-bottom: 1px solid var(--line-2); }
+.transcript-lines { list-style: none; margin: 0; padding: 0.4rem 1.1rem 0.8rem; }
+.transcript-lines li { margin: 0.9rem 0; }
+.transcript-lines p { margin: 0.2rem 0; }
+.t-head b { color: var(--fg); }
+.t-time { display: inline-block; min-width: 2.8rem; font-variant-numeric: tabular-nums; color: var(--amber); font-weight: 700; }
+.t-shows span, .t-said span { color: var(--muted); font-size: 0.85rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; margin-right: 0.3rem; }
+.t-shows { color: var(--muted); }
 
 /* The bay scene */
 .bay { margin: 3.5rem 0 0; }
@@ -111,6 +132,9 @@ hr { border: 0; border-top: 1px solid var(--line-2); margin: 3rem 0; }
 .bay-controls p { margin: 0; color: var(--muted); }
 #bay-status { min-height: 1.6em; color: var(--amber); font-weight: 600; }
 @media (hover: none) and (pointer: coarse) { .keys-hint { display: none; } }
+/* The scene takes the keys only while it has focus: the ring goes on the frame, as the frame clips the canvas. */
+.bay canvas:focus { outline: none; }
+.bay-frame:focus-within { outline: 2px solid var(--amber); outline-offset: 2px; }
 
 /* Steps */
 .steps { counter-reset: step; list-style: none; padding: 0; }
@@ -120,12 +144,12 @@ hr { border: 0; border-top: 1px solid var(--line-2); margin: 3rem 0; }
   background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; color: var(--amber); font-weight: 800;
 }
 .steps > li > h3:first-child { margin-top: 0.1rem; }
-.next-level {
+.next-page {
   display: block; margin: 3rem 0 1rem; max-width: 46rem; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--amber);
   border-radius: 6px; padding: 1rem 1.25rem; color: var(--fg); font-size: 1.25rem; font-weight: 800; text-decoration: none;
 }
-.next-level small { display: block; color: var(--amber); font-size: 0.78rem; letter-spacing: 0.12em; text-transform: uppercase; }
-.next-level:hover { border-color: var(--amber); color: var(--fg); }
+.next-page small { display: block; color: var(--amber); font-size: 0.78rem; letter-spacing: 0.12em; text-transform: uppercase; }
+.next-page:hover { border-color: var(--amber); color: var(--fg); }
 .download { display: flex; flex-wrap: wrap; gap: 0.75rem; }
 textarea.guidance {
   width: 100%; min-height: 15rem; background: #0b1115; color: var(--fg); border: 1px solid var(--line); border-radius: 6px;
@@ -217,7 +241,7 @@ main.wide { max-width: 90rem; }
 .dg .chip-text.on { fill: var(--ink); }
 .yes, .no { font-weight: 700; white-space: nowrap; }
 .yes { color: var(--green); }
-.no { color: var(--red); }
+.no { color: var(--red-2); } /* --red is for strokes: as text it would fail on --panel */
 .glossary dt { font-weight: 700; color: var(--fg); margin-top: 0.9rem; }
 .glossary dd { margin: 0.2rem 0 0; color: var(--soft); }
 
@@ -229,7 +253,7 @@ main.wide { max-width: 90rem; }
     color-scheme: light;
   }
   body { font-size: 11pt; }
-  .skip, .top nav, .foot ul, .next-level { display: none; }
+  .skip, .top nav, .foot ul, .next-page { display: none; }
   .top { position: static; background: none; backdrop-filter: none; }
   a { color: inherit; }
   pre { white-space: pre-wrap; overflow: visible; }
@@ -240,4 +264,31 @@ main.wide { max-width: 90rem; }
   .dg-pair .dg-narrow { display: none; }
   h2, h3 { break-after: avoid; }
   tr, figure, figcaption { break-inside: avoid; }
+}
+
+/* Forced colours (Windows high contrast): the browser forces text and backgrounds but not SVG paint, so the
+   diagrams are mapped to system colours here; buttons get a border to keep their outline, and the current tab
+   a Highlight border so it can be told from the others. */
+@media (forced-colors: active) {
+  .button, .button.ghost { border: 1px solid ButtonText; }
+  .tabs a { border-bottom-color: Canvas; } /* a transparent border would be forced visible on every tab */
+  .tabs a[aria-current] { border: 2px solid Highlight; border-bottom-width: 3px; }
+  .flowcard, .card, .paths a, .next-page, .transcript, .film-frame, .note, .warn, .tip, .diagram-scroll, .diagram-box, .bay-frame { border-color: CanvasText; }
+  .bay-frame:focus-within { outline-color: Highlight; }
+  .seq, .dg { color: CanvasText; forced-color-adjust: none; }
+  .seq text, .dg text, .dg .title, .dg .what, .dg .sub, .dg .who, .seq .num, .seq .kind, .seq .phase-name { fill: CanvasText; }
+  .seq .label { stroke: Canvas; }
+  .seq .actor rect, .seq .notebox, .seq .tab, .dg .node rect, .dg .track circle:first-of-type { fill: Canvas; stroke: CanvasText; }
+  .seq .actor.optional rect, .dg .node.optional rect, .dg .node.ghost rect, .dg .node.firefox rect { fill: none; stroke: CanvasText; }
+  .seq .lifeline, .seq .line, .seq .fold, .seq .frame, .dg .page path, .dg .edge, .dg .rule, .dg .track line, .dg .chip rect { stroke: CanvasText; }
+  .seq .head, .dg .head, .seq .phase rect, .dg .track circle, .dg .chip.lock rect { fill: CanvasText; stroke: CanvasText; }
+  .seq .head.open { fill: none; }
+  .dg .chip rect { fill: none; }
+  .dg .chip.lock rect { fill: CanvasText; }
+  .dg .chip-text.on { fill: Canvas; }
+  .seq .boundary line, .dg .boundary rect, .dg .always rect { stroke: LinkText; }
+  .seq .zone, .seq .cross, .dg .zone, .dg .cross { fill: LinkText; }
+  .dg .edge.deny, .dg .refused rect { stroke: CanvasText; }
+  .dg .head.deny { fill: CanvasText; }
+  .dg .refused .title, .dg .deny-label { fill: CanvasText; }
 }

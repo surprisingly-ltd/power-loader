@@ -429,17 +429,22 @@ function page({ file, system, title, body, script = false }) {
   const own = file.slice(system.length + 1);
   // A nav item is current on its own page and on that page's later pages (queue-2.html is still the queue).
   const current = (href) => own === href || own.startsWith(`${href.replace(/\.html$/, '')}-`) && /^[a-z]+-\d+\.html$/.test(own);
+  // The skip link's target sits just before <main>, not on it: an id on <main> would become part of every
+  // selector Power Loader's pick mode suggests on these pages.
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} – ${esc(s.name)}</title>
 <link rel="stylesheet" href="${up}assets/systems.css">
 </head>
 <body class="${s.cls}">
+<a class="skip-link" href="#main-content">Skip to main content</a>
 <header class="topbar"><a class="system" href="${home}index.html">${esc(s.name)} <small>(fictional)</small></a>
 <nav aria-label="${esc(s.name.split(' · ').pop())}">${s.nav.map(([label, href]) => `<a href="${home}${href}"${current(href) ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</nav>
 <span class="user">Logged in as <b>${esc(s.user)}</b></span></header>
+<span id="main-content"></span>
 <main>
 ${body}
 </main>
@@ -474,13 +479,14 @@ function queuePage(cases, n, pages) {
   <p class="next-case" id="next-case"><a class="button" href="case-${FIRST_CASE}.html">Pick up the next case</a></p>
   <p class="filters"><label for="type-filter">Case type</label> <select id="type-filter"><option value="">All types</option>${CASE_TYPES.map((t) => `<option>${esc(t)}</option>`).join('')}</select>
   <label><input type="checkbox" id="hide-done"> Hide cases marked done</label></p>
-  <table id="cases">
+  <p class="visually-hidden" role="status" id="filter-status"></p>
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Work queue"><table id="cases">
     <caption>Cases ${start + 1} to ${start + list.length} of ${cases.length}</caption>
     <thead><tr><th scope="col">Case reference</th><th scope="col">Client</th><th scope="col">Case type</th><th scope="col">Received</th><th scope="col">Priority</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead>
     <tbody>
 ${list.map((c) => `      <tr data-case="${c.no}" data-type="${esc(c.type)}"><td><a href="case-${c.no}.html">${c.ref}</a></td><td>${esc(fullName(c.person))}</td><td>${esc(c.type)}</td><td>${uk(c.received)}</td><td>${c.priority}</td><td class="status">${statusTag(c.status)}</td><td><a class="pick-up" href="case-${c.no}.html">Pick up</a></td></tr>`).join('\n')}
     </tbody>
-  </table>
+  </table></div>
   ${paging(n, pages, name, 'Pages of the work queue')}
   <p class="reset"><a href="queue.html?reset" id="reset-demo">Reset the demo</a> (clears the cases marked done, in this browser only)</p>
 </section>`;
@@ -489,7 +495,7 @@ ${list.map((c) => `      <tr data-case="${c.no}" data-type="${esc(c.type)}"><td>
 
 function casePage(c) {
   const p = c.person;
-  const body = `<p class="breadcrumbs"><a href="queue.html">Work queue</a> › ${c.ref}</p>
+  const body = `<nav aria-label="Breadcrumb"><p class="breadcrumbs"><a href="queue.html">Work queue</a> › ${c.ref}</p></nav>
 <section class="panel" id="case-header" data-case="${c.no}" data-first="${FIRST_CASE}" data-count="${CASE_COUNT}">
   <h1>Case ${c.ref}</h1>
   <p>${esc(c.type)} · Received ${uk(c.received)} · Status <span class="status">${statusTag(c.status)}</span></p>
@@ -533,7 +539,7 @@ function casePage(c) {
 }
 
 function notesPage(c) {
-  const body = `<p class="breadcrumbs"><a href="queue.html">Work queue</a> › <a href="case-${c.no}.html">${c.ref}</a> › Case notes</p>
+  const body = `<nav aria-label="Breadcrumb"><p class="breadcrumbs"><a href="queue.html">Work queue</a> › <a href="case-${c.no}.html">${c.ref}</a> › Case notes</p></nav>
 <section class="panel" id="notes">
   <h1>Case notes for ${c.ref}</h1>
   <p>Client ${esc(fullName(c.person))} (${c.clientId})</p>
@@ -552,12 +558,12 @@ function incomePage(c) {
 </section>
 <section class="panel">
   <h2>History</h2>
-  <table id="history">
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Employment and benefit history"><table id="history">
     <thead><tr><th scope="col">Type</th><th scope="col">Employer or benefit</th><th scope="col">From</th><th scope="col">To</th></tr></thead>
     <tbody>
 ${inc.periods.map((x) => `      <tr><td>${x.type}</td><td>${esc(x.what)}</td><td>${uk(x.from)}</td><td>${x.to ? uk(x.to) : ''}</td></tr>`).join('\n')}
     </tbody>
-  </table>
+  </table></div>
 </section>`;
   return page({ file: `biv/income-${c.clientId}.html`, system: 'biv', title: `Employment and income ${c.clientId}`, body });
 }
@@ -603,7 +609,7 @@ const answerText = (k, v) => (k === 'New weekly income' ? money(v) : /date$/i.te
 
 function clientMessagesPage(c, others = []) {
   const p = c.person;
-  const body = `<p class="breadcrumbs"><a href="../clients.html">Clients</a> › ${c.clientId}</p>
+  const body = `<nav aria-label="Breadcrumb"><p class="breadcrumbs"><a href="../clients.html">Clients</a> › ${c.clientId}</p></nav>
 <section class="panel" id="client">
   <h1>${esc(fullName(p))}</h1>
   ${dl([['Client ID', c.clientId], ['Date of birth', uk(p.dob)], ['Address', oneLine(p.address)]])}
@@ -611,28 +617,28 @@ function clientMessagesPage(c, others = []) {
 <section class="panel">
   <h2>Messages</h2>
   <p>The latest ${c.messages.length} messages from this client, newest first. Open a message to read it and any form answers. <a href="../api/${c.clientId}.json">These messages as data (JSON)</a></p>
-  <table id="messages">
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Messages"><table id="messages">
     <thead><tr><th scope="col">Received</th><th scope="col">Subject</th><th scope="col">Type</th><th scope="col">Channel</th><th scope="col">Status</th></tr></thead>
     <tbody>
 ${c.messages.map((m) => `      <tr><td>${when(m)}</td><td><a href="../message/${c.clientId}-${m.n}.html">${esc(m.subject)}</a></td><td>${m.type}</td><td>${m.channel}</td><td>${m.status}</td></tr>`).join('\n')}
     </tbody>
-  </table>
+  </table></div>
 </section>${others.length ? `
 <section class="panel">
   <h2>From other organisations</h2>
   <p>Messages about this client from partner organisations, newest first.</p>
-  <table id="other-messages">
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Messages from other organisations"><table id="other-messages">
     <thead><tr><th scope="col">Received</th><th scope="col">Subject</th><th scope="col">Type</th><th scope="col">Channel</th><th scope="col">Status</th></tr></thead>
     <tbody>
 ${others.map((m) => `      <tr><td>${when(m)}</td><td><a href="../message/${m.id}.html">${esc(m.subject)}</a></td><td>${m.type}</td><td>${m.channel}</td><td>${m.status}</td></tr>`).join('\n')}
     </tbody>
-  </table>
+  </table></div>
 </section>` : ''}`;
   return page({ file: `messages/client/${c.clientId}.html`, system: 'messages', title: `Messages for ${fullName(p)}`, body });
 }
 
 function messagePage(c, m) {
-  const body = `<p class="breadcrumbs"><a href="../client/${c.clientId}.html">${esc(fullName(c.person))}</a> › Message ${m.n} of ${c.messages.length}</p>
+  const body = `<nav aria-label="Breadcrumb"><p class="breadcrumbs"><a href="../client/${c.clientId}.html">${esc(fullName(c.person))}</a> › Message ${m.n} of ${c.messages.length}</p></nav>
 <section class="panel" id="message">
   <h1>${esc(m.subject)}</h1>
   ${dl([['Message ID', m.id], ['Client ID', c.clientId], ['From', fullName(c.person)], ['Received', when(m)], ['Type', m.type], ['Channel', m.channel]])}
@@ -679,12 +685,12 @@ ${CASE_TYPES.map((t) => `      <tr><td>${esc(t)}</td><td class="num">${count((c)
 </section>
 <section class="panel" id="oldest">
   <h2>Oldest cases not done</h2>
-  <table id="oldest-cases">
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Oldest cases not done"><table id="oldest-cases">
     <thead><tr><th scope="col">Case reference</th><th scope="col">Client</th><th scope="col">Case type</th><th scope="col">Received</th></tr></thead>
     <tbody>
 ${oldest.map((c, i) => `      <tr data-case="${c.no}"${i >= 5 ? ' hidden' : ''}><td><a href="case-${c.no}.html">${c.ref}</a></td><td>${esc(fullName(c.person))}</td><td>${esc(c.type)}</td><td>${uk(c.received)}</td></tr>`).join('\n')}
     </tbody>
-  </table>
+  </table></div>
   <p><a href="queue.html">Go to the work queue</a> · <a href="../messages/index.html">Go to the team inbox</a> · <a href="../intranet/index.html">Procedures</a></p>
 </section>`;
   return page({ file: 'cm/index.html', system: 'cm', title: 'My work', body, script: true });
@@ -698,13 +704,13 @@ function bivListPage(cases, n) {
   const body = `<section class="panel" id="people">
   <h1>Find a person</h1>
   <p>Every income record, sorted by surname. Open a record to see the person’s employment and income.</p>
-  <table id="records">
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Income records"><table id="records">
     <caption>Records ${(n - 1) * PAGE_SIZE + 1} to ${(n - 1) * PAGE_SIZE + list.length} of ${all.length}</caption>
     <thead><tr><th scope="col">Council reference</th><th scope="col">Name</th><th scope="col">Date of birth</th><th scope="col">NI number</th><th scope="col">Last updated</th></tr></thead>
     <tbody>
 ${list.map((c) => `      <tr><td><a href="income-${c.clientId}.html">${c.clientId}</a></td><td>${esc(`${c.biv.lastName}, ${c.biv.firstName}`)}</td><td>${ukLong(c.biv.dob)}</td><td>${c.biv.nino}</td><td>${uk(lastUpdated(c))}</td></tr>`).join('\n')}
     </tbody>
-  </table>
+  </table></div>
   ${paging(n, pagesOf(all), name, 'Pages of income records')}
 </section>`;
   return page({ file: `biv/${name(n)}`, system: 'biv', title: n === 1 ? 'Find a person' : `Find a person, page ${n}`, body });
@@ -718,13 +724,13 @@ function harbourListPage(cases, n) {
   const body = `<section class="panel" id="tenancies">
   <h1>Tenancies</h1>
   <p>Tenancies shared with Northshire Council: ${all.length}, of which ${all.filter((c) => c.tenancy.arrears > 0).length} are in arrears.</p>
-  <table id="tenancy-list">
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Tenancies"><table id="tenancy-list">
     <caption>Tenancies ${(n - 1) * PAGE_SIZE + 1} to ${(n - 1) * PAGE_SIZE + list.length} of ${all.length}</caption>
     <thead><tr><th scope="col">Tenancy reference</th><th scope="col">Tenant</th><th scope="col">Property</th><th scope="col" class="num">Monthly rent</th><th scope="col" class="num">Arrears</th></tr></thead>
     <tbody>
 ${list.map((c) => `      <tr><td><a href="tenancy-${c.tenancy.ref}.html">${c.tenancy.ref}</a></td><td>${esc(`${c.harbour.firstName} ${c.harbour.lastName}`)}</td><td>${esc(oneLine(c.harbour.address))}</td><td class="num">${money(c.tenancy.rent)}</td><td class="num">${money(c.tenancy.arrears)}</td></tr>`).join('\n')}
     </tbody>
-  </table>
+  </table></div>
   ${paging(n, pagesOf(all), name, 'Pages of tenancies')}
 </section>`;
   return page({ file: `harbour/${name(n)}`, system: 'harbour', title: n === 1 ? 'Tenancies' : `Tenancies, page ${n}`, body });
@@ -738,13 +744,13 @@ function clientListPage(cases, n, countOf) {
   const body = `<section class="panel" id="clients">
   <h1>Clients</h1>
   <p>Every client with messages, sorted by surname.</p>
-  <table id="client-list">
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Clients"><table id="client-list">
     <caption>Clients ${(n - 1) * PAGE_SIZE + 1} to ${(n - 1) * PAGE_SIZE + list.length} of ${all.length}</caption>
     <thead><tr><th scope="col">Client ID</th><th scope="col">Name</th><th scope="col">Date of birth</th><th scope="col" class="num">Messages</th></tr></thead>
     <tbody>
 ${list.map((c) => `      <tr><td><a href="client/${c.clientId}.html">${c.clientId}</a></td><td>${esc(`${c.person.lastName}, ${c.person.firstName}`)}</td><td>${uk(c.person.dob)}</td><td class="num">${countOf(c)}</td></tr>`).join('\n')}
     </tbody>
-  </table>
+  </table></div>
   ${paging(n, pagesOf(all), name, 'Pages of clients')}
 </section>`;
   return page({ file: `messages/${name(n)}`, system: 'messages', title: n === 1 ? 'Clients' : `Clients, page ${n}`, body });
@@ -780,13 +786,13 @@ function inboxPage(rows, n) {
   const body = `<section class="panel" id="team-inbox">
   <h1>Team inbox</h1>
   <p>Housing Support Team. Everything received in the last ${INBOX_DAYS} days, newest first. Open a message to see what it is and whether anyone has picked it up.</p>
-  <table id="inbox">
+  <div class="table-scroll" tabindex="0" role="region" aria-label="Team inbox"><table id="inbox">
     <caption>Messages ${(n - 1) * PAGE_SIZE + 1} to ${(n - 1) * PAGE_SIZE + list.length} of ${rows.length}</caption>
     <thead><tr><th scope="col">Received</th><th scope="col">From</th><th scope="col">Client</th><th scope="col">Subject</th><th scope="col">Type</th><th scope="col">Read</th></tr></thead>
     <tbody>
 ${list.map((r) => `      <tr data-message="${r.id}"><td>${when(r)}</td><td>${esc(r.from)}</td><td>${r.clientId}</td><td><a href="${r.href}">${esc(r.subject)}</a></td><td>${r.type}</td><td>${r.read ? 'Yes' : 'No'}</td></tr>`).join('\n')}
     </tbody>
-  </table>
+  </table></div>
   ${paging(n, pagesOf(rows), name, 'Pages of the team inbox')}
 </section>`;
   return page({ file: `messages/${name(n)}`, system: 'messages', title: n === 1 ? 'Team inbox' : `Team inbox, page ${n}`, body });
@@ -796,7 +802,7 @@ ${list.map((r) => `      <tr data-message="${r.id}"><td>${when(r)}</td><td>${esc
 function orgMessagePage(r) {
   const p = r.client.person;
   const f = r.referral;
-  const body = `<p class="breadcrumbs"><a href="../index.html">Team inbox</a> › <a href="../client/${r.clientId}.html">${esc(fullName(p))}</a> › Message from ${esc(r.org)}</p>
+  const body = `<nav aria-label="Breadcrumb"><p class="breadcrumbs"><a href="../index.html">Team inbox</a> › <a href="../client/${r.clientId}.html">${esc(fullName(p))}</a> › Message from ${esc(r.org)}</p></nav>
 <section class="panel" id="message">
   <h1>${esc(r.subject)}</h1>
   ${dl([['Message ID', r.id], ['Client ID', r.clientId], ['From', r.org], ['Received', when(r)], ['Type', r.type], ['Channel', r.channel]])}
@@ -882,7 +888,7 @@ function intranetReview(cases) {
   const income = cases.find((c) => c.no === T.income);
   const moving = cases.find((c) => c.no === T.moving);
   const emailIncome = 'income.team@example.org';
-  const body = `<p class="breadcrumbs"><a href="index.html">Procedures</a> › Rent support review</p>
+  const body = `<nav aria-label="Breadcrumb"><p class="breadcrumbs"><a href="index.html">Procedures</a> › Rent support review</p></nav>
 <section class="panel" id="top">
   <h1>Housing Support Team procedures: Rent support review</h1>
   <p class="meta">Owner: Housing Support Team leader · Last reviewed ${uk('2026-11-02')} · Next review May 2027</p>

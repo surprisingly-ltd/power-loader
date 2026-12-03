@@ -21,7 +21,7 @@
 .cf { border-left: 5px solid var(--conflict-edge); background: var(--surface); padding: 9px 10px; display: flex; flex-direction: column; gap: 6px; }
 .cf-title { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
 .cf-title > b > span { color: var(--conflict); }
-.cf:focus { outline: 3px solid var(--focus); outline-offset: 0; }
+.cf:focus { outline: 3px solid var(--focus); outline-offset: 0; box-shadow: 0 0 0 5px var(--text); }
 /* A conflict's link from the step brings its card here, ringed for a moment. */
 .cf.ring { animation: cf-ring 1.6s ease-out; }
 @keyframes cf-ring { 0%, 30% { box-shadow: 0 0 0 4px var(--conflict-edge); } 100% { box-shadow: 0 0 0 4px transparent; } }
@@ -92,6 +92,7 @@
 .sugg { border: 2px dashed var(--magic); padding: 8px 9px; display: flex; flex-direction: column; gap: 4px; background: var(--panel); }
 .pastezone { border: 2px dashed var(--text); padding: 12px; text-align: center; color: var(--text); cursor: pointer; background: var(--panel); font-size: 12.5px; }
 .pastezone:focus, .pastezone.drag { outline: 3px solid var(--focus); background: var(--accent-soft); }
+.pastezone:focus { box-shadow: 0 0 0 5px var(--text); }
 .jobsteps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
 .jobsteps li { display: flex; gap: 8px; align-items: center; font-size: 12.5px; }
 .jobsteps .si { width: 16px; text-align: center; flex: none; }

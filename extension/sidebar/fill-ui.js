@@ -52,7 +52,7 @@ async function openFillPlan(context, form) {
     checkAccess(layers, described.url, 'fill');
   } catch (e) {
     if (e.name === 'Blocked') await act.blocked?.(e.action, e.rule);
-    announce(`Couldn’t read the form: ${describeError(e)}`);
+    announce(`Couldn’t read the form: ${describeError(e)}`, { error: true });
     return;
   }
   const controls = [...described.controls, ...described.groups.flatMap((g) => g.controls)];
@@ -101,6 +101,6 @@ async function applyPlan(form, plan, target, act) {
   } catch (e) {
     if (e.name === 'Blocked') await act?.blocked?.(e.action, e.rule);
     else if (e.name !== 'CaseEnded') void recordFailure('fill');
-    announce(e.name === 'CaseEnded' ? 'That case has ended' : `Filling failed: ${describeError(e)}`);
+    announce(e.name === 'CaseEnded' ? 'That case has ended' : `Filling failed: ${describeError(e)}`, { error: true });
   }
 }

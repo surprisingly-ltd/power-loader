@@ -499,7 +499,8 @@
         + `[${PICK}="sel"]{outline:3px solid #ffdd00!important;box-shadow:0 0 0 6px #0b0c0c!important;background:rgba(255,221,0,.25)!important}`
         + `[${PICK}][draggable="true"]{cursor:grab}`
         + `[${FIELD}]::after{content:"→ " attr(${FIELD});display:inline-block;margin-left:6px;padding:0 5px;font:bold 11px/1.6 Arial,sans-serif;color:#fff;background:#2f5f8f;border-radius:3px;vertical-align:middle;pointer-events:none}`
-        + `[${PICK}]:focus-visible{box-shadow:0 0 0 5px #9cc3e8!important}`;
+        // Focus, as in the sidebar: yellow between two dark rings, so it shows on any page's colours.
+        + `[${PICK}]:focus-visible{outline:3px solid #ffdd00!important;outline-offset:2px!important;box-shadow:0 0 0 2px #0b0c0c,0 0 0 8px #0b0c0c!important}`;
       document.head.append(style);
     }
     for (const el of els) addCandidate(el);

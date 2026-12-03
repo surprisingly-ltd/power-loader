@@ -570,10 +570,11 @@
         if (b.gone) return;
         // A value further down than the box shows: the box scrolls to it, where it sits in the response.
         const top = s.span.offsetTop - b.body.clientHeight / 2;
-        if (typeof b.body.scrollTo === 'function') b.body.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+        if (typeof b.body.scrollTo === 'function') b.body.scrollTo({ top: Math.max(0, top), behavior: still() ? 'auto' : 'smooth' });
         await wait(260);
         mark(s);
-        if (typeof s.span.animate === 'function') s.span.animate([{ boxShadow: '0 0 0 6px rgba(29, 112, 184, .3)' }, { boxShadow: '0 0 0 0 rgba(29, 112, 184, 0)' }], { duration: 450, easing: 'ease-out' });
+        // The pulse, like every movement here, only when motion is wanted (WCAG 2.3.3).
+        if (canAnimate(s.span)) s.span.animate([{ boxShadow: '0 0 0 6px rgba(29, 112, 184, .3)' }, { boxShadow: '0 0 0 0 rgba(29, 112, 184, 0)' }], { duration: 450, easing: 'ease-out' });
         const r = s.span.getBoundingClientRect();
         if (r.width && r.height) fly(r, s.marks[0].label || s.span.textContent.slice(0, 40), y, toLeft, s.marks.some((m) => m.state === 'conflict') ? ORANGE_TEXT : BLUE);
         await wait(STAGGER_MS * 3);

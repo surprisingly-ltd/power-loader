@@ -27,7 +27,8 @@ tr.done td { color: #6b7480; }
 .button, button { display: inline-block; font: inherit; padding: 6px 14px; border-radius: 4px; border: 1px solid #24364b; background: #24364b; color: #fff; text-decoration: none; cursor: pointer; }
 button.secondary { background: #fff; color: #24364b; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
-.paging { margin-top: 12px; } .paging a, .paging span { margin-right: 8px; } .paging [aria-current] { font-weight: 700; }
+/* Page links are at least 24 by 24 px (WCAG 2.5.8); the smaller top margin keeps what follows where it was. */
+.paging { margin-top: 10px; } .paging a, .paging span { display: inline-block; min-width: 24px; min-height: 24px; line-height: 24px; text-align: center; margin-right: 4px; } .paging [aria-current] { font-weight: 700; }
 .reset { margin-top: 16px; color: #5b6672; font-size: .9rem; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .foot { max-width: 980px; margin: 0 auto 24px; padding: 0 16px; color: #5b6672; font-size: .85rem; }
@@ -38,17 +39,41 @@ button.secondary { background: #fff; color: #24364b; }
 .step:target { outline: 3px solid #e0a96d; }
 details { border-left: 3px solid #e0a96d; padding: 2px 0 2px 10px; margin: 10px 0; }
 details > summary { cursor: pointer; font-weight: 600; }
-details > summary:focus-visible { outline: 2px solid #24364b; outline-offset: 2px; }
 .template { background: #faf6f1; border: 1px dashed #c9a57f; padding: 8px 12px; border-radius: 4px; }
 .timing { background: #f1f6fa; padding: 8px 12px; border-radius: 4px; }
 /* An accordion: its section is closed until its button (or a template's reveal rule) adds accordion--open. */
 .accordion { margin-top: 12px; border-top: 1px solid #b1b4b6; }
 .accordion__head { margin: 0; font-size: 1rem; }
 .accordion__button { all: unset; cursor: pointer; display: block; width: 100%; padding: 8px 0; color: #1d70b8; font-weight: 700; text-decoration: underline; }
-.accordion__button::before { content: "+ "; }
-.accordion--open .accordion__button::before { content: "\2212  "; }
-.accordion__button:focus-visible { outline: 3px solid #fd0; }
+/* The sign is decoration: the button's name is its words, and aria-expanded says whether it's open. */
+.accordion__button::before { content: "+ "; content: "+ " / ""; }
+.accordion--open .accordion__button::before { content: "\2212  "; content: "\2212  " / ""; }
 .accordion:not(.accordion--open) .accordion__body { display: none; }
+/* Links that go nowhere in this demo (Search, Reports) are placeholders, not links, but look as they did. */
+.topbar a:not([href]) { text-decoration: underline; }
+/* A wide table scrolls inside its own box on a narrow screen, not the whole page. */
+.table-scroll { overflow-x: auto; position: relative; }
+main > * { min-width: 0; }
+/* The skip link: off screen until it has focus. */
+.skip-link { position: absolute; left: -9999px; top: 8px; z-index: 10; padding: 6px 10px; background: #fd0; color: #0b0c0c; }
+.skip-link:focus { left: 8px; }
+/* One focus style everywhere, GOV.UK's: yellow with a dark line or ring, visible on any background. */
+a:focus-visible, .accordion__button:focus-visible, details > summary:focus-visible {
+  outline: 3px solid transparent; background-color: #fd0; color: #0b0c0c; box-shadow: 0 -2px #fd0, 0 4px #0b0c0c; text-decoration: none;
+}
+.topbar nav a[aria-current="page"]:focus-visible { color: #0b0c0c; }
+button:focus-visible, .button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
+  outline: 3px solid #fd0; outline-offset: 0; box-shadow: 0 0 0 7px #0b0c0c;
+}
+/* Under 40em, one column: labels above their values, and long values wrap. */
+@media (max-width: 40em) {
+  .topbar { padding: 10px 16px; }
+  main { padding: 0 8px; }
+  .panel { padding: 12px; }
+  dl { grid-template-columns: minmax(0, 1fr); gap: 0; } dd { margin-bottom: 8px; }
+  table.details th { width: 40%; }
+  th, td, dd { overflow-wrap: break-word; } table.details td { overflow-wrap: anywhere; }
+}
 @media print {
   .topbar nav, .foot { display: none; }
   details { border: 0; padding: 0; }

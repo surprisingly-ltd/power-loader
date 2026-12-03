@@ -29,7 +29,7 @@
 </ul>
 
 <h2>Content security policy</h2>
-<pre><code>script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; img-src 'self' data: blob:;
+<pre tabindex="0" role="region" aria-label="Content security policy: code"><code>script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; img-src 'self' data: blob:;
 frame-src 'none'; media-src 'none'; style-src 'self' 'unsafe-inline'</code></pre>
 <ul>
 <li><code>'wasm-unsafe-eval'</code> is required to instantiate the packaged WebAssembly: ONNX Runtime for the privacy model, and tesseract.js-core for OCR.</li>
@@ -37,6 +37,7 @@ frame-src 'none'; media-src 'none'; style-src 'self' 'unsafe-inline'</code></pre
 </ul>
 
 <h2>Permissions</h2>
+<div class="scroll" tabindex="0" role="region" aria-label="Permissions: table, scrolls sideways">
 <table>
 <thead><tr><th scope="col">Permission</th><th scope="col">Why</th></tr></thead>
 <tbody>
@@ -51,6 +52,7 @@ frame-src 'none'; media-src 'none'; style-src 'self' 'unsafe-inline'</code></pre
 <tr><td><code>activeTab</code>, <code>menus</code>, a command (organisation builds only)</td><td>Not in this package. An organisation’s own build with fixed hosts (<code>docs/organisation-builds.md</code>, a separate add-on under its own ID) has no <code>&lt;all_urls&gt;</code>, so to capture a region it asks for <code>activeTab</code>, a right-click menu item and Alt+Shift+R, which grant capture of one tab when the user asks from that page. They are left out when its policy file turns capture off.</td></tr>
 </tbody>
 </table>
+</div>
 
 <h2>Updates</h2>
 <p>This add-on is self-distributed (unlisted). Its <code>update_url</code> is <code>{{SITE}}/updates.json</code>, published by GitHub Pages from <a href="{{REPO}}">the public repository</a>. It lists only Mozilla-signed XPIs, each with its SHA-256, served from <code>{{SITE}}/download/</code>. Organisations install it by enterprise policy from <code>{{DOWNLOAD}}</code>. We lint with <code>web-ext lint --self-hosted</code> for this reason.</p>
@@ -61,22 +63,22 @@ frame-src 'none'; media-src 'none'; style-src 'self' 'unsafe-inline'</code></pre
 
 <h2>Third-party libraries</h2>
 <p>The PDF/OCR libraries and ONNX WASM/loader are unmodified files from npm releases, copied into <code>vendor/</code> by <code>tools/vendor.mjs</code>. The same list ships in the package as <code>vendor/SOURCES.tsv</code>. Each checksum can be checked against the linked file:</p>
-<pre><code>curl -sL &lt;url&gt; | sha256sum</code></pre>
-<div class="scroll">
+<pre tabindex="0" role="region" aria-label="Checking a checksum: code"><code>curl -sL &lt;url&gt; | sha256sum</code></pre>
+<div class="scroll" tabindex="0" role="region" aria-label="Third-party libraries: table, scrolls sideways">
 {{VENDOR_TABLE}}
 </div>
 <p>The linter’s <code>DANGEROUS_EVAL</code> and <code>UNSAFE_VAR_ASSIGNMENT</code> warnings are all inside these library files. None comes from Power Loader’s own code.</p>
 
 <h2>Rebuilding from source</h2>
 <p>The source archive contains the current build inputs, with per-file SHA-256 hashes in SOURCE.json; it excludes local credentials, caches, dependencies and generated files. The build uses open-source tools only:</p>
-<pre><code># Node.js {{NODE}}, pnpm {{PNPM}}, on Linux, macOS or Windows
+<pre tabindex="0" role="region" aria-label="Rebuilding from source: code"><code># Node.js {{NODE}}, pnpm {{PNPM}}, on Linux, macOS or Windows
 pnpm install --frozen-lockfile
 pnpm build:ext            # runs tools/vendor.mjs, then web-ext build
 # output: dist/power-loader-{{VERSION}}.zip, and the packaged tree is extension/</code></pre>
 <p>Power Loader’s own code in <code>extension/</code> is not minified, bundled or transpiled. The build copies the libraries listed above and bundles the unmodified Transformers.js web entry with released ONNX Runtime 1.31.1 using esbuild 0.27.2. The upstream all-in-one bundle embeds a prerelease runtime and is excluded. The exact inputs and generated bundle hash are in vendor/BUNDLE.json. Run pnpm vendor to reproduce it; the generated bundle will not match a CDN copy.</p>
 
 <h2>Trying it</h2>
-<p>The quickest way is the hosted demo: fictional casework pages and a forms library at <a href="/demo/">{{SITE}}/demo/</a>. <a href="/try">Try a flow</a> and <a href="/advanced">Advanced casework</a> walk through every feature step by step. In short:</p>
+<p>The quickest way is the hosted demo: fictional casework pages and a forms library at <a href="/demo/">{{SITE}}/demo/</a>. <a href="/try">Try it</a> and <a href="/advanced">Bigger cases</a> walk through every feature step by step. In short:</p>
 <ol>
 <li>Open the sidebar. In <strong>Settings</strong>, enter the library address <code>{{DEMO_LIBRARY}}</code>, press <strong>Connect</strong> and allow access to the site.</li>
 <li>On the <strong>Case</strong> tab, start the <strong>Discretionary housing payment</strong> flow: every case is a run of a flow.</li>

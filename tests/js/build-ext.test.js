@@ -33,7 +33,8 @@ test('capture on a build with fixed hosts: activeTab, the page menu and a comman
   assert.deepEqual(on.host_permissions, ['https://*.example.gov.uk/*'], 'the hosts are as they were');
   assert.ok(!on.permissions.includes('<all_urls>') && !on.optional_host_permissions);
   const off = organisationManifest(manifest, sample('locked-down'));
-  assert.ok(!off.permissions.includes('activeTab') && !off.permissions.includes('menus') && !off.commands);
+  assert.ok(!off.permissions.includes('activeTab') && !off.permissions.includes('menus') && !off.commands['select-region']);
+  assert.ok(off.commands._execute_sidebar_action, 'the sidebar’s shortcut is kept');
   const noHosts = organisationManifest(manifest, sample('no-post'));
   assert.ok(!noHosts.permissions.includes('activeTab'), 'without build.hosts, capture asks for <all_urls> as the public build does');
 });
@@ -45,4 +46,15 @@ test('match patterns as CSP sources, and names as file names', () => {
   assert.equal(slugOf('Example Council'), 'example-council');
   assert.equal(slugOf('  Département  '), 'departement');
   assert.equal(slugOf(null), 'organisation');
+});
+
+test('the sidebar opens from the keyboard, and the capture command background.js listens for is declared (accessibility, E7)', () => {
+  // The suggested key (one place to change it); each person can change it in Firefox's Manage Extension Shortcuts.
+  assert.equal(manifest.commands._execute_sidebar_action.suggested_key.default, 'Alt+Shift+L');
+  assert.ok(manifest.commands._execute_sidebar_action.description);
+  const background = fs.readFileSync(new URL('../../extension/background.js', import.meta.url), 'utf8');
+  const region = /const REGION = '([^']+)'/.exec(background)[1];
+  assert.ok(manifest.commands[region]?.description, `the ${region} command is declared`);
+  // An organisation build keeps them.
+  assert.deepEqual(organisationManifest(manifest, sample('no-post')).commands, manifest.commands);
 });

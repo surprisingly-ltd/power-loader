@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Case notes – Northshire Council Case Manager</title>
 <style>
   body { font: 15px/1.45 system-ui, sans-serif; margin: 0; color: #1d2329; background: #f4f5f7; }
@@ -13,10 +14,27 @@
   table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e6e9ed; }
   .num { text-align: right; font-variant-numeric: tabular-nums; }
   .note { border-left: 3px solid #9fb6cf; padding-left: 10px; margin-bottom: 12px; } .note small { color: #5b6672; }
+  /* Accessibility: reflow at 320 px, a skip link, wide tables scroll in their own box, GOV.UK focus. */
+  main > * { min-width: 0; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .skip-link { position: absolute; left: -9999px; top: 8px; z-index: 10; padding: 6px 10px; background: #fd0; color: #0b0c0c; }
+  .skip-link:focus { left: 8px; }
+  .table-scroll { overflow-x: auto; position: relative; }
+  .topbar a:not([href]) { text-decoration: underline; }
+  a:focus-visible { outline: 3px solid transparent; background-color: #fd0; color: #0b0c0c; box-shadow: 0 -2px #fd0, 0 4px #0b0c0c; text-decoration: none; }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible { outline: 3px solid #fd0; outline-offset: 0; box-shadow: 0 0 0 7px #0b0c0c; }
+  @media (max-width: 40em) {
+    .topbar { padding: 10px 16px; flex-wrap: wrap; gap: 4px 16px; }
+    main { padding: 0 8px; }
+    dl, dl.summary, .form-row { grid-template-columns: minmax(0, 1fr); gap: 2px; } dd { margin-bottom: 8px; } .form-row { margin-bottom: 12px; } .form-row input[type=checkbox] { justify-self: start; }
+    th, td, dd { overflow-wrap: break-word; }
+  }
 </style>
 </head>
 <body>
-<div class="topbar">Northshire Council · Case Manager (fictional)</div>
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<header class="topbar">Northshire Council · Case Manager (fictional)</header>
+<span id="main-content"></span>
 <main>
 <section class="panel" id="notes">
   <h1>Case notes for NC-1042</h1>

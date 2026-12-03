@@ -276,7 +276,7 @@ export async function selectRegion(context, step = null) {
   // Everything before Firefox is asked is synchronous: permissions.request only works in the click itself.
   if (!toolOn(data.policy, data.settings, 'capture') || !toolOn(data.policy, data.settings, 'reader')) { announce(new ToolOff(toolOn(data.policy, data.settings, 'capture') ? 'reader' : 'capture').message); return; }
   const here = allowed(data.access, ui.page?.url, 'capture');
-  if (!here.ok) { announce('Power Loader doesn’t capture this page: the site rules block it. You can still take a screenshot yourself.'); void act.blocked?.('capture', here.rule); return; }
+  if (!here.ok) { announce('Power Loader doesn’t capture this page: the site rules block it. You can still take a screenshot yourself.', { error: true }); void act.blocked?.('capture', here.rule); return; }
   if (captureImpossible()) { announce(NO_CAPTURE); return; }
   // A picture of the filtered page would put placeholders or made-up values into the case.
   if (data.settings?.privacyFilter?.on === true) { announce('Selecting a region is off while the real-time privacy filter is on: the picture would be of the filtered page. Turn the filter off on the Privacy tab first.'); return; }
@@ -297,7 +297,7 @@ export async function selectRegion(context, step = null) {
   let box;
   try { box = await ask(ui.page.id, { type: 'powerloader:selectRegion' }); } catch (e) {
     if (e.name === 'Blocked') void act.blocked?.(e.action, e.rule);
-    announce(`Couldn’t start selecting: ${describeError(e)}`);
+    announce(`Couldn’t start selecting: ${describeError(e)}`, { error: true });
     return;
   }
   if (!box) { announce('Selecting a region was cancelled'); return; }
@@ -317,7 +317,7 @@ export async function selectRegion(context, step = null) {
   } catch (e) {
     if (e.name === 'Blocked') void act.blocked?.(e.action, e.rule);
     else void recordFailure('reader-region');
-    announce(`Couldn’t capture the region: ${describeError(e)}`);
+    announce(`Couldn’t capture the region: ${describeError(e)}`, { error: true });
     act.render();
   }
 }

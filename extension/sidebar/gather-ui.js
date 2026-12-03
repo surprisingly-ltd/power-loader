@@ -67,7 +67,8 @@ export function valueList(context, profile, clip, { live }) {
     },
     h('span', { class: 'gv-mark', 'aria-hidden': 'true' }, now === 'conflict' ? '⚠' : state === 'got' ? '✓' : state === 'none' ? '–' : ''),
     h('span', { class: 'gv-label' }, row.label),
-    h('span', { class: 'gv-value' }, clip ? (value ?? 'not on this page') : absent ? 'not on this page' : ''),
+    // Before the clip the row is a label and a dashed line: a screen reader hears that it is waiting.
+    h('span', { class: 'gv-value' }, clip ? (value ?? 'not on this page') : absent ? 'not on this page' : h('span', { class: 'sr' }, 'not clipped yet')),
     WHAT[now] ? (now === 'conflict'
       ? h('button', {
         type: 'button', class: 'link sm gv-what', 'data-key': `gv-cf-${row.key}`, 'aria-label': `Conflict: decide ${row.label}`,

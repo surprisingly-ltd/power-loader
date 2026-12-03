@@ -51,8 +51,12 @@
     }
     const type = document.getElementById('type-filter');
     const hide = document.getElementById('hide-done');
+    // Filtering says how many rows are left, for a screen reader (the line itself is visually hidden).
+    const said = document.getElementById('filter-status');
     const filter = () => {
-      for (const tr of section.querySelectorAll('tr[data-case]')) tr.hidden = (type.value && tr.dataset.type !== type.value) || (hide.checked && tr.classList.contains('done'));
+      const rows = [...section.querySelectorAll('tr[data-case]')];
+      for (const tr of rows) tr.hidden = (type.value && tr.dataset.type !== type.value) || (hide.checked && tr.classList.contains('done'));
+      if (said) said.textContent = `Showing ${rows.filter((tr) => !tr.hidden).length} of ${rows.length} cases on this page`;
     };
     type.addEventListener('change', filter);
     hide.addEventListener('change', filter);

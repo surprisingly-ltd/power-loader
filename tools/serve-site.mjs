@@ -19,7 +19,7 @@ const out = path.join(root, 'dist/site-local');
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.mp3': 'audio/mpeg', '.woff2': 'font/woff2',
-  '.xpi': 'application/x-xpinstall',
+  '.xpi': 'application/x-xpinstall', '.mp4': 'video/mp4', '.vtt': 'text/vtt; charset=utf-8',
 };
 const isFile = async (f) => { try { return (await fs.stat(f)).isFile(); } catch { return false; } };
 
@@ -34,8 +34,20 @@ const server = http.createServer(async (req, res) => {
   for (const f of [file, path.join(file, 'index.html'), `${file}.html`]) {
     if (!(await isFile(f))) continue;
     // Nothing is cached, so a rebuilt library or flow is what the extension reads next.
-    res.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
-    res.end(req.method === 'HEAD' ? undefined : await fs.readFile(f));
+    const headers = { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-store', 'Accept-Ranges': 'bytes' };
+    const bytes = await fs.readFile(f);
+    // A range, as Pages serves one: the films' player asks for parts of the file to seek.
+    const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+    if (range && (range[1] || range[2])) {
+      const start = range[1] ? Number(range[1]) : Math.max(0, bytes.length - Number(range[2]));
+      const end = range[1] && range[2] ? Math.min(Number(range[2]), bytes.length - 1) : bytes.length - 1;
+      if (start > end || start >= bytes.length) { res.writeHead(416, { 'Content-Range': `bytes */${bytes.length}` }); res.end(); return; }
+      res.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${bytes.length}`, 'Content-Length': end - start + 1 });
+      res.end(req.method === 'HEAD' ? undefined : bytes.subarray(start, end + 1));
+      return;
+    }
+    res.writeHead(200, headers);
+    res.end(req.method === 'HEAD' ? undefined : bytes);
     return;
   }
   res.writeHead(404, { 'Content-Type': TYPES['.html'] });

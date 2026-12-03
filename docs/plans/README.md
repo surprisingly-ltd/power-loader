@@ -12,14 +12,15 @@ Every plan here starts with a status line in the same form. Reviewed 2026-11-26.
 
 ## In progress
 
+- [The site in four parts: home, set up, try it, customise](site-sections.md). Planned 2026-12-03 and being built; the films are re-recorded after it.
+- [Accessibility: WCAG 2.2 AA as the floor, and better where it counts](accessibility.md). Phase 1 (focus, wrapping, errors, targets, forced colours, the sidebar shortcut, the demo pages and the site) is built and merged, not yet published. Phases 2 and 3 need five decisions.
 - [Fetch steps: pages read in the background, nested under a step](fetch-steps.md). Phase 1, the background-reading switch and list requests are released (1.1.0). Phase 2 and background tabs are not started. Posting is turned down (see `search-steps.md`).
 - [The film, made again for the new sidebar](film-remake.md). A draft is recorded with voice and waits for the owner to watch and listen. The lab it is made in is private for now.
+- [The how-to film: work a case with a ready-made flow](howto-film.md). Built and recorded with voice (2 minutes 30 seconds; Power Loader 41 seconds, by hand 3 minutes 21 seconds); waits for the owner to watch and listen.
 - [JSON clips: reading JSON responses as clips](json-clips.md). Phase 1 is released (1.1.0). Phases 2 and 3 are not started.
 
 ## Ready for development
 
-- [Accessibility: WCAG 2.2 AA as the floor, and better where it counts](accessibility.md). Audited 2026-12-03. Phase 1 (about three days of focus, wrapping, contrast and keyboard fixes) can start now; later phases need five decisions.
-- [The how-to film: work a case with a ready-made flow](howto-film.md). Install, connect the demo library, and race the rent support review against the same case by hand. Decided; being built in the UX lab.
 - [A list of cases in, and text out](lists-and-text-output.md). The owner has confirmed it is attended and paste-only. Three smaller choices have a planned answer each.
 - [Reading a screenshot as well as a page: review, then improve](reading-screenshots.md). Part 1 (the review) can start now. Part 2 follows from its results; four decisions are open.
 - [Getting through a search page: can Power Loader submit a lookup form?](search-steps.md). Decided: Power Loader will not submit forms. Levels 0 to 2 are the plan and are not built.

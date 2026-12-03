@@ -30,13 +30,17 @@ export async function workflow() {
   await test('Start a case, clip real tabs, resolve conflicts and undo the wrong person', async () => {
     await go('client-1042.html');
     // Every case is a case of a flow. The library's flow is untested on this computer, so it asks first.
-    await click(DHP);
-    button('Start case', await until(() => document.querySelector('[role=dialog]'), 'start confirmation')).click();
-    await until(() => button('Clip this page'), 'case ready to clip');
+    // Pressed as from the keyboard: focus goes on to the next thing to do after each action, never to <body>.
+    const press = (el) => { el.focus(); el.click(); };
+    press(await until(() => query(DHP), 'start button'));
+    press(button('Start case', await until(() => document.querySelector('[role=dialog]'), 'start confirmation')));
+    const clipButton = await until(() => button('Clip this page'), 'case ready to clip');
+    await until(() => document.activeElement === clipButton, 'focus on Clip this page after Start');
     for (const page of ['client-1042.html', 'rent-account-1042.html', 'employment-1042.html']) {
       await go(page);
-      (await until(() => button('Clip this page'), `clip action on ${page}`)).click();
+      press(await until(() => button('Clip this page'), `clip action on ${page}`));
       await until(async () => (await getCase())?.clips.some((clip) => clip.url.endsWith(page)), `clip persisted: ${page}`);
+      await until(() => document.activeElement?.matches('.step-body [data-main], .step-body .primary, [role=tabpanel]'), `focus on the next thing to do after clipping ${page}`);
     }
     const conflicts = await until(() => document.getElementById('conflicts'), 'source conflict');
     assert(conflicts.textContent.includes('Kowalska'), 'Conflict shows competing source values');

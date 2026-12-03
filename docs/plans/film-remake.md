@@ -25,6 +25,13 @@ Act 2 was rewritten after the owner's first look (see *Decisions*), and `share` 
 screen. The voice is Isla Skye on Eleven v4 with stability 0.5, similarity 0.75 and clone strength 0, one take a
 line, made again only when its words change or the owner flags it (`voiceover.mjs --only <id> --force`).
 
+**Recorded again, 2026-12-03,** on the Phase 1 sidebar (`accessibility.md`: focus moves to the open step's main
+button, values and buttons wrap, errors stay, messages sit above the footer). `--no-voice` passed every check
+first time, so neither the recorder nor any line changed, and no clip was made again; the film is 2 minutes 56
+seconds, as before. Two of the transcript's `SHOWS` were wrong about when **Next** is pressed and now say so:
+during `next` it is ringed, not pressed, and it is pressed at the start of `auto`, after auto-clip is ticked.
+`lab/film/web.mjs` made `dist/films/power-loader.mp4` (7.7 MB, 1280×720) from it for the site.
+
 ## Why
 
 The film (`node lab/film/record.mjs` → `dist/lab/base.mp4`) was recorded on the `flow-ux` lab variant, before the rest of `flow-steps-ux.md` was built. Two things are wrong with it now:

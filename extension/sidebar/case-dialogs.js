@@ -139,7 +139,7 @@ async function runTeardown({ data, act }, dlg, outcome, state) {
   } catch (e) {
     state.busy = false;
     dlg.refresh();
-    announce(`Couldn’t finish deleting: ${describeError(e)}. Power Loader will finish it at the next start.`);
+    announce(`Couldn’t finish deleting: ${describeError(e)}. Power Loader will finish it at the next start.`, { error: true });
   }
   await act.refresh();
 }

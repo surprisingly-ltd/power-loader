@@ -1,7 +1,7 @@
 // Flows: what a library author makes in Power Loader, with or without a connected library. A flow is the forms
 // a case fills (output pages), the pages it clips from (input pages) and the contract between them: the
 // fields, defined once. It compiles to the files of a library, so a maintainer can add it as it is.
-// Pure functions, no browser APIs. See docs/plans/flow-authoring.md.
+// Pure functions, no browser APIs. See docs/plans/flow-authoring.md at v1.1.0.
 //
 // Flow: { schema, id, name, guidance, created, updated, fields: { key: FieldDef }, pages: [Page],
 //         journey?: [pageId] (the order the caseworker takes the pages), timelines?: [Timeline] }

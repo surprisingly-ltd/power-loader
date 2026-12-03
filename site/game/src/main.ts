@@ -85,11 +85,17 @@ function syncHud() {
 game.onChange(syncHud);
 
 // ----------------------------------------------------------------- layout
+// The stage scales to whatever space there is, so the test is what it can be drawn at, not the window's
+// size in CSS pixels. Browser zoom and display scaling (Edge at 125% on a laptop at 150%) shrink the CSS
+// window but not the screen, so the stage must reach half size in screen pixels and a third in CSS pixels
+// (which stops a small window on a high-density screen). Touch-only devices have no keyboard: refused.
+const MIN_SCREEN_SCALE = 0.5, MIN_CSS_SCALE = 1 / 3;
 function layout() {
-  const tooSmall = innerWidth < 1024 || innerHeight < 576 || (matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches);
-  small.hidden = !tooSmall;
   const availW = innerWidth - 16, availH = innerHeight - hud.offsetHeight - help.offsetHeight - 14;
   const scale = Math.min(availW / W, availH / H);
+  const touchOnly = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+  const tooSmall = touchOnly || scale < MIN_CSS_SCALE || scale * (devicePixelRatio || 1) < MIN_SCREEN_SCALE;
+  small.hidden = !tooSmall;
   const cssW = Math.floor(W * scale), cssH = Math.floor(H * scale);
   stage.style.width = cssW + 'px';
   stage.style.height = cssH + 'px';
@@ -100,6 +106,8 @@ function layout() {
 }
 let paused = layout();
 addEventListener('resize', () => { paused = layout() });
+// In a narrow window a long status can wrap the HUD onto a second row: the stage gives way.
+new ResizeObserver(() => { paused = layout() }).observe(hud);
 
 // ------------------------------------------------------------------- loop
 const STEP = 1 / 120;

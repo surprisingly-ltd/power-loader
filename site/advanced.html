@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Advanced casework · Power Loader training, level 3</title>
+<meta name="description" content="Work bigger cases with Power Loader on the demo casework systems: auto-clip, conflicts, steps a case doesn’t need, fetch steps, emails, the tools and finishing a case.">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+{{HEADER}}
+<main id="main">
+<div class="prose">
+<span class="kicker">Training · Level 3</span>
+<h1>Advanced casework</h1>
+<p class="lede">Work a rent support review on the demo’s casework systems, and let Power Loader do more of the work: clip pages as you open them, settle what the systems disagree on, read pages in the background, write the emails and check the figures. Allow about twenty minutes.</p>
+
+<div class="note">
+<p>Finish <a href="/try">Level 2</a> first, with the demo forms library connected. If you imported flow files instead, <a href="/try#import">import</a> <b>Rent support review</b> and <b>Inbox triage</b> too.</p>
+<p>Links to the demo pages open in a new tab, so you can keep these instructions open beside them. Everything on the demo pages is made up. <b>Use only made-up details.</b></p>
+</div>
+
+<h2 id="by-hand">1. Work a case by hand first</h2>
+<p>The fictional council has its own <a href="/demo/intranet/rent-support-review.html" target="_blank" rel="noopener">procedure for a rent support review</a> on its staff intranet. Work one case with it, as a new caseworker would, and note how long it takes. Then work the next case with the flow and compare. Skip this if you’re short of time.</p>
+
+<h2 id="star">2. Star the flows you work</h2>
+<ol>
+<li>On the <b>Case</b> tab, with no case open, every flow is listed. Press <b>☆</b> next to <b>Rent support review</b>.</li>
+<li>It moves to the top, under <b>★ Your flows</b>. Star the few flows you use every day, so you don’t have to look for them.</li>
+</ol>
+
+<h2 id="auto-clip">3. Turn on auto-clip</h2>
+<p>With auto-clip on, Power Loader clips a page as soon as you open it, so you don’t have to press <b>Clip this page</b>. It works only while a case is open, and only on pages the case’s flow recognises.</p>
+<ol>
+<li>Open the <b>Settings</b> tab. Under <b>Auto-clip</b>, tick <b>On</b>.</li>
+<li>Go back to the <b>Case</b> tab.</li>
+</ol>
+<p>You can also switch it from any page a step clips: under the step’s values, tick or untick <b>Clip pages like this as soon as I open them</b>. It’s the same setting.</p>
+<p>A page about a different person still warns you before anything else.</p>
+
+<h2 id="start">4. Start a rent support review</h2>
+<ol>
+<li>Press <b>Start</b> next to <b>Rent support review</b>. Power Loader says that its <b>Customer messages</b> step fetches pages in the background, and from which site. Press <b>Start case</b>.</li>
+<li>The first step is <b>Choose a case</b>. There’s no case reference to type. Open the <a href="/demo/cm/queue.html" target="_blank" rel="noopener">work queue</a>, then open case <a href="/demo/cm/case-1003.html" target="_blank" rel="noopener">HSG/2026/1003</a>.</li>
+<li>Power Loader takes the case number from the page’s address and says <b>Case reference set to 1003, from the case you opened</b>.</li>
+<li>Auto-clip does the rest. The values on the case page are outlined for a moment, then gathered into the sidebar. The step says <b>Clipped at</b> the time, then <b>automatically</b>.</li>
+</ol>
+
+<h2 id="tally">5. See what each clip added</h2>
+<p>After every clip, the step has a line saying what the page added to the case, for example <b>5 matched · 2 new</b>:</p>
+<ul>
+<li><b>matched</b>: another page has already given the same value</li>
+<li><b>new</b>: only this page has it so far</li>
+<li><b>⚠ conflict</b>: another page gave a different value, and you decide which is right</li>
+<li><b>rows for tools</b>: rows from a table on the page, such as payments, for the calculator and the timeline</li>
+</ul>
+<p>The first page in a case has nothing to match, so all its values are new. Press <b>Next: Harbour Homes tenancy</b>. The client’s rent account opens and is clipped as it loads.</p>
+
+<h2 id="conflicts">6. Settle a conflict</h2>
+<p>Harbour Homes still has the client’s previous address, so the line says <b>⚠ 2 conflicts: Address, Postcode</b>. The values are orange on the page too.</p>
+<ol>
+<li>Press <b>Address</b> in that line. The sidebar goes to its card, under <b>⚠ 2 conflicts to decide</b>.</li>
+<li>The card lists each value with the page it came from. To check a value, press the page’s name: Power Loader goes back to that page, scrolls to the value and outlines it in orange.</li>
+<li>Press <b>Use this</b> next to the value that’s right. If neither is, type it under <b>Or type the correct value</b> and press <b>Use</b>. Do the same for <b>Postcode</b>.</li>
+</ol>
+<p>The clip’s line now says what you decided: <b>used</b> for a value from this page that you chose, and <b>overridden</b> for one you didn’t. A field still in conflict is left empty when you fill a form.</p>
+
+<h2 id="point">7. Point at a value to find it on the page</h2>
+<p>On a page a step has clipped, move the pointer over a value in the step’s list. Power Loader marks it on the page. Click it, and the page scrolls to it. Use this to check a value against what the page says.</p>
+
+<h2 id="not-needed">8. Steps a case doesn’t need</h2>
+<p>The step <b>Ask the client for a missing reference</b> is only for a case with no Harbour Homes tenancy reference. Before the case page is clipped, it’s marked <b>If needed</b>. This case has a reference, so now it’s marked <b>Not needed</b>, and the top of the steps says <b>1 not needed</b>.</p>
+<p>Open the step to see why: <b>Only when the case has no Tenancy reference. This case has one.</b> If you need it anyway, press <b>Do it anyway</b>.</p>
+
+<h2 id="fetch">9. Read pages in the background</h2>
+<p>Press <b>Next: Employment and income record</b>, which is clipped as it opens. Then the client’s messages. A client has six messages. Only some of them are online forms with a change of circumstances, and the list doesn’t say which. You would normally open each one. A <b>fetch step</b> reads them for you.</p>
+<ol>
+<li>Press <b>Next: Customer messages</b>.</li>
+<li>Press <b>Fetch 6 pages</b>. Power Loader fetches the six messages, 4 at a time. As it reads each one, a box on the page shows what came back, with its values outlined and moving into the sidebar.</li>
+<li>The step lists each message and what came from it, with a line like a clip’s. Press <b>View what was read (6 pages)</b> to see the text around each value on the full case page.</li>
+</ol>
+<p>You don’t see the pages, but the messages system records them as opened by you, as if you had opened them. The demo library lets fetch steps read only the messages service, so a fetch step pointed at another demo system is refused. If your organisation turns off reading pages in the background (<b>Settings → Sites Power Loader works on</b>), you open each page and clip it yourself.</p>
+
+<h2 id="fill">10. Fill the review</h2>
+<ol>
+<li>Press <b>Next: Rent support review</b> and <b>Fill this form</b>, as in Level 2.</li>
+<li>Write your recommendation yourself, check every box and submit. Power Loader never submits.</li>
+</ol>
+
+<h2 id="email">11. Send the email</h2>
+<p>The last step, <b>Tell the income team</b>, is an email written from the case. The step shows who it’s to, its subject and its text, with the client’s details filled in.</p>
+<ol>
+<li>Press <b>Open in your email app</b>. Your email app opens with the email written. Check it and send it from there. Power Loader doesn’t send it.</li>
+<li>If your email app doesn’t open, use <b>Copy the subject</b> and <b>Copy the text</b>, and paste them into a new email.</li>
+<li>Sent it another way, or don’t need it? Press <b>Sent another way, or not needed</b>.</li>
+</ol>
+
+<h2 id="tools">12. Check the figures with the tools</h2>
+<p>Before you finish, try the tools. They all run on your computer.</p>
+<ul>
+<li><b>Tools → Calculator</b> searches the case’s amounts for the ones that add up to a figure. Press <b>Use arrears</b> to search for the rent arrears, then <b>Find combinations</b>. <b>Save to case</b> keeps the result with the case.</li>
+<li><b>Tools → Timeline</b> puts the case’s dates and periods on a timeline, such as periods of employment. <b>Copy summary</b> copies it as text.</li>
+<li><b>Tools → Reader</b> reads a PDF, a picture or a pasted screenshot on your computer, and lists any values it finds for the case’s fields. Paste one, or press <b>Choose a file</b>. Check each value against the document.</li>
+<li><b>⤢</b>, at the top of the sidebar, opens the full case page. It shows every field and where it came from, each source, what fetch steps read and the case’s activity. The calculator and timeline are there at full width. <b>Back to the sidebar</b> returns you.</li>
+<li><b>Privacy → Check this page</b> and <b>Highlight on page</b> show the personal data that would be redacted before an AI request.</li>
+</ul>
+
+<h2 id="finish">13. Finish the case</h2>
+<ol>
+<li>Press <b>Finish case</b>. It lists each form and whether it was submitted.</li>
+<li>To keep a copy, press <b>Copy as text</b> or <b>Copy as JSON</b> under <b>Keep a copy (optional)</b>. Paste it into the case notes if your team keeps them.</li>
+<li>Tick <b>I’ve submitted what I need and copied anything I want to keep.</b> and press <b>Finish and delete data</b>.</li>
+<li>The sidebar shows a receipt: <b>Case finished</b>, the time it closed, and how many clips, values and decisions were deleted from this browser. It doesn’t name the client.</li>
+<li>In Case Manager, press <b>Mark as done</b> on the case page. Back in the work queue, <b>Pick up the next case</b> offers the next one.</li>
+</ol>
+
+<h2 id="more-cases">More cases to try</h2>
+<ul>
+<li><a href="/demo/cm/case-1009.html" target="_blank" rel="noopener">Case 1009</a> has no tenancy reference. So <b>Ask the client for a missing reference</b> is needed: it’s an email to the client, written from the case. Until the client replies, the next step can’t find the rent account. The sidebar says <b>To go on, Power Loader needs the Tenancy reference</b>. Find it in <a href="/demo/harbour/index.html" target="_blank" rel="noopener">Harbour Homes’ list of tenancies</a> by the client’s name, and type it into the box.</li>
+<li><a href="/demo/cm/case-1007.html" target="_blank" rel="noopener">Case 1007</a>: the income system spells the client’s surname differently. Decide which spelling is right.</li>
+<li><a href="/demo/cm/case-1005.html" target="_blank" rel="noopener">Case 1005</a>: the income record under the client’s reference is someone else’s. Even with auto-clip on, the sidebar warns <b>This may be a different person</b> before anything else. Press <b>Undo this clip</b>, keep <b>Wrong person</b> selected and press <b>Remove clip</b>.</li>
+</ul>
+
+<h2 id="triage">Triage the team inbox</h2>
+<p>The <a href="/demo/messages/index.html" target="_blank" rel="noopener">team inbox</a> doesn’t say which messages are referrals, how urgent they are, or whether anyone has picked them up. The <b>Inbox triage</b> flow finds out without you opening each one. It fills no form.</p>
+<ol>
+<li>Start a case from <b>Inbox triage</b>.</li>
+<li>On the inbox, press <b>Fetch 25 messages</b>. Power Loader reads every message on the page in the background. It lists the 4 open urgent referrals in the sidebar, and marks them in the inbox too.</li>
+<li>Open one and finish the triage. Then start a rent support review for its client: two of them, cases 1012 and 1020, are in the work queue.</li>
+</ol>
+</div>
+
+{{NEXT_LEVEL}}
+</main>
+{{FOOTER}}
+</body>
+</html>

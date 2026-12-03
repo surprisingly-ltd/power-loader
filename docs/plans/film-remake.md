@@ -1,6 +1,8 @@
 # The film, made again for the new sidebar
 
-Created: 2026-11-26. Revised the same day with the owner's decisions (see *Decisions*). Status: built and recorded with voice, 16 lines, a draft for the owner to listen to (2 minutes 56 seconds). Builds on `flow-steps-ux.md` (the sidebar the film must now show) and the UX lab (`lab/README.md`, `lab/film/`).
+**Status: In progress.** A draft is recorded with voice and waits for the owner to watch and listen. The lab it is made in is private for now. Reviewed 2026-11-26.
+
+Created: 2026-11-26. Revised the same day with the owner's decisions (see *Decisions*). Detail: built and recorded with voice, 16 lines, a draft for the owner to listen to (2 minutes 56 seconds). Builds on `flow-steps-ux.md` (the sidebar the film must now show) and the UX lab (`lab/README.md`, `lab/film/`).
 
 ## What's built
 

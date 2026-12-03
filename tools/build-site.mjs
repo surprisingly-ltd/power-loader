@@ -1,5 +1,5 @@
 // Builds the public site from site/ into dist/site/: the homepage (with its loader scene, bundled from
-// site/hero/), the training pages (setup, try a flow, create a flow), privacy, how it works and reviewer notes. demo/ is
+// site/hero/), the training pages (setup, try a flow, advanced casework, create a flow), privacy, how it works and reviewer notes. demo/ is
 // copied to dist/site/demo/ with its forms library pointing at the hosted pages instead of localhost:8787,
 // and the demo flows are exported from that library to dist/site/flows/ with the extension's own code.
 // The output is static, for GitHub Pages (CNAME, .nojekyll). Signed releases fetched into dist/releases/ by
@@ -51,7 +51,8 @@ const TABS = [
   { file: 'index.html', href: '/', label: 'Home' },
   { file: 'setup.html', href: '/setup', label: 'Setup', level: 1 },
   { file: 'try.html', href: '/try', label: 'Try a flow', level: 2 },
-  { file: 'create.html', href: '/create', label: 'Create a flow', level: 3 },
+  { file: 'advanced.html', href: '/advanced', label: 'Advanced casework', level: 3 },
+  { file: 'create.html', href: '/create', label: 'Create a flow', level: 4 },
   { file: 'play.html', href: '/play', label: '▶ Play' },
 ];
 const header = (file) => [
@@ -151,6 +152,20 @@ const values = {
   ...homeValues(),
 };
 
+// On a training page, every link to a demo page opens in a new tab, so the instructions stay open beside it.
+// Downloads stay as they are. Checked on the page as written, before the shared header and footer go in.
+const TRAINING = new Set(TABS.filter((t) => t.level).map((t) => t.file));
+function demoLinksOpenNewTabs(name, html) {
+  if (!TRAINING.has(name)) return;
+  for (const [tag] of html.matchAll(/<a\s[^>]*>/g)) {
+    const href = /\shref="([^"]*)"/.exec(tag)?.[1] || '';
+    if (!href.startsWith('/demo/') || /\sdownload[\s>=]/.test(tag)) continue;
+    if (!/\starget="_blank"/.test(tag) || !/\srel="[^"]*\bnoopener\b/.test(tag)) {
+      throw new Error(`site/${name}: ${tag} links to a demo page, so it needs target="_blank" rel="noopener"`);
+    }
+  }
+}
+
 await fs.rm(out, { recursive: true, force: true });
 await fs.mkdir(out, { recursive: true });
 for (const entry of await fs.readdir(src, { withFileTypes: true })) {
@@ -159,6 +174,7 @@ for (const entry of await fs.readdir(src, { withFileTypes: true })) {
   const released = name === 'reviewers.html' && reviewers;
   let body = released ? reviewers.template : await fs.readFile(path.join(src, name), 'utf8');
   if (name.endsWith('.html')) {
+    demoLinksOpenNewTabs(name, body);
     const page = { ...values, ...(released ? reviewers.values : {}), HEADER: header(name), NEXT_LEVEL: nextLevel(name) };
     body = body.replace(/\{\{(\w+)\}\}/g, (m, k) => {
       if (!(k in page)) throw new Error(`${name}: unknown placeholder ${m}`);

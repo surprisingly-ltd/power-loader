@@ -2,7 +2,7 @@
 // the library's access.json, the caseworker's Settings and fetch steps. They guard against mistaken and
 // poisoned flows, never against the caseworker: a blocked page still opens and works as normal, Power
 // Loader just doesn't read it, fill it, write notes into it, capture it or fetch it.
-// Pure functions, no browser APIs. See docs/plans/site-access-lists.md.
+// Pure functions, no browser APIs. See docs/plans/site-access-lists.md at v1.1.0.
 //
 // Rule    { id, effect: 'allow' | 'deny', pattern, actions?: [Action], lock?: boolean, note? }
 // Layer   { layer: 'policy' | 'library' | 'mine' | 'hosts', rules: [Rule], narrowOnly?, broken? }

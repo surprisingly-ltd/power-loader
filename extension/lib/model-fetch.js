@@ -40,7 +40,7 @@ export const DEFAULT_MODEL = Object.freeze({
 
 // The profile assistant: Gemma 3 1B instruct (ONNX, q4f16 for WebGPU), pinned to one commit, with the SHA-256
 // of every file Transformers.js may load for text generation. About 785 MB, downloaded the first time someone
-// makes a profile, never at install. Measured on labels the rules don't know (docs/plans/local-profile-assist.md):
+// makes a profile, never at install. Measured on labels the rules don't know (docs/plans/local-profile-assist.md at v1.1.0):
 // Gemma 3 270M added nothing however it was prompted; Gemma 3 1B, with its answer started for it, matched as
 // well as the best other small model tried. Policy can pin another model with assistModel.modelId, revision,
 // hashes, dtype, promptSuffix and prefill.

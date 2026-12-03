@@ -31,6 +31,9 @@ origins and a test bootstrap; no production file or installed Firefox profile is
 - Real AI redaction preview, cancellation and required-model blocking; observed outgoing HTTP proves
   that only the approved payload is sent, browser cookies are omitted, credentials stay on the
   configured endpoint, retries reuse identical bytes, and redirects are refused.
+- The real-time privacy filter: its script registered and unregistered, an open page covered while the model
+  can’t read it, placeholders and made-up details on a page loaded afresh, form values kept and covered,
+  and Power Loader still reading the page as its site wrote it.
 - Gateway timeouts, authentication failures, malformed/oversized responses, corrupt and denied
   library updates, and preservation of the last good library.
 - Actual PDF worker and OCR: text, rotated pages, scanned PDFs, pictures, malformed/oversized files,

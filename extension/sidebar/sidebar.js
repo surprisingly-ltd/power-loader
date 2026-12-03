@@ -36,6 +36,7 @@ import { autoClipDelay, refOnArrival } from '../lib/journey.js';
 import { accessLayers, allowed, backgroundReading, blockedHere, originVerdict } from '../lib/access.js';
 import { cancelFetches, runAgain, syncLists } from './fetch-ui.js';
 import { recordFailure } from '../lib/diagnostics.js';
+import { resetFilter, startFilter } from './filter.js';
 
 const E = globalThis.PowerLoaderExtract;
 const isWebPage = (url) => /^https?:/.test(url || '');
@@ -465,6 +466,7 @@ function render() {
 // Teardown: drop every view that held case data, including unsaved typing.
 function resetCaseViews() {
   resetTools();
+  resetFilter();
   cancelRunning();
   cancelScans();
   cancelFetches();
@@ -519,6 +521,8 @@ async function init() {
   // Notes go when the sidebar closes: they belong to the case, and the sidebar is what keeps them current.
   window.addEventListener('pagehide', () => { void clearNotes(); void clearValues(ui.page?.id); });
   guardClose(() => data);
+  // The real-time privacy filter: this window's pages are answered from here on.
+  await startFilter(ctx).catch(() => {});
   watchExpiry(() => { if (data.case) render(); });
   await refreshPage();
   await focusOnReturn();

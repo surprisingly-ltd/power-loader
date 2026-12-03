@@ -4,7 +4,7 @@
 // a field's name, then click its box or value on the page. The flow is checked on every render, and every
 // problem says how to fix it. A flow can also guide the caseworker: pages to visit (a case list, a search
 // page), what to do on each page with templated links to the next, and timelines drawn from its dates.
-// See docs/plans/flow-authoring.md and lib/flows.js.
+// See docs/plans/flow-authoring.md at v1.1.0 and lib/flows.js.
 /* global browser, DOMParser */
 import { h, plural, time, announce, describeError, draftInput, clearDraft } from '../ui/dom.js';
 import { confirmDialog } from '../ui/dialog.js';

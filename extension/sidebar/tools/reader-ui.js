@@ -278,6 +278,8 @@ export async function selectRegion(context, step = null) {
   const here = allowed(data.access, ui.page?.url, 'capture');
   if (!here.ok) { announce('Power Loader doesn’t capture this page: the site rules block it. You can still take a screenshot yourself.'); void act.blocked?.('capture', here.rule); return; }
   if (captureImpossible()) { announce(NO_CAPTURE); return; }
+  // A picture of the filtered page would put placeholders or made-up values into the case.
+  if (data.settings?.privacyFilter?.on === true) { announce('Selecting a region is off while the real-time privacy filter is on: the picture would be of the filtered page. Turn the filter off on the Privacy tab first.'); return; }
   let granted;
   if (captureByActiveTab()) {
     // A build with fixed hosts: Firefox grants capture of a tab when it's asked from the page (activeTab).

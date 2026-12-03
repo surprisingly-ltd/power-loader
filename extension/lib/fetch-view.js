@@ -2,7 +2,7 @@
 // with one key to a line), where in those lines each value the template reads is, and the excerpts a clip keeps
 // so the caseworker can look back at it. Pure, no browser APIs: it walks a parsed document (DOMParser's, or
 // lib/json-dom.js's synthetic one) and never builds markup from the response. See
-// docs/plans/conflicts-and-fetch-views.md, section 3.
+// docs/plans/conflicts-and-fetch-views.md at v1.1.0, section 3.
 import './json-dom.js';
 
 const E = () => globalThis.PowerLoaderExtract;

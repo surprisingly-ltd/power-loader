@@ -1,0 +1,16 @@
+/* The real-time privacy filter (lib/filter-page.js). Boxes on a form and text being edited are never
+   rewritten, because the page sends what they hold: they are covered until the filter has found nothing in them. */
+:root:not([data-powerloader-filter="off"]) :is(textarea, input:not([type]), input[type="text" i], input[type="email" i], input[type="tel" i], input[type="url" i], input[type="search" i], input[type="date" i], input[type="number" i], [contenteditable]:not([contenteditable="false" i])):not([data-powerloader-clear]),
+:root:not([data-powerloader-filter="off"]) [contenteditable]:not([contenteditable="false" i]):not([data-powerloader-clear]) * {
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+  text-shadow: none !important;
+  caret-color: #555 !important;
+}
+:root:not([data-powerloader-filter="off"]) :is(textarea, input:not([type]), input[type="text" i], input[type="email" i], input[type="tel" i], input[type="url" i], input[type="search" i], input[type="date" i], input[type="number" i], [contenteditable]:not([contenteditable="false" i])):not([data-powerloader-clear]) {
+  background-image: repeating-linear-gradient(135deg, rgba(110, 110, 110, .3) 0 6px, rgba(110, 110, 110, .12) 6px 12px) !important;
+}
+:root:not([data-powerloader-filter="off"]) :is(textarea, input, [contenteditable]):not([data-powerloader-clear])::selection,
+:root:not([data-powerloader-filter="off"]) [contenteditable]:not([data-powerloader-clear]) *::selection {
+  color: transparent !important;
+}

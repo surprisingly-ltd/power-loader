@@ -1,4 +1,4 @@
-// An organisation build in real Firefox (docs/plans/org-policy-builds.md, build step 9). The locked-down sample's
+// An organisation build in real Firefox (docs/plans/org-policy-builds.md at v1.1.0, build step 9). The locked-down sample's
 // policy, pointed at a local server, is built with tools/build-ext.mjs's own manifest rewrite and installed as a
 // normal add-on (an unsigned XPI in the profile's extensions folder, which an ESR or unbranded Firefox accepts
 // with xpinstall.signatures.required off): the closest local stand-in for an install by browser policy.

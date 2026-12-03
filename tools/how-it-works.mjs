@@ -130,7 +130,7 @@ export function samplePolicy() {
 
 // ------------------------------------------------------------------ worked examples
 
-// Two rules in one layer, as in docs/plans/site-access-lists.md. `ok` is what the page says; the build checks it.
+// Two rules in one layer, as in docs/plans/site-access-lists.md at v1.1.0. `ok` is what the page says; the build checks it.
 export const EXAMPLE_RULES = [
   { id: 'council', effect: 'allow', pattern: 'https://*.council.example*' },
   { id: 'finance', effect: 'deny', pattern: 'https://finance.council.example*' },

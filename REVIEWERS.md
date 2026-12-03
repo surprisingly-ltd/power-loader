@@ -74,6 +74,15 @@ Requests are limited by the site rules, the library's approved hosts and fixed c
 A fetch step can also take up to 25 addresses from links on the page the caseworker is on; each must be on the
 same site, match the library's page profile and pass the site rules.
 
+The real-time privacy filter is off until the user turns it on (Privacy tab). While it is on, the background
+registers one packaged content script (`lib/filter-page.js` with `lib/filter-page.css`, by
+`scripting.registerContentScripts` in `lib/filter-scripts.js`) at `document_start` in all frames, only on origins
+the user has already granted; turned off, it is unregistered. The script replaces personal data in the page's
+text nodes, title and `title`, `alt`, `placeholder` and `aria-label` attributes with placeholders or made-up
+values, and with one setting also in link addresses and `data-` attributes. It never changes the value of a form
+control. The text goes by runtime message to the extension's own sidebar, where it is scanned in memory with the
+packaged detectors and on-device model; it is not stored, logged or sent anywhere. No new permissions are used.
+
 While a fetch step runs, each request gets a box on the trigger page showing what came back as **text only**:
 `lib/fetch-view.js` turns the parsed response into lines (a page's readable text, or JSON one key to a line) in the
 extension, and `lib/gather.js` puts those lines on the page as text nodes, never as markup, so no script, image,

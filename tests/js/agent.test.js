@@ -34,7 +34,7 @@ test('labels on the page can be added without a pointer', async () => {
   assert.equal(a.doc.querySelector('[data-powerloader-pick="on"]').textContent, '£1,245.60');
 });
 
-// Site rules (docs/plans/site-access-lists.md): ask() checks the tab's address and sends it as atUrl. The agent
+// Site rules (docs/plans/site-access-lists.md at v1.1.0): ask() checks the tab's address and sends it as atUrl. The agent
 // refuses when the page has moved on since, so a pushState or redirect between the check and the act fails safe.
 test('every message that reads, fills, draws or captures refuses when the address changed after the check', async () => {
   const a = agentOn('client-1042.html');

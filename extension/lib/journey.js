@@ -42,7 +42,7 @@ export const TIMELINES_SCHEMA = 'powerloader-timelines/1';
 export const STEP_ROLES = ['guide', 'input', 'output', 'email', 'scan', 'fetch'];
 // A fetch step's requests, at most, so a mistaken flow can't hammer a system (docs/plans/fetch-steps.md).
 export const MAX_REQUESTS = 6;
-// A list request's addresses, at most: one page of a list (docs/plans/system-homepages-and-inbox-triage.md, D1).
+// A list request's addresses, at most: one page of a list (docs/plans/system-homepages-and-inbox-triage.md at v1.1.0, D1).
 export const MAX_LIST = 25;
 // How long auto-clip can wait after a page loads, for a page that fetches its data after loading.
 export const CLIP_DELAYS = [0, 500, 1000, 2000, 5000];
@@ -582,7 +582,7 @@ export function nextStepAfter(c, lib, step) {
 
 /**
  * The open step's one main button, as data: always the next thing to do. A pure function of the case, the
- * library and the page in view (docs/plans/flow-steps-ux.md, step 4).
+ * library and the page in view (docs/plans/flow-steps-ux.md at v1.1.0, step 4).
  *   info: what the page in view is to the case ({ kind: 'source' | 'form' | 'confirm' | …, profileId?, formId? })
  *   chosen: the step the caseworker opened, if any; blocked(step): its page is one the site rules block
  *   navigable(url): the site rules let Power Loader open it

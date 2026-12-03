@@ -4,7 +4,7 @@ An organisation can publish its own version of Power Loader with its rules built
 rules then hold on any machine it is installed on, whether or not IT's browser policy reached that machine.
 The rules are a **policy file**. This page is for the organisation doing it.
 
-The design and its decisions are in [docs/plans/org-policy-builds.md](plans/org-policy-builds.md). Every policy
+The design and its decisions were in `docs/plans/org-policy-builds.md`, now in the history ([docs/plans](plans/README.md) says how to read it). Every policy
 key is listed, with its default, on [How it works](https://powerloader.surprisingly.ltd/how-it-works#policy-keys).
 
 ## What a policy file is

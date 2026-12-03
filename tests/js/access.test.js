@@ -1,5 +1,5 @@
 // Site rules (lib/access.js): patterns read as URLs, layered decisions, the library's access.json, the
-// caseworker's own rules, and where flows, libraries, links and notes meet them. docs/plans/site-access-lists.md.
+// caseworker's own rules, and where flows, libraries, links and notes meet them. docs/plans/site-access-lists.md at v1.1.0.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import '../../extension/lib/extract.js';

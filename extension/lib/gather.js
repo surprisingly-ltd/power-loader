@@ -655,6 +655,11 @@
     if (!msg || typeof msg.type !== 'string' || !/^powerloader:(showValues|gatherValues|pointValue|clearValues|revealBefore|revealAfter|fetchBox)$/.test(msg.type)) return undefined;
     // As the agent does: the sidebar checked the site rules for atUrl, so a page that has moved on isn't drawn on.
     if (msg.type !== 'powerloader:clearValues' && noHash(msg.atUrl) !== noHash(location.href)) return Promise.reject(new Error('The page changed: try again.'));
+    // The page as its site wrote it, when the real-time privacy filter is covering it (lib/filter-page.js).
+    const filter = root.PowerLoaderFilter;
+    return filter ? filter.withOriginals(() => act(msg)) : act(msg);
+  });
+  function act(msg) {
     switch (msg.type) {
       case 'powerloader:showValues': return Promise.resolve(show(msg.fields, msg.state, { flags: msg.flags, reveal: msg.reveal }));
       case 'powerloader:gatherValues': return Promise.resolve(gather(msg.fields, msg.sidebar, msg.targets));
@@ -665,5 +670,5 @@
       case 'powerloader:fetchBox': return Promise.resolve(fetchBox(msg));
       default: return undefined;
     }
-  });
+  }
 })(globalThis);

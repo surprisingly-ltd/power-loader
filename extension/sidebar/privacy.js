@@ -15,6 +15,8 @@ import { addClip, caseKeys, fieldState, settled } from '../lib/case.js';
 import { display, norm, validateValue } from '../lib/fields.js';
 import { logEvent } from '../lib/activity.js';
 import { recordFailure } from '../lib/diagnostics.js';
+import { filterCard } from './filter.js';
+import { filterSettings } from '../lib/page-filter.js';
 
 // Page highlights use the same colours as the --pii-* tokens in ui/base.css.
 const HL = { names: '#f4b6c2', dob: '#f9dc7a', ids: '#f9c08f', contact: '#d2c3ee', address: '#a9cff5', dates: '#fff1a8' };
@@ -268,6 +270,7 @@ export function renderPrivacy(context) {
   const thresholds = [0.5, 0.6, 0.7, 0.8, 0.9].filter((t) => s.maxThreshold == null || t <= s.maxThreshold);
   const fmtText = { shape: 'Shape: the library’s description of that kind of identifier, such as AA999999A for an NI number. It never comes from the value itself.', regex: 'Pattern: the library’s regular expression for that kind of identifier. Dates keep a date format.', off: 'Off: placeholders say only what kind of value was removed.' };
   return [
+    filterCard(context),
     h('div', { class: 'card' },
       h('h2', {}, 'Check before anything goes to the AI'),
       h('p', { class: 'muted' }, 'When an ✦ button would send a page, form or document, Power Loader first finds personal data on this computer and swaps it for a placeholder. You see exactly what will be sent, and can change it.'),
@@ -280,7 +283,8 @@ export function renderPrivacy(context) {
       h('p', { class: 'small muted' }, ui.info.profile?.name || ui.page?.title || ''),
       h('div', { class: 'row' },
         h('button', { type: 'button', 'data-key': 'px-check', onclick: async () => { const { text, title } = await pageTextOf(ui.page.id); checkOnly(context, `Check this page: ${title}`, text); } }, 'Check this page'),
-        ui.info.kind === 'form' ? null : h('button', { type: 'button', 'data-key': 'px-hl', onclick: () => highlightPage(context) }, privacyUi.hl ? 'Hide highlights' : 'Highlight on page'))) : null,
+        // Not while the real-time filter is rewriting the page's text.
+        ui.info.kind === 'form' || filterSettings(data.settings).on ? null : h('button', { type: 'button', 'data-key': 'px-hl', onclick: () => highlightPage(context) }, privacyUi.hl ? 'Hide highlights' : 'Highlight on page'))) : null,
     h('div', { class: 'card' },
       h('h3', {}, 'Check some text'),
       h('label', { class: 'sr', for: 'px-paste' }, 'Text to check'),

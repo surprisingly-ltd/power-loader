@@ -6,6 +6,7 @@ import { recovery, seedRecovery } from './recovery.js';
 import { privacyModel } from './model.js';
 import { build } from './build.js';
 import { conflicts } from './conflicts.js';
+import { filter } from './filter.js';
 
 const runtimeErrors = globalThis.PowerLoaderTestErrors;
 // Restored tabs from the previous browser run must not execute the next phase twice.
@@ -17,6 +18,7 @@ if (new URL(location.href).searchParams.get('testRun') === config.runId) {
       await conflicts();
       await network();
       await documents();
+      await filter();
       await privacyModel();
     } else {
       await recovery();

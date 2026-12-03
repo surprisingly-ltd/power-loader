@@ -862,8 +862,16 @@
 
   // ---------------------------------------------------------------- messages
 
+  // With the real-time privacy filter on (lib/filter-page.js) the page shows placeholders or made-up values.
+  // Everything here reads the page as its site wrote it, so a case is never given one of those.
+  const QUIET = new Set(['powerloader:ping', 'powerloader:scroll', 'powerloader:scrollTo', 'powerloader:filterWake']);
   browser.runtime.onMessage.addListener((msg) => {
     if (!msg || typeof msg.type !== 'string' || !msg.type.startsWith('powerloader:')) return undefined;
+    const filter = root.PowerLoaderFilter;
+    return filter && !QUIET.has(msg.type) ? filter.withOriginals(() => handle(msg)) : handle(msg);
+  });
+
+  function handle(msg) {
     const E = root.PowerLoaderExtract;
     // The moment of acting: the sidebar checked the site rules for atUrl. A page that has moved on since
     // (a redirect, pushState) may be one they block, so nothing is read, filled, drawn or captured.
@@ -936,5 +944,5 @@
       default:
         return undefined;
     }
-  });
+  }
 })(globalThis);

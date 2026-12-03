@@ -108,12 +108,12 @@ export function checkAccess(layers, url, actions) {
 
 // What each message to the in-page agent does to the page. Messages not listed need no check (they scroll,
 // stop a picker or take Power Loader's own marks away). A new message type is checked as a read until listed.
-// Outlining what a template reads is part of reading the page (D1 of docs/plans/flow-steps-ux.md): the site
+// Outlining what a template reads is part of reading the page (D1 of docs/plans/flow-steps-ux.md at v1.1.0): the site
 // rules' read covers it, not annotate, so it can't be turned off by blocking annotate. Listed only to say so.
 export const MESSAGE_ACTIONS = {
   'powerloader:fill': ['fill'], 'powerloader:annotate': ['annotate'], 'powerloader:pickTarget': ['read', 'annotate'], 'powerloader:selectRegion': ['capture'],
   'powerloader:showValues': ['read'], 'powerloader:pointValue': ['read'], 'powerloader:gatherValues': ['read'],
-  // A reveal rule only shows what is already being read (docs/plans/conflicts-and-fetch-views.md): a read. A team
+  // A reveal rule only shows what is already being read (docs/plans/conflicts-and-fetch-views.md at v1.1.0): a read. A team
   // that would rather it counted as annotate changes these two (and showValues, which applies the rules) here.
   'powerloader:revealBefore': ['read'], 'powerloader:revealAfter': ['read'],
   // A fetch step's box on its trigger page shows, as text, what the page's own site sent: drawn where reading is allowed.

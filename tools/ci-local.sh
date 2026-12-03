@@ -13,7 +13,7 @@
 #     --list         list the jobs
 #
 # Fast where it can be: a copy change to the site or docs runs the unit tests, the site build and link
-# check and the quick scans (gitleaks, osv, zizmor) in about a minute; extension, tooling, workflow and
+# check and the quick scans (gitleaks, osv, zizmor, actionlint) in about a minute; extension, tooling, workflow and
 # dependency changes run everything. A job that passed on the same tree (content, whatever the commit) is
 # not run again.
 #
@@ -21,7 +21,7 @@
 # test, and AMO signing (they need GitHub or AMO). The runners are Ubuntu 24.04; this machine may differ.
 set -uo pipefail
 
-ALL_JOBS=(test lint-ext build reproducible policy site firefox-esr firefox-latest codeql osv gitleaks zizmor licences)
+ALL_JOBS=(test lint-ext build reproducible policy site firefox-esr firefox-latest codeql osv gitleaks zizmor actionlint licences)
 PUBLIC_REPO=surprisingly-ltd/power-loader
 
 # Tool versions: keep in step with .github/workflows (CI pins them by action SHA; these are what those run).
@@ -30,6 +30,10 @@ GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
 OSV_VERSION=2.7.1        # google/osv-scanner-action v2.7.1
 CODEQL_VERSION=2.27.6    # bundled with github/codeql-action v4.39.5
 ZIZMOR_VERSION=latest    # zizmor-action's default
+# Local only: GitHub checks a workflow file itself, but only once it is pushed, where a file it can't read
+# fails as "workflow file issue" (a job with two if: keys got as far as a pull request that way).
+ACTIONLINT_VERSION=1.7.12
+ACTIONLINT_SHA256=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 # linux_amd64, from its checksums.txt
 
 repo=$(git rev-parse --show-toplevel) || exit 2
 cd "$repo"
@@ -55,7 +59,7 @@ tree=$(git rev-parse "$sha^{tree}")
 stamp="$(git rev-parse --git-common-dir)/ci-local/passed/$tree" # jobs that passed on this tree, one a line
 
 # Which jobs can the changes since the base affect? Unknown paths, workflows and dependencies: all of them.
-QUICK="gitleaks osv zizmor" # seconds each, and they depend on outside databases, so they always run
+QUICK="gitleaks osv zizmor actionlint" # seconds each; the first three depend on outside databases, so they always run
 affected() { # file -> jobs
   case $1 in
     # case patterns: * matches / too. The first match wins, so the narrow folders come first.
@@ -139,6 +143,18 @@ tool_gitleaks() {
     tar -xzf "$dir/$f" -C "$dir" gitleaks && rm "$dir/$f"
   fi
   echo "$dir/gitleaks"
+}
+
+tool_actionlint() {
+  local dir="$cache/actionlint-$ACTIONLINT_VERSION"
+  if [ ! -x "$dir/actionlint" ]; then
+    mkdir -p "$dir"
+    local f=actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz
+    fetch "https://github.com/rhysd/actionlint/releases/download/v$ACTIONLINT_VERSION/$f" "$dir/$f" || return 1
+    echo "$ACTIONLINT_SHA256  $dir/$f" | sha256sum -c --quiet - || return 1
+    tar -xzf "$dir/$f" -C "$dir" actionlint && rm "$dir/$f"
+  fi
+  echo "$dir/actionlint"
 }
 
 tool_osv() {
@@ -304,6 +320,15 @@ job_gitleaks() {
 job_zizmor() {
   # As zizmor-action: the regular persona, online audits with a token. Findings become code-scanning alerts.
   GH_TOKEN=${GH_TOKEN:-$(gh auth token 2>/dev/null)} uvx "zizmor@$ZIZMOR_VERSION" --persona=regular .
+}
+job_actionlint() {
+  # Every workflow file parses and is a workflow GitHub will accept: duplicate keys, unknown keys, bad
+  # expressions, jobs that need a job that isn't there. The messages ignored are for "$/…", the
+  # self-repository form of uses: (GitHub, July 2026), which this actionlint predates: for an action, and
+  # for a reusable workflow call (release.yml's ci job).
+  local a; a=$(tool_actionlint) || return 1
+  "$a" -ignore 'specifying action "\$/[^"]*" in invalid format' \
+    -ignore 'reusable workflow call "\$/[^"]*" at "uses" is not following the format'
 }
 job_licences() { setup false && node tools/ci-local-licences.mjs "$PUBLIC_REPO"; }
 

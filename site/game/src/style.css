@@ -1,7 +1,7 @@
 * { box-sizing: border-box }
 html, body { margin: 0; height: 100%; background: #10171c; color: #e9e8de; font: 13px/1.4 Arial, Helvetica, sans-serif; overflow: hidden }
 #hud { padding: 8px 14px 4px; display: flex; flex-direction: column; gap: 4px }
-#hud .row { display: flex; align-items: center; gap: 16px; min-height: 34px }
+#hud .row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 34px }
 .brand { display: flex; align-items: center; gap: 8px; white-space: nowrap }
 .brand b { font-size: 17px; letter-spacing: -.5px }
 .brand small, .caption, #help { color: #a1adb0 }
@@ -21,6 +21,10 @@ button:focus-visible, select:focus-visible { outline: 2px solid #edbd60; outline
 #stage { position: relative; margin: 0 auto }
 canvas { display: block; width: 100%; height: 100%; background: #222f39; border: 1px solid #2c3a42 }
 #help { text-align: center; margin: 6px 0 0; font-size: 12px }
+/* Narrow windows (often a zoomed browser) drop what the stage and the chapter menu already say, so the
+   controls stay on one row; anything still too wide wraps, and layout() gives the stage what is left. */
+@media (max-width: 1300px) { .brand small, .title { display: none } }
+@media (max-width: 960px) { .brand, .controls label span { display: none } #hud { padding: 6px 8px 2px } #hud .row { gap: 4px 12px } #help { margin-top: 3px; font-size: 11px } }
 kbd { font: 700 11px Arial; background: #253038; border: 1px solid #405057; border-bottom-width: 2px; border-radius: 3px; padding: 0 5px; color: #e9e8de; margin: 0 1px }
 .panel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(560px, 80%); background: rgba(16, 23, 28, .94); border: 1px solid #405057; border-top: 4px solid #ecb44e; border-radius: 6px; padding: 22px 26px; text-align: left; box-shadow: 0 20px 60px rgba(0, 0, 0, .45) }
 .panel small { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: #ecb44e }

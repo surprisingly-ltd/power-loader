@@ -1,6 +1,8 @@
 # Getting through a search page: can Power Loader submit a lookup form?
 
-Created: 2026-11-26. Status: decided 2026-11-26, not built. **Power Loader will not submit forms.** Levels 0, 1 and 2 below are the plan; level 3 and background POST are recorded here as considered and turned down, with the reasons, so the question doesn't have to be worked out again. Builds on `flow-steps-ux.md` (steps, and "a page to go through"), `fetch-steps.md` (background requests, and its unbuilt *Posting* section), `site-access-lists.md` (the site rules and their closed actions) and `conflicts-and-fetch-views.md` (reveal rules, which change classes and never click).
+**Status: Ready for development.** Decided: Power Loader will not submit forms. Levels 0 to 2 are the plan and are not built. Reviewed 2026-11-26.
+
+Created: 2026-11-26. Detail: decided 2026-11-26, not built. **Power Loader will not submit forms.** Levels 0, 1 and 2 below are the plan; level 3 and background POST are recorded here as considered and turned down, with the reasons, so the question doesn't have to be worked out again. Builds on `flow-steps-ux.md` (steps, and "a page to go through"), `fetch-steps.md` (background requests, and its unbuilt *Posting* section), `site-access-lists.md` (the site rules and their closed actions) and `conflicts-and-fetch-views.md` (reveal rules, which change classes and never click).
 
 ## The problem
 

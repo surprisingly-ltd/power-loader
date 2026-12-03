@@ -13,9 +13,11 @@ import { visitEvent } from './lib/visits.js';
 import { applyRetention, logEvent } from './lib/activity.js';
 import { getPolicy } from './lib/policy.js';
 import { toolOn } from './lib/tools.js';
+import { watchFilterScripts } from './lib/filter-scripts.js';
 
 registerStorageWriter();
 registerPageRoutes({ ask });
+watchFilterScripts();
 
 browser.action.onClicked.addListener(() => {
   browser.sidebarAction.toggle();

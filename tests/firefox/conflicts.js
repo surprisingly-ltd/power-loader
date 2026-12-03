@@ -1,5 +1,5 @@
 // Conflicts you can see and follow, reveal rules, and fetches you can watch and review
-// (docs/plans/conflicts-and-fetch-views.md), in real Firefox, on pages served with a strict CSP (default-src 'self'):
+// (docs/plans/conflicts-and-fetch-views.md at v1.1.0), in real Firefox, on pages served with a strict CSP (default-src 'self'):
 // everything Power Loader draws there is in its closed shadow root, styled as properties.
 import { test, assert, equal, until, state, query, click, button, go } from './harness.js';
 import { ask, getCase } from '../../lib/core.js';

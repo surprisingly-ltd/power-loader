@@ -42,7 +42,7 @@ frame-src 'none'; media-src 'none'; style-src 'self' 'unsafe-inline'</code></pre
 <tbody>
 <tr><td><code>storage</code>, <code>unlimitedStorage</code></td><td>The active case, activity log, settings, profile drafts and the last good library copy are kept locally. The on-device models are cached locally with the Cache API, and can exceed the default quota.</td></tr>
 <tr><td><code>alarms</code></td><td>Timers, with no prompt: the library syncs by itself (hourly by default, policy <code>library.syncMinutes</code>), and a case left without use is deleted when its time is up (24 hours by default, <code>workstation.clearCaseAfterHours</code>).</td></tr>
-<tr><td><code>scripting</code></td><td>Injects the packaged in-page agent (<code>lib/extract.js</code>, <code>lib/capture.js</code>, <code>lib/agent.js</code>) into a casework tab when the user clips, picks a field or fills a form.</td></tr>
+<tr><td><code>scripting</code></td><td>Injects the packaged in-page agent (<code>lib/extract.js</code>, <code>lib/capture.js</code>, <code>lib/agent.js</code>) into a casework tab when the user clips, picks a field or fills a form. While the user has the real-time privacy filter turned on, registers one packaged content script (<code>lib/filter-page.js</code>) on the sites already granted, which replaces personal data in the page’s text on this computer; it is unregistered when the filter is turned off.</td></tr>
 <tr><td><code>tabs</code></td><td>Matches the current tab’s address against the library’s approved page profiles, follows tab changes for the activity log (approved systems only), and opens the full case, library, log and readiness pages.</td></tr>
 <tr><td><code>clipboardWrite</code></td><td>The user’s “Copy” buttons: values, the fill report, diagnostics.</td></tr>
 <tr><td><code>downloads</code></td><td>The user’s downloads of the activity log (CSV/JSON), settings and drafts backups, and exported profiles.</td></tr>
@@ -76,7 +76,7 @@ pnpm build:ext            # runs tools/vendor.mjs, then web-ext build
 <p>Power Loader’s own code in <code>extension/</code> is not minified, bundled or transpiled. The build copies the libraries listed above and bundles the unmodified Transformers.js web entry with released ONNX Runtime 1.31.1 using esbuild 0.27.2. The upstream all-in-one bundle embeds a prerelease runtime and is excluded. The exact inputs and generated bundle hash are in vendor/BUNDLE.json. Run pnpm vendor to reproduce it; the generated bundle will not match a CDN copy.</p>
 
 <h2>Trying it</h2>
-<p>The quickest way is the hosted demo: fictional casework pages and a forms library at <a href="/demo/">{{SITE}}/demo/</a>. <a href="/try">Try the demo</a> walks through every feature step by step. In short:</p>
+<p>The quickest way is the hosted demo: fictional casework pages and a forms library at <a href="/demo/">{{SITE}}/demo/</a>. <a href="/try">Try a flow</a> and <a href="/advanced">Advanced casework</a> walk through every feature step by step. In short:</p>
 <ol>
 <li>Open the sidebar. In <strong>Settings</strong>, enter the library address <code>{{DEMO_LIBRARY}}</code>, press <strong>Connect</strong> and allow access to the site.</li>
 <li>On the <strong>Case</strong> tab, start the <strong>Discretionary housing payment</strong> flow: every case is a run of a flow.</li>

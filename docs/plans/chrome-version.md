@@ -1,6 +1,8 @@
 # Power Loader for Chrome and Edge
 
-Created: 2026-11-25. Status: plan, not started. Builds on `docs/releasing.md` (how the Firefox build is signed and shipped), `site-access-lists.md` (the site rules), `fetch-steps.md` and `json-clips.md` (fetching from the trigger tab) and `how-it-works-page.md` (the page that describes all this to security and data protection teams).
+**Status: Not started.** A plan only. It lists things about Chrome to check before it is ready to build. Reviewed 2026-11-26.
+
+Created: 2026-11-25. Detail: plan, not started. Builds on `docs/releasing.md` (how the Firefox build is signed and shipped), `site-access-lists.md` (the site rules), `fetch-steps.md` and `json-clips.md` (fetching from the trigger tab) and `how-it-works-page.md` (the page that describes all this to security and data protection teams).
 
 ## Why
 

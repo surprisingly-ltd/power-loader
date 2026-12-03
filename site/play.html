@@ -17,7 +17,8 @@
     <p class="lede">A tax inspector carries files by hand from dispensers to the machines that need them. Then the amber loader learns each route once, and one press does the copying. Eight short chapters, a few minutes each.</p>
   </div>
   <div class="play-actions">
-    <button type="button" class="button" id="fullscreen">Full screen</button>
+    <button type="button" class="button" id="start-game">Start playing</button>
+    <button type="button" class="button ghost" id="fullscreen">Full screen</button>
     <a class="button ghost" href="/game/" target="_blank" rel="noopener">Open in a new tab</a>
   </div>
 </div>
@@ -30,8 +31,10 @@
 {{FOOTER}}
 <script>
 const frame = document.getElementById('game-frame'), game = document.getElementById('game'), button = document.getElementById('fullscreen');
+// Focus goes into the game only when asked (Start playing, Full screen or a click on it), never on load:
+// once it's there the game takes Space and the arrows, so the page couldn't be scrolled by keyboard.
 const focusGame = () => { try { game.contentWindow.focus(); } catch { game.focus(); } };
-game.addEventListener('load', focusGame);
+document.getElementById('start-game').addEventListener('click', focusGame);
 if (!document.fullscreenEnabled) button.hidden = true;
 button.addEventListener('click', async () => {
   try { document.fullscreenElement ? await document.exitFullscreen() : await frame.requestFullscreen(); } catch { /* the browser refused: nothing to undo */ }
@@ -39,7 +42,6 @@ button.addEventListener('click', async () => {
 });
 document.addEventListener('fullscreenchange', () => {
   button.textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
-  focusGame();
 });
 // Inside the game, F toggles full screen too (the game ignores F).
 game.addEventListener('load', () => {

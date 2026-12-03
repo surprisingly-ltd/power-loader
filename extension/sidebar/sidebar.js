@@ -1,7 +1,7 @@
 // The Power Loader sidebar: start a case from a flow, work its steps, clip pages, decide conflicts, finish.
 /* global browser */
 import '../lib/extract.js';
-import { h, rerender, announce, describeError, plural, drafts } from '../ui/dom.js';
+import { h, rerender, announce, describeError, plural, drafts, focusFallback, clearError, errorNotice, errorPlaced, watchErrors } from '../ui/dom.js';
 import { tabList, tabPanel } from '../ui/tabs.js';
 import {
   CaseEnded, caseLibrary, clipTab, confirmationFor, describeForm, hasPageAccess, libraryAt, pageLogInfo, pageTextOf,
@@ -12,7 +12,7 @@ import { caseLabel, conflictKeys, markSubmitted, setCaseRef } from '../lib/case.
 import { logBlocked, logEvent } from '../lib/activity.js';
 import { renderStart } from './start.js';
 import { renderCaseTab } from './caseview.js';
-import { valuesWanted } from './steps.js';
+import { mainControl, valuesWanted } from './steps.js';
 import { clearValues, followSource, gather, gatherUi, outlineFirst, syncValues } from './gather-ui.js';
 import { renderTemplates } from './templates.js';
 import { renderSettings } from './settings.js';
@@ -132,6 +132,8 @@ async function refreshPage() {
   ui.page = page;
   ui.info = info;
   if (moved) { ui.lastClip = null; ui.lastBlocked = null; if (ui.refDeclined && ui.refDeclined !== page?.url) ui.refDeclined = null; }
+  // A page opened from the sidebar has arrived: focus goes to its step's main button now.
+  if (moved && ui.focusMain === 'page') ui.focusMain = true;
   // A conflict's page being followed: forgotten once the tab has gone somewhere else, and said so when the page
   // it went to isn't one Power Loader recognises now (so there is nothing to outline).
   const f = gatherUi.follow;
@@ -230,7 +232,7 @@ export const act = {
     try {
       await updateCaseFlow(data.case.id, flowId);
       announce('This case now uses the changed flow. Its clips, decisions and steps done are kept.');
-    } catch (e) { announce(describeError(e)); }
+    } catch (e) { announce(describeError(e), { error: true }); }
     await load();
     await refreshPage();
   },
@@ -244,7 +246,7 @@ export const act = {
     } catch (e) {
       // A full disk leaves the case as it was: each commit is all or nothing. Say so, and stop editing.
       if (/quota|storage is full|disk/i.test(e?.message || '') || e?.name === 'QuotaExceededError') ui.readOnly = true;
-      announce(e instanceof CaseEnded || e.name === 'CaseEnded' ? 'That case has ended, so the change was dropped' : describeError(e));
+      announce(e instanceof CaseEnded || e.name === 'CaseEnded' ? 'That case has ended, so the change was dropped' : describeError(e), { error: true });
       return null;
     } finally {
       await load();
@@ -260,8 +262,9 @@ export const act = {
       ui.start = { search: '', flowRef: {} };
       Object.assign(ui.view, { formFilter: null, fieldFilter: 'all', expanded: null, clipOpen: null });
       ui.tab = 'case';
+      ui.focusMain = true;
       announce(`Case started from the flow ${c.library.flow.name || ''}`.trim());
-    } catch (e) { announce(describeError(e)); }
+    } catch (e) { announce(describeError(e), { error: true }); }
     await load();
     await refreshPage();
   },
@@ -303,9 +306,11 @@ export const act = {
       ui.lastClip.auto = auto;
     } catch (e) {
       if (e.name === 'Blocked') await act.blocked(e.action, e.rule);
-      announce(e.name === 'CaseEnded' ? 'That case has ended, so the clip was dropped' : `Couldn’t clip: ${describeError(e)}`);
+      announce(e.name === 'CaseEnded' ? 'That case has ended, so the clip was dropped' : `Couldn’t clip: ${describeError(e)}`, { error: true });
     } finally {
       ui.busy = null;
+      // Clipped by hand: focus goes on to the next thing to do (Clip this page has gone). Auto-clip leaves it.
+      if (!auto) ui.focusMain = true;
       await load();
       render();
     }
@@ -333,7 +338,7 @@ export const act = {
     const origin = (() => { try { const u = new URL(ui.page.url); return `${u.protocol}//${u.hostname}/*`; } catch { return null; } })();
     if (!origin) return;
     // Never ask Firefox for a site the rules block entirely.
-    if (originVerdict(data.access, origin) === 'blocked') { announce('Power Loader doesn’t work on this site: the site rules block it'); return; }
+    if (originVerdict(data.access, origin) === 'blocked') { announce('Power Loader doesn’t work on this site: the site rules block it', { error: true }); return; }
     // An organisation build with fixed hosts can never be granted a site outside them.
     if (!canBeGranted(ui.page.url)) { announce(NOT_HERE); return; }
     if (await browser.permissions.request({ origins: [origin] })) await refreshPage();
@@ -345,10 +350,12 @@ export const act = {
     ui.view.step = null;
     const v = allowed(data.access, url, 'navigate');
     if (!v.ok) {
-      announce('Power Loader doesn’t open this address: the site rules block it. You can copy it and open it yourself.');
+      announce('Power Loader doesn’t open this address: the site rules block it. You can copy it and open it yourself.', { error: true });
       return act.blocked('navigate', v.rule).then(() => false);
     }
-    return browser.tabs.update(ui.page.id, { url }).then(() => true, (e) => { announce(describeError(e)); return false; });
+    // Once the page has arrived, focus goes to its step's main button (steps.js).
+    ui.focusMain = 'page';
+    return browser.tabs.update(ui.page.id, { url }).then(() => true, (e) => { announce(describeError(e), { error: true }); return false; });
   },
   describeForm: () => describeForm(ui.page.id),
   extractWithAI: () => extractWithAI(ctx()),
@@ -381,13 +388,17 @@ function modeSwitch() {
 function header() {
   const c = data.case;
   const lib = data.caseLib;
-  // No name here: Firefox's own sidebar header, directly above, already says Power Loader.
-  return h('header', { class: `sb-head mode-${modeOf(data.settings)}` },
-    modeSwitch(),
-    h('span', { class: 'case-chip' }, c && lib
-      ? [h('span', { class: 'dot', 'aria-hidden': 'true' }), h('span', { class: 'sr' }, 'Active case: '), h('b', { title: caseLabel(c, lib) }, caseLabel(c, lib))]
-      : [h('span', { class: 'dot off', 'aria-hidden': 'true' }), 'No active case']),
-    c && lib ? h('button', { type: 'button', class: 'icon', 'data-key': 'open-full', 'aria-label': 'Open the case as a full page', title: 'Open the case as a full page', onclick: () => act.openPage('case') }, '⤢') : null);
+  // No name to see here: Firefox's own sidebar header, directly above, already says Power Loader. A screen
+  // reader gets it as the page's one h1. The standing line about deleting the case is part of the header.
+  return h('header', {},
+    h('h1', { class: 'sr' }, 'Power Loader'),
+    h('div', { class: `sb-head mode-${modeOf(data.settings)}` },
+      modeSwitch(),
+      h('span', { class: 'case-chip' }, c && lib
+        ? [h('span', { class: 'dot', 'aria-hidden': 'true' }), h('span', { class: 'sr' }, 'Active case: '), h('b', { title: caseLabel(c, lib) }, caseLabel(c, lib))]
+        : [h('span', { class: 'dot off', 'aria-hidden': 'true' }), 'No active case']),
+      c && lib ? h('button', { type: 'button', class: 'icon', 'data-key': 'open-full', 'aria-label': 'Open the case as a full page', title: 'Open the case as a full page', onclick: () => act.openPage('case') }, '⤢') : null),
+    closeNote(data));
 }
 
 function footer() {
@@ -441,6 +452,7 @@ function render() {
   const labels = { case: 'Case', tools: 'Tools', privacy: 'Privacy', settings: 'Settings', flows: 'Flows', templates: 'Templates' };
   const tabs = MODES[mode].map((key) => ({ key, label: labels[key], ...(key === 'case' && n ? { badge: String(n) } : {}) }));
   if (!MODES[mode].includes(ui.tab)) ui.tab = MODES[mode][0];
+  errorPlaced(); // the open step puts the last error in itself; anywhere else it goes at the top
   let panel;
   if (ui.info?.kind === 'fullpage' && ui.tab !== 'settings') panel = fullPagePointer();
   else if (ui.tab === 'settings') panel = renderSettings(ctx());
@@ -453,10 +465,11 @@ function render() {
   else panel = renderStart(ctx());
   rerender(app,
     header(),
-    closeNote(data),
     h('nav', { class: 'sb-tabs' }, tabList({ id: 'sb', label: 'Power Loader', tabs, selected: ui.tab, onSelect: (t) => act.setTab(t) })),
-    h('main', { class: 'sb-body', 'data-scroll': 'body' }, tabPanel('sb', ui.tab, panel)),
+    h('main', { class: 'sb-body', 'data-scroll': 'body' }, tabPanel('sb', ui.tab, errorPlaced() ? null : errorNotice(), panel)),
     footer());
+  // An action's focus that the steps didn't take (no case, another tab): forgotten, not used later.
+  if (ui.focusMain === true) ui.focusMain = false;
   // The values the open step's page gives, outlined on the page: asked for only when that changes.
   void syncValues(ctx(), modeOf(data.settings) === 'casework' ? valuesWanted(ctx()) : null);
 }
@@ -478,6 +491,13 @@ function resetCaseViews() {
 
 async function init() {
   ui.windowId = (await browser.windows.getCurrent()).id;
+  // Focus is never lost after an action: when the control that had it goes, the next thing to do takes it.
+  // Someone who has gone back to the web page meanwhile is left there.
+  focusFallback(document.getElementById('app'), mainControl);
+  window.addEventListener('blur', () => { ui.focusMain = false; });
+  // An error stays on screen until the next action: any button or link pressed in the sidebar but Dismiss.
+  watchErrors(() => render());
+  document.getElementById('app').addEventListener('click', (e) => { if (e.target.closest?.('button, a') && !e.target.closest('[data-key="error-dismiss"]')) clearError({ quiet: true }); }, true);
   browser.tabs.onActivated.addListener(({ windowId }) => windowId === ui.windowId && refreshPage());
   browser.tabs.onUpdated.addListener((tabId, change, tab) => {
     if (tab.windowId === ui.windowId && tab.active && (change.status === 'complete' || change.url)) refreshPage();

@@ -17,11 +17,11 @@
     <h1>Stop retyping the same case <em>into every system.</em></h1>
     <p class="lede">Power Loader is a free, open-source Firefox add-on for caseworkers. It collects a person’s details from the web systems you already use, shows you where they disagree, and fills in the form. You check it and press submit yourself.</p>
     <div class="actions">
-      <a class="button" href="/setup">Start training</a>
-      <a class="button ghost" href="/try">Try a ready-made flow</a>
+      <a class="button" href="/setup">Set up Power Loader</a>
+      <a class="button ghost" href="/try">Try it</a>
     </div>
   </div>
-  <div class="flowcard" aria-labelledby="how-title">
+  <section class="flowcard" aria-labelledby="how-title">
     <h2 id="how-title">How it works</h2>
     <ol>
       <li><b>Start a case</b> from a <em>flow</em>: the form you need to fill and the pages its answers come from.</li>
@@ -29,8 +29,16 @@
       <li><b>Sort out conflicts.</b> Two phone numbers? A different person’s record? Power Loader stops and asks you.</li>
       <li><b>Fill the form.</b> You see exactly what goes in each box first. Nothing is ever submitted for you.</li>
     </ol>
-  </div>
+  </section>
 </section>
+
+<!-- film:power-loader -->
+<section class="film" aria-labelledby="film-title">
+<h2 id="film-title">See it in three minutes</h2>
+<p class="prose">How a case is done by hand today, how someone who knows the job builds a flow, and how another caseworker works a case with it.</p>
+{{FILM}}
+</section>
+<!-- /film -->
 
 {{HOME_CASE_DIAGRAM}}
 
@@ -45,26 +53,25 @@
 </div>
 
 <h2>Who it’s for</h2>
-<p class="prose">Teams who work across several web systems that don’t talk to each other, such as councils, housing associations, advice services and benefits teams. An organisation installs Power Loader for its staff through Firefox policy and shares its flows in a forms library. It decides what is sent where, from no AI and strict lists of the sites Power Loader may work on, to AI through its own gateway, and can lock each choice (<a href="/how-it-works#choices">how</a>). Anyone can try it with our fictional demo pages first. A bookmarklet edition, for computers where add-ons can’t be installed, is a sibling project.</p>
+<p class="prose">Teams who work across several web systems that don’t talk to each other, such as councils, housing associations, advice services and benefits teams. An organisation installs Power Loader for its staff through Firefox policy and shares its flows in a forms library (<a href="/customise">customise it</a>). It decides what is sent where, from no AI and strict lists of the sites Power Loader may work on, to AI through its own gateway, and can lock each choice (<a href="/how-it-works#choices">how</a>). Anyone can try it with our fictional demo pages first. A bookmarklet edition, for computers where add-ons can’t be installed, is a sibling project.</p>
 
-<h2>Training</h2>
-<p class="prose">Four short levels take you from installing the add-on to building a flow of your own on our demo pages.</p>
-<ol class="levels">
-  <li><a href="/setup"><span class="lvl">1</span><b>Setup</b>Install the add-on, connect your AI gateway if you have one, and download the on-device privacy model.</a></li>
-  <li><a href="/try"><span class="lvl">2</span><b>Try a flow</b>Connect the demo library or import a flow file, then run a whole case on the demo pages.</a></li>
-  <li><a href="/advanced"><span class="lvl">3</span><b>Advanced casework</b>Work bigger cases: auto-clip, conflicts, fetch steps that read pages in the background, emails and the tools.</a></li>
-  <li><a href="/create"><span class="lvl">4</span><b>Create a flow</b>Build your own flow on the demo pages, test it and export it for your team.</a></li>
-</ol>
+<h2 id="start">Where to start</h2>
+<ul class="paths">
+  <li><a href="/setup"><b>Set up Power Loader</b>For anyone new to it, even if you’ve never added anything to Firefox: install it, open its sidebar and connect your team’s forms library.</a></li>
+  <li><a href="/try"><b>Try it on our demo pages</b>For anyone who wants to see it work first: run a whole case with a ready-made flow on a made-up council’s systems, then bigger cases.</a></li>
+  <li><a href="/customise"><b>Customise it for your organisation</b>For team leads, IT and security: your own flows and forms library, settings for everyone, and your own build with its rules built in.</a></li>
+</ul>
 
 <section class="bay" aria-labelledby="bay-title">
-  <h2 id="bay-title">Or learn it the fun way: Level 1 is through that door.</h2>
+  <h2 id="bay-title">Or take a break: the game is through that door.</h2>
   <div class="bay-frame">
-    <canvas id="bay" data-target="/play" width="1280" height="480" role="img" aria-label="An inspector in a yellow power loader stands in a transfer bay next to a door marked Level 1. Walking through it starts the Transfer Bay 07 game."></canvas>
+    <canvas id="bay" data-target="/play" width="1280" height="480" tabindex="0" role="img" aria-label="An inspector in a yellow power loader stands in a transfer bay next to a door marked Level 1. Walking through it starts the Transfer Bay 07 game." aria-describedby="bay-keys"></canvas>
   </div>
   <div class="bay-controls">
-    <a class="button" href="/setup">Start training</a>
+    <a class="button" href="/setup">Set up Power Loader</a>
     <a class="button ghost" id="walk-in" href="/play">Play Transfer Bay 07</a>
-    <p class="keys-hint">or press <kbd>→</kbd> or <kbd>D</kbd> to walk the loader through the door (<kbd>←</kbd> <kbd>A</kbd> back up).</p>
+    <button type="button" class="button ghost" id="bay-pause" hidden>Pause animation</button>
+    <p class="keys-hint" id="bay-keys">or click the scene (or Tab to it) and press <kbd>→</kbd> or <kbd>D</kbd> to walk the loader through the door (<kbd>←</kbd> <kbd>A</kbd> back up).</p>
     <p id="bay-status" role="status" aria-live="polite"></p>
   </div>
 </section>

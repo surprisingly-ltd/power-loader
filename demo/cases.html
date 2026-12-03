@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>My cases – Northshire Council Case Manager</title>
 <style>
   body { font: 15px/1.45 system-ui, sans-serif; margin: 0; color: #1d2329; background: #f4f5f7; }
@@ -13,24 +14,42 @@
   table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e6e9ed; }
   .tag { display: inline-block; padding: 1px 8px; border-radius: 10px; background: #fde7c4; font-size: .85rem; }
   .tag.new { background: #d2e8d4; }
+  /* Accessibility: reflow at 320 px, a skip link, wide tables scroll in their own box, GOV.UK focus. */
+  main > * { min-width: 0; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .skip-link { position: absolute; left: -9999px; top: 8px; z-index: 10; padding: 6px 10px; background: #fd0; color: #0b0c0c; }
+  .skip-link:focus { left: 8px; }
+  .table-scroll { overflow-x: auto; position: relative; }
+  .topbar a:not([href]) { text-decoration: underline; }
+  a:focus-visible { outline: 3px solid transparent; background-color: #fd0; color: #0b0c0c; box-shadow: 0 -2px #fd0, 0 4px #0b0c0c; text-decoration: none; }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible { outline: 3px solid #fd0; outline-offset: 0; box-shadow: 0 0 0 7px #0b0c0c; }
+  @media (max-width: 40em) {
+    .topbar { padding: 10px 16px; flex-wrap: wrap; gap: 4px 16px; }
+    main { padding: 0 8px; }
+    dl, dl.summary, .form-row { grid-template-columns: minmax(0, 1fr); gap: 2px; } dd { margin-bottom: 8px; } .form-row { margin-bottom: 12px; } .form-row input[type=checkbox] { justify-self: start; }
+    th, td, dd { overflow-wrap: break-word; }
+  }
 </style>
 </head>
 <body>
-<div class="topbar">
-  <nav><a href="#">Dashboard</a><a href="cases.html">My cases</a><a href="#">Search</a><a href="#">Reports</a></nav>
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<header class="topbar">
+  <nav aria-label="Case Manager"><a>Dashboard</a><a href="cases.html" aria-current="page">My cases</a><a>Search</a><a>Reports</a></nav>
   <div class="user">Logged in as <b>A. Worker</b> (Housing Support Team)</div>
-</div>
+</header>
+<span id="main-content"></span>
 <main>
   <section class="panel" id="queue">
     <h1>My cases</h1>
     <p>Housing Support Team work queue. Pick up the oldest new case first.</p>
-    <table>
-      <thead><tr><th>Case</th><th>Client number</th><th>Client</th><th>Received</th><th>Status</th></tr></thead>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="My cases"><table>
+      <caption class="visually-hidden">My cases</caption>
+      <thead><tr><th scope="col">Case</th><th scope="col">Client number</th><th scope="col">Client</th><th scope="col">Received</th><th scope="col">Status</th></tr></thead>
       <tbody>
         <tr><td>HSG/2026/0187</td><td>1042</td><td><a href="client-1042.html">Maria Kowalska</a></td><td>02/11/2026</td><td><span class="tag new">New</span></td></tr>
         <tr><td>HSG/2026/0342</td><td>2077</td><td><a href="client-2077.html">David Okafor</a></td><td>16/11/2026</td><td><span class="tag">Awaiting review</span></td></tr>
       </tbody>
-    </table>
+    </table></div>
   </section>
 </main>
 </body>

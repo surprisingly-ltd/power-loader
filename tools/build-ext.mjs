@@ -44,6 +44,13 @@ export function organisationManifest(manifest, doc) {
   gecko.id = doc.build.id;
   gecko.update_url = doc.build.updateUrl;
   const hosts = Array.isArray(doc.build.hosts) ? doc.build.hosts : null;
+  // The public manifest declares the capture command with no key (people can set one in Firefox's Manage Extension
+  // Shortcuts); a build whose policy turns capture or the reader off has no such command.
+  const captureOff = doc.policy?.tools?.capture === false || doc.policy?.tools?.reader === false;
+  if (captureOff && m.commands) {
+    delete m.commands['select-region'];
+    if (!Object.keys(m.commands).length) delete m.commands;
+  }
   if (hosts) {
     // Granted when the extension is installed, so Firefox never asks site by site; nothing else can be granted.
     m.host_permissions = [...hosts];

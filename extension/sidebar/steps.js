@@ -4,7 +4,7 @@
 // (lib/journey.js nextStepAction()), and when this page is the step's page, what the page is to the case
 // (clipping it, filling it) is part of the step. caseview.js is imported by the full case page, so nothing here
 // may import sidebar.js.
-import { announce, h, plural, time } from '../ui/dom.js';
+import { announce, errorNotice, h, plural, time } from '../ui/dom.js';
 import { saveSettings } from '../lib/ai/settings.js';
 import { tallyLine, valueList, valueRows } from './gather-ui.js';
 import { logEvent } from '../lib/activity.js';
@@ -65,6 +65,16 @@ export function valuesWanted(context) {
 
 const sameAddress = (a, b) => !!a && !!b && String(a).split('#')[0] === String(b).split('#')[0];
 let lastOpen = null; // the step open at the last render, so a step that has just opened is brought into view
+
+/**
+ * The next thing to do, for focus: the open step's main button, else Finish case once every step is done,
+ * else the tab panel. Never a disabled button (a clip in progress), which can't take focus.
+ */
+export function mainControl() {
+  return document.querySelector('.step-body [data-main]:not(:disabled), .step-body button.primary:not(:disabled)')
+    || document.querySelector('[data-key="steps-finish"]:not(:disabled)')
+    || document.querySelector('[role=tabpanel]');
+}
 
 /** What the page in view is, for nextStepAction(). */
 const pageInfo = (ui) => ({ kind: ui.info?.kind, profileId: ui.info?.profile?.id, formId: ui.info?.formId });
@@ -129,9 +139,12 @@ export function stepsCard(context) {
     if (r.top < 8 || r.bottom > room) window.scrollBy?.({ top: r.top - Math.max(8, Math.min(r.top, room - r.height)), behavior: 'auto' });
   });
   lastOpen = cur?.step.id || null;
-  if (ui.focusMain && cur && (cur.here || cur.chosen) && typeof requestAnimationFrame === 'function') {
+  // After an action (Start, Clip, Next, Mark as done, a page opened from here), focus goes to the next thing to
+  // do. ui.focusMain is true for now, or 'page' while the page it opened is still on its way.
+  if (ui.focusMain === true || (ui.focusMain === 'page' && cur && (cur.here || cur.chosen))) {
     ui.focusMain = false;
-    requestAnimationFrame(() => document.querySelector('.step-body [data-main], .step-body .primary')?.focus());
+    // Once the card is in the document. A timer, not a frame: frames wait while the sidebar isn't painted.
+    setTimeout(() => mainControl()?.focus(), 0);
   }
   const rail = h('ol', { class: 'steps-rail plain', 'data-key': 'steps-rail' }, steps.map((s, i) => {
     const st = status[s.id];
@@ -146,6 +159,7 @@ export function stepsCard(context) {
       h('div', { class: 'step-row' },
         h('button', {
           type: 'button', class: 'step-name', 'data-key': `step-go-${s.id}`, 'aria-current': isCur ? 'step' : undefined, 'aria-expanded': String(isCur),
+          'aria-controls': isCur && body ? 'step-body' : undefined,
           // Clicking a step's name opens it in place; choosing the open one again closes it.
           onclick: () => { ui.view.step = isCur && cur.chosen ? null : s.id; act.render(); },
         },
@@ -322,13 +336,15 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
         type: 'button', class: 'link sm', 'data-key': 'step-done',
         onclick: () => {
           const after2 = nextStepAfter(c, lib, s);
-          act.update((cs) => { markStep(cs, s.id, true); logEvent(cs, ['input', 'scan', 'fetch'].includes(s.role) ? 'skip_step' : 'complete_step', { detail: s.name }); }, after2 ? `Next: ${after2.name}` : 'Every step is done').then(() => { ui.view.step = null; act.render(); });
+          act.update((cs) => { markStep(cs, s.id, true); logEvent(cs, ['input', 'scan', 'fetch'].includes(s.role) ? 'skip_step' : 'complete_step', { detail: s.name }); }, after2 ? `Next: ${after2.name}` : 'Every step is done').then(() => { ui.view.step = null; ui.focusMain = true; act.render(); });
         },
       }, skip),
     cur.chosen ? h('button', { type: 'button', class: 'link sm', 'data-key': 'step-current', onclick: () => { ui.view.step = null; act.render(); } }, 'Back to where you are') : null);
-  const body = h('div', { class: 'step-body', 'data-key': 'step-body' },
+  const body = h('div', { class: 'step-body', 'data-key': 'step-body', id: 'step-body' },
     h('div', { class: 'step-kind small muted' }, `${STEP_ROLE[s.role]}${cur.here ? ' · you’re on it now' : ''}`),
     s.text ? h('p', { class: 'step-text' }, s.text) : null,
+    // An error from the last action stays here, where the work is, until the next one.
+    errorNotice(),
     parts, after, foot);
   return { body, showsPage };
 }

@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>David Okafor – Client record – Northshire Council Case Manager</title>
 <style>
   body { font: 15px/1.45 system-ui, sans-serif; margin: 0; color: #1d2329; background: #f4f5f7; }
@@ -18,15 +19,32 @@
   input, select, textarea { font: inherit; padding: 4px 6px; }
   .note { border-left: 3px solid #9fb6cf; padding-left: 10px; margin-bottom: 12px; }
   .note-meta { color: #5b6672; font-size: .85rem; }
+  /* Accessibility: reflow at 320 px, a skip link, wide tables scroll in their own box, GOV.UK focus. */
+  main > * { min-width: 0; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .skip-link { position: absolute; left: -9999px; top: 8px; z-index: 10; padding: 6px 10px; background: #fd0; color: #0b0c0c; }
+  .skip-link:focus { left: 8px; }
+  .table-scroll { overflow-x: auto; position: relative; }
+  .topbar a:not([href]) { text-decoration: underline; }
+  a:focus-visible { outline: 3px solid transparent; background-color: #fd0; color: #0b0c0c; box-shadow: 0 -2px #fd0, 0 4px #0b0c0c; text-decoration: none; }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible { outline: 3px solid #fd0; outline-offset: 0; box-shadow: 0 0 0 7px #0b0c0c; }
+  @media (max-width: 40em) {
+    .topbar { padding: 10px 16px; flex-wrap: wrap; gap: 4px 16px; }
+    main { padding: 0 8px; }
+    dl, dl.summary, .form-row { grid-template-columns: minmax(0, 1fr); gap: 2px; } dd { margin-bottom: 8px; } .form-row { margin-bottom: 12px; } .form-row input[type=checkbox] { justify-self: start; }
+    th, td, dd { overflow-wrap: break-word; }
+  }
 </style>
 </head>
 <body>
-<div class="topbar">
-  <nav><a href="#">Dashboard</a><a href="#">My cases</a><a href="#">Search</a><a href="#">Reports</a></nav>
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<header class="topbar">
+  <nav aria-label="Case Manager"><a>Dashboard</a><a href="cases.html">My cases</a><a>Search</a><a>Reports</a></nav>
   <div class="user">Logged in as <b>A. Worker</b> (Housing Support Team)</div>
-</div>
+</header>
+<span id="main-content"></span>
 <main>
-  <p class="breadcrumbs"><a href="#">Cases</a> › <a href="#">HSG/2026/0342</a> › Client</p>
+  <nav aria-label="Breadcrumb"><p class="breadcrumbs"><a href="cases.html">Cases</a> › <a href="client-2077.html">HSG/2026/0342</a> › Client</p></nav>
 
   <section class="css-9xk2pq" id="client-header">
     <h1 class="client-name">David Okafor</h1>
@@ -47,12 +65,13 @@
   <section class="css-9xk2pq">
     <h2>Personal details</h2>
     <table class="details">
-      <tr><th>Title</th><td>Mr</td></tr>
-      <tr><th>First name</th><td>David</td></tr>
-      <tr><th>Last name</th><td>Okafor</td></tr>
-      <tr><th>Date of birth</th><td>30/01/1972</td></tr>
-      <tr><th>NI number</th><td>QQ 98 76 54 A</td></tr>
-      <tr><th>Preferred language</th><td>English</td></tr>
+      <caption class="visually-hidden">Personal details</caption>
+      <tr><th scope="row">Title</th><td>Mr</td></tr>
+      <tr><th scope="row">First name</th><td>David</td></tr>
+      <tr><th scope="row">Last name</th><td>Okafor</td></tr>
+      <tr><th scope="row">Date of birth</th><td>30/01/1972</td></tr>
+      <tr><th scope="row">NI number</th><td>QQ 98 76 54 A</td></tr>
+      <tr><th scope="row">Preferred language</th><td>English</td></tr>
     </table>
   </section>
 
@@ -73,7 +92,8 @@ NS7 2QD</textarea></div>
   <section class="css-9xk2pq">
     <h2>Household members</h2>
     <table id="household">
-      <thead><tr><th>Name</th><th>Relationship</th><th>Date of birth</th></tr></thead>
+      <caption class="visually-hidden">Household members</caption>
+      <thead><tr><th scope="col">Name</th><th scope="col">Relationship</th><th scope="col">Date of birth</th></tr></thead>
       <tbody>
         <tr><td>Grace Okafor</td><td>Spouse</td><td>11/09/1975</td></tr>
         <tr><td>Samuel Okafor</td><td>Son</td><td>04/04/2008</td></tr>

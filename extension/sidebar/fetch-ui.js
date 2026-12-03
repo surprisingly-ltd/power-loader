@@ -82,7 +82,7 @@ async function start(context, s, { rest = false } = {}) {
     Object.assign(fetchUi, { states: out.states, result: out });
     announce(out.problem ? problemText(out.problem, s) : [runSummary(out, s), showSentence(s, out, await getCase().catch(() => null))].filter(Boolean).join(' '));
   } catch (e) {
-    if (fetchUi.controller === controller) announce(`Couldn’t fetch the pages: ${describeError(e)}`);
+    if (fetchUi.controller === controller) announce(`Couldn’t fetch the pages: ${describeError(e)}`, { error: true });
   } finally {
     if (fetchUi.controller === controller) fetchUi.controller = null;
     // refresh, not render: the page's markers are drawn from the case's new rows.
@@ -101,7 +101,7 @@ export async function runAgain(context, stepId) {
   const layers = [...(data.access || []), hostsLayer(lib.approvedHosts || [])];
   const plan = planRun({ step: s, lib, c: data.case, layers, tabUrl: ui.page.url, lists: listsFor(s, ui.page.url) });
   if (backgroundOffText(data.background) || plan.problem || (!plan.items.some((i) => !i.problem) && !listRequests(s).length)) {
-    announce(plan.problem ? problemText(plan.problem, s) : 'These pages can’t be fetched now.');
+    announce(plan.problem ? problemText(plan.problem, s) : 'These pages can’t be fetched now.', { error: true });
     return;
   }
   await start(context, s);

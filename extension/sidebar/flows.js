@@ -332,7 +332,7 @@ async function runTest(context) {
     await updateFlow(flow.id, (f) => recordTest(pageOf(f, page.id).draft, test));
     const failed = Object.values(test.fields).filter((x) => !x.ok).length;
     announce(test.ok ? 'Test passed on this page.' : `Test failed: ${failed ? plural(failed, 'field') : test.leaks[0]}`);
-  } catch (e) { announce(`Couldn’t test: ${describeError(e)}`); }
+  } catch (e) { announce(`Couldn’t test: ${describeError(e)}`, { error: true }); }
   context.act.refresh();
 }
 
@@ -398,7 +398,7 @@ async function importFile(context, file) {
     await updateFlows((list) => { list.push(flow); });
     await openAt(flow.id);
     announce(`Imported ${flow.name}. Test each page here before you export it again.`);
-  } catch (e) { announce(`Couldn’t import: ${describeError(e)}`); }
+  } catch (e) { announce(`Couldn’t import: ${describeError(e)}`, { error: true }); }
   context.act.refresh();
 }
 
@@ -407,7 +407,7 @@ export async function startFromFlow(context, flow, { libraryPath = null } = {}) 
   const { data, act } = context;
   if (data.case) { announce('Power Loader works on one case at a time. Finish or discard the open case first: the buttons are at the bottom of the Case tab.'); return; }
   const can = startable(flow, { access: data.access });
-  if (!can.ok) { announce(`Can’t start a case from ${flow.name || 'this flow'}: ${can.reason}`); return; }
+  if (!can.ok) { announce(`Can’t start a case from ${flow.name || 'this flow'}: ${can.reason}`, { error: true }); return; }
   const doubts = [
     can.failed.length ? `${can.failed.join(', ')} failed ${can.failed.length === 1 ? 'its' : 'their'} last test.` : '',
     can.untested.length ? `${can.untested.join(', ')} ${can.untested.length === 1 ? 'hasn’t' : 'haven’t'} been tested on this computer.` : '',
@@ -596,7 +596,7 @@ async function exportNow(context, flow, issues) {
     await saveFile(flowFileName(flow), JSON.stringify(body, null, 2));
     await updateFlow(flow.id, (f) => { f.exported = { at: new Date().toISOString(), hash: body.exported.contentHash, snapshot: flowSnapshot(f) }; });
     announce(errors.length ? 'Exported, with its problems listed' : 'Exported. Send the file to a library maintainer.');
-  } catch (e) { announce(`Couldn’t save: ${describeError(e)}`); }
+  } catch (e) { announce(`Couldn’t save: ${describeError(e)}`, { error: true }); }
   context.act.refresh();
 }
 
@@ -1792,7 +1792,7 @@ async function pickPart(context, flow, t, s, part) {
     if (!split) { announce('That isn’t in a repeating row, such as a table row. Pick a cell in the table, or type the selectors.'); return; }
     const change2 = part === 'rows' ? { rows: split.rows } : { ...(s.source.rows ? {} : { rows: split.rows }), [part]: split.cell };
     await change(context, (f) => setSeries(f, t.id, s.id, { source: change2 }), part === 'rows' ? `Rows: ${split.rows}` : `${DATE_PARTS[part]}: ${split.cell}`);
-  } catch (e) { announce(`Couldn’t pick: ${describeError(e)}`); } finally { await stopPicking(ui.page.id); context.act.refresh(); }
+  } catch (e) { announce(`Couldn’t pick: ${describeError(e)}`, { error: true }); } finally { await stopPicking(ui.page.id); context.act.refresh(); }
 }
 
 const pageOnTab = ({ ui }, page) => !!(page?.draft && ui.info?.access && pageMatches(page, ui.page?.url, E.matchUrl));

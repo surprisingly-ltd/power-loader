@@ -67,6 +67,7 @@ globalThis.fetch = async (url) => new Response(read(`extension/${url}`));
 globalThis.Worker = class { postMessage() {} terminate() {} };
 registerStorageWriter();
 await import('../../extension/sidebar/sidebar.js');
+const { mainControl } = await import('../../extension/sidebar/steps.js');
 
 const tick = () => new Promise((r) => setTimeout(r, 5));
 const until = async (fn, what = 'UI') => { for (let i = 0; i < 300; i++) { const v = fn(); if (v) return v; await tick(); } throw new Error(`${what} did not settle: ${doc.body.textContent.slice(0, 900)}`); };
@@ -118,6 +119,7 @@ test('a step done on the page offers no button; a page to clip has Clip this pag
   const rows = await until(() => byKey('gather-values'), 'the values');
   assert.match(byKey('clip-block').textContent, /This page gives \d+ values/);
   assert.ok(byKey('gv-lastName').classList.contains('wait'));
+  assert.match(byKey('gv-lastName').textContent, /Last name\s*not clipped yet/, 'a screen reader hears that it is waiting');
   await until(() => sent.some((m) => m.type === 'powerloader:showValues' && m.url.endsWith('case-1001.html')), 'outlined on the page');
   assert.ok(rows.querySelectorAll('li').length >= 9);
   assert.equal(byKey(`step-go-${stepId('Case')}`).getAttribute('aria-current'), 'step');
@@ -284,4 +286,128 @@ test('for a client with no tenancy reference, Next after the case page is the em
   await until(() => local.case.clips.length === 1, 'clipped');
   await main(/^Next: Ask the client for a missing reference/, 'the email is needed');
   assert.equal(byKey('steps-count').textContent, '2 of 8 steps done');
+});
+
+// Focus after each action (docs/plans/accessibility.md, E1): never lost to <body>, where a screen reader is left
+// at the top with nothing said, but on the next thing to do, as a keyboard user would press it.
+const press = (el) => { el.focus(); assert.equal(doc.activeElement, el, 'took focus'); el.click(); };
+const focusOn = (el, what) => until(() => doc.activeElement === el && el, `focus on ${what}, not ${doc.activeElement?.outerHTML.slice(0, 100)}`);
+const panel = () => doc.querySelector('[role=tabpanel]');
+
+test('rerender() puts focus on the region’s fallback when the focused control has gone, and only then', async () => {
+  const { focusFallback, h, rerender } = await import('../../extension/ui/dom.js');
+  const region = h('div', {}, h('button', { 'data-key': 'a' }, 'A'));
+  const home = h('button', {}, 'Home');
+  doc.body.append(region, home);
+  focusFallback(region, () => region.querySelector('[data-key=c]:not(:disabled)') || home);
+  region.querySelector('[data-key=a]').focus();
+  rerender(region, h('button', { 'data-key': 'a' }, 'A again'));
+  assert.equal(doc.activeElement.textContent, 'A again', 'the same control, by its key');
+  rerender(region, h('button', { 'data-key': 'b' }, 'B'), h('button', { 'data-key': 'c' }, 'C'));
+  assert.equal(doc.activeElement.textContent, 'C', 'gone: the fallback');
+  rerender(region, h('button', { 'data-key': 'c', disabled: true }, 'C'));
+  assert.equal(doc.activeElement, home, 'disabled now: the fallback’s own fallback');
+  // Focus elsewhere (a web page, or another part of the page): left alone.
+  rerender(region, h('button', { 'data-key': 'x' }, 'X'));
+  assert.equal(doc.activeElement, home);
+  region.remove(); home.remove();
+});
+
+test('focus goes on to the next thing to do after Start, Go to, Clip and Mark as done', async () => {
+  await browser.storage.local.set({ case: null });
+  await go('index.html');
+  press(await until(() => byKey(`start-flow-${flow.id}`), 'start screen'));
+  const dlg = await until(() => doc.querySelector('[role=dialog]'), 'confirmation');
+  press([...dlg.querySelectorAll('button')].find((b) => b.textContent === 'Start case'));
+  await until(() => local.case && !local.case.clips.length, 'a new case');
+  // Start: the first step's main button.
+  const queue = await main(/^Go to the work queue$/, 'go to the queue');
+  await focusOn(queue, 'Go to the work queue');
+  // Go to: the queue is done on the page, with nothing to press, so the panel.
+  press(queue);
+  await go('cm/queue.html');
+  await until(() => byKey('step-on-page'), 'on the queue');
+  await focusOn(panel(), 'the panel');
+  await go('cm/case-1009.html');
+  await until(() => local.case.ref === '1009', 'reference');
+  // Clip: Clip this page is disabled while it clips, then gone; Next takes focus.
+  press(await main(/^Clip this page$/, 'clip'));
+  await until(() => local.case.clips.length === 1, 'clipped');
+  await focusOn(await main(/^Next: Ask the client for a missing reference/, 'next'), 'Next');
+  // Sent another way (Mark as done): the next step's main button, not the same link in the next step.
+  const ask = stepId('Ask the client for a missing reference');
+  byKey(`step-go-${ask}`).click();
+  await until(() => byKey(`step-go-${ask}`).getAttribute('aria-current') === 'step', 'the email step open');
+  press(await until(() => byKey('step-done'), 'Sent another way'));
+  await until(() => local.case.steps?.[ask]?.done, 'marked as done');
+  await focusOn(mainControl(), 'the open step’s main button');
+  assert.ok(doc.activeElement.matches('.step-body [data-main], .step-body .primary'), doc.activeElement.outerHTML.slice(0, 100));
+});
+
+test('focus isn’t moved once the caseworker has gone back to the web page', async () => {
+  // A step's page opened from the sidebar (its arrow)...
+  press(await until(() => doc.querySelector('[data-key^="step-jump-"]'), 'a step’s arrow'));
+  for (let i = 0; i < 3; i++) await tick();
+  // ...and before it arrives, the caseworker goes back to the web page. The sidebar's own idea of its focused
+  // control is then stale: here the Case tab.
+  window.dispatchEvent(new window.Event('blur'));
+  byKey('sb-tab-case').focus();
+  doc.hasFocus = () => false;
+  try {
+    await go('index.html');
+    for (let i = 0; i < 10; i++) await tick();
+    assert.equal(doc.activeElement, byKey('sb-tab-case'), `left alone, not on ${doc.activeElement.outerHTML.slice(0, 100)}`);
+  } finally { delete doc.hasFocus; }
+});
+
+// Errors (E4): a 4-second message is too brief for many, so an error stays where the work is until the next action.
+test('an error stays in the open step until the next action or Dismiss, and the same words twice are said twice', async () => {
+  const { announce } = await import('../../extension/ui/dom.js');
+  await go('cm/case-1009.html');
+  await until(() => byKey('step-body'), 'an open step');
+  announce('Couldn’t clip: the page went away', { error: true });
+  const notice = await until(() => byKey('step-body')?.querySelector('[data-key=error-notice]'), 'the error in the open step');
+  assert.match(notice.textContent, /Couldn’t clip: the page went away/);
+  // It is still there after the toast has gone, and after re-renders.
+  await go('cm/case-1009.html#again');
+  assert.ok(byKey('error-notice'), 'kept across a re-render');
+  // Dismiss.
+  byKey('error-dismiss').click();
+  await until(() => !byKey('error-notice'), 'dismissed');
+  // The next action clears it too; on a tab with no step it is at the top of the panel.
+  announce('Couldn’t fetch the pages: offline', { error: true });
+  await until(() => byKey('error-notice'), 'shown again');
+  byKey('sb-tab-tools').click();
+  await until(() => byKey('sb-tab-tools').getAttribute('aria-selected') === 'true', 'on Tools');
+  assert.equal(byKey('error-notice'), null, 'gone at the next action');
+  announce('Couldn’t capture the region: no', { error: true });
+  const top = await until(() => byKey('error-notice'), 'the error on Tools');
+  assert.equal(top.parentElement.getAttribute('role'), 'tabpanel', 'at the top of the panel');
+  byKey('sb-tab-case').click();
+  await until(() => byKey('sb-tab-case').getAttribute('aria-selected') === 'true', 'back on Case');
+  // The same message twice: emptied, then set again, so a screen reader hears it again.
+  const live = doc.getElementById('announce');
+  announce('Clipped: Case');
+  announce('Clipped: Case');
+  assert.equal(live.textContent, '', 'emptied first');
+  await until(() => live.textContent === 'Clipped: Case', 'then said again');
+  // A later message isn't overwritten by the repeat.
+  announce('Clipped: Case');
+  announce('Next: Harbour Homes tenancy');
+  for (let i = 0; i < 30; i++) await tick();
+  assert.equal(live.textContent, 'Next: Harbour Homes tenancy');
+});
+
+test('the sidebar has one h1, the standing line is in the header, and the open step’s name controls its body', async () => {
+  await go('cm/case-1009.html');
+  await until(() => byKey('step-body'), 'an open step');
+  const h1s = doc.querySelectorAll('h1');
+  assert.equal(h1s.length, 1);
+  assert.equal(h1s[0].textContent, 'Power Loader');
+  assert.ok(h1s[0].classList.contains('sr'), 'visually hidden: Firefox’s own header shows the name');
+  assert.ok(byKey('close-note').closest('header'), 'the standing line is inside the header landmark');
+  const open = doc.querySelector('.step-name[aria-current=step]');
+  assert.equal(open.getAttribute('aria-controls'), 'step-body');
+  assert.equal(doc.getElementById('step-body'), byKey('step-body'));
+  assert.ok([...doc.querySelectorAll('.step-name:not([aria-current])')].every((b) => !b.hasAttribute('aria-controls')), 'only the open one');
 });

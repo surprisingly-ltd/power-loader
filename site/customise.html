@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Customise Power Loader for your organisation</title>
+<meta name="description" content="Make Power Loader your organisation’s own: your own flows and forms library, settings for everyone by Firefox policy, your own build with a policy file built in, and keeping it all on your own servers.">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+{{HEADER}}
+<main id="main">
+<div class="prose">
+<span class="kicker">Customise</span>
+<h1>Customise it for your organisation</h1>
+<p class="lede">How to make Power Loader your organisation’s own, from the least work to the most. For a team lead, IT, or a security reviewer. Each step is optional, and each builds on the one before.</p>
+
+<ol class="contents">
+<li><a href="#own-flows">Your own flows</a></li>
+<li><a href="#library">Your own forms library</a></li>
+<li><a href="#policy">Settings for everyone, by Firefox policy</a></li>
+<li><a href="#own-build">Your own build</a></li>
+<li><a href="#private">Keep it private</a></li>
+<li><a href="#security">For your security team</a></li>
+</ol>
+
+<h2 id="own-flows">1. Your own flows</h2>
+<p>A flow is the form a case fills, the pages its answers come from, and which value goes where. Anyone who knows the job can build one for your own forms and systems, in the sidebar’s <b>Build</b> mode, on the real pages. No code, no IT project, and no change to the systems themselves.</p>
+<p><a href="/create">Create a flow</a> builds one on our demo pages, step by step. When it works, <b>Export</b> gives you one <code>.flow.json</code> file: plain JSON your team can read, test and approve before anyone uses it.</p>
+
+<h2 id="library">2. Your own forms library</h2>
+<p>A <b>forms library</b> is where a team keeps its approved flows, so that everyone who does a job works it the same way. Caseworkers connect to it once, with its address, and its flows are then on their <b>Case</b> tab.</p>
+<ul>
+<li><b>Where it lives:</b> a folder on any web server, or a git host’s raw files (GitLab or GitHub, say), with <code>{ref}</code> in the address where the branch or commit goes. A private library on your own git host can be read with each caseworker’s own sign-in.</li>
+<li><b>How it’s checked:</b> the library publishes a manifest, <code>library.json</code>, at each commit, listing every file with its SHA-256 hash. Power Loader checks every file against it before using any, and takes a whole commit or nothing. It checks for changes when Firefox starts and every hour.</li>
+<li><b>How a flow gets in:</b> its author exports it and sends the file to whoever looks after the library. They review it (it’s plain JSON), add the library files it becomes, and publish a new <code>library.json</code>. The next time each caseworker’s browser checks, they have it. Our <a href="/demo/library/library.json" target="_blank" rel="noopener">demo library’s manifest</a> shows the shape, and <a href="{{REPO}}/tree/main/demo/library">its files are on GitHub</a>.</li>
+<li><b>Its own rules:</b> a library can say which sites its flows may work on, which pages its fetch steps may read, and whether the privacy model is used. <a href="/how-it-works#layers">How it works</a> explains the layers.</li>
+</ul>
+<p>Connect yours as in <a href="/setup#library">Set up</a>, or set its address for everyone by policy, below.</p>
+
+<h2 id="policy">3. Settings for everyone, by Firefox policy</h2>
+<p>Firefox’s enterprise policy lets IT install Power Loader on every computer and make its settings for everyone. Mozilla explains <a href="https://support.mozilla.org/kb/customizing-firefox-using-policiesjson">how to use <code>policies.json</code></a>, and lists <a href="https://mozilla.github.io/policy-templates/">every Firefox policy</a>, with the matching Group Policy and configuration profile settings.</p>
+
+<h3 id="enterprise-install">Install it for everyone</h3>
+<p>In <code>policies.json</code>, or the matching Group Policy or configuration profile settings:</p>
+<pre><code>{
+  "policies": {
+    "ExtensionSettings": {
+      "{{ID}}": {
+        "installation_mode": "force_installed",
+        "install_url": "{{DOWNLOAD}}"
+      }
+    }
+  }
+}</code></pre>
+<p>Firefox installs it on next start. Signed releases update themselves from this site, so a policy allow list needs only <code>{{HOST}}</code>.</p>
+
+<h3 id="policy-settings">Make its settings</h3>
+<p>Power Loader’s own settings go under <code>3rdparty → Extensions → {{ID}}</code>. Anything set by policy is locked in the sidebar and shows <b>🔒 Set by your organisation</b>. Firefox reads policy when it starts, so changes need a restart.</p>
+<pre><code>{
+  "policies": {
+    "3rdparty": {
+      "Extensions": {
+        "{{ID}}": {
+          "library": { "baseUrl": "https://git.example.org/casework/flows/-/raw/{ref}/", "branch": "main" },
+          "gateway": { "baseUrl": "https://ai-gateway.example.org/v1", "model": "fast" },
+          "privacyModel": { "filesUrl": "https://models.example.org/privacy-filter/" },
+          "activityLog": { "retentionDays": 90 }
+        }
+      }
+    }
+  }
+}</code></pre>
+<p>Policy can also turn the remote AI off, limit the sites Power Loader works on, and switch each tool on or off. Each person still enters the gateway API key themselves. Every key, with its default, is on <a href="/how-it-works#policy-keys">How it works</a>, and in the <a href="{{REPO}}#policy">README</a>.</p>
+
+<h2 id="own-build">4. Your own build</h2>
+<p>Firefox policy only holds on the computers it reaches. For rules that go wherever Power Loader is installed, an organisation can make <b>its own build</b>: its own version of Power Loader, with its rules in a <b>policy file</b> built into the signed package. Nobody can change them without a new version.</p>
+<p>A policy file can fix:</p>
+<ul>
+<li>whether the remote AI is on at all, and if it is, its address and model;</li>
+<li>the forms library;</li>
+<li>where the privacy model’s files come from;</li>
+<li>the sites the build may ever touch, which Firefox enforces too: nothing outside them can be granted;</li>
+<li>that fetch steps never send anything (no POST), or only read one domain;</li>
+<li>each tool, on or off, and how long a case is kept.</li>
+</ul>
+<p>Instead of fixing a setting, it can allow a pattern, so one build can serve several teams. A sample:</p>
+<pre><code>{
+  "schema": "powerloader-policy/1",
+  "name": "Example Council",
+  "build": {
+    "id": "powerloader@example.gov.uk",
+    "updateUrl": "https://addons.example.gov.uk/powerloader/updates.json",
+    "hosts": ["https://*.example.gov.uk/*"]
+  },
+  "policy": {
+    "gateway": { "baseUrl": "https://ai.example.gov.uk/v1", "model": "fast" },
+    "library": { "auth": "cookies" },
+    "allowed": { "library.baseUrl": ["https://gitlab.example.gov.uk/casework/*"] }
+  }
+}</code></pre>
+<p>A policy file holds no secrets: anyone with the package can read it. Check it, see what it allows, and build it, from <a href="{{REPO}}">the source</a>:</p>
+<pre><code>node tools/policy.mjs check my-policy.json
+node tools/policy.mjs explain my-policy.json
+pnpm build:ext --policy my-policy.json</code></pre>
+<p><code>explain</code> says what the build will and won’t do, in words for your security team. Then sign the package with Mozilla as an unlisted add-on under your own ID, and host it with your own <code>updates.json</code>: Mozilla’s <a href="https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/">signing and distribution overview</a> explains how. Six samples to start from, what a build can and can’t promise, and every step are in <a href="{{REPO}}/blob/main/docs/organisation-builds.md">Organisation builds</a>.</p>
+
+<h2 id="private">5. Keep it private</h2>
+<p>Power Loader sends nothing to us: no analytics and no telemetry (<a href="/privacy">our privacy notice</a>). Everything else it talks to can be yours.</p>
+<ul>
+<li><b>Your own AI gateway, or none.</b> The ✦ AI only goes to an OpenAI-compatible gateway your organisation runs, such as a <a href="https://docs.litellm.ai/docs/simple_proxy">LiteLLM</a> proxy. Or turn it off: Power Loader works without it, and flows can be built by hand.</li>
+<li><b>The privacy model’s files on your own server.</b> Put them in a folder on any internal web server, and set its address by policy. The same hashes are checked. <a href="/setup#privacy-model">Set up</a> lists the files.</li>
+<li><b>Your forms library on your own git host</b>, read with each caseworker’s own sign-in.</li>
+<li><b>The demo and this site, on your own computer.</b> From <a href="{{REPO}}">the source</a>, <code>pnpm demo</code> runs the demo pages and library, and <code>pnpm site</code> runs this site with them, for training where the internet can’t be reached.</li>
+</ul>
+
+<h2 id="security">6. For your security team</h2>
+<p><a href="/how-it-works">How it works</a> explains the parts, the controls, what leaves the browser and every policy key, with diagrams. <a href="/privacy">Privacy</a> says what is stored and where. <a href="/reviewers">For reviewers</a> lists every file in the signed add-on that comes from elsewhere, with its source.</p>
+</div>
+
+{{NEXT}}
+</main>
+{{FOOTER}}
+</body>
+</html>

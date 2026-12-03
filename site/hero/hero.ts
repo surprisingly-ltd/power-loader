@@ -1,7 +1,9 @@
 // The homepage's closing scene: the inspector in loader 07, parked by the Level 1 door. Walk it in with
-// → / D (← / A backs off), or press the Play button: the door rolls up, the loader walks through and the
+// → / D (← / A backs off) while the scene has focus (click it or Tab to it; the keys are never taken from the
+// rest of the page, so the arrows still scroll it), or press the Play button: the door rolls up, the loader walks through and the
 // page goes to the Play tab, where the full Transfer Bay 07 game starts at chapter 1. The rig is the game's
-// own (site/game/src/rig); this file only adds the door, the input and the hand-off.
+// own (site/game/src/rig); this file only adds the door, the input and the hand-off. The Pause button stops
+// the animation (the blinking lamp, the idling loader); with reduced motion it never runs, so it's hidden.
 import { LoaderView } from '../game/src/rig/loader';
 import { environment, fileBox, shadow, stripe } from '../game/src/rig/scenery';
 import { type Ctx, P, rect, poly, disc, label, ink, steel, iron, gold, shade, green, clamp } from '../game/src/rig/draw';
@@ -60,14 +62,24 @@ function bubble(g: Ctx, text: string, x: number, y: number, alpha: number) {
   g.restore();
 }
 
-export function mountHero(canvas: HTMLCanvasElement, opts: { target: string; startButton: HTMLElement | null; hint: HTMLElement | null }) {
+export function mountHero(canvas: HTMLCanvasElement, opts: { target: string; startButton: HTMLElement | null; hint: HTMLElement | null; pauseButton?: HTMLButtonElement | null }) {
   const g = canvas.getContext('2d');
   if (!g) return;
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const loader = new LoaderView();
   const state = { x: START_X, y: FLOOR, vx: 0, vy: 0, grounded: true, facing: 1 as 1 | -1, carrying: null, piloted: true, power: 1 };
   const keys = new Set<string>();
-  let auto = false, leaving = false, fade = 0, open = 0, said = 1, time = 0, last = 0, visible = true, raf = 0;
+  let auto = false, leaving = false, paused = false, fade = 0, open = 0, said = 1, time = 0, last = 0, visible = true, raf = 0;
+  const pause = opts.pauseButton;
+
+  function run() {
+    if (visible && !paused && !reduced && !raf) { last = 0; raf = requestAnimationFrame(frame); }
+  }
+  function setPaused(p: boolean) {
+    paused = p;
+    if (pause) pause.textContent = p ? 'Resume animation' : 'Pause animation';
+    if (p) { if (raf) cancelAnimationFrame(raf); raf = 0; keys.clear(); } else run();
+  }
 
   function size() {
     const scale = Math.min(2, window.devicePixelRatio || 1);
@@ -85,6 +97,7 @@ export function mountHero(canvas: HTMLCanvasElement, opts: { target: string; sta
   function start() {
     if (reduced) { go(); return; }
     auto = true;
+    setPaused(false);
     if (opts.hint) opts.hint.textContent = 'Heading for Level 1…';
   }
 
@@ -125,7 +138,7 @@ export function mountHero(canvas: HTMLCanvasElement, opts: { target: string; sta
     const dt = Math.min(0.05, last ? (now - last) / 1000 : 0);
     last = now; time += dt;
     step(dt); draw();
-    raf = visible ? requestAnimationFrame(frame) : 0;
+    raf = visible && !paused ? requestAnimationFrame(frame) : 0;
   }
 
   const codes: Record<string, 'left' | 'right'> = { ArrowRight: 'right', KeyD: 'right', ArrowLeft: 'left', KeyA: 'left' };
@@ -133,14 +146,17 @@ export function mountHero(canvas: HTMLCanvasElement, opts: { target: string; sta
     const el = t as HTMLElement | null;
     return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
   }
-  window.addEventListener('keydown', (e) => {
+  // Only while the scene itself has focus: anywhere else on the page these keys keep their usual jobs.
+  canvas.addEventListener('keydown', (e) => {
     const k = codes[e.code];
-    if (!k || !visible || e.altKey || e.ctrlKey || e.metaKey || typing(e.target)) return;
+    if (!k || e.altKey || e.ctrlKey || e.metaKey || typing(e.target)) return;
     e.preventDefault();
     if (reduced) { if (k === 'right') go(); return; }
+    if (paused) setPaused(false); // walking the loader is asking for the scene to move
     keys.add(k);
   });
-  window.addEventListener('keyup', (e) => { const k = codes[e.code]; if (k) keys.delete(k); });
+  canvas.addEventListener('keyup', (e) => { const k = codes[e.code]; if (k) keys.delete(k); });
+  canvas.addEventListener('blur', () => keys.clear());
   window.addEventListener('blur', () => keys.clear());
   // Coming back with the browser's Back button restores this page from the cache: park the loader again.
   window.addEventListener('pageshow', (e) => {
@@ -150,10 +166,14 @@ export function mountHero(canvas: HTMLCanvasElement, opts: { target: string; sta
     if (opts.hint) opts.hint.textContent = '';
   });
   opts.startButton?.addEventListener('click', (e) => { e.preventDefault(); start(); });
+  if (pause && !reduced) {
+    pause.hidden = false;
+    pause.addEventListener('click', () => setPaused(!paused));
+  }
 
   new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
-    if (visible && !raf && !reduced) { last = 0; raf = requestAnimationFrame(frame); }
+    run();
     if (!visible) keys.clear();
   }, { threshold: 0.25 }).observe(canvas);
 
@@ -161,7 +181,7 @@ export function mountHero(canvas: HTMLCanvasElement, opts: { target: string; sta
   size();
   window.addEventListener('resize', size);
   if (reduced) return;
-  raf = requestAnimationFrame(frame);
+  run();
 }
 
 const canvas = document.getElementById('bay') as HTMLCanvasElement | null;
@@ -169,6 +189,7 @@ if (canvas) {
   mountHero(canvas, {
     target: canvas.dataset.target || '/play',
     startButton: document.getElementById('walk-in'),
+    pauseButton: document.getElementById('bay-pause') as HTMLButtonElement | null,
     hint: document.getElementById('bay-status'),
   });
 }

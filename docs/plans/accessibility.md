@@ -1,9 +1,9 @@
 # Accessibility: WCAG 2.2 AA as the floor, and better where it counts
 
-**Status: Ready for development.** Audited 2026-12-03. Phase 1 can start now and needs no decisions; later phases need five decisions from the owner. Reviewed 2026-12-03.
+**Status: In progress.** Audited 2026-12-03. Phase 1 is built (branch `a11y-phase-1`, not yet published): all eleven items, with E7's key, Alt+Shift+L, the default until the owner confirms it. Phases 2 and 3 are not started; they need five decisions from the owner. Reviewed 2026-12-03.
 
-Created: 2026-12-03. An audit of the extension, the site and the demo pages, with what to fix, in order. Nothing is
-built yet. Overlaps with work in flight: the site's training pages (`site/setup.html`, `site/try.html`,
+Created: 2026-12-03. An audit of the extension, the site and the demo pages, with what to fix, in order. Phase 1
+is built. Overlaps with work in flight: the site's training pages (`site/setup.html`, `site/try.html`,
 `site/create.html`, the new training page, `tools/build-site.mjs`, `tools/check-site.mjs`) are being changed now,
 and the how-to film (`howto-film.md`) is being made in the UX lab.
 
@@ -176,19 +176,19 @@ would make Firefox offer the caseworker's own name.
 
 High impact, low risk, each self-contained, no owner decision needed. In this order:
 
-| Order | What | Findings | Size |
-|---|---|---|---|
-| 1 | **Focus goes somewhere after every action.** `rerender()` takes a fallback; the sidebar sends focus to the open step's main button after Start, Clip, Go to, Skip/Mark as done and a page change (only if focus was in the sidebar), else to the panel. A jsdom test per action in `tests/js/steps-sidebar.test.js`, and one keyboard walk in `tests/firefox` (the suite already does "keyboard sidebar navigation"). | E1 | M |
-| 2 | **One visible focus style everywhere**, sidebar, pages, the in-page picker and the demo pages: yellow with a dark ring. | E3, D3 | S |
-| 3 | **Values and buttons wrap in a narrow sidebar**; header case name wraps. Check at 200 px in the lab. | E2, E11 | S |
-| 4 | **Errors stay until the next action**, and repeats are announced. | E4 | M |
-| 5 | **Nothing covers the focused control**: toast above the footer, scroll padding. | E5 | S |
-| 6 | **24 px targets**: star, summary, link-buttons, chips, checkboxes. | E6, D8 | S |
-| 7 | **A keyboard shortcut to open the sidebar**, and the capture command declared. | E7 | S |
-| 8 | **Forced colours**: one media block in `ui/base.css`. | E8 | M |
-| 9 | **Small markup fixes in the sidebar**: hidden h1, close-note in the header, `aria-controls`, "waiting" text, darker amber for glyphs, the ungated pulse. | E9, E10, E13, E14, E15 | S |
-| 10 | **Demo pages: reflow, borders, landmarks, tables, the household table, status line**, mostly once in `tools/build-demo-systems.mjs` and `demo/assets/`. Check the films and the lab walk still pass afterwards (`node lab/baseline.mjs`, `node lab/film/record.mjs --no-voice`): they look for text and positions on these pages. | D1-D3, D5-D9 | M |
-| 11 | **Site fixes that don't touch the pages being edited**: the hero's keys only while it has focus, and a pause; no focus into the game on load; forced colours; focusable scrollers; Reviewers at 320 px; the flowcard; the red. | S1-S3, S6, S11-S13, S16 | M |
+| Order | What | Findings | Size | Done |
+|---|---|---|---|---|
+| 1 | **Focus goes somewhere after every action.** `rerender()` takes a fallback; the sidebar sends focus to the open step's main button after Start, Clip, Go to, Skip/Mark as done and a page change (only if focus was in the sidebar), else to the panel. A jsdom test per action in `tests/js/steps-sidebar.test.js`, and one keyboard walk in `tests/firefox` (the suite already does "keyboard sidebar navigation"). | E1 | M | Done. `focusFallback()` in `ui/dom.js`; `mainControl()` in `sidebar/steps.js` (main button, else Finish case, else the panel); `ui.focusMain` after Start, Clip, Next, Mark as done and a page opened from the sidebar, dropped when the sidebar loses focus. jsdom tests and a keyboard walk (Start, then each clip) in `tests/firefox/workflow.js`. |
+| 2 | **One visible focus style everywhere**, sidebar, pages, the in-page picker and the demo pages: yellow with a dark ring. | E3, D3 | S | Done. Value rows are yellow with a dark edge; the picker is yellow between two dark rings. |
+| 3 | **Values and buttons wrap in a narrow sidebar**; header case name wraps. Check at 200 px in the lab. | E2, E11 | S | Done. Values and labels wrap at every width (an address or email now takes two lines in the step), label above value under 260 px (a container query). |
+| 4 | **Errors stay until the next action**, and repeats are announced. | E4 | M | Done. `announce(text, { error: true })` keeps a notice with Dismiss in the open step (top of the panel elsewhere) until the next button pressed; about 20 error messages marked. |
+| 5 | **Nothing covers the focused control**: toast above the footer, scroll padding. | E5 | S | Done. |
+| 6 | **24 px targets**: star, summary, link-buttons, chips, checkboxes. | E6, D8 | S | Done (checkboxes are 24 px now). |
+| 7 | **A keyboard shortcut to open the sidebar**, and the capture command declared. | E7 | S | Done: Alt+Shift+L, **the default pending the owner's confirmation** (decision 5; one line in `manifest.json`). The capture command is declared with no key; an organisation build with capture off leaves it out. Not yet on the site's setup page, which is a training page (Phase 2). |
+| 8 | **Forced colours**: one media block in `ui/base.css`. | E8 | M | Done. Not yet seen in a real Windows contrast theme (Phase 3). |
+| 9 | **Small markup fixes in the sidebar**: hidden h1, close-note in the header, `aria-controls`, "waiting" text, darker amber for glyphs, the ungated pulse. | E9, E10, E13, E14, E15 | S | Done. `--amber-text` (#b35000, 5:1) for glyphs and thin edges. |
+| 10 | **Demo pages: reflow, borders, landmarks, tables, the household table, status line**, mostly once in `tools/build-demo-systems.mjs` and `demo/assets/`. Check the films and the lab walk still pass afterwards (`node lab/baseline.mjs`, `node lab/film/record.mjs --no-voice`): they look for text and positions on these pages. | D1-D3, D5-D9 | M | Done. No text, ids, names or addresses changed. The skip link's target is a span before `<main>`, not an id on it, so pick mode's selectors don't change. "Current" in the blank To cell is in the table's hidden caption instead: the library reads that cell as a date. |
+| 11 | **Site fixes that don't touch the pages being edited**: the hero's keys only while it has focus, and a pause; no focus into the game on load; forced colours; focusable scrollers; Reviewers at 320 px; the flowcard; the red. | S1-S3, S6, S11-S13, S16 | M | Done. New on the site: a Pause animation button by the hero, a Start playing button on the Play page. |
 
 All of it is CSS, a few attributes and one change to `ui/dom.js`; none of it changes what Power Loader does.
 About three days in all. It goes out in one publish (extension, demo and site together), and the release notes

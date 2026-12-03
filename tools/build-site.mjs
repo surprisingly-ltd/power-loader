@@ -1,9 +1,12 @@
 // Builds the public site from site/ into dist/site/: the homepage (with its loader scene, bundled from
-// site/hero/), the training pages (setup, try a flow, advanced casework, create a flow), privacy, how it works and reviewer notes. demo/ is
-// copied to dist/site/demo/ with its forms library pointing at the hosted pages instead of localhost:8787,
-// and the demo flows are exported from that library to dist/site/flows/ with the extension's own code.
+// site/hero/), its three parts (Set up; Try it, with Bigger cases; Customise, with Create a flow), privacy, how
+// it works and reviewer notes. demo/ is copied to dist/site/demo/ with its forms library pointing at the hosted
+// pages instead of localhost:8787, and the demo flows are exported from that library to dist/site/flows/ with
+// the extension's own code.
 // The output is static, for GitHub Pages (CNAME, .nojekyll). Signed releases fetched into dist/releases/ by
 // tools/fetch-releases.mjs become /download/ and /updates.json; with none, updates.json lists no versions.
+// The films fetched into dist/films/ (the same tool) become /films/ and a player on the pages that show them;
+// with none, those pages show the transcript if there is one, and else nothing of the film.
 // The version, ID and library checksums come from the build itself, so run `pnpm vendor` first.
 // SITE_URL overrides the address the demo library and links are built for (no trailing slash).
 import { execFileSync } from 'node:child_process';
@@ -46,13 +49,14 @@ try {
   throw new Error('extension/vendor/SOURCES.tsv is missing: run `pnpm vendor` first');
 }
 
-// The tabs on every page, in training order. Privacy, How it works and reviewer notes are in the footer.
+// The tabs on every page: the site's parts. Bigger cases (/advanced) is part of Try it, and Create a flow
+// (/create) part of Customise, so their parent tab shows as current. Privacy, How it works and reviewer notes
+// are in the footer.
 const TABS = [
   { file: 'index.html', href: '/', label: 'Home' },
-  { file: 'setup.html', href: '/setup', label: 'Setup', level: 1 },
-  { file: 'try.html', href: '/try', label: 'Try a flow', level: 2 },
-  { file: 'advanced.html', href: '/advanced', label: 'Advanced casework', level: 3 },
-  { file: 'create.html', href: '/create', label: 'Create a flow', level: 4 },
+  { file: 'setup.html', href: '/setup', label: 'Set up' },
+  { file: 'try.html', href: '/try', label: 'Try it', also: ['advanced.html'] },
+  { file: 'customise.html', href: '/customise', label: 'Customise', also: ['create.html'] },
   { file: 'play.html', href: '/play', label: '▶ Play' },
 ];
 const header = (file) => [
@@ -60,7 +64,8 @@ const header = (file) => [
   '<header class="top"><div class="bar">',
   '<a class="brand" href="/"><i class="mark" aria-hidden="true"></i><b>Power Loader</b></a>',
   '<nav aria-label="Sections"><ul class="tabs">',
-  ...TABS.map((t) => `<li><a href="${t.href}"${t.file === file ? ' aria-current="page"' : ''}>${t.level ? `<span class="lvl">${t.level}</span>` : ''}${t.label}</a></li>`),
+  // The page itself is "page"; a page within a tab's part (Bigger cases, Create a flow) is "true".
+  ...TABS.map((t) => `<li><a href="${t.href}"${t.file === file ? ' aria-current="page"' : t.also?.includes(file) ? ' aria-current="true"' : ''}>${t.label}</a></li>`),
   '</ul></nav></div></header>',
 ].join('\n');
 const footer = [
@@ -69,9 +74,18 @@ const footer = [
   `<ul><li><a href="${REPO}">Source on GitHub</a></li><li><a href="/privacy">Privacy</a></li><li><a href="/how-it-works">How it works</a></li><li><a href="/reviewers">For reviewers</a></li><li><a href="/demo/">Demo pages</a></li><li><a href="mailto:privacy@surprisingly.ltd">privacy@surprisingly.ltd</a></li></ul>`,
   '</div></footer>',
 ].join('\n');
-const nextLevel = (file) => {
-  const i = TABS.findIndex((t) => t.file === file), next = TABS[i + 1];
-  return next?.level ? `<a class="next-level" href="${next.href}"><small>Next: level ${next.level}</small>${next.label} →</a>` : '';
+// The reading order of the guide pages, for the Next link at the foot of each: someone installing it, then
+// trying it, then making it their organisation's own. The last page writes its own ending.
+const READING = [
+  { file: 'setup.html', href: '/setup', label: 'Set up Power Loader' },
+  { file: 'try.html', href: '/try', label: 'Try it on the demo pages' },
+  { file: 'advanced.html', href: '/advanced', label: 'Bigger cases' },
+  { file: 'customise.html', href: '/customise', label: 'Customise it for your organisation' },
+  { file: 'create.html', href: '/create', label: 'Create a flow' },
+];
+const nextPage = (file) => {
+  const i = READING.findIndex((t) => t.file === file), next = READING[i + 1];
+  return i >= 0 && next ? `<a class="next-page" href="${next.href}"><small>Next</small>${next.label} →</a>` : '';
 };
 // The guidance the demo index offers for the DHP flow, so the create page shows the same text.
 const demoIndex = await fs.readFile(path.join(root, 'demo/index.html'), 'utf8');
@@ -152,11 +166,60 @@ const values = {
   ...homeValues(),
 };
 
-// On a training page, every link to a demo page opens in a new tab, so the instructions stay open beside it.
+// The films (tools/fetch-releases.mjs puts them in dist/films/; the UX lab makes them). A page marks where one
+// goes with <!-- film:<name> --> … {{FILM}} … <!-- /film -->: the player and its transcript go in place of
+// {{FILM}}. With the film there, a player with captions on, a poster and a download link, then the transcript
+// in a <details>; with only the transcript, the transcript; with neither, the whole marked block goes.
+const filmsDir = path.join(root, 'dist/films');
+const FILM_NAMES = new Set(['power-loader', 'howto']);
+const films = {};
+for (const name of FILM_NAMES) {
+  const at = (ext) => path.join(filmsDir, `${name}.${ext}`);
+  const has = async (ext) => fs.access(at(ext)).then(() => true, () => false);
+  const film = { name, transcript: null, video: null };
+  if (await has('html')) {
+    film.transcript = await fs.readFile(at('html'), 'utf8');
+    // It's a fragment of the site's own making, but it arrives as a file: no scripts, styles or handlers.
+    if (/<(script|style|iframe|object|embed|form)\b|\son\w+\s*=|javascript:/i.test(film.transcript)) throw new Error(`dist/films/${name}.html has markup the site doesn't take`);
+  }
+  if (await has('mp4')) {
+    for (const ext of ['vtt', 'jpg']) if (!(await has(ext))) throw new Error(`dist/films/${name}.mp4 has no ${name}.${ext} beside it: a film goes on the site with its captions and poster`);
+    const info = await fs.readFile(at('json'), 'utf8').then(JSON.parse, () => ({}));
+    film.video = { bytes: (await fs.stat(at('mp4'))).size, width: info.width || 1280, height: info.height || 720, ms: info.ms };
+  }
+  films[name] = film;
+}
+const mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+const length = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)} min ${s % 60} s`; };
+function filmBlock(name) {
+  const film = films[name];
+  if (!film) throw new Error(`No film called ${name}: the films are ${[...FILM_NAMES].join(', ')}`);
+  const parts = [];
+  if (film.video) {
+    const { bytes, width, height, ms } = film.video;
+    parts.push(
+      `<div class="film-frame"><video controls preload="metadata" playsinline poster="/films/${name}.jpg" width="${width}" height="${height}">`,
+      `<source src="/films/${name}.mp4" type="video/mp4">`,
+      `<track kind="captions" src="/films/${name}.vtt" srclang="en-GB" label="English">`,
+      `<p>This browser can’t play the film here: <a href="/films/${name}.mp4" download>download it</a> instead.</p>`,
+      '</video></div>',
+      `<p class="film-links"><a href="/films/${name}.mp4" download>Download the film</a> (MP4, ${mb(bytes)}${ms ? `, ${length(ms)}` : ''}) · <a href="/films/${name}.vtt" download>Download its captions</a> (WebVTT)</p>`,
+    );
+  }
+  if (film.transcript) parts.push('<details class="transcript">', '<summary>Transcript, with what the screen shows</summary>', film.transcript.trim(), '</details>');
+  return parts.join('\n');
+}
+const withFilms = (name, html) => html.replace(/<!-- film:([\w-]+) -->([\s\S]*?)<!-- \/film -->\n?/g, (m, film, inner) => {
+  const block = filmBlock(film);
+  if (!inner.includes('{{FILM}}')) throw new Error(`site/${name}: the film:${film} block has no {{FILM}}`);
+  return block ? inner.replace('{{FILM}}', block) : '';
+});
+
+// On a guide page, every link to a demo page opens in a new tab, so the instructions stay open beside it.
 // Downloads stay as they are. Checked on the page as written, before the shared header and footer go in.
-const TRAINING = new Set(TABS.filter((t) => t.level).map((t) => t.file));
+const GUIDE = new Set(READING.map((t) => t.file));
 function demoLinksOpenNewTabs(name, html) {
-  if (!TRAINING.has(name)) return;
+  if (!GUIDE.has(name)) return;
   for (const [tag] of html.matchAll(/<a\s[^>]*>/g)) {
     const href = /\shref="([^"]*)"/.exec(tag)?.[1] || '';
     if (!href.startsWith('/demo/') || /\sdownload[\s>=]/.test(tag)) continue;
@@ -175,7 +238,8 @@ for (const entry of await fs.readdir(src, { withFileTypes: true })) {
   let body = released ? reviewers.template : await fs.readFile(path.join(src, name), 'utf8');
   if (name.endsWith('.html')) {
     demoLinksOpenNewTabs(name, body);
-    const page = { ...values, ...(released ? reviewers.values : {}), HEADER: header(name), NEXT_LEVEL: nextLevel(name) };
+    body = withFilms(name, body);
+    const page = { ...values, ...(released ? reviewers.values : {}), HEADER: header(name), NEXT: nextPage(name) };
     body = body.replace(/\{\{(\w+)\}\}/g, (m, k) => {
       if (!(k in page)) throw new Error(`${name}: unknown placeholder ${m}`);
       return page[k];
@@ -228,8 +292,16 @@ await fs.writeFile(path.join(gameOut, 'index.html'), gameHtml);
 await fs.cp(path.join(src, 'game/audio'), path.join(gameOut, 'audio'), { recursive: true });
 process.stdout.write('dist/site/game/ (Transfer Bay 07)\n');
 
-// Ready-made flows for the "Try a flow" page, exported from the hosted demo library.
+// Ready-made flows for the "Try it" page, exported from the hosted demo library.
 for (const file of await buildDemoFlows({ libraryDir: path.join(demo, 'library'), outDir: path.join(out, 'flows'), from: `Power Loader site ${manifest.version}` })) process.stdout.write(`dist/site/flows/${file}\n`);
+
+// The films, beside the pages that show them.
+const filmFiles = (await fs.readdir(filmsDir).catch(() => [])).filter((f) => /^[\w-]+\.(mp4|vtt|jpg)$/.test(f) && FILM_NAMES.has(f.replace(/\.\w+$/, '')));
+if (filmFiles.length) {
+  await fs.mkdir(path.join(out, 'films'), { recursive: true });
+  for (const f of filmFiles) await fs.copyFile(path.join(filmsDir, f), path.join(out, 'films', f));
+}
+process.stdout.write(`dist/site/films/ (${Object.values(films).map((f) => `${f.name}: ${f.video ? 'film and transcript' : f.transcript ? 'transcript only' : 'none'}`).join('; ')})\n`);
 
 // The add-on's icon (extension/icons/icon.svg) is the favicon and the header mark.
 await fs.copyFile(path.join(root, 'extension/icons/icon.svg'), path.join(out, 'favicon.svg'));

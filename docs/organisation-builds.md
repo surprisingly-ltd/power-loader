@@ -2,7 +2,9 @@
 
 An organisation can publish its own version of Power Loader with its rules built into the signed package. The
 rules then hold on any machine it is installed on, whether or not IT's browser policy reached that machine.
-The rules are a **policy file**. This page is for the organisation doing it.
+The rules are a **policy file**. This page is for the organisation doing it. The website's
+[Customise](https://powerloader.surprisingly.ltd/customise#own-build) page says the same in short, beside the other
+ways to make Power Loader an organisation's own; this page is the full reference.
 
 The design and its decisions were in `docs/plans/org-policy-builds.md`, now in the history ([docs/plans](plans/README.md) says how to read it). Every policy
 key is listed, with its default, on [How it works](https://powerloader.surprisingly.ltd/how-it-works#policy-keys).

@@ -8,11 +8,13 @@
   :root {
     --bg: #f4f5f7; --panel: #fff; --text: #1d2329; --muted: #5b6672; --border: #dde1e6;
     --accent: #24364b; --filled: #e6f4ea; --filled-border: #5fa777; --missing: #fdf2dc; --warn: #8a5a00;
+    --field-border: #7d8894;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg: #1b1f24; --panel: #23292f; --text: #e6eaee; --muted: #9aa5b1; --border: #38414b;
       --accent: #7fb0e0; --filled: #22372b; --filled-border: #5fa777; --missing: #3a3020; --warn: #f0c36b;
+      --field-border: #7a8591;
     }
   }
   * { box-sizing: border-box; }
@@ -26,7 +28,7 @@
   .field { display: flex; flex-direction: column; gap: 3px; }
   .field.wide { grid-column: 1 / -1; }
   label { font-size: .85rem; color: var(--muted); }
-  input, select, textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); color: var(--text); width: 100%; }
+  input, select, textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--field-border); border-radius: 4px; background: var(--panel); color: var(--text); width: 100%; }
   input[type=checkbox] { width: auto; }
   .check { flex-direction: row; align-items: center; gap: 8px; }
   table { border-collapse: collapse; width: 100%; }
@@ -38,10 +40,20 @@
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   pre#submitted { white-space: pre-wrap; font-size: 12px; max-height: 300px; overflow: auto; }
   @media (max-width: 600px) { main { padding: 0 12px; } .panel { padding: 14px; } }
+  /* Accessibility: reflow at 320 px, a skip link, hidden text for screen readers, GOV.UK focus. */
+  main > * { min-width: 0; }
+  @media (max-width: 40em) { .topbar { padding: 10px 16px; } main { padding: 0 8px; } .grid { grid-template-columns: minmax(0, 1fr); } th, td { padding: 4px 2px; } table { table-layout: fixed; } th:last-child { width: 2.5em; } }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .skip-link { position: absolute; left: -9999px; top: 8px; z-index: 10; padding: 6px 10px; background: #fd0; color: #0b0c0c; }
+  .skip-link:focus { left: 8px; }
+  a:focus-visible { outline: 3px solid transparent; background-color: #fd0; color: #0b0c0c; box-shadow: 0 -2px #fd0, 0 4px #0b0c0c; text-decoration: none; }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible { outline: 3px solid #fd0; outline-offset: 0; box-shadow: 0 0 0 7px #0b0c0c; }
 </style>
 </head>
 <body>
-<div class="topbar">Northshire Council · Housing Support Team</div>
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<header class="topbar">Northshire Council · Housing Support Team</header>
+<span id="main-content"></span>
 <main>
   <section class="panel">
     <h1>Housing support referral</h1>
@@ -84,10 +96,12 @@
 
     <h2 style="margin-top:20px">4. Household members</h2>
     <table>
-      <thead><tr><th>Name</th><th>Relationship</th><th>Date of birth</th><th></th></tr></thead>
+      <caption class="visually-hidden">Household members</caption>
+      <thead><tr><th scope="col">Name</th><th scope="col">Relationship</th><th scope="col">Date of birth</th><th scope="col"><span class="visually-hidden">Remove</span></th></tr></thead>
       <tbody id="household"></tbody>
     </table>
     <button type="button" id="addMember" style="margin-top:8px">Add member</button>
+    <p class="visually-hidden" role="status" id="referral-status"></p>
 
     <h2 style="margin-top:20px">5. Landlord or other organisation (optional)</h2>
     <div class="grid">
@@ -114,8 +128,23 @@ function addMemberRow() {
     '<td><input name="memberRelationship" aria-label="Relationship"></td>' +
     '<td><input name="memberDob" type="date" aria-label="Member date of birth"></td>' +
     '<td><button type="button" title="Remove member">✕</button></td>';
-  tr.querySelector('button').onclick = () => tr.remove();
+  tr.querySelector('button').onclick = () => removeMemberRow(tr);
   household.append(tr);
+  numberRows();
+}
+
+// Each remove button is named for its row; after a removal, focus goes to the next row's button (or the one
+// before, or Add member) and the change is announced, so a keyboard user isn't left on nothing.
+const said = document.getElementById('referral-status');
+function numberRows() {
+  [...household.querySelectorAll('tr')].forEach((tr, i) => tr.querySelector('button').setAttribute('aria-label', `Remove member ${i + 1}`));
+}
+function removeMemberRow(tr) {
+  const next = tr.nextElementSibling || tr.previousElementSibling;
+  tr.remove();
+  numberRows();
+  (next ? next.querySelector('button') : document.getElementById('addMember')).focus();
+  said.textContent = `Member removed. ${household.rows.length} left.`;
 }
 
 document.getElementById('addMember').onclick = addMemberRow;
@@ -130,6 +159,7 @@ form.addEventListener('submit', (e) => {
   const out = document.getElementById('submitted');
   out.textContent = 'Demo only. This would be submitted:\n' + JSON.stringify(data, null, 2);
   out.hidden = false;
+  said.textContent = 'Demo only. What would be submitted is shown at the end of the form.';
 });
 addMemberRow();
 </script>

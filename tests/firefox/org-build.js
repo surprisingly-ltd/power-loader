@@ -108,7 +108,9 @@ if (phase === 'install') {
   });
   await check('capture off by the organisation: no permission for it, refused, and locked in Settings', async () => {
     const m = browser.runtime.getManifest();
-    assert(!(m.permissions || []).includes('activeTab') && !(m.permissions || []).includes('menus') && !m.commands, `permissions ${JSON.stringify(m.permissions)}`);
+    assert(!(m.permissions || []).includes('activeTab') && !(m.permissions || []).includes('menus') && !m.commands?.['select-region'], `permissions ${JSON.stringify(m.permissions)}, commands ${JSON.stringify(Object.keys(m.commands || {}))}`);
+    // The sidebar's own shortcut stays: it isn't capture.
+    assert(m.commands?._execute_sidebar_action, 'the sidebar keeps its shortcut');
     assert(typeof browser.tabs.captureVisibleTab !== 'function', 'tabs.captureVisibleTab is offered');
     assert(!browser.menus, 'the page menu is offered');
     const { assertTool } = await import('../lib/tools.js');

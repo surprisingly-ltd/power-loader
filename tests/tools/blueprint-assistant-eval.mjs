@@ -53,7 +53,7 @@ const FIXTURES = 'fixtures/blueprints/valid';
 export const fixtureBlueprints = () => readdirSync(new URL(`../../${FIXTURES}/`, import.meta.url)).filter((f) => f.endsWith('.json')).sort().map((f) => `${FIXTURES}/${f}`);
 
 // A demo page as the tab reads it: its text, without markup.
-const pageText = (file) => read(`demo/${file}`).replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, '\n').replace(/&amp;/g, '&').replace(/&#39;|&rsquo;/g, '’').replace(/&[a-z]+;/g, ' ')
+const pageText = (file) => read(`demo/${file}`).replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, '\n').replace(/&(amp|#39|rsquo|[a-z]+);/g, (_, e) => (e === 'amp' ? '&' : e === '#39' || e === 'rsquo' ? '’' : ' '))
   .split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
 
 // The system a flow page is for: its first step that names one.

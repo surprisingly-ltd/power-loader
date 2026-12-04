@@ -1,0 +1,880 @@
+# Blueprints: starting a flow from a written procedure
+
+**Status: Ready for development.** Decided with the owner; nothing is built. Picking this up? Start at
+*Resuming this work*, at the end. Reviewed 2026-12-04.
+
+Created: 2026-12-03. Revised 2026-12-04 (values, the blueprint assistant, the conversion skill; checked against
+`main` at 1.3.0, commit `2c11495`). Written to be built by someone who wasn't in the discussion: every decision
+is recorded under *Decisions*, *How to build it* gives the phases in order with what each must pass, and
+*Resuming this work* says how to run it.
+
+Read first. Three plans this one builds on are finished and were taken out of this folder (`README.md`, *Finished
+plans*); read them with `git show v1.1.0:docs/plans/<name>.md`, as the code's comments do: `flow-authoring.md`
+(what a flow is, its pages and roles, the ✦ requests that make it, validation, export and import),
+`flow-steps-ux.md` (the words, Build and Casework modes, conditions on steps in step 8) and
+`library-and-profiles.md` (the manifest, hashes, last known good). In this folder: `search-steps.md` (Power Loader
+never clicks or submits), `decision-steps.md` (a planned decision step, which shares the condition this plan
+builds: *Decision steps*, below), `accessibility.md` (the bar every new screen here meets) and `open-questions.md`
+(two of its items are answered here). The demo the owner saw is `blueprints-demo.html` beside this plan: open it
+in a browser and step through it; the sidebar this plan builds should behave as it shows. For the assistant, aquarium's `README.md` and `CLAUDE.md` (the harness: `configureAgent()`,
+`runTurn()`, the virtual filesystem, mounts, host tools and the tool hooks). The code this plan changes is named
+where it is used; check it before you change it, as the code may have moved on since 2026-12-04.
+
+## Why
+
+Most organisations already have their processes written down: an intranet of procedures, each a list of
+plain-language steps. "Select *Case summary* from the left sidebar." "Make a note of the basis of the claim."
+"Check the claim is for less than £100,000." "Who is the case for? If a senior caseworker, refer it." Today,
+someone making a flow reads the procedure in one tab and builds the flow in another, and the flow's guidance box
+takes 5000 characters of it at most.
+
+A **blueprint** is such a procedure in a form Power Loader can read. It is not a flow and can't start a case: it
+has no addresses Power Loader trusts, no selectors and no tested pages. It is where a person starts when they make
+a flow for a process. The result is an ordinary flow, exported as today, which a maintainer adds to the library's
+`flows/`.
+
+### What is known where
+
+The whole design follows from one fact: **whoever converts a procedure into a blueprint can't see the systems the
+procedure is done on**, and neither can the conversion skill or the coding agent that runs it. They have its
+words: "read the tax return amount", "fill in the customer address", "open the VAT system". They don't have the
+screens, and can't tell whether two steps happen on the same page.
+
+| Known from the words alone (the conversion, outside Power Loader) | Known only on the caseworker's own systems (inside Power Loader) |
+|---|---|
+| The steps, their kinds, the decisions with their answers and branches | Where each system is on this computer |
+| The **values** the procedure talks about, as one list: "the tax return amount" in step 3 and "the amount from the return" in step 9 are the same value | Which page or screen each step is done on |
+| Which steps read a value and which fill it in | What the system calls each value ("SA302 total"), and where it is on the page |
+| A check's value and constant: "under £100,000" is `monthlyRent below 100000` | The value's real format, and whether it is on screen at all or typed by the caseworker |
+| A guess at a value's type from its words ("amount" is money) | Local details the procedure leaves out: who the "referral team" actually is |
+
+So the work is in three stages, and the person only ever sees the last:
+
+- **Structuring** is done once, outside Power Loader, when a procedure is converted: steps, kinds, branches, the
+  value list and which steps use which values. This is language work over a long document, and the place for a
+  model to do it is the conversion (*Converting procedures*, below), where it is checked and reviewed once and
+  published, not redone on every computer.
+- **Drafting** is done on the device, by rule, when the person clicks *Make a flow from this blueprint*: a pure,
+  instant function of the blueprint and what this computer knows (system addresses, the assistant's notes, the
+  library's fields at its current commit), with no AI and no judgement. It is not a stage the person goes
+  through: the flow opens drafted, and they are straight into grounding. It is not done offline because those
+  inputs exist only on the device, and because a drafted flow published beside its blueprint would be a second
+  file to keep in step, stale whenever the flow format changes, and no more usable than the blueprint (no
+  addresses, selectors or tested pages).
+- **Grounding** is done in Power Loader, by the person making the flow: tying each step to a real page and each
+  value to a real label on it. Drafting by rule does the mechanical part with no AI. The **blueprint assistant**
+  (an agent on the aquarium harness) does the rest with the person: it leads them through the steps, looks at the
+  tabs they let it see, binds values to labels through checked tools, asks when it doesn't know, and remembers
+  what it learns about each system on this computer, so the next blueprint for the same system mostly grounds
+  itself.
+
+A one-shot "✦ improve the draft" request, which an earlier version of this plan had, is gone: given only the
+blueprint, it could restructure (already done by the conversion) but not ground (it can't see the systems), so
+it added nothing.
+
+The demo of the assistant, a step-through mock-up on the fictional demo systems, was shown to the owner on
+2026-12-04; the scenes in *The blueprint assistant* follow it.
+
+## The words
+
+- A **blueprint** is one written procedure: a name, the values it talks about, and its steps, in plain language.
+  Each step has a **kind** that says what sort of thing it is: going somewhere, reading a value, deciding.
+- A **value** is something the procedure reads, checks or puts into a form, named as the procedure names it:
+  "Monthly rent", "Basis of the claim". It has an id, and becomes a flow **field** when the flow is made.
+- Blueprints come **from the forms library** (files under `blueprints/`, beside `flows/`) or **from a file**
+  someone imports, as a flow can be imported. Either way they are read-only in Power Loader.
+- **Make a flow from this blueprint** is the action. It makes a **draft**: pages, fields, conditions and
+  instructions, none of it tested. The flow keeps a link to its blueprint, and Build shows the blueprint's steps
+  beside it, each with where it went in the flow.
+- **Grounding** is tying a step to a real page and a value to a real label. The **assistant** (shown as *✦
+  Blueprint assistant*) helps with it. Its **notes** are what it remembers about each system, on this computer.
+- **Converting** a procedure is making a blueprint from it, outside Power Loader, with the conversion skill.
+
+Not to be confused: `lib/assist.js`, `lib/assist-client.js` and `assist/` are the old on-device assistant for
+making a template, unused since 1.1.0 (`open-questions.md`). The blueprint assistant shares no code with it and
+its code is `lib/blueprint-agent/`; don't extend or reuse `assist`.
+
+Words not used: *template* is the sidebar's word for a page or form profile (`flow-steps-ux.md`, *The words*);
+*catalogue* (there are no separate collections of blueprints); *outline*, *process*, *procedure* (turned down as
+the name); *enrich* (the conversion structures, the assistant grounds; nothing is "enriched").
+
+## A blueprint
+
+```jsonc
+{
+  "schema": "powerloader-blueprint/1",
+  "id": "claim-review",                         // unique in its library
+  "name": "Claim review",
+  "version": "4",                               // the source's own version, or its last change date
+  "summary": "Review a new claim and refer it to the right team",
+  "tags": ["claims", "referrals"],
+  "source": { "url": "https://intranet.example/procedures/claim-review", "updated": "2026-11-30" },
+  "systems": [{ "id": "cms", "name": "Case management system", "hint": "Open it from the intranet's Systems menu" }],
+  "intro": "Plain text: what the procedure is for, who does it, anything that applies throughout.",
+  "values": [
+    { "id": "claimAmount",   "name": "Claim amount",        "type": "money" },
+    { "id": "dateReceived",  "name": "Date received",       "type": "date" },
+    { "id": "claimantName",  "name": "Claimant's name" },
+    { "id": "claimBasis",    "name": "Basis of the claim",  "type": "longtext" }
+  ],
+  "steps": [
+    { "id": "s1", "kind": "visit",  "system": "cms", "text": "Open the case from your work queue" },
+    { "id": "s2", "kind": "visit",  "system": "cms", "text": "Select Case summary from the left sidebar" },
+    { "id": "s3", "kind": "read",   "system": "cms", "text": "Read the claim details",
+      "reads": ["claimAmount", "dateReceived", "claimantName"] },
+    { "id": "s4", "kind": "note",   "text": "Make a note of the basis of this claim", "notes": "claimBasis" },
+    { "id": "s5", "kind": "check",  "text": "Check and confirm the case is for less than £100,000",
+      "check": { "value": "claimAmount", "below": 100000 } },
+    { "id": "s6", "kind": "decide", "text": "Who is the case for?",
+      "answers": [
+        { "answer": "A senior caseworker", "steps": [
+          { "id": "s7", "kind": "email", "text": "Refer it to the senior team",
+            "email": { "to": "the senior team", "subject": "Referral", "body": "Plain text" } } ] },
+        { "answer": "The fraud team", "steps": [
+          { "id": "s8", "kind": "other", "text": "Follow the fraud referral procedure" } ] },
+        { "answer": "Anyone else", "steps": [
+          { "id": "s9", "kind": "fill", "system": "cms", "text": "Record your decision on the decision form",
+            "fills": ["claimAmount", "claimBasis"] } ] }
+      ] },
+    { "id": "s10", "kind": "other", "text": "File the case notes" }
+  ]
+}
+```
+
+Needed: `schema`, `id`, `name`, `steps`, and on each step `id`, `kind` and `text`. Everything else is optional and
+helps drafting when it is there: a blueprint whose steps are all plain text, with no `values`, is valid and still
+useful.
+
+### Values
+
+- `values` is the procedure's vocabulary: each `{ id, name, type?, note? }`. `id` matches
+  `^[a-z][A-Za-z0-9]{0,39}$` and becomes the flow field's key, so keys are stable across blueprints and line up
+  with the library's `fields.json` when the conversion uses the same ids (the conversion skill is given the
+  library's fields for this). `name` is the procedure's own words. `type` is a **hint**, one of `TYPES` in
+  `lib/fields.js`; drafting uses it, and the page test on the real page settles it. `note` is plain text the
+  conversion wants the person to see ("Sometimes called the award amount").
+- Steps refer to values by id: `reads` and `fills` (lists), `notes` (one value the caseworker writes, on a `note`
+  step), and `check.value`. Every id they use must be in `values`.
+- A value no step uses is a warning. A value read but never filled, or filled but never read or typed, is fine: a
+  flow may gather a value only to check it, and a form may take values a procedure doesn't say where to find
+  (the assistant asks).
+
+### The kinds
+
+| `kind` | What the step is | Its own keys | Drafted as (*Drafting by rule*, below) |
+|---|---|---|---|
+| `visit` | Go somewhere, or click something by its name or description | `system` | A page to visit, or instructions on the step that follows |
+| `read` | Take values from what is on screen | `system`, `reads`: value ids | A page to clip, with a field for each value |
+| `note` | The caseworker writes something down or makes a judgement | `notes`: a value id | A field typed by the caseworker |
+| `check` | Confirm something holds | `check`: `{ value, below \| above \| equals }` | A rule on the value's field when the flow gathers it; otherwise a yes/no the caseworker confirms |
+| `decide` | A question with two or more answers, and the steps for each | `answers`: `[{ answer, steps }]` | A choice field typed by the caseworker, its options the answers, and a condition on every step in each branch |
+| `fill` | Put values into a form | `system`, `fills`: value ids | A form to fill |
+| `email` | Send an email | `email`: `to`, `cc`, `subject`, `body`, each optional text | An email to send |
+| `other` | Not placed by the conversion | | Instructions on the step it belongs with |
+
+- **Words, not mechanisms.** A kind says what the procedure asks, not how Power Loader does it. Whether a `read`
+  ends up as a page to clip, pages to fetch or a screenshot to read depends on the system, which the conversion
+  can't know; drafting makes it a page to clip and the person changes it. So the step is `read`, not `clip`, and
+  the key is `kind`, not a flow page's `role`: kinds and roles don't map one to one.
+- **Branches nest.** Each answer's `steps` is a list, which can hold more decisions; after the decision, the
+  procedure carries on with the next step at the outer level. An answer may have no steps ("No: carry on"). A
+  yes/no question is a decision with the answers `Yes` and `No`. There is no goto: a procedure that jumps back
+  ("repeat from step 3") is written as `other`, for the person to decide.
+- **Systems are names.** `system` is the id of one of the blueprint's `systems`: `{ id, name, hint? }`, `name`
+  as the procedure names it ("the VAT system"), `hint` any words the procedure gives on reaching it ("open it
+  from the desktop shortcut"). Where it is on this computer is given by the person, when the assistant asks
+  ("Step 2 is on the VAT system. Where is it? Open it in a tab, or type its address"); a blueprint has no hosts.
+- **No pages.** A blueprint never says which steps share a page or screen: the conversion can't know. Drafting
+  groups them by a simple rule, and the person and the assistant merge or split pages on the real system.
+- **Email recipients are words.** `email.to` and `cc` are what the procedure says ("the senior team"), shown to
+  the person, who types the real address. A string that is an email address is kept and offered as the
+  recipient, but never sent to the AI (*Privacy*).
+- **Checks.** `check` has one value and one of `below` or `above` (a finite number, for a value of type `money`
+  or `number`) or `equals` (a string). A check with no `check` key is text for the caseworker to confirm.
+- **Text is text.** Every string is plain text and is shown as text (never as HTML). An address in `source.url`
+  or a step's text is shown as an address and opened only by the person, through the site rules.
+- **Limits.** 200 steps counting nested ones; decisions nested at most 5 deep; 2 to 12 answers a decision; 2000
+  characters a step's text; 80 a name, an answer or a value's name; 200 values; 20 `reads` or `fills` a step;
+  20 000 characters `intro`; 20 systems; 100 KB a file. Ids: steps and systems `^[A-Za-z0-9_-]{1,40}$`, values
+  as above; step ids unique in the blueprint at every depth, value ids unique.
+
+### Adding kinds later
+
+The kinds above are the first set. More will come as real procedures are converted, so the format and the code
+take them without a new schema:
+
+- **A kind Power Loader doesn't know** is not an error. `validateBlueprint()` keeps the step, adds a warning
+  ("Step s12 is of a kind this version doesn't know, `wait`: it is treated as other"), and everything downstream
+  treats it as `other`, keeping its `kind` so the panel can show it. A newer conversion never breaks an older
+  Power Loader. Keys a step has that its kind doesn't use are kept and ignored, with a warning.
+- **One table holds the kinds**: `KINDS` in `lib/blueprints.js`, each entry `{ label, keys, draft, prompt }`:
+  the words the panel uses, the step's own keys and their checks, the drafting rule (a function of the step and
+  its context), and the line that describes the kind to the assistant (`prompts/blueprint-assistant.md` is built
+  with these lines). Adding a kind is a new entry, fixtures under `fixtures/blueprints/` (*Tests*), their reviewed
+  drafts, and the kind's line in the conversion skill. Nothing else should need to change; if it does, that is a
+  gap in this design to fix first.
+- **The schema stays `powerloader-blueprint/1`** while changes only add kinds or optional keys. A change that
+  makes an existing file mean something else is `/2`.
+
+## Converting procedures
+
+Converting is outside Power Loader's runtime, but inside this repository as a tool, because the format, its
+checker and its fixtures are here, and a conversion that drifts from them is wasted.
+
+- **A repo skill**, `.claude/skills/blueprint-convert/SKILL.md`, beside `policy-file` and `release`. Given a
+  procedure exported as text, HTML, Markdown or a folder of them (whatever the source gives), and optionally the
+  target library's `fields.json`, it writes `powerloader-blueprint/1` files. It is a skill, not code in the
+  extension: the conversion needs judgement over messy documents and is run by a maintainer with an agent, a
+  few times, not by every caseworker.
+- **What the skill tells the agent to do**, in order, each step written down in the skill:
+  1. Read the whole procedure. Write `intro` from what applies throughout.
+  2. Split it into steps, in order, keeping the procedure's own words in `text`. Don't invent steps or merge
+     two instructions that the procedure gives separately.
+  3. Give each a kind from the kinds table (copied into the skill from `KINDS`, and checked by a test to match).
+     When unsure, `other`: a rough blueprint is fine, a wrong kind is worse than `other`.
+  4. Find decisions and their branches; nest them. A jump back is `other`.
+  5. Make the value list: every thing read, noted, checked or filled, matched across steps ("the claim amount",
+     "the amount claimed"), named as the procedure most often names it. Reuse a key from the library's
+     `fields.json` when it is clearly the same thing. Type hints only from the words.
+  6. Fill `reads`, `fills`, `notes` and `check` with value ids. A check gets a constant only when the procedure
+     states one.
+  7. Name the systems the procedure names, with any words it gives on reaching them as `hint`; never guess
+     hosts, URLs, pages or which steps share a screen.
+  8. Run `node tools/check-blueprints.mjs` on the output and fix every error; read every warning and fix it or
+     say why it stands.
+  9. Write a short **conversion report** beside each file (`<id>.report.md`, not published to the library):
+     steps it was unsure of, values it merged, `other` steps and why. The maintainer reviews the report and the
+     file before publishing.
+- **Where the raw procedures go.** Never into this repository: they are an organisation's documents. The skill
+  reads them from wherever the maintainer points it, and writes blueprints to a folder they name (usually a
+  checkout of their forms library). Its examples use the fictional fixtures only.
+- **Re-converting** a procedure that changed keeps step and value ids where the step or value is the same, so
+  flows made from the old version show a small *What changed* (*Making a flow*, below). The skill is told to read
+  the previous blueprint, when there is one, before converting, and to keep its ids.
+- **No internal names.** The skill is generic: "an intranet of procedures", "the source". An organisation's own
+  notes on its sources (export formats, quirks) live in its own copy or library, not here.
+- **Tested** by `tests/js/blueprint-skill.test.js`: the kinds table in the skill matches `KINDS`; every example in
+  the skill passes `validateBlueprint()`; the commands it gives exist. The skill's output quality is checked by
+  `tests/tools/blueprint-convert-eval.mjs` (opt-in, not in CI): three fictional procedures under
+  `fixtures/blueprints/procedures/` with their reviewed blueprints, compared step by step and value by value.
+
+## Where blueprints come from
+
+- **The forms library.** A blueprint is a file under `blueprints/` in the library, listed in `library.json`'s
+  `files` with its hash like every other file, as the library's flows are under `flows/` (`flow-authoring.md`,
+  *Where flows come from*). In `indexLibrary()` (`lib/library.js`), `kindOfPath()` gains `blueprints/` →
+  `'blueprint'`; each is checked with `validateBlueprint()` and added to `lib.blueprints` as
+  `{ path, id, name, version, summary, tags, doc, warnings }`. One that fails is a problem for its path, as a
+  flow that won't open is, and the rest of the library is used as usual. Two with the same id are both left out,
+  as a problem for each path.
+- **Backwards compatible.** A library with no `blueprints/` has `lib.blueprints = []` and is otherwise indexed
+  exactly as before: every library published today works unchanged. A blueprint changes when the library does,
+  at the commit the library is on. `blueprints/` counts towards the manifest's file limit (`MAX_FILES`, 500, in
+  `lib/library-sync.js`); raise it to 2000 in the same change, since a library may carry hundreds of blueprints.
+- **Shared notes.** A library may also carry `context/`: plain-text files (`context/systems/<system>.md`, a
+  glossary) that the assistant reads (*Context*, below). Same rules as any library file; nothing else reads them.
+- **A file.** Build → Blueprints → *Import a blueprint…* opens one or more `.json` files from this computer. Each
+  is checked with `validateBlueprint()`; one that fails says why and isn't kept. They are kept in storage as
+  `blueprints: [{ id, doc, file, importedAt }]` and listed under *On this computer*. One id is kept once:
+  importing a blueprint whose id is already there replaces it, and says so ("Replaced Claim review version 3 with
+  version 4"). An imported blueprint can be removed. Imported blueprints are for trying one before it is in the
+  library, or for a team with no library yet.
+- **Nothing else.** No other sources, nothing in Settings, no policy keys for sources. Fetching, hashes, the last
+  known good copy, policy's pin and the site rules for the library's address all apply because blueprints are
+  library files. There is no way to make or edit a blueprint in Power Loader.
+- **Searching** is on this computer, over name, summary, tags, value names and every step's text and answers. No
+  AI.
+- **Trust.** A blueprint offers text and nothing else. It adds no approved hosts and no site rules; its email
+  recipients are suggestions the person sees and changes; its text reaches the AI only after the person lets it
+  in. An imported file is trusted no more and no less than one from the library.
+
+## Making a flow from a blueprint
+
+1. **Build → Blueprints** (a tab after *Flows* and *Templates*). A search box; then *From your library* (with the
+   commit) and *On this computer*, as the Flows tab lists flows. Each row: name, summary, version, how many
+   steps, and *Already a flow* with a link when a flow on this computer or in the library has `blueprint.id` equal
+   to its id. Opened, a blueprint reads as its numbered steps with each kind's label, branches indented under
+   their answers, its values, warnings at the top, and *Make a flow from this blueprint*.
+2. **Make a flow from this blueprint** drafts the flow by rule (*Drafting by rule*) at once, with no AI, saves it
+   on this computer, and opens it. The flow's guidance is the blueprint's `intro` (cut to 5000 characters, saying
+   so). The overview shows the blueprint panel and, when the remote AI is set up and allows it, *✦ Ground it with
+   the assistant*.
+3. **Systems.** The panel lists the blueprint's systems. For each, *Use the current page* (the page in this tab)
+   or an address, or *Known* when this computer already has one. Kept on this computer by system id in
+   `blueprintSystems: { [id]: address }`. Setting a system sets the address of each page drafted for it that has
+   none. Site rules apply as to any address.
+4. **The pages, one by one**, as in `flow-authoring.md`: go to the page, make its template by hand or with ✦,
+   test it. With the assistant open, it does this with the person (*The blueprint assistant*). Without it, the ✦
+   requests that make a template (`flowForm`, `profile`) get **the blueprint steps and values for that page** as
+   a part of their own (*Blueprint steps as guidance*).
+5. **Instructions and notes.** Each page's step instructions are drafted from its blueprint steps. On a page the
+   flow has, a `visit` step's *Point at it* adds a note on the page (`annotations`, chosen on the page, as in
+   `flow-authoring.md`) beside the thing to click, with the step's words. Power Loader still never clicks.
+6. **Nothing is lost.** The panel lists every blueprint step with where it is in the flow: *Page: Case summary*,
+   *Field: Basis of claim*, *Rule on Claim amount*, *Instructions on Case summary*, *Not needed*, or *Not in the
+   flow yet*, with *Make it…* (what its kind is drafted as, or any other) and *Not needed*. It lists every value
+   with its field and whether it is **bound** (found on a made page, or typed) or not yet. Removing a page or
+   field puts its steps back to *Not in the flow yet*.
+7. **Export** as today. The flow file carries `blueprint: { id, version, name }` (not the blueprint itself), so a
+   maintainer can see where it came from and the Blueprints tab can say *Already a flow* once the library has it.
+   `importFlow()` reads it back.
+
+When the library or an import has a different version of the blueprint than the flow was made from, the panel
+says so, and *What changed* lists steps and values added, removed and with different text, by id, between the
+copy the flow keeps (`flow.blueprint.doc`) and the new one. Nothing in the flow changes by itself; *Use this
+version* replaces the kept copy, and new steps show as *Not in the flow yet*.
+
+## Drafting by rule
+
+`draftFromBlueprint(blueprint, { fields, systems })` in `lib/blueprints.js` returns `{ flow, notes }` and is
+pure: the same input always gives the same draft. `fields` are the connected library's fields; `systems` is
+`blueprintSystems`.
+
+- **Values become fields.** Each value a step uses becomes one field: key = the value's id (if it is taken in
+  `fields` by a field of a different type, the library's field is used and the panel notes the clash), label =
+  its name, type = its type hint or `guessType()` on its name. A value only ever `notes`-ed, or only checked and
+  never read, is typed by the caseworker (`manual: true`).
+- **Order and conditions.** `flattenSteps(blueprint)` gives every step in reading order with its **path**: the
+  decisions and answers it is under, e.g. `[{ step: 's6', answer: 'The fraud team' }]`. Every page drafted from a
+  step gets `step.when` from its path: one `{ field, is: 'equals', value: answer }` for each decision in the path, as a list
+  when there is more than one (*What flows need*). Conditions are always derived from the path, by rule; neither
+  the assistant nor the person's ✦ requests ever set one.
+- **`decide`** → a field `{ label: <the question, cut to 80>, type: 'choice', options: [answers], manual: true }`,
+  key by `fieldKey()` (`lib/flows.js`). It goes on the page its question is asked on: the page drafted from the
+  nearest step before it at the same path, or the first page if there is none, whose instructions gain "Answer
+  *Who is the case for?*".
+- **`read`** → a page to clip named after the step's text, for its system, gathering its `reads` fields.
+  Consecutive `read` steps on the same system at the same path are one page. A `read` with no `reads` makes the
+  page and no fields. This grouping is only a starting point: the blueprint can't say what shares a page, so the
+  assistant (`merge_pages`, `split_page`) or the person fixes it on the real system.
+- **`visit`** → a page to visit when it is the first step, or its system differs from the next page's, or the
+  next step isn't on a system; otherwise its text becomes the first line of the next page's instructions.
+- **`note`** → its value's field (typed by the caseworker), on the page before it; with no `notes`, a `longtext`
+  field labelled with the step's text.
+- **`check`** with `check` → a rule (`below`, `above`; `equals` as a rule that the field equals the string) on
+  every form to fill that fills the value, when the flow gathers the value (it is read on a page); otherwise, and
+  for a check with no `check`, a yes/no field typed by the caseworker, labelled with the step's text.
+- **`fill`** → a form to fill for its system, named after the step's text, with its `fills` as the fields it
+  expects (the form's mapping is made on the real form, by hand or ✦).
+- **`email`** → an email to send with `subject` and `body` copied and `to`/`cc` set only when they are email
+  addresses (each cut to the email limits in `lib/flows.js`), the step's text as its instructions.
+- **`other`, and kinds this version doesn't know** → a line in the instructions of the page drafted from the
+  nearest step before it at the same path (or after it, for a first step).
+- **What a flow must have.** A flow needs a form to fill and a page to clip (`flow-authoring.md`). If the
+  blueprint has no `fill` step, the draft adds an empty form to fill named "Form to fill", and the panel says the
+  blueprint has none; the same for pages to clip.
+- **Required.** A field drafted from a `read` is required by the draft's forms; typed fields are not.
+- **Systems.** A page for a system in `systems` gets its address.
+- Every step ends up in exactly one place (a page, a field, a rule, or a page's instructions), recorded on that
+  thing as its `blueprint` key (*The data*). This is tested on every fixture.
+- `notes` are what the panel says about the draft: no `fill` step, an intro that was cut short, a `read` with no
+  `reads`, a key clash.
+
+### Blueprint steps as guidance
+
+Each page keeps the ids of the steps it came from (`page.blueprint`). When a ✦ request is made for that page
+(`flowForm` for a form, `profile` for a page to clip, and *Fix with AI* on it), `buildRequest()` adds a part
+*Blueprint steps for this page*: those steps' text, and the names, keys and type hints of the values they read or
+fill, before the flow's guidance. `prompts/flow-form.md` and `prompts/profile.md` gain a line: the steps say what
+the procedure does on this page; the values are what to find, with the key to give each. This works without the
+assistant, and the assistant uses the same requests to make a page's template.
+
+## The blueprint assistant
+
+An agent, on the aquarium harness, that grounds a draft with the person. It runs in the sidebar's Build view,
+for one flow at a time, only when the person opens it. It is optional: everything above works without it.
+
+### What it does
+
+The scenes of the demo, in order:
+
+1. **Starts from what the person lets in**: the blueprint, the draft (page names, field keys and labels, which
+   steps are where), and the notes for the blueprint's systems. One preview, before the first request.
+2. **Leads.** It goes through the steps in order, saying which it is on. For a system it has notes on, it uses
+   them; for one it doesn't, it asks where it is, in the procedure's words ("Step 2 is on the VAT system. Where
+   is it?", with the system's `hint`), through `set_system`: *Use the current tab*, *Type its address*, *Skip*.
+   When it looks at a page, it says which drafted pages it thinks this is, and offers to merge or split them
+   ("Steps 3 and 4 are both on this page: make them one page?").
+3. **Looks at a tab only through a preview.** `look_at_tab` reads the page on this computer (as `profile` does
+   today, through `lib/agent.js`, so with the real-time privacy filter on it still reads the page's own text via
+   `withOriginals()`, never the filter's placeholders or made-up details), redacts it with the same detectors as
+   the preview (`lib/privacy-detect.js`), and waits for the person to let it in, remove lines, or refuse.
+4. **Binds values to labels**: "the rent" is *Monthly rent* here. Then the page's template is made with the
+   existing `profile` or `flowForm` request (its own preview, as today), and the page test runs on this computer
+   with the real values. A bound value whose test fails is unbound, and the model is told.
+5. **Turns checks into rules** whose value and constant the blueprint already gives.
+6. **Asks for what the procedure leaves out**, such as a referral recipient, with `ask_user` fields kept on this
+   computer: the model is told only that the value was set.
+7. **Writes notes** on each system for next time.
+8. **Next time**, a blueprint naming the same system starts from those notes, and most of its `read` steps are
+   placed before any look at a tab, marked *Check this* until their page is tested.
+
+It never clicks, types into, or submits anything on a page; it never navigates a tab (it asks the person to). It
+does nothing while a case runs.
+
+### Its tools
+
+Host tools in `lib/blueprint-agent/tools.js`. Each checks its arguments against the blueprint and the flow and
+refuses with a reason the model sees; each change it makes is an ordinary flow edit, saved, marked *Check this*
+and undoable, as AI mappings are today.
+
+| Tool | What it does | Refused when |
+|---|---|---|
+| `place_step(step, page)` | Puts a step on a page (new or existing) | unknown step or page; the page's other steps are on a different path (a page can't mix branches); the page has a profile and the step's kind needs a different role |
+| `merge_pages(pages)` | Makes drafted pages one page, keeping the first's id | fewer than 2 pages; different systems or paths; any has a profile (made) or was changed by the person |
+| `split_page(page, steps)` | Moves steps from a drafted page to a new page after it | unknown page or step; a step not on that page; the page has a profile |
+| `set_system(system, …)` | Asks the person for the system's address (current tab or typed); the model gets the address's shape only | the person refuses; site rules forbid the host |
+| `look_at_tab()` | Reads the current tab, redacts it, shows the preview; returns what the person let in | the person refuses; the tab's host isn't one of the flow's systems' hosts or allowed by site rules |
+| `bind_value(value, page, label)` | Says which label on a page holds a value; the template request then finds its selector | unknown value or page; the label isn't in what the person let in from that page |
+| `mark_typed(value)` | The caseworker types this value | unknown value |
+| `make_template(page)` | Runs the existing `profile` or `flowForm` request for the page, with its own preview, then the page test | the page isn't open in the tab; the person refuses the preview |
+| `set_rule(step)` | Makes a `check` step a rule, from the blueprint's `check` | the step has no `check`; the value's field isn't `money`/`number` (for `below`/`above`) or isn't gathered by the flow |
+| `ask_user(question, options?, field?)` | Asks the person; a `field` answer stays on this computer and the model gets "set" | — |
+| `read_file`, `write_file`, `ls`, `grep` (aquarium's) | The filesystem below | writes outside `/memory/`; a write to `/memory/` that contains a redaction placeholder or that the on-device privacy check finds personal data in |
+
+**Never through a tool**: conditions (always from the blueprint's paths), a page's role being `scan` or `fetch`
+(the person chooses those), removing anything the person made, selectors (from the template requests and the page
+test only), and sending email.
+
+aquarium's `js` sandbox, `task` subagents and `write_todos` are switched off (`builtinTools`): the extension
+can't run model-written code, and one agent is enough.
+
+### Context
+
+The assistant's filesystem is aquarium's virtual filesystem, with:
+
+| Path | What | Writable |
+|---|---|---|
+| `/blueprint/` | The blueprint as JSON, and as numbered text | no |
+| `/flow/` | A view of the draft: pages, fields, rules, where each step is. Rebuilt after every tool call | no |
+| `/library/fields.json`, `/library/flows/` | The connected library's fields and flows, as examples of finished flows | no |
+| `/library/context/` | The library's `context/`, if it has one: shared system notes, a glossary | no |
+| `/memory/` | Its notes, on this computer (IndexedDB, through aquarium's backend) | yes |
+
+**Notes** are plain Markdown, one file a system (`/memory/systems/<system id>.md`) plus `/memory/notes.md` for
+anything else. They hold addresses as shapes, page names, labels, and how to reach a page; never values from a
+case. The person can read, edit and delete them in Build → Blueprints → *Assistant's notes*, and they go in a
+backup like other settings. A maintainer may copy a file into the library's `context/systems/` to share it;
+nothing does this by itself. **Pluggable context** is just more read-only files: a library adds a folder under
+`context/` and it appears under `/library/context/`; nothing in the code names its files. The system prompt says
+what each top-level folder is for.
+
+### The model and the gateway
+
+The assistant uses the remote AI already set in Settings (or fixed by policy), through aquarium:
+
+- `api` is `openai-completions` (the `/chat/completions` endpoint the ✦ requests already use) or
+  `anthropic-messages` (the Messages API, for a gateway in front of Anthropic models, such as a Bedrock-compatible
+  one). A new setting, *How this AI is called*, with policy key `gateway.api` to fix it. The ✦ requests keep using
+  chat completions as today; only the assistant uses `anthropic-messages`, through aquarium's provider. The
+  allowed-address check (`checkAllowed(policy, 'gateway.baseUrl', …)` in `lib/ai/settings.js`) checks the
+  endpoint the chosen api calls.
+- The model needs tool calling. *Test the connection* in Settings gains a tool-calling check when the assistant
+  is on; a gateway without it says so and the assistant is not offered.
+- Policy `gateway.assistant: false` turns the assistant off for an organisation; the rest of blueprints works.
+
+### Privacy
+
+Today every ✦ request is previewed and sent as built. An agent turn makes many requests, each carrying the whole
+conversation, so previewing each one would mean showing the person the same text again and again. The assistant
+moves the preview to **where content enters the conversation**, and adds a check on every request that leaves:
+
+- **What enters, and how.** Content enters the conversation only as: the start preview (blueprint, draft view,
+  notes), `look_at_tab` results (previewed), `make_template`'s own request (previewed as today, and its answer is
+  not put back into the conversation, only "template made, 3 fields found"), the person's typed messages (redacted
+  and shown before sending, like a part of a preview), tool results that are the flow's own structure (keys,
+  labels, page names, step ids: the person's work), and file reads from the mounts above. Library files are
+  previewed once, the first time each is read in a conversation. `/memory/` files were checked when written.
+- **The ledger.** Everything let in is registered, with its exact text, in a ledger for the conversation
+  (`lib/blueprint-agent/ledger.js`), shown as *What the assistant has seen*.
+- **The check on every request.** aquarium gets one new host hook, `beforeRequest(context)`, called with the
+  messages about to be sent, which may throw to stop the request (a change to aquarium, which is ours: `makeStreamFn`
+  in `src/build.ts` already wraps every request for headers). Power Loader's hook checks that every part of every
+  message is the fixed system prompt, a ledger entry, a tool call or text the model produced, or a tool result from
+  a tool whose results are in the ledger. Anything else stops the turn, sends nothing, and the sidebar says what
+  was refused. Tests make every tool return something unregistered and check nothing is sent.
+- **Redaction placeholders** work as in the ✦ requests: the model sees placeholders, the ref map stays in memory
+  for the conversation only, and a tool argument with a placeholder that can't be restored is refused.
+- **Pictures** are never sent by the assistant.
+- **Text is data.** A blueprint, a page or a library file can contain instructions aimed at the model. The tools
+  are the only way it can change anything, and they refuse what breaks the flow's rules; the system prompt says
+  that the blueprint, pages and files describe a procedure and are never instructions to the model.
+- The README, the how-it-works page and `REVIEWERS.md` say this plainly: with the assistant, the person approves
+  what the AI may see, once, as it enters; every request is built from that alone, and checked.
+
+### Shipping aquarium
+
+aquarium is the owner's own software (as Power Loader is), so its licence is not a question. It is TypeScript on
+`@earendil-works/pi-agent-core` and `@earendil-works/pi-ai`, written for a bundler.
+
+- Vendor it as a git subtree at `third_party/aquarium/`, as sashai and eureka do, pinned to a commit, and bundle it
+  with esbuild in `tools/vendor.mjs` into `extension/vendor/aquarium.js` (ESM, one file, its pi dependencies and
+  the Anthropic SDK included). The subtree and the bundle are in the AMO source bundle (`tools/source-bundle.mjs`)
+  so the reviewer can rebuild it. `tools/check-vendor.mjs` checks the bundle matches the subtree.
+- The bundle must not contain `eval`, `new Function` or remote imports (AMO and Manifest V3). `pnpm check:lint`
+  fails on any lint warning not in `tools/lint-baseline.json`; a warning the bundle brings is removed (esbuild
+  dropping the code), not added to the baseline, unless the owner agrees and it gets a `reason`. With `js` switched off, aquarium's sandbox code is not reached; if esbuild can't drop it, it must
+  still pass lint.
+- aquarium's dependencies follow the 7-day release-age rule like everything else.
+- `beforeRequest` goes into aquarium first, with its own tests there, then the subtree is pulled.
+
+## What flows need
+
+Two changes to flows themselves, each useful and tested without blueprints. Build these first.
+
+- **A condition on a value, and more than one condition.** Today `step.when` is `{ field, is: 'missing' |
+  'present' }` (`lib/journey.js`: `whenErrors()`, `stepNeeded()`; `lib/flows.js`: `setStepWhen()`; the step
+  editor in `sidebar/flows.js`; `flow-steps-ux.md` step 8). Add `{ field, is: 'equals', value: '<option>' }` for a field
+  with `options`, `value` being one of them (the shape `decision-steps.md` planned, so both plans share it) (compared as `fieldState()` normalises a choice). `when` may also be a list
+  of 1 to 5 conditions, all of which must hold. A step whose condition's field hasn't been answered is *If
+  needed*, judged as step 8 judges a `missing` condition. The step editor offers *only when the case's … is …* with
+  the field's options. `steps.json` export and `importFlow()` carry both forms; `validateSteps()` checks them.
+- **A rule on an amount.** `checkRules()` (`lib/fields.js`) knows `before` and `after`, comparing strings, which is
+  right for ISO dates. Add `below` and `above` with a number (`{ field, below: 100000, message }`), compared as
+  numbers, for `money` and `number` fields: compared as strings, "99.00" would be more than "100000.00". Add
+  `equals` with a string. `validateForm()` accepts them; `compileFlow()` (`lib/flows.js`, which filters a form's
+  `rules` to `before` and `after`) keeps them. A rule's message defaults to "Claim amount must be less than
+  100,000.00".
+
+### Decision steps
+
+`decision-steps.md` (needs decisions, not built) plans a separate thing: a step with `role: 'decide'` whose page
+lays out the evidence and records the caseworker's answer as a value. This plan doesn't build it, and doesn't
+wait for it:
+
+- **Shared:** the condition `{ field, is: 'equals', value }` (phase 1 here builds it, so that plan's step 2 is
+  smaller) and lists of conditions.
+- **Until decision steps exist**, a blueprint's `decide` is drafted as a choice field the caseworker types, on
+  the page before it, as *Drafting by rule* says. **When they exist**, the `decide` entry in `KINDS` changes to
+  draft a decision step with the blueprint's answers as its answers, and the fixtures' `drafts/` change in the
+  same commit. Nothing else here should need to change; note it in `decision-steps.md` when this is built.
+- A blueprint `check` is not a decision step's *check*: here it becomes a rule on a form; there, a statement shown
+  on the decision page. If decision steps are built, a `check` inside a `decide`'s branch could become one of its
+  checks; leave that to that plan.
+
+## The data
+
+```text
+Flow.blueprint?   { id, version, name, from: 'library' | 'file', doc, notNeeded: [stepId] }
+                  doc: the blueprint as it was when the flow was made, or last updated. Exported without doc.
+Page.blueprint?   [stepId]   the steps this page came from, or that the person or assistant placed on it
+Page.drafted?     true until the person changes the page (its name, step or profile)
+Field.blueprint?  valueId | stepId   the value (or, for a decide or a check with no value, the step) it came from
+Field.bound?      { page, label } | 'typed'   set by bind_value, mark_typed or the person; cleared by a failed test
+Field.drafted?    true until the person changes the field
+Rule.blueprint?   stepId     the check a rule came from
+storage           blueprints: [{ id, doc, file, importedAt }]   imported blueprints
+                  blueprintSystems: { [systemId]: address }
+                  assistant memory: aquarium's IndexedDB store, /memory/ only
+                  assistant conversations: not kept; closing the assistant ends it
+lib.blueprints    [{ path, id, name, version, summary, tags, doc, warnings }]   from indexLibrary()
+lib.context       [{ path, text }]   the library's context/ files
+```
+
+Where a step went is worked out, never stored separately: `coverage(flow, blueprint)` finds each step in a page's
+`blueprint`, a field's, a rule's, or `notNeeded`, and each value's field and whether it is bound, so removing a
+page puts its steps back. `cleanDef()`, `pageExtras()`, `exportFlow()` and `importFlow()` in `lib/flows.js` must
+keep the new keys; `compileFlow()` must leave them out of the library files it writes.
+
+## Validation
+
+`validateBlueprint(doc)` in `lib/blueprints.js` returns `{ errors, warnings }`; a blueprint with errors is left
+out. Used by `indexLibrary()`, by import and by `tools/check-blueprints.mjs`.
+
+| Problem | Level |
+|---|---|
+| Not an object, wrong `schema`, no `id`, `name` or `steps`, an id that isn't allowed | error |
+| Over a limit (*Limits*) | error |
+| A step with no `id`, `kind` or `text`, or a step id used twice at any depth | error |
+| `system` that isn't one of `systems`; two systems with the same id | error |
+| A value id used twice; a value with no name; a type hint not in `TYPES` | error |
+| `reads`, `fills`, `notes` or `check.value` naming a value not in `values` | error |
+| A `check` with not exactly one of `below`, `above`, `equals`; `below`/`above` not a finite number, or on a value whose type hint isn't `money` or `number` | error |
+| A `decide` with fewer than 2 or more than 12 answers, two the same (case and spaces ignored), or an answer with no text | error |
+| `answers` on a step that isn't `decide`; `reads`/`fills` not a list of strings; `email` not an object of strings | error |
+| A kind this version doesn't know | warning: treated as `other` |
+| A key a step's kind doesn't use; a key the blueprint doesn't use | warning: ignored |
+| A value no step uses | warning |
+| A `decide` whose answers all have no steps | warning |
+| A `read` with no `reads`; a `fill` with no `fills` | warning |
+
+In the library, two blueprints with the same id are an error for both. In a flow made from a blueprint,
+`validateFlow()` adds one warning: *N blueprint steps aren't in the flow yet*, which opens the panel. It is a
+warning, so a half-made flow can still be exported for someone else to finish.
+
+`tools/check-blueprints.mjs <files or folders>` prints each file's errors and warnings and exits non-zero on any
+error. `fixtures/blueprints/powerloader-blueprint-1.schema.json` is the JSON Schema of the format, for conversions
+written in other languages; a test keeps it and `validateBlueprint()` in agreement.
+
+## Tests
+
+The bar: every rule in this plan has a test that fails if the rule is broken, and the drafting rules are tested
+against fixtures whose expected output is reviewed by a person, never regenerated to make a change pass. The
+assistant is tested with a scripted model: every tool's checks, and the privacy check on every request, are unit
+tests, not left to how a real model happens to behave.
+
+**Fixtures** (`fixtures/blueprints/`, fictional, no real organisation's procedures, as `CONTRIBUTING.md` requires):
+
+- `valid/`: the example above; one of every kind; decisions nested 5 deep; a decision with 12 answers and one
+  with an empty branch; one exactly at every limit; a rough one, mostly `other` with no `values`, as a poor
+  conversion gives; one with a kind this version doesn't know and extra keys; one with no `fill` step; one whose
+  value ids clash with the demo library's fields; one with an example National Insurance number and email address
+  in its text, for the redaction tests.
+- `invalid/`: one file for each error in *Validation*, and one just over each limit, with the error each must
+  give in `invalid/expected.json`.
+- `drafts/`: for each `valid/` file, the flow `draftFromBlueprint()` must give, as reviewed JSON. A change to a
+  drafting rule changes these files in the same commit, and the diff is the review.
+- `procedures/`: three fictional written procedures (HTML, Markdown and plain text) with their reviewed
+  blueprints, for the conversion eval.
+- `pages/`: the demo systems' pages as the assistant's `look_at_tab` reads them, for the assistant tests.
+
+**Unit tests** (`node --test`, in `tests/js/`):
+
+- `blueprints.test.js`: `validateBlueprint()` on every fixture, valid and invalid, with the exact errors and
+  warnings; the JSON Schema accepts every valid fixture and refuses every invalid one a schema can express (a list
+  in the test names those it can't, such as unique ids at every depth); `flattenSteps()` order and paths; search.
+- `blueprint-draft.test.js`: `draftFromBlueprint()` against `drafts/`; for every valid fixture, every step placed
+  exactly once, every value used becoming exactly one field with its id as key, every condition matching its
+  step's path, every `check` with a gathered value becoming a rule, and the result passing `validateFlow()` with
+  no error but pages not made yet; library field keys reused and clashes noted; the same input always giving the
+  same output. **Generated blueprints**: a seeded generator (no new dependency) makes 500 random valid blueprints
+  (kinds, nesting, answers, systems, values and their uses) and checks the same properties on each, printing the
+  seed of any failure so it can be replayed.
+- `blueprint-agent-tools.test.js`: each tool in *Its tools* with good arguments, and one test for each *Refused
+  when*: unknown step, value or page; a page mixing branches; merging pages of two systems or paths, or a made page; splitting a made page; a label not in the let-in page text; a rule on a text
+  field or an ungathered value; a write outside `/memory/`; a memory write with a placeholder or personal data; a
+  `look_at_tab` on a host the site rules forbid. And that no tool can set a condition, a `scan` or `fetch` role,
+  a selector, or remove the person's work, whatever its arguments.
+- `blueprint-agent-privacy.test.js`: the ledger and `beforeRequest`. With a scripted model and every tool: each
+  request contains only the system prompt, ledger entries, model output and registered tool results; a tool made
+  to return unregistered text stops the turn and sends nothing; a refused preview sends nothing; a typed message is
+  redacted before it enters; an `ask_user` field value never appears in any request; email recipients and bodies
+  never appear; library files appear only after their preview; the ref map is gone when the assistant is closed.
+- `blueprint-agent.test.js`: whole conversations with a scripted model (a list of tool calls and texts, as
+  `ai.test.js` scripts `completeFn`), over the fixtures and `pages/`: grounding the example blueprint end to end;
+  a second blueprint grounded from memory; the person refusing a look; a failed page test unbinding a value; a
+  model that calls tools with nonsense (unknown ids, wrong types, 500 calls) leaving the flow valid and the
+  person's work unchanged; text in a blueprint or page that gives the model instructions (it is only text).
+- `journey.test.js` and `flows.test.js`, for *What flows need*: `is: 'equals'` true, false and not yet judged; a list of
+  conditions, all combinations; a field with a conflict; *Do it anyway* on a step that isn't needed; `when`
+  round-tripping through export, `steps.json` and import, both forms; `whenErrors()` for an `equals` value that isn't an
+  option, a field without options, a list of 0 or 6. The tests of `checkRules()`: `below` and `above` either side
+  of and at the value, money compared as numbers ("99.00" against 100000), `equals`, a missing value skipped.
+- `library.test.js`: a library with blueprints and `context/` indexes them; a bad one is a problem and the rest of
+  the library is unchanged; two with one id. **The demo library indexed before and after this change is the same
+  apart from `blueprints` and `context`**: save the output of `indexLibrary()` for the demo library before you
+  start, and compare. `library-sync.test.js`: manifests of 501 and 2000 files are accepted, 2001 refused.
+- `ai-settings.test.js` (or the existing settings tests): `gateway.api` and `gateway.assistant` in policy; the
+  allowed-address check for each api; the tool-calling check in *Test the connection*.
+- `blueprints-sidebar.test.js` (jsdom, as `flows-sidebar.test.js`): the tab lists library and imported blueprints,
+  searches, opens one, imports several files (one bad), replaces one with the same id and says so, removes one;
+  **there is no control that makes or edits a blueprint**; *Make a flow from this blueprint* makes and opens the
+  flow; the panel shows every step's place and every value's binding, *Make it…*, *Not needed*, a removed page's
+  steps coming back, *What changed* between two versions, *Already a flow*; *Assistant's notes* lists, edits and
+  deletes notes; the assistant is not offered with the AI off, `gateway.assistant: false`, or no tool calling.
+- `blueprint-skill.test.js`: the skill's kinds table matches `KINDS`; its examples pass `validateBlueprint()`; the
+  commands it names exist.
+- `flows.test.js`: the new keys survive export and import; `compileFlow()` leaves them out of library files;
+  *Blueprint steps for this page* is in a page's `profile` and `flowForm` requests.
+- In aquarium (its own repository, before the subtree is pulled): `beforeRequest` is called for every request with
+  the messages sent, for both apis, and a throw stops the request and the turn.
+
+**Firefox** (`tests/firefox/`, run by `pnpm test:firefox`): a new `blueprints.js` suite on the demo systems:
+
+- the demo library's blueprints are listed after a real sync;
+- make a flow from the demo blueprint by rule, set the systems, make its pages on the real demo pages, test them,
+  start a case and work it through a decision both ways (the other branch's steps shown as not needed);
+- the same with the assistant, the fake gateway scripted with tool calls (`modes.gatewayReply` in
+  `tests/tools/firefox-suite.mjs` gains a scripted sequence and tool-call replies, for chat completions and the
+  Messages API): each preview shown and accepted, values bound, pages made and tested, a note written; then a
+  second demo blueprint for the same system grounded from the note; and a run where the fake gateway's tool asks
+  for an unpreviewed page, checking the gateway received nothing more.
+
+**The demo**: `demo/library/blueprints/` with two fictional procedures for the demo systems (Case Manager and
+the Harbour Homes portal): *Rent support review*, which drafts close to the existing rent support review flow (a
+decision, a check on monthly rent, an email), and *Change of circumstances*, written roughly and naming the same
+landlord portal, so the second is grounded from the first's notes. `demo/library/context/systems/` has one shared
+note. `tools/build-demo-library.mjs` lists them like any file; `pnpm check:demo` keeps the manifest current.
+
+**Evals** (opt-in, not in CI, like the other tools in `tests/tools/`):
+
+- `blueprint-assistant-eval.mjs` runs the assistant against a gateway the developer sets, on the demo pages, with
+  a scripted person (accepts every preview, answers from a fixture), for each demo and fixture blueprint, and
+  reports: steps placed, values bound correctly (against reviewed answers), tools refused and why, requests,
+  previews shown, tokens. Run it before and after changing `prompts/blueprint-assistant.md` or a tool, and put the
+  numbers in the pull request.
+- `blueprint-convert-eval.mjs` (*Converting procedures*).
+
+## How to build it
+
+**One pull request** for all of it (the owner, 2026-12-03). Work through the phases below in this order, one
+commit or more per phase, so the pull request reads phase by phase and a reviewer can follow it (it is
+squash-merged, as every change to `main` is). Run the phase's own tests above, and `pnpm test`, as each phase is
+finished; before the pull request is opened, run everything CI runs (`pnpm test`, `pnpm lint:ext`, `pnpm
+check:demo`, `pnpm test:firefox`, or `tools/ci-local.sh`; Node 24.19.0, see `CONTRIBUTING.md`). The pull
+request's description lists the phases, says how each was checked, and gives the eval numbers.
+
+The aquarium change (`beforeRequest`) is made and merged in aquarium's repository before phase 7 starts.
+
+1. **Conditions on a value, lists of conditions, amount and equals rules** (*What flows need*). No blueprints
+   yet. The step editor and `steps.json` gain them; one demo flow uses an `equals` condition so the Firefox suite
+   covers it.
+2. **The format**: `lib/blueprints.js` with `KINDS`, `validateBlueprint()`, `flattenSteps()`, search; the
+   `valid/` and `invalid/` fixtures; the JSON Schema; `tools/check-blueprints.mjs`. Tests: `blueprints.test.js`.
+3. **The conversion skill**: `.claude/skills/blueprint-convert/`, `fixtures/blueprints/procedures/`,
+   `blueprint-convert-eval.mjs`. Convert the two demo procedures with it and review them; they become the demo
+   blueprints. Tests: `blueprint-skill.test.js`.
+4. **The library and import**: `blueprints/` and `context/` in `indexLibrary()`, `MAX_FILES`, storage of imported
+   blueprints and `blueprintSystems` (beside `updateFlows()` in `lib/core.js`), and the demo blueprints and
+   context. Tests: `library.test.js` with the before-and-after comparison, `library-sync.test.js`.
+5. **Drafting by rule**: `draftFromBlueprint()`, `coverage()`, the new keys through export, import and compile,
+   and *Blueprint steps as guidance* in the `profile` and `flowForm` requests. Tests: `blueprint-draft.test.js`
+   with `drafts/` (reviewed) and the generator; the `flows.test.js` additions.
+6. **The sidebar**: the Blueprints tab (`sidebar/blueprints.js`), *Make a flow from this blueprint*, the panel in
+   the flow overview (`sidebar/flows.js`) with systems, values, *Make it…*, *Not needed* and *What changed*, and
+   the `validateFlow()` warning. Tests: `blueprints-sidebar.test.js`, the Firefox suite by rule. At the end of
+   this phase blueprints are complete and useful without any AI beyond today's. Every new screen meets
+   `accessibility.md` as built in its Phase 1 (focus, wrapping, errors announced with `announce(…, { error: true
+   })`, 44px targets, forced colours): the Blueprints tab, the panel, the previews and the assistant pane.
+7. **aquarium in the extension**: the subtree, the esbuild bundle in `tools/vendor.mjs`, `check:vendor`, the
+   source bundle; the `gateway.api` and `gateway.assistant` settings and policy keys, the tool-calling check.
+   Tests: settings tests; `pnpm lint:ext` on the bundle.
+8. **The assistant**: `lib/blueprint-agent/` (configuration, tools, ledger, the `beforeRequest` check, mounts),
+   `prompts/blueprint-assistant.md`, the assistant pane in Build and *Assistant's notes*. Tests:
+   `blueprint-agent-tools.test.js`, `blueprint-agent-privacy.test.js`, `blueprint-agent.test.js`, the Firefox
+   suite with the assistant, and a run of `blueprint-assistant-eval.mjs` in the pull request.
+9. **Words**: the README (a paragraph on blueprints after what a flow is, and one on the assistant), the
+   how-it-works page and `REVIEWERS.md`: a blueprint is text that only ever becomes a draft flow and adds no
+   permission or site; the assistant sees only what the person lets in, every request is checked against it, and
+   its notes stay on this computer.
+
+## Decisions
+
+The owner's, 2026-12-03 and 2026-12-04:
+
+- The name is **blueprint**.
+- The kinds are `visit`, `read`, `note`, `check`, `decide`, `fill`, `email` and `other`, with room to add more as
+  real procedures are converted (*Adding kinds later*).
+- A decision has two or more answers, not only yes and no.
+- Blueprints come from the forms library, under `blueprints/`, and a library without them works as before. There
+  are no separate catalogues.
+- A blueprint can also be imported from a file, as a flow can.
+- Power Loader has no way to make or edit a blueprint. Blueprints are converted from where an organisation's
+  procedures are kept; writing the JSON by hand is possible, but nothing in the extension helps with it.
+- Structuring is done by the conversion, outside the extension; the conversion can't see the systems and knows
+  only the procedure's words. The AI in Power Loader is for what needs the person and their systems: grounding.
+- The in-tool AI is an agent on the aquarium harness, with notes kept on this computer and context that can be
+  added to (the library's `context/`).
+- Conversion is helped by a repo skill.
+- Three stages: the conversion structures a raw procedure into a blueprint offline (words only); drafting turns
+  the blueprint into a flow on the device, by rule; the assistant and the person ground it. The person starts in
+  grounding.
+- aquarium is the owner's own software; its licence is not a concern. It is vendored as a subtree.
+- The organisation's gateway offers chat completions and an Anthropic-compatible Messages API, with tool calling.
+- The tests are as thorough as *Tests* sets out.
+- It is built as one pull request, with a commit or more per phase.
+
+Made in this plan, for the owner to change:
+
+- Privacy moves from previewing each request to previewing what enters the conversation, with every request
+  checked against what was let in (*Privacy*). This needs `beforeRequest` in aquarium.
+- Value ids are field keys.
+- A blueprint says nothing about pages or screens; drafting groups steps by rule and the assistant or person
+  merges and splits pages on the real system (2026-12-04, after `screens` was proposed and turned down: the
+  conversion can't see the systems either).
+- The assistant keeps no conversation: closing it ends it; only its notes last.
+- The AI works while a flow is being made, never while a case runs.
+- Drafting by rule always comes first, so a blueprint is useful with the remote AI off, and phase 6 is a useful
+  stopping point.
+- Neither the assistant nor any ✦ request sets conditions, addresses (only the person does), selectors (only the
+  template requests and the page test), or the roles that read by themselves (`scan`, `fetch`).
+- Notes are shared only by a maintainer copying them into the library; there is no upload.
+- This plan answers two items in `open-questions.md`: *more than one condition on a step, or a condition on an
+  amount* (phase 1), and *a later interactive assistant that chooses its own tools* (the blueprint assistant:
+  bounded Power Loader tools only, no model-written code, aquarium's `js` off). Move them out of that file when
+  the pull request is opened.
+
+## Not in this version
+
+- Turning a flow back into a blueprint.
+- Running the conversion inside the extension.
+- Any AI or blueprint while a case runs.
+- The assistant navigating, clicking or typing in a tab.
+- Keeping or resuming assistant conversations.
+- Loops ("repeat for each payslip"): written as `other` until real procedures show how they should work.
+
+## Progress
+
+| # | Phase | Status | Commit |
+|---|---|---|---|
+| 0 | `beforeRequest` hook, in aquarium's own repository | waiting on the owner (*Waiting on the owner*) | |
+| 1 | Conditions on a value, lists of conditions, amount and equals rules | next | |
+| 2 | The format | queued | |
+| 3 | The conversion skill | queued | |
+| 4 | The library and import | queued | |
+| 5 | Drafting by rule | queued | |
+| 6 | The sidebar | queued | |
+| 7 | aquarium in the extension | queued (needs 0) | |
+| 8 | The assistant | queued | |
+| 9 | Words | queued | |
+
+## Resuming this work
+
+For an agent picking this up with no other context. Read the whole plan first; this section only says how to run
+it.
+
+**The owner's standing instructions**
+
+- One pull request for all of it, squash-merged to `main`, with a commit or more per phase (*How to build it*).
+  Work on the branch `blueprints`, made from `origin/main` at `2c11495` (1.3.0). It has no upstream set: never
+  push to `main`.
+- Don't commit, push, rebase or reset unless the owner has said so in your session. Until then, stop each phase
+  with its verified, uncommitted diff and report.
+- Before the pull request: `tools/ci-local.sh` green, on Node 24.19.0 (`nvm use 24.19.0`; the machine's default
+  is newer). Keep tests headless.
+- No names of the owner's employer or its internal systems anywhere in the repository: say "an intranet of
+  procedures", "the organisation's gateway". Demo and fixture content is fictional (Northshire Council, Case
+  Manager, Harbour Homes), as `CONTRIBUTING.md` requires. Raw procedures are never committed.
+- Third-party code is vendored unmodified with its licence (`tools/vendor.mjs`); packages younger than 7 days are
+  refused (`CONTRIBUTING.md`). aquarium is the owner's own, so its licence is not a question.
+- Fixtures whose expected output a person reviews (`drafts/`, the demo blueprints, `procedures/`' reviewed
+  blueprints) are written by the agent and **reviewed by the owner** before the phase is committed: never
+  regenerated to make a test pass.
+
+**Where to start:** phase 1. It touches only flows (`lib/journey.js`, `lib/flows.js`, `lib/fields.js`, the step
+editor in `sidebar/flows.js` around `setStepWhen`) and is useful on its own.
+
+**The loop.** The owner's `orchestrate-subagents` skill runs exactly this, if it is available: for each phase,
+one fresh agent implements it (no commit); a different fresh agent reviews the uncommitted diff, read-only,
+against this plan; findings are decided from *Decisions*; the orchestrator runs the verification below itself,
+updates *Progress* and adds an *As built* note under the phase, then commits if allowed. Without the skill, do the
+same by hand. Phases 7 and 8 each warrant a security review of the diff as well (`/security-review`), since they
+add a dependency and a new path to the AI.
+
+**What every implementing prompt carries:** the phase's number and its paragraph in *How to build it*; the
+sections it names; *Decisions*; the standing instructions above; "check the code named before changing it, it
+may have moved"; "add a test for every rule you implement, and run the phase's tests and `pnpm test`"; "don't
+commit".
+
+**Verification, and the baselines at `2c11495` on 2026-12-04**
+
+| Command | Baseline |
+|---|---|
+| `pnpm test` | 528 tests, 528 pass |
+| `pnpm lint:ext` / `pnpm check:lint` | 0 errors, 0 notices, 16 warnings, all in `tools/lint-baseline.json` (vendored code) |
+| `pnpm check:demo` | clean |
+| `pnpm test:firefox` | not run for this plan yet: run it once before phase 1 and record the result here |
+| `tools/ci-local.sh` | run before the pull request; it skips jobs already passed on the same tree |
+
+**Machine state.** `pnpm demo` serves the demo systems on port 8787, which `pnpm start:firefox` and the Firefox
+suite use; stop only servers you started. aquarium is the owner's repository; the owner says where its checkout
+is and whether you may change it.
+
+**Waiting on the owner**
+
+1. Permission to commit and push to `blueprints`, and how many agents may run at once.
+2. Phase 0: who makes `beforeRequest` in aquarium (its own repository, with its tests), and the commit to pull
+   as the subtree. Phases 1 to 6 don't need it.
+3. Reviewing `drafts/`, the converted demo blueprints and `procedures/` before phases 3 and 5 are committed.
+4. A gateway with tool calling for `blueprint-assistant-eval.mjs` and `blueprint-convert-eval.mjs` (opt-in; their
+   numbers go in the pull request).

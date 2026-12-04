@@ -90,7 +90,16 @@ async function load() {
 // The library that applies right now: the case's pinned version while a case is open.
 const activeLib = () => (data.case ? data.caseLib : data.lib);
 
-async function refreshPage() {
+// Refreshes overlap (every click and tab event starts one) and can finish out of order: one started on the page
+// being left may end last. Only the newest applies what it found; a caller awaiting an older one gets the newest's.
+let refreshes = 0;
+let newestRefresh = null;
+function refreshPage() {
+  const seq = ++refreshes;
+  return (newestRefresh = refreshPageOnce(seq));
+}
+
+async function refreshPageOnce(seq) {
   const [tab] = await browser.tabs.query({ active: true, windowId: ui.windowId });
   const page = tab ? { id: tab.id, url: tab.url, title: tab.title, loaded: tab.status !== 'loading' } : null;
   const info = { kind: 'none', access: false };
@@ -129,6 +138,7 @@ async function refreshPage() {
       }
     }
   }
+  if (seq !== refreshes) return newestRefresh;
   const moved = ui.page?.id !== page?.id || ui.page?.url !== page?.url;
   ui.page = page;
   ui.info = info;

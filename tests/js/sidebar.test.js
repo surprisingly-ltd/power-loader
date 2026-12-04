@@ -607,3 +607,23 @@ test('site rules: a blocked page gets one card and no Allow button or auto-clip;
   delete browser.tabs.update;
   await browser.storage.local.set({ settings: saved });
 });
+
+test('page refreshes that finish out of order leave the newest page current', async () => {
+  const { ui } = await import('../../extension/sidebar/sidebar.js');
+  const query = browser.tabs.query;
+  const left = { ...page, url: 'http://localhost:8787/demo/dhp.html' };
+  const arrived = { ...page, url: 'http://localhost:8787/demo/rent-account-1042.html' };
+  // The refresh started on the page being left answers last, as a slow executeScript into an unloading page does.
+  let release;
+  const slow = new Promise((r) => { release = r; });
+  let calls = 0;
+  browser.tabs.query = async () => (++calls === 1 ? slow.then(() => [left]) : [arrived]);
+  tabsActivated.listeners.forEach((fn) => fn({ windowId: 1, tabId: 1 }));
+  page = arrived;
+  tabsActivated.listeners.forEach((fn) => fn({ windowId: 1, tabId: 1 }));
+  await until(() => ui.page?.url === arrived.url, 'the newer refresh');
+  release();
+  await tick(); await tick();
+  assert.equal(ui.page.url, arrived.url, 'the older refresh, finishing last, does not put its page back');
+  browser.tabs.query = query;
+});

@@ -736,14 +736,24 @@ note. `tools/build-demo-library.mjs` lists them like any file; `pnpm check:demo`
 
 **Evals** (opt-in, not in CI, like the other tools in `tests/tools/`):
 
-- **Which model.** By default both evals call the Claude API directly, over the Messages API (`api:
-  'anthropic-messages'`, `https://api.anthropic.com`), with the key in the environment variable
-  `ANTHROPIC_API_KEY`: on the owner's machine it is already set. The key is read from the environment only:
-  never written to a file, a log, a report or a commit, and never passed on a command line. `EVAL_MODEL` picks
-  the model (default `claude-sonnet-5-5`; `claude-opus-5-5` for a second opinion), and `EVAL_BASE_URL` with
-  `EVAL_API` (`anthropic-messages` or `openai-completions`) and `EVAL_API_KEY` point them at another gateway, such
-  as the organisation's, where the owner runs them there. Only fictional fixtures and demo pages are sent. With
-  no key, an eval says so and exits without failing anything. The report names the model and endpoint used.
+- **Which model: each developer's own choice.** The evals work with whatever provider the developer running them
+  uses, chosen in their environment, never in the repository. One helper (`tests/tools/eval-model.mjs`) reads it,
+  for both evals:
+
+  | `EVAL_PROVIDER` | Calls | Key from | `EVAL_MODEL` |
+  |---|---|---|---|
+  | `anthropic` | the Claude API, Messages API (`https://api.anthropic.com`) | `ANTHROPIC_API_KEY` | default `claude-sonnet-5-5` |
+  | `openai` | OpenAI, chat completions (`https://api.openai.com/v1`) | `OPENAI_API_KEY` | required |
+  | `openrouter` | OpenRouter, chat completions (`https://openrouter.ai/api/v1`) | `OPENROUTER_API_KEY` | required |
+  | `custom` | `EVAL_BASE_URL`, with `EVAL_API` `anthropic-messages` or `openai-completions` (such as the organisation's gateway) | `EVAL_API_KEY` | required |
+
+  With no `EVAL_PROVIDER`, the helper uses the one provider whose key is set; with several keys set, or none, it
+  says what to set and exits without failing anything. The settings may also be in an untracked `.env.eval` at
+  the repository's root (`.env*` is ignored by git). The model must support tool calling. Keys are read from the
+  environment or that file only: never written to a file, a log, a report or a commit, never put on a command line.
+  Only fictional fixtures and demo pages are sent. The report names the provider and model, so numbers in the
+  pull request say what produced them. On the owner's machine `ANTHROPIC_API_KEY` is set, so the evals there call
+  Claude.
 - `blueprint-assistant-eval.mjs` runs the assistant against the model above, on the demo pages, with
   a scripted person (accepts every preview, answers from a fixture), for each demo and fixture blueprint, and
   reports: steps placed, values bound correctly (against reviewed answers), tools refused and why, requests,
@@ -936,5 +946,6 @@ another checkout; `vendor/aquarium/node_modules` is installed there and ignored 
 
 1. Merging aquarium branches the build sends upstream (*Changing aquarium*); phases 1 to 9 aren't blocked by it.
 2. Nothing for the evals: every test in CI uses the fake gateway (`tests/tools/firefox-suite.mjs`, scripted, no
-   real model), and the two opt-in evals use the owner's Claude API key on this machine (*Evals*). The owner may
-   also run them against the organisation's gateway, which has tool calling, with the `EVAL_*` variables.
+   real model), and the two opt-in evals use whichever provider the developer has set up (*Evals*): on the
+   owner's machine, the Claude API with their key. The organisation's gateway, which has tool calling, works too,
+   as `EVAL_PROVIDER=custom`.

@@ -411,3 +411,75 @@ test('Build: a page in view that isn’t in the flow is added as any of the thre
   byKey('mode-casework').click();
   await until(() => doc.querySelector('.sb-head.mode-casework'), 'Casework');
 });
+
+test('Build: a step’s conditions in its editor: has no, has, a value’s option, more than one, each labelled, focus kept', async () => {
+  byKey('mode-build').click();
+  await until(() => doc.querySelector('.sb-head.mode-build'), 'Build');
+  // A value with options, so "the case’s … is …" has something to offer.
+  await browser.storage.local.set({ flows: [{ ...flow(), fields: { ...flow().fields, urgency: { label: 'Urgency', options: ['Urgent', 'Routine'] } } }] });
+  await until(() => flow().fields.urgency, 'field added');
+  await go('index.html');
+  const target = () => flow().pages.find((p) => p.id === flow().journey[1]);
+  for (let i = 0; i < 5 && !byKey(`fl-page-${target().id}`); i++) {
+    (byKey('fl-back') || byKey(`fl-open-${flow().id}`))?.click();
+    await tick(); await tick();
+  }
+  (await until(() => byKey(`fl-page-${target().id}`), 'the step in the overview')).click();
+  const when = () => target().step?.when;
+  const mode = await until(() => byKey('fl-when-is'), 'when editor');
+  assert.equal(doc.querySelector(`label[for="${mode.id}"]`).textContent, 'This step is needed');
+  assert.equal(byKey('fl-when').getAttribute('role'), 'group');
+  // Only when: a condition, and focus on what it is.
+  mode.focus();
+  type(mode, 'when');
+  await until(() => when()?.is === 'missing', 'a condition');
+  await until(() => doc.activeElement === byKey('fl-when-is-0'), 'focus on the condition');
+  assert.deepEqual([...byKey('fl-when-is-0').options].map((o) => o.textContent), ['the case has no …', 'the case has …', 'the case’s … is …']);
+  for (const k of ['fl-when-is-0', 'fl-when-field-0']) assert.ok(doc.querySelector(`label[for="${byKey(k).id}"]`), `${k} is labelled`);
+  // The case's … is …: only values with options are offered, and the first option is chosen.
+  type(byKey('fl-when-is-0'), 'equals');
+  await until(() => when()?.is === 'equals', 'equals');
+  assert.deepEqual(when(), { field: 'urgency', is: 'equals', value: 'Urgent' });
+  await until(() => byKey('fl-when-value-0'), 'the options');
+  assert.deepEqual([...byKey('fl-when-field-0').options].map((o) => o.value), ['urgency']);
+  assert.deepEqual([...byKey('fl-when-value-0').options].map((o) => o.textContent), ['Urgent', 'Routine']);
+  assert.ok(doc.querySelector(`label[for="${byKey('fl-when-value-0').id}"]`), 'the option is labelled');
+  type(byKey('fl-when-value-0'), 'Routine');
+  await until(() => when()?.value === 'Routine', 'option saved');
+  // More than one: all must hold. Focus goes to the new one; at five there's no Add.
+  for (let n = 1; n < 5; n++) {
+    byKey('fl-when-add').focus();
+    byKey('fl-when-add').click();
+    await until(() => Array.isArray(when()) && when().length === n + 1, `condition ${n + 1}`);
+    await until(() => doc.activeElement === byKey(`fl-when-is-${n}`), `focus on condition ${n + 1}`);
+  }
+  assert.equal(byKey('fl-when-add'), null);
+  assert.match(byKey('fl-when').textContent, /at most 5 conditions/);
+  assert.equal(byKey('fl-when-row-1').getAttribute('aria-label'), 'Condition 2');
+  assert.match(byKey('fl-when-is').selectedOptions[0].textContent, /only when all of these hold/);
+  assert.equal(byKey('fl-when-rm-1').textContent, 'Remove condition 2');
+  // Taking one off keeps the others, and focus goes to Add.
+  byKey('fl-when-rm-1').focus();
+  byKey('fl-when-rm-1').click();
+  await until(() => when().length === 4, 'one removed');
+  assert.deepEqual(when()[0], { field: 'urgency', is: 'equals', value: 'Routine' });
+  await until(() => doc.activeElement === byKey('fl-when-add'), 'focus on Add');
+  // With no value that has options, choosing one is an error that stays on the page.
+  const { urgency, ...rest } = flow().fields; // eslint-disable-line no-unused-vars
+  await browser.storage.local.set({ flows: [{ ...flow(), fields: rest }] });
+  await until(() => /urgency \(not a value of this flow\)/.test(byKey('fl-when-field-0')?.selectedOptions[0]?.textContent), 'the field gone, and the condition says so');
+  assert.match(byKey('fl-when-value-0').selectedOptions[0].textContent, /^Routine \(not one of its options\)$/);
+  type(byKey('fl-when-is-1'), 'equals');
+  await until(() => /None of this flow’s values has options to choose from/.test(byKey('error-notice')?.textContent || ''), 'the error stays on the page');
+  assert.equal(when()[1].is, 'missing', 'nothing changed');
+  // In the flow's problems, the fix takes off that condition only.
+  (byKey('fl-page-done') || byKey('fl-back')).click();
+  (await until(() => byKey(`fx-when-${target().id}-0`), 'the problem’s fix')).click();
+  await until(() => when().length === 3 && when().every((w) => w.field !== 'urgency'), 'that condition removed');
+  (await until(() => byKey(`fl-page-${target().id}`), 'the step again')).click();
+  await until(() => byKey('fl-when-is-2'), 'three conditions');
+  // Always: no condition.
+  type(byKey('fl-when-is'), 'always');
+  await until(() => when() === undefined, 'always');
+  assert.equal(byKey('fl-when-is-0'), null);
+});

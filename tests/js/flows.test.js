@@ -340,3 +340,88 @@ test('a step’s condition: written on its page, compiled, exported and imported
   setStepWhen(queue, { field: 'ref', is: 'missing' });
   assert.ok(validateFlow(flow).some((i) => i.code === 'when-bad' && /chooses the case is always needed/.test(i.text) && i.pageId === queue.id));
 });
+
+test('a condition on a value, and a list of conditions: kept, compiled to steps.json, exported, imported, and checked', async () => {
+  const { setStepWhen, removeCondition, journeyOf: order } = await import('../../extension/lib/flows.js');
+  const { validateSteps } = await import('../../extension/lib/journey.js');
+  const { flow, out, inp } = rentFlow();
+  const risk = addField(flow, { label: 'Risk level', manual: true, options: ['Low', 'Medium', 'High'] });
+  testAll(flow);
+  const equals = { field: risk, is: 'equals', value: 'High' };
+  const list = [{ field: 'landlord', is: 'present' }, equals];
+  const roundTrip = (want) => {
+    assert.deepEqual(out.step.when, want);
+    assert.deepEqual(codes(validateFlow(flow)).filter((c) => c === 'when-bad'), []);
+    const { files } = compileFlow(flow);
+    assert.deepEqual(files['steps.json'].steps.find((st) => st.id === out.id).when, want, 'steps.json carries it');
+    assert.deepEqual(validateSteps(files['steps.json'], files['fields.json'].fields), [], 'and the library’s check accepts it');
+    const back = importFlow(JSON.parse(JSON.stringify(exportFlow(flow))));
+    assert.deepEqual(back.pages.find((p) => p.role === 'output').step.when, want, 'export and import carry it');
+  };
+  setStepWhen(out, equals);
+  roundTrip(equals);
+  setStepWhen(out, list);
+  roundTrip(list);
+  // One condition is kept on its own, more as a list; a sixth is dropped, as is a shape that isn't a condition.
+  setStepWhen(out, [equals]);
+  assert.deepEqual(out.step.when, equals);
+  setStepWhen(out, Array.from({ length: 7 }, () => ({ field: 'landlord', is: 'present' })));
+  assert.equal(out.step.when.length, 5);
+  // Only the first five are looked at: a sixth isn't kept even when one before it is dropped.
+  setStepWhen(out, [...Array.from({ length: 5 }, () => ({ field: 'landlord', is: 'among' })), { field: 'landlord', is: 'present' }]);
+  assert.equal(out.step.when, undefined);
+  setStepWhen(out, [{ field: 'landlord', is: 'among' }, { field: '', is: 'present' }, null, { field: 'landlord', is: 'missing', extra: true }]);
+  assert.deepEqual(out.step.when, { field: 'landlord', is: 'missing' });
+  setStepWhen(out, []);
+  assert.equal(out.step.when, undefined);
+  // Import keeps only the shape, as setStepWhen() does: an equals value is kept as text, for validateFlow() to judge.
+  const doc = JSON.parse(JSON.stringify(exportFlow(flow)));
+  doc.pages.find((p) => p.role === 'output').step.when = [{ field: risk, is: 'equals', value: 5, more: 1 }, { field: 'landlord', is: 'sometimes' }];
+  assert.deepEqual(importFlow(doc).pages.find((p) => p.role === 'output').step.when, { field: risk, is: 'equals', value: '5' });
+
+  // validateFlow(): an equals value that isn't an option, a field without options, a field the flow doesn't
+  // have; each a problem with a fix that takes off that condition only.
+  const problems = () => validateFlow(flow).filter((i) => i.code === 'when-bad');
+  setStepWhen(out, { field: risk, is: 'equals', value: 'Severe' });
+  assert.match(problems()[0].text, /needed only when the case’s Risk level is Severe, which isn’t one of its options \(Low, Medium, High\)/);
+  setStepWhen(out, { field: 'landlord', is: 'equals', value: 'Harbour Homes' });
+  assert.match(problems()[0].text, /needed only when the case’s Landlord is Harbour Homes, but Landlord has no options to choose from/);
+  setStepWhen(out, { field: 'ref', is: 'equals', value: 'CM-1' });
+  assert.match(problems()[0].text, /but the case reference has no options/);
+  setStepWhen(out, { field: 'constructor', is: 'missing' });
+  assert.match(problems()[0].text, /needed only when the case lacks constructor, which isn’t a field of this flow/);
+  setStepWhen(out, [{ field: 'landlord', is: 'present' }, { field: 'nope', is: 'equals', value: 'High' }, equals]);
+  assert.equal(problems().length, 1);
+  assert.match(problems()[0].text, /needed only when the case’s nope is High, which isn’t a field of this flow/);
+  assert.equal(problems()[0].when, 1);
+  assert.equal(compileFlow(flow).files['steps.json'].steps.find((st) => st.id === out.id).when, undefined, 'a bad condition isn’t compiled');
+  removeCondition(out, problems()[0].when);
+  assert.deepEqual(out.step.when, [{ field: 'landlord', is: 'present' }, equals]);
+  // The first step, or the one that chooses the case, can't have any.
+  setStepWhen(order(flow)[0], list);
+  assert.match(validateFlow(flow).find((i) => i.code === 'when-bad' && i.pageId === order(flow)[0].id).text, /the first step can’t depend on the case/);
+  assert.equal(inp.id, order(flow)[0].id);
+});
+
+test('a form’s rules on amounts and values: compiled when they fit the form’s fields, the rest left out', async () => {
+  const { flow, out } = rentFlow();
+  testAll(flow);
+  out.form = { rules: [
+    { field: 'rentArrears', below: 100000, message: 'Too much' },
+    { field: 'rentArrears', above: 0 },
+    { field: 'landlord', equals: 'Harbour Homes Ltd' },
+    { field: 'rentArrears', before: 'today' },
+    { field: 'landlord', below: 5 },
+    { field: 'rentArrears', below: '100' },
+    { field: 'rentArrears', below: 5, above: 'x' },
+    { field: 'nope', above: 1 },
+    { field: 'rentArrears', above: 0, below: 100000, id: 'r1' },
+  ] };
+  const { files, hosts } = compileFlow(flow);
+  const form = Object.entries(files).find(([k]) => k.startsWith('forms/'))[1];
+  assert.deepEqual(form.rules, [...out.form.rules.slice(0, 4), out.form.rules.at(-1)], 'kept: what the library’s validateForm() accepts');
+  const lib = indexLibrary({ files }, { approvedHosts: hosts });
+  assert.deepEqual(lib.problems, [], 'the library’s check accepts what is compiled');
+  // Export and import keep the form's rules as they are.
+  assert.deepEqual(importFlow(JSON.parse(JSON.stringify(exportFlow(flow)))).pages.find((p) => p.role === 'output').form.rules, out.form.rules);
+});

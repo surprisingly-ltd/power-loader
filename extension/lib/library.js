@@ -16,7 +16,7 @@
 //   access.json          site rules, locked or delegated to the caseworker (lib/access.js)
 //   flows/…              flows the library offers, in the format Flows → Export writes (lib/flows.js): listed
 //                        on the Flows tab, read-only, started or copied as an imported flow is
-import { validateFieldDefs } from './fields.js';
+import { ruleErrors, validateFieldDefs } from './fields.js';
 import { validatePrivacy } from './privacy-detect.js';
 import { validateDocumentProfile } from './reader/match.js';
 import { validateSteps, validateTimelines } from './journey.js';
@@ -62,10 +62,7 @@ export function validateForm(form, fields) {
       else if (!fields[f.key]) errors.push(`fields[${i}]: "${f.key}" isn’t defined in fields.json`);
     });
   }
-  for (const [i, r] of (form.rules || []).entries()) {
-    const other = r?.before ?? r?.after;
-    if (!isObj(r) || !fields[r.field] || (other !== 'today' && !fields[other])) errors.push(`rules[${i}] must be { field, before | after: field or "today", message }`);
-  }
+  for (const [i, r] of (form.rules || []).entries()) for (const e of ruleErrors(r, fields)) errors.push(`rules[${i}]${e.startsWith('must') ? ' ' : ': '}${e}`);
   if (form.confirmation !== undefined) {
     const cf = form.confirmation;
     if (!isObj(cf) || !patterns(cf.match).length || typeof cf.refPattern !== 'string') errors.push('"confirmation" must be { match, refPattern }');

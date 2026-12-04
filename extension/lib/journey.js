@@ -11,8 +11,12 @@
 //                   email? { to, cc?, subject, body } (email), scan? { fields: { key: { anchor?, pattern? } } } (scan),
 //                   annotations? [Annotation] (notes drawn on the step's page; see lib/annotations.js),
 //                   autoClipDelay? ms (input: with auto-clip on, wait this long after the page loads, for pages that load their data),
-//                   when? { field, is: 'missing' | 'present' } (the step is needed only when the case lacks, or has, a
-//                   value: field is a field key or ref, the case reference; Next passes over a step that isn't needed) }
+//                   when? Condition | [Condition] (the step is needed only when the condition holds, or all of a list
+//                   of 1 to 5 do; Next passes over a step that isn't needed) }
+//   Condition     { field, is: 'missing' | 'present' }: the case lacks, or has, a value; field is a field key or ref,
+//                 the case reference. Or { field, is: 'equals', value }: the case's value of a field with options
+//                 is that option (value, one of them).
+
 //   Request       { id, name, url (a template, host fixed), method: 'GET', profileId, required }: a page fetched
 //                 from the trigger page when the caseworker presses the step's button, read with its page profile.
 //                 Or a list request, { id, name, each: { profileId, list, max }, method: 'GET', profileId, required:
@@ -30,7 +34,7 @@
 //   Series        { id, label, kind: 'bar' | 'point', colour, shape?, gaps?,
 //                   source: { profile, group } (rows a page profile reads) | { start, end? } | { at } (date fields) }
 import { fieldState, settled } from './case.js';
-import { display } from './fields.js';
+import { display, norm } from './fields.js';
 import { annotationErrors } from './annotations.js';
 import { literalOrigin } from './access.js';
 
@@ -329,11 +333,32 @@ export function scanErrors(scan, fields) {
 
 // ------------------------------------------------------------------ validating the files
 
-/** Problems with a step's condition: { field, is: 'missing' | 'present' }, one field (or ref) a step. */
+export const WHEN_IS = ['missing', 'present', 'equals'];
+export const MAX_CONDITIONS = 5;
+/** A step's conditions as a list: none, the one, or the list (all must hold). */
+export const conditionsOf = (when) => (Array.isArray(when) ? when : when ? [when] : []);
+
+/**
+ * Problems with a step's condition: { field, is: 'missing' | 'present' } on a field or ref, { field, is: 'equals',
+ * value } on a field with options, value one of them; or a list of 1 to 5 of them.
+ */
 export function whenErrors(when, fields = {}) {
-  if (!isObj(when) || typeof when.field !== 'string' || !['missing', 'present'].includes(when.is) || Object.keys(when).some((k) => !['field', 'is'].includes(k))) return ['"when" must be { field, is: "missing" | "present" }'];
-  if (when.field !== 'ref' && !fields[when.field]) return [`"when" uses ${when.field}, which isn’t a field`];
-  return [];
+  if (Array.isArray(when) && (!when.length || when.length > MAX_CONDITIONS)) return [`"when" must be a list of 1 to ${MAX_CONDITIONS} conditions`];
+  const errors = [];
+  conditionsOf(when).forEach((w, i) => {
+    const at = Array.isArray(when) ? `"when"[${i}]` : '"when"';
+    const keys = w?.is === 'equals' ? ['field', 'is', 'value'] : ['field', 'is'];
+    if (!isObj(w) || typeof w.field !== 'string' || !WHEN_IS.includes(w.is) || Object.keys(w).some((k) => !keys.includes(k))) {
+      errors.push(`${at} must be { field, is: "missing" | "present" } or { field, is: "equals", value }`);
+      return;
+    }
+    if (w.field !== 'ref' && !Object.hasOwn(fields, w.field)) { errors.push(`${at} uses ${w.field}, which isn’t a field`); return; }
+    if (w.is !== 'equals') return;
+    const options = w.field === 'ref' ? null : fields[w.field].options;
+    if (!Array.isArray(options) || !options.length) errors.push(`${at} compares ${w.field}, which has no options to choose from`);
+    else if (!options.includes(w.value)) errors.push(`${at}: ${JSON.stringify(w.value ?? null)} isn’t one of ${w.field}’s options (${options.join(', ')})`);
+  });
+  return errors;
 }
 
 export function validateSteps(doc, fields = {}) {
@@ -500,17 +525,47 @@ export function stepForPage(lib, url) {
  * Is a step with a condition needed for this case? true, false, or null (not judged yet). A value can't be
  * called missing before the pages that give it have been looked at, so a step is judged once every step before
  * it is done or not needed; from then on afresh each time, so a value removed later brings the step back.
- * "missing" is a field with no value (a field in conflict has one: the caseworker decides it). A step without
- * a condition is always needed.
+ * With a list, every condition must hold: one that doesn't makes the step not needed, one not judged leaves it
+ * not judged. A step without a condition is always needed.
  */
 export function stepNeeded(c, lib, step) {
-  const w = step?.when;
-  if (!w) return true;
+  const list = conditionsOf(step?.when);
+  if (!list.length) return true;
   const steps = lib?.steps || [];
   const before = steps.slice(0, Math.max(0, steps.indexOf(step)));
   if (!before.every((x) => ['done', 'skipped'].includes(stepStatus(c, x, lib)))) return null;
-  const missing = w.field === 'ref' ? !String(c.ref || '').trim() : !lib?.fields?.[w.field] || fieldState(c, lib, w.field).status === 'missing';
+  const holds = list.map((w) => conditionHolds(c, lib, w));
+  return holds.includes(false) ? false : holds.includes(null) ? null : true;
+}
+
+/**
+ * One condition, once its step is judged. "missing" is a field with no value (a field in conflict has one: the
+ * caseworker decides it). "equals" compares the case's value as fieldState() normalises a choice; a field with
+ * no value, or in conflict, hasn't been answered, so the condition isn't judged (null) and the step stays If needed.
+ */
+function conditionHolds(c, lib, w) {
+  const def = lib?.fields && Object.hasOwn(lib.fields, w.field) ? lib.fields[w.field] : undefined;
+  if (w.is === 'equals') {
+    const st = def ? fieldState(c, lib, w.field) : null;
+    if (!st || !settled(st.status)) return null;
+    return norm(def, st.value) === norm(def, w.value);
+  }
+  const missing = w.field === 'ref' ? !String(c.ref || '').trim() : !def || fieldState(c, lib, w.field).status === 'missing';
   return w.is === 'missing' ? missing : !missing;
+}
+
+/**
+ * Why a step isn't needed, for the caseworker: the first of its conditions that doesn't hold, and what the case
+ * has. label(key) names a field or ref.
+ */
+export function notNeededWhy(c, lib, step, label) {
+  const w = conditionsOf(step?.when).find((x) => conditionHolds(c, lib, x) === false);
+  if (!w) return '';
+  const what = label(w.field);
+  if (w.is === 'missing') return `Only when the case has no ${what}. This case has one.`;
+  if (w.is === 'present') return `Only when the case has a ${what}. This case has none.`;
+  const st = fieldState(c, lib, w.field);
+  return `Only when the case’s ${what} is ${w.value}. This case’s is ${st.normalised ?? st.value}.`;
 }
 
 /**
@@ -522,7 +577,7 @@ export function stepNeeded(c, lib, step) {
 export function stepStatus(c, step, lib = null) {
   if (c.steps?.[step.id]?.done) return 'done';
   const own = stepStatusOwn(c, step);
-  if (own === 'done' || !step.when || !lib || c.steps?.[step.id]?.wanted) return own;
+  if (own === 'done' || !conditionsOf(step.when).length || !lib || c.steps?.[step.id]?.wanted) return own;
   return stepNeeded(c, lib, step) === false ? 'skipped' : own;
 }
 

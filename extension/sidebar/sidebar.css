@@ -209,3 +209,8 @@ button.step-jump:hover:not(:disabled) { background: var(--accent); border-color:
 .step.skipped .step-title { color: var(--muted); }
 .step.skipped .step-dot { border-style: dashed; }
 .steps-meter i.skipped { background: repeating-linear-gradient(90deg, #e5e6e7 0 3px, transparent 3px 6px); }
+
+/* A step's conditions, in Build: each condition a row that wraps, marked by a border (kept in forced colours),
+   its controls 44 px targets. */
+.when-cond { border-left: 3px solid var(--border); padding-left: 8px; }
+.when-row select, .when-row button, button.when-add { min-height: 44px; }

@@ -15,7 +15,7 @@ import { addRowField, guessKey, judgeFillTest, judgeTest, picksOf, recordTest, r
 import {
   addField, addLink, addPage, addSeries, addTimeline, applyFormAnswer, applyPageAnswer, bindPage, contract, exportBlocked, exportedNow, exportFlow, flowFileName, flowLib,
   choosesFrom, setChoose, copyLibraryFlow, libraryFlow, flowFromLibrary, flowReady, flowSnapshot, guessType, importFlow, journeyOf, startable, keysOf, linkUrl, linkVars, mapPick, moveStep, newFlow, pageAddress, pageMatches, pageOf, pagesOf,
-  removeField, removeLink, removePage, removeSeries, removeTimeline, renamePage, ROLES, SERIES_KINDS, seriesSpec, setField, setLink, setRequired, setSeries, setStepText, setStepWhen,
+  removeCondition, removeField, removeLink, removePage, removeSeries, removeTimeline, renamePage, ROLES, SERIES_KINDS, seriesSpec, setField, setLink, setRequired, setSeries, setStepText, setStepWhen,
   addRead, readsOf, removeRead, setEmail, setRead, addNote, notable, notesOf, removeNote, setNote, setAutoClipDelay,
   splitRowSelector, testCurrent, timelineOf, unmapKey, validateFlow,
   addRequest, addListRequest, isListRequest, linkLists, setShow, fetchedNow, recordFetchedTest, removeRequest, requestPreview, requestUrl, requestsOf, setRequest, setThen, stepPagesOf, thenUrl,
@@ -24,7 +24,7 @@ import {
 import { FETCH_LIMITS, FORMATS, failureText, formatOf, judgeDocument, judgeFetched, keyIsPersonal, listAddresses, planRequest } from '../lib/fetch-steps.js';
 import { jsonTree } from './json-tree.js';
 import { hostsLayer } from '../lib/access.js';
-import { CLIP_DELAYS, COLOURS, MAX_REQUESTS, SHAPES, colourOf, REF_LABEL, templateVars } from '../lib/journey.js';
+import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_REQUESTS, SHAPES, WHEN_IS, colourOf, conditionsOf, REF_LABEL, templateVars } from '../lib/journey.js';
 import { ANNOTATION_TYPES, STYLE_PRESETS } from '../lib/annotations.js';
 import { noteState } from './annotate.js';
 import { parseSnapshot } from '../lib/ai/snapshot.js';
@@ -357,7 +357,14 @@ function fixButtons(context, flow, i) {
       act.refresh();
     },
   }, label);
-  if (i.code === 'when-bad') out.push(h('button', { type: 'button', class: 'link sm', 'data-key': `fx-when-${i.pageId}`, onclick: () => change(context, (f) => setStepWhen(pageOf(f, i.pageId), null), 'Condition removed: the step is always needed') }, 'Remove the condition'));
+  if (i.code === 'when-bad') {
+    // A condition that is wrong in itself is taken off alone; a step that can't have one loses them all.
+    const one = i.when !== undefined && conditionsOf(pageOf(flow, i.pageId)?.step?.when).length > 1;
+    out.push(h('button', {
+      type: 'button', class: 'link sm', 'data-key': `fx-when-${i.pageId}${i.when !== undefined ? `-${i.when}` : ''}`,
+      onclick: () => change(context, (f) => (one ? removeCondition(pageOf(f, i.pageId), i.when) : setStepWhen(pageOf(f, i.pageId), null)), one ? 'Condition removed' : 'Condition removed: the step is always needed'),
+    }, 'Remove the condition'));
+  }
   if (i.code === 'no-name') out.push(h('button', { type: 'button', class: 'link sm', 'data-key': 'fx-name', onclick: () => document.querySelector('[data-key="fl-name"]')?.focus() }, 'Name it'));
   if (i.pageId) {
     if (flowUi.page !== i.pageId) out.push(open(i.pageId, i.keys || null));
@@ -1504,21 +1511,75 @@ function chooseEditor(context, flow, page) {
         options.map((p) => h('option', { value: p.id, selected: next?.id === p.id }, `${p.name}${pageAddress(p) ? ` (${pageAddress(p).replace(/^https?:\/\//, '')})` : ''}`)))) : null);
 }
 
-/** This step is needed: always, or only when the case has no (or has a) value of one field or the case reference. */
+const WHEN_WORDS = { missing: 'the case has no …', present: 'the case has …', equals: 'the case’s … is …' };
+
+/**
+ * This step is needed: always, or only when the case has no (or has a) value of a field or the case reference,
+ * or only when a field with options has one of them; with more than one condition, all of them (at most 5).
+ */
 function whenEditor(context, flow, page) {
-  const w = page.step?.when || null;
-  const how = w ? w.is : 'always';
+  const list = conditionsOf(page.step?.when);
   const choices = fieldChoices(flow);
-  const save = (is, field) => changePage(context, (f, p) => setStepWhen(p, is === 'always' ? null : { is, field }), is === 'always' ? 'The step is always needed' : 'Saved: Next passes over it when it isn’t needed');
-  return h('div', { class: 'row small', style: 'gap:8px', 'data-key': 'fl-when', role: 'group', 'aria-label': 'When the step is needed' },
-    h('label', { for: `fl-when-is-${page.id}` }, 'This step is needed'),
-    h('select', { id: `fl-when-is-${page.id}`, 'data-key': 'fl-when-is', class: 'sm', style: 'width:auto', onchange: (e) => save(e.target.value, w?.field || choices.find(([k]) => k !== 'ref')?.[0] || 'ref') },
-      h('option', { value: 'always', selected: how === 'always' }, 'always'),
-      h('option', { value: 'missing', selected: how === 'missing' }, 'only when the case has no …'),
-      h('option', { value: 'present', selected: how === 'present' }, 'only when the case has …')),
-    w ? [h('label', { class: 'sr', for: `fl-when-field-${page.id}` }, 'Which value'),
-      h('select', { id: `fl-when-field-${page.id}`, 'data-key': 'fl-when-field', class: 'sm', style: 'width:auto', onchange: (e) => save(w.is, e.target.value) },
-        choices.map(([k, lbl]) => h('option', { value: k, selected: w.field === k }, lbl)))] : null);
+  const optioned = choices.filter(([k]) => flow.fields[k]?.options?.length);
+  const firstField = choices.find(([k]) => k !== 'ref')?.[0] || 'ref';
+  // Once the editor is drawn again: focus on what to do next.
+  const focus = (key) => context.act.refresh().then(() => document.querySelector(`[data-key="${key}"]`)?.focus());
+  const save = (next, said) => changePage(context, (f, p) => setStepWhen(p, next), said);
+  const put = (i, w) => save(list.map((x, j) => (j === i ? w : x)), 'Saved: Next passes over it when it isn’t needed');
+  // A condition on a value: the field kept if it has options, else the first that does; its first option.
+  const equalsOn = (field) => {
+    const key = flow.fields[field]?.options?.length ? field : optioned[0]?.[0];
+    return key ? { field: key, is: 'equals', value: flow.fields[key].options[0] } : null;
+  };
+  const setIs = (i, is) => {
+    if (is !== 'equals') { put(i, { field: list[i].field, is }); return; }
+    const w = equalsOn(list[i].field);
+    if (w) put(i, w);
+    else { announce('None of this flow’s values has options to choose from: give one options first, in Values.', { error: true }); context.act.refresh(); }
+  };
+  const row = (w, i) => {
+    const id = `fl-when-${page.id}-${i}`;
+    const n = list.length > 1 ? ` ${i + 1}` : '';
+    const fields = w.is === 'equals' ? optioned : choices;
+    const options = w.is === 'equals' ? flow.fields[w.field]?.options || [] : [];
+    return h('div', { class: 'row small when-row when-cond', role: 'group', 'aria-label': `Condition${n}`, 'data-key': `fl-when-row-${i}` },
+      i ? h('span', {}, 'and') : null,
+      h('label', { class: 'sr', for: `${id}-is` }, `Condition${n}: what the case must have`),
+      h('select', { id: `${id}-is`, 'data-key': `fl-when-is-${i}`, class: 'sm', style: 'width:auto', onchange: (e) => setIs(i, e.target.value) },
+        WHEN_IS.map((is) => h('option', { value: is, selected: w.is === is }, WHEN_WORDS[is]))),
+      h('label', { class: 'sr', for: `${id}-field` }, `Condition${n}: which value`),
+      h('select', { id: `${id}-field`, 'data-key': `fl-when-field-${i}`, class: 'sm', style: 'width:auto', onchange: (e) => put(i, w.is === 'equals' ? equalsOn(e.target.value) : { field: e.target.value, is: w.is }) },
+        fields.some(([k]) => k === w.field) ? null : h('option', { value: w.field, selected: true }, `${w.field} (not a value of this flow)`),
+        fields.map(([k, lbl]) => h('option', { value: k, selected: w.field === k }, lbl))),
+      w.is === 'equals' ? [
+        h('span', {}, 'is'),
+        h('label', { class: 'sr', for: `${id}-value` }, `Condition${n}: which option`),
+        h('select', { id: `${id}-value`, 'data-key': `fl-when-value-${i}`, class: 'sm', style: 'width:auto', onchange: (e) => put(i, { ...w, value: e.target.value }) },
+          options.includes(w.value) ? null : h('option', { value: w.value, selected: true }, `${w.value} (not one of its options)`),
+          options.map((o) => h('option', { value: o, selected: w.value === o }, o))),
+      ] : null,
+      list.length > 1 ? h('button', {
+        type: 'button', class: 'link sm danger', 'data-key': `fl-when-rm-${i}`,
+        onclick: () => save(list.filter((_, j) => j !== i), `Condition${n} removed`).then(() => focus('fl-when-add')),
+      }, `Remove condition${n}`) : null);
+  };
+  return h('div', { class: 'stack when', style: 'gap:6px', 'data-key': 'fl-when', role: 'group', 'aria-label': 'When the step is needed' },
+    h('div', { class: 'row small when-row' },
+      h('label', { for: `fl-when-is-${page.id}` }, 'This step is needed'),
+      h('select', {
+        id: `fl-when-is-${page.id}`, 'data-key': 'fl-when-is', class: 'sm', style: 'width:auto',
+        onchange: (e) => (e.target.value === 'always'
+          ? save(null, 'The step is always needed')
+          : save({ field: firstField, is: 'missing' }, 'Saved: say when it is needed').then(() => focus('fl-when-is-0'))),
+      },
+      h('option', { value: 'always', selected: !list.length }, 'always'),
+      h('option', { value: 'when', selected: !!list.length }, list.length > 1 ? 'only when all of these hold' : 'only when'))),
+    list.map(row),
+    list.length && list.length < MAX_CONDITIONS ? h('button', {
+      type: 'button', class: 'link sm when-add', 'data-key': 'fl-when-add', style: 'align-self:flex-start',
+      onclick: () => save([...list, { field: firstField, is: 'missing' }], `Condition ${list.length + 1} added: all of them must hold`).then(() => focus(`fl-when-is-${list.length}`)),
+    }, '+ Add a condition') : null,
+    list.length >= MAX_CONDITIONS ? h('p', { class: 'small muted' }, `A step can have at most ${MAX_CONDITIONS} conditions.`) : null);
 }
 
 function stepEditor(context, flow, page) {

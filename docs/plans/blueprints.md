@@ -776,6 +776,40 @@ depend on it.
 1. **Conditions on a value, lists of conditions, amount and equals rules** (*What flows need*). No blueprints
    yet. The step editor and `steps.json` gain them; one demo flow uses an `equals` condition so the Firefox suite
    covers it.
+
+   *As built:* `when` is one condition or a list of 1 to 5 (`conditionsOf()`, `WHEN_IS`, `MAX_CONDITIONS` in
+   `lib/journey.js`). A flow keeps one condition on its own and more as a list (`setStepWhen()`, also used by
+   `importFlow()`); `steps.json` accepts a list of one. An `equals` value must be one of the field's options
+   exactly; the case's value is compared with `norm()`, so case and spaces don't count, and a value that isn't
+   an option is an answer that isn't equal. An `equals` on a field with no value, or in conflict, is not judged
+   (`null`, *If needed*), as is one on a field the library lacks; in a list, one condition that doesn't hold
+   makes the step not needed, else one not judged leaves it *If needed*. *Not needed* says why from the first
+   condition that doesn't hold (`notNeededWhy()`). `validateFlow()` reports each bad condition with a fix that
+   removes that one (`removeCondition()`); `compileFlow()` writes `when` only if `whenErrors()` passes. The step
+   editor: *This step is needed* · *always* / *only when*, then a row per condition (*the case has no …* /
+   *has …* / *the case's … is …*, the field, the option), *+ Add a condition* up to 5 and *Remove condition N*;
+   choosing *is* with no field that has options is an error (`announce(…, { error: true })`). The AI that writes
+   steps (`askSteps()`, from `flow-steps-ux.md` step 8) is unchanged and still proposes only `missing`/`present`;
+   *Decisions* says no ✦ request sets conditions, which that existing request already does: not changed here.
+   Import (`importFlow()`, `setStepWhen()`) looks at the first 5 conditions and drops a malformed one quietly
+   while `validateSteps()` reports both: the safe direction, as with links. Field names are looked up with
+   `Object.hasOwn`, so `constructor` or `__proto__` is never a field, in conditions or rules.
+   Rules: `ruleErrors()` in `lib/fields.js` (used by `validateForm()`; `compileFlow()` keeps the rules on the
+   form's fields that it accepts). So that no library that loads today stops loading, a rule may have more than
+   one kind (a date between two bounds), each checked by `checkRules()` as its own problem, other keys are
+   ignored, and a `message` that isn't text is ignored for the default. Errors: a field that isn't one, no kind,
+   `before`/`after` not a field or "today", `below`/`above` not a finite number or on a field that isn't `money`
+   or `number` (they are strict), `equals` not a string, or not one of the field's options when it has them;
+   `equals` compares with `norm()`. `checkRules()` takes the field definitions, so every default message names
+   fields by label: "Claim amount must be less than 100,000.00"
+   (money with two decimals), "Risk level must be High", "Tenancy start must be before today". The demo's
+   *Housing support referral* gained *Tell the safeguarding lead*, an email needed only when `riskLevel` is
+   `High`, covered by `steps-sidebar.test.js` and the Firefox suite.
+   *Follow-up:* `before`/`after` on fields that aren't dates still compare strings, as before; making that an
+   error would drop forms that load today, so it is left for a later change. A rule with `before` and `after`
+   now checks both, where it checked only `before`: say so in the release notes. Contradictory bounds (`above`
+   100 with `below` 10) are accepted and a custom message then shows twice. `validateFlow()` doesn't warn when a
+   rule's `before`/`after` field is on no form of the flow, so the rule never fires.
 2. **The format**: `lib/blueprints.js` with `KINDS`, `validateBlueprint()`, `flattenSteps()`, search; the
    `valid/` and `invalid/` fixtures; the JSON Schema; `tools/check-blueprints.mjs`. Tests: `blueprints.test.js`.
 3. **The conversion skill**: `.claude/skills/blueprint-convert/`, `fixtures/blueprints/procedures/`,
@@ -872,8 +906,8 @@ Made in this plan, for the owner to change:
 | # | Phase | Status | Commit |
 |---|---|---|---|
 | 0 | aquarium subtree and its `beforeRequest` hook (*Changing aquarium*) | done; merged upstream | `1bce45c` (the hook, sent upstream), `1dddeae`, `1b07a28` (the subtree at `vendor/aquarium`) |
-| 1 | Conditions on a value, lists of conditions, amount and equals rules | next | |
-| 2 | The format | queued | |
+| 1 | Conditions on a value, lists of conditions, amount and equals rules | done | (this commit) |
+| 2 | The format | next | |
 | 3 | The conversion skill | queued | |
 | 4 | The library and import | queued | |
 | 5 | Drafting by rule | queued | |

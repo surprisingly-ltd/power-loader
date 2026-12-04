@@ -6,7 +6,7 @@
 // Flow: { schema, id, name, guidance, created, updated, fields: { key: FieldDef }, pages: [Page],
 //         journey?: [pageId] (the order the caseworker takes the pages), timelines?: [Timeline] }
 // Page: { id, role: 'output' | 'input' | 'guide' | 'email' | 'scan' | 'fetch', name, url, required: [key], draft: Draft | null,
-//         match? (guide pages and fetch steps), step?: { text, links: [{ id, label, url, to }] },
+//         match? (guide pages and fetch steps), step?: { text, links: [{ id, label, url, to }], when? (a condition or a list: lib/journey.js) },
 //         choose?: { label, next: pageId } (a guide page where the caseworker chooses the case: the next page's
 //         address, which has {ref} in it, gives the case reference),
 //         fetch? { requests: [{ id, name, pageId, url, required, each? }], then: { to, url, open: 'ask' }, show? } (fetch
@@ -26,11 +26,11 @@
 // Timeline: { id, name, series: [{ id, label, kind: 'bar' | 'point', colour, shape, gaps,
 //             source: { type: 'page', pageId, rows, label, start, end, at } | { type: 'fields', start, end, at } }] }
 import { canonical } from './hash.js';
-import { TYPES, validateFieldDefs } from './fields.js';
+import { TYPES, ruleErrors, validateFieldDefs } from './fields.js';
 import { indexLibrary } from './library.js';
 import { allowed, globVerdict, isBackgroundRule } from './access.js';
 import { LIMITS as NOTE_LIMITS, annotationErrors, noteVars } from './annotations.js';
-import { CLIP_DELAYS, COLOURS, MAX_LIST, MAX_REQUESTS, SHAPES, STEPS_SCHEMA, TIMELINES_SCHEMA, chooseTemplateErrors, showErrors, emailErrors, fetchTemplateErrors, scanErrors, templateErrors, templateVars } from './journey.js';
+import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, SHAPES, STEPS_SCHEMA, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, showErrors, emailErrors, fetchTemplateErrors, scanErrors, templateErrors, templateVars, whenErrors } from './journey.js';
 import {
   editDraft, editPicks, exportBody, newFillDraft, newPageDraft, picksOf, randomDraftId, rowPicksOf, SCHEMA as PROFILE_SCHEMA, suggestPatterns,
 } from './drafts.js';
@@ -122,14 +122,32 @@ const stepOf = (page) => { page.step = { text: '', links: [], ...(page.step || {
 
 export function setStepText(page, text) { stepOf(page).text = String(text || '').slice(0, 5000); }
 
+// A condition as a flow keeps it: its shape only. validateFlow() says what's wrong with its field or value.
+const cleanCondition = (w) => (isObj(w) && typeof w.field === 'string' && w.field && WHEN_IS.includes(w.is)
+  ? { field: w.field.slice(0, 40), is: w.is, ...(w.is === 'equals' ? { value: String(w.value ?? '').slice(0, 200) } : {}) }
+  : null);
+
 /**
- * When the step is needed: null (always), or { field, is: 'missing' | 'present' }, field a field key or ref.
- * The caseworker's Next passes over a step that isn't needed for the case (lib/journey.js stepNeeded()).
+ * When the step is needed: null (always), one condition, or a list of them that must all hold, at most 5:
+ * { field, is: 'missing' | 'present' }, field a field key or ref, or { field, is: 'equals', value }, value one of
+ * the field's options. One condition is kept on its own, more as a list. The caseworker's Next passes over a step
+ * that isn't needed for the case (lib/journey.js stepNeeded()).
  */
 export function setStepWhen(page, when) {
   const st = stepOf(page);
-  if (!when || !when.field || !['missing', 'present'].includes(when.is)) delete st.when;
-  else st.when = { field: String(when.field).slice(0, 40), is: when.is };
+  const clean = cleanWhen(when);
+  if (clean) st.when = clean;
+  else delete st.when;
+}
+
+function cleanWhen(when) {
+  const list = conditionsOf(when).slice(0, MAX_CONDITIONS).map(cleanCondition).filter(Boolean);
+  return !list.length ? null : list.length === 1 ? list[0] : list;
+}
+
+/** Take one condition off a step, by its place in the list; the others stay. */
+export function removeCondition(page, index) {
+  setStepWhen(page, conditionsOf(page.step?.when).filter((_, i) => i !== index));
 }
 
 /** A link the caseworker follows from this step. url is a template: {ref}, or {fieldKey} for a case value. */
@@ -883,12 +901,23 @@ function usedElsewhere(flow) {
 }
 
 function stepIssues(flow, p, out) {
-  const w = p.step?.when;
-  if (w) {
+  const list = conditionsOf(p.step?.when);
+  const bad = [];
+  list.forEach((w, i) => {
+    // The fix takes off this condition only: the others stay.
+    const fix = { pageId: p.id, fix: 'remove-when', when: i };
+    const def = w.field !== 'ref' && Object.hasOwn(flow.fields, w.field) ? flow.fields[w.field] : null;
+    const name = w.field === 'ref' ? 'the case reference' : def?.label;
+    const needed = w.is === 'equals' ? `the case’s ${name || w.field} is ${w.value}` : `the case ${w.is === 'missing' ? 'lacks' : 'has'} ${name || w.field}`;
+    const options = def?.options;
+    if (!name) bad.push(issue('error', 'when-bad', `${p.name}: it is needed only when ${needed}, which isn’t a field of this flow`, fix));
+    else if (w.is === 'equals' && !options?.length) bad.push(issue('error', 'when-bad', `${p.name}: it is needed only when ${needed}, but ${name} has no options to choose from`, fix));
+    else if (w.is === 'equals' && !options.includes(w.value)) bad.push(issue('error', 'when-bad', `${p.name}: it is needed only when ${needed}, which isn’t one of its options (${options.join(', ')})`, fix));
+  });
+  out.push(...bad);
+  if (list.length && !bad.length) {
     const fix = { pageId: p.id, fix: 'remove-when' };
-    const name = w.field === 'ref' ? 'the case reference' : flow.fields[w.field]?.label;
-    if (!name) out.push(issue('error', 'when-bad', `${p.name}: it is needed only when the case ${w.is === 'missing' ? 'lacks' : 'has'} ${w.field}, which isn’t a field of this flow`, fix));
-    else if (journeyOf(flow)[0]?.id === p.id) out.push(issue('error', 'when-bad', `${p.name}: the first step can’t depend on the case: nothing has been looked at yet`, fix));
+    if (journeyOf(flow)[0]?.id === p.id) out.push(issue('error', 'when-bad', `${p.name}: the first step can’t depend on the case: nothing has been looked at yet`, fix));
     else if (choosesFrom(flow, p)) out.push(issue('error', 'when-bad', `${p.name}: the step that chooses the case is always needed`, fix));
   }
   for (const l of p.step?.links || []) {
@@ -941,7 +970,9 @@ export function compileFlow(flow, { identifierTypes = null } = {}) {
       const body = exportBody(p.draft);
       const meta = p.form || {};
       const version = /^v\d+$/.test(meta.version || '') ? meta.version : 'v1';
-      const rules = (meta.rules || []).filter((r) => keys.includes(r.field) && (r.before ?? r.after) !== undefined && ((r.before ?? r.after) === 'today' || keys.includes(r.before ?? r.after)));
+      // Rules on this form's fields, as the library's validateForm() accepts them: a date before or after a field
+      // or today, an amount below or above a number, a value equal to one.
+      const rules = (meta.rules || []).filter((r) => keys.includes(r?.field) && !ruleErrors(r, flow.fields).length);
       files[`forms/${id}.json`] = {
         schema: 'powerloader-form/1', id, name: p.name, ...(meta.short ? { short: meta.short } : {}), category: meta.category || section, version, ...(p.url ? { url: p.url } : {}), fill: `fill/${id}`,
         fields: keys.map((key) => ({ key, ...((p.required || []).includes(key) ? { required: true } : {}) })),
@@ -979,7 +1010,7 @@ function compileSteps(flow, compiled) {
       ...(p.role === 'email' ? { email: emailSpec(p) } : {}), ...(p.role === 'scan' ? { scan: scanSpec(p) } : {}),
       ...(notesOf(p).length ? { annotations: structuredClone(notesOf(p)) } : {}),
       ...(p.role === 'input' && p.autoClipDelay ? { autoClipDelay: p.autoClipDelay } : {}),
-      ...(p.step?.when && (p.step.when.field === 'ref' || flow.fields[p.step.when.field]) ? { when: { field: p.step.when.field, is: p.step.when.is } } : {}),
+      ...(conditionsOf(p.step?.when).length && !whenErrors(p.step.when, flow.fields).length ? { when: structuredClone(p.step.when) } : {}),
     });
   }
   return { schema: STEPS_SCHEMA, steps };
@@ -1047,8 +1078,9 @@ function pageExtras(p) {
     out.scan = { reads: reads.filter((r) => isObj(r) && typeof r.key === 'string' && /^[A-Za-z][A-Za-z0-9_]*$/.test(r.key)).slice(0, 40).map((r) => ({ key: r.key, anchor: String(r.anchor || '').slice(0, 80), pattern: String(r.pattern || '').slice(0, 200) })) };
   }
   if (isObj(p.step)) {
+    const when = cleanWhen(p.step.when);
     out.step = {
-      ...(isObj(p.step.when) && typeof p.step.when.field === 'string' && ['missing', 'present'].includes(p.step.when.is) ? { when: { field: p.step.when.field.slice(0, 40), is: p.step.when.is } } : {}),
+      ...(when ? { when } : {}),
       text: typeof p.step.text === 'string' ? p.step.text.slice(0, 5000) : '',
       links: (Array.isArray(p.step.links) ? p.step.links : []).filter(isObj).slice(0, 12).map((l) => ({
         id: typeof l.id === 'string' ? l.id.slice(0, 40) : rid('l'), label: String(l.label || '').slice(0, 80), url: String(l.url || '').slice(0, 2000), to: String(l.to || ''),

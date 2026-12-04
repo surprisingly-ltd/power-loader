@@ -2,7 +2,7 @@
   "schema": "powerloader-flow/1",
   "id": "housing-support-referral",
   "name": "Housing support referral",
-  "guidance": "A demo flow made from the Power Loader demo library. It fills the Housing support referral form from the fictional Northshire pages.",
+  "guidance": "1. Client record. Open the client’s record and clip it: the client’s details and how they like to be contacted.\n2. Tell the safeguarding lead. Only for a high-risk referral: set the risk level in the case, then open the email, check it and send it before the referral goes. Power Loader passes over this step for any other risk level.\n3. Housing support referral. Fill the form from the case, write the reason yourself, check every box and submit it.",
   "hosts": [
     "localhost:8787"
   ],
@@ -131,12 +131,13 @@
   },
   "journey": [
     "p-00000001",
-    "p-00000002"
+    "p-00000002",
+    "p-00000003"
   ],
   "timelines": [],
   "pages": [
     {
-      "id": "p-00000002",
+      "id": "p-00000003",
       "role": "output",
       "name": "Housing support referral",
       "url": "http://localhost:8787/demo/referral.html",
@@ -359,6 +360,28 @@
           "part": "all"
         }
       ]
+    },
+    {
+      "id": "p-00000002",
+      "role": "email",
+      "name": "Tell the safeguarding lead",
+      "url": "",
+      "required": [],
+      "email": {
+        "to": "safeguarding.lead@example.org",
+        "cc": "",
+        "subject": "High-risk housing support referral for {clientId}",
+        "body": "Case {ref}: I am referring {firstName} {lastName} ({clientId}) for housing support, and I have assessed the risk as high. Please call me before the referral is picked up."
+      },
+      "step": {
+        "when": {
+          "field": "riskLevel",
+          "is": "equals",
+          "value": "High"
+        },
+        "text": "For a high-risk referral only: open this email in your email app, check it and send it before you submit the referral. Set the risk level in the case first; Power Loader passes over this step for any other risk level.",
+        "links": []
+      }
     }
   ],
   "problems": [],
@@ -635,6 +658,23 @@
         },
         {
           "id": "p-00000002",
+          "name": "Tell the safeguarding lead",
+          "role": "email",
+          "text": "For a high-risk referral only: open this email in your email app, check it and send it before you submit the referral. Set the risk level in the case first; Power Loader passes over this step for any other risk level.",
+          "links": [],
+          "email": {
+            "to": "safeguarding.lead@example.org",
+            "subject": "High-risk housing support referral for {clientId}",
+            "body": "Case {ref}: I am referring {firstName} {lastName} ({clientId}) for housing support, and I have assessed the risk as high. Please call me before the referral is picked up."
+          },
+          "when": {
+            "field": "riskLevel",
+            "is": "equals",
+            "value": "High"
+          }
+        },
+        {
+          "id": "p-00000003",
           "name": "Housing support referral",
           "role": "output",
           "text": "Open Housing support referral, fill it from the case, check every box, then submit it yourself.",

@@ -17,7 +17,8 @@ import { contentHash } from '../extension/lib/hash.js';
 // the caseworker through the synthetic systems (tools/build-demo-systems.mjs).
 export const DEMO_FLOWS = [
   { forms: ['dhp'], name: 'Discretionary housing payment', pages: ['cm/client-record', 'harbour-homes/rent-account', 'biv/employment'] },
-  { forms: ['hsr'], name: 'Housing support referral', pages: ['cm/client-record'] },
+  // A high-risk referral is told to the safeguarding lead first: a step needed only for one risk level.
+  { forms: ['hsr'], name: 'Housing support referral', pages: ['cm/client-record'], steps: 'referral' },
   // The library has no fill profile for this form yet, so its flow isn't finished: the form is made in Build.
   { forms: ['coc'], name: 'Change of circumstances', pages: ['cm/client-record', 'biv/employment'], unfinished: true },
   { forms: ['rsr'], name: 'Rent support review', pages: ['cm/case', 'harbour-homes/tenancy', 'biv/income'], steps: 'casework', fetch: 'pages' },
@@ -220,6 +221,31 @@ export function libraryFlowFiles(lib) {
 // An unfinished demo flow's problems: its form isn't made yet, so nothing needs what its pages gather.
 const expectedUnfinished = (i) => ['unbound', 'not-gathered'].includes(i.code);
 
+/**
+ * The housing support referral's steps: the client record, an email to the safeguarding lead needed only when
+ * the caseworker's risk level is High (a condition on a value), and the form.
+ */
+function referral(flow) {
+  plainSteps(flow);
+  const [record] = pagesOf(flow, 'input');
+  const [form] = pagesOf(flow, 'output');
+  const tell = addPage(flow, 'email');
+  tell.name = 'Tell the safeguarding lead';
+  setStepText(tell, 'For a high-risk referral only: open this email in your email app, check it and send it before you submit the referral. Set the risk level in the case first; Power Loader passes over this step for any other risk level.');
+  setStepWhen(tell, { field: 'riskLevel', is: 'equals', value: 'High' });
+  setEmail(tell, {
+    to: 'safeguarding.lead@example.org',
+    subject: 'High-risk housing support referral for {clientId}',
+    body: 'Case {ref}: I am referring {firstName} {lastName} ({clientId}) for housing support, and I have assessed the risk as high. Please call me before the referral is picked up.',
+  });
+  flow.journey = [record, tell, form].map((p) => p.id);
+  flow.guidance = [
+    '1. Client record. Open the client’s record and clip it: the client’s details and how they like to be contacted.',
+    '2. Tell the safeguarding lead. Only for a high-risk referral: set the risk level in the case, then open the email, check it and send it before the referral goes. Power Loader passes over this step for any other risk level.',
+    '3. Housing support referral. Fill the form from the case, write the reason yourself, check every box and submit it.',
+  ].join('\n');
+}
+
 /** A line of instruction for each step of a flow made from the library's forms and pages. */
 function plainSteps(flow) {
   for (const p of flow.pages) {
@@ -244,9 +270,10 @@ export function makeDemoFlow(lib, spec) {
   flow.name = spec.name;
   // The casework flows write their own step-by-step instructions; the others say where they come from.
   flow.guidance = `A demo flow made from the Power Loader demo library. It fills the ${lib.forms[spec.forms[0]].name} form from the fictional Northshire pages.`;
-  const keep = new Set([...spec.pages, ...(spec.steps ? ['messages/message', 'messages/messages-data'] : [])]);
+  const keep = new Set([...spec.pages, ...(spec.steps === 'casework' ? ['messages/message', 'messages/messages-data'] : [])]);
   flow.pages = flow.pages.filter((p) => p.role !== 'input' || keep.has(p.profileId));
   if (spec.steps === 'casework') casework(flow, lib, { fetch: spec.fetch });
+  else if (spec.steps === 'referral') referral(flow);
   else plainSteps(flow);
   return flow;
 }

@@ -1,6 +1,6 @@
 {
   "schema": "powerloader-library/1",
-  "commit": "9b83d8a",
+  "commit": "3a44b71",
   "message": "Demo library for the fictional Northshire pages",
   "approvedHosts": [
     "localhost:8787",
@@ -25,7 +25,7 @@
     },
     {
       "path": "flows/housing-support-referral.flow.json",
-      "sha256": "07074b6f6cca7557130055cb7cf925a10b631dca2a549267c6c83892b4a149dd"
+      "sha256": "8f2c365e0be5605144d565ae442b5e24ca4c07fedb045d403b40a4fe9274984d"
     },
     {
       "path": "flows/inbox-triage.flow.json",

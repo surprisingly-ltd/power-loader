@@ -102,8 +102,12 @@ export async function blueprints() {
     });
     try {
       await go('cm/case-1001.html');
-      // Back in Build after the case: its Flows tab, at the flow.
-      if (!document.querySelector('.sb-head.mode-build')) await click('mode-build');
+      // Back in Build after the case: its Flows tab, at the flow. The header may still show what storage no longer
+      // says, so it waits for the two to agree before choosing whether to click.
+      const mode = (await state()).settings?.mode === 'build' ? 'build' : 'casework';
+      await until(() => document.querySelector(`.sb-head.mode-${mode}`), 'the sidebar showing its mode');
+      if (mode !== 'build') await click('mode-build');
+      await until(async () => document.querySelector('.sb-head.mode-build') && (await state()).settings?.mode === 'build', 'Build mode');
       (await until(() => tabNamed('Flows'), 'the Flows tab')).click();
       if (!query('bp-panel')) await click(`fl-open-${made.id}`);
       await click('bp-assistant');
@@ -155,8 +159,11 @@ export async function blueprints() {
     const testedBefore = made.pages.find((p) => p.id === 'p-s36').draft.tested?.at;
     try {
       await go('cm/case-1001.html');
-      // The last check put its settings back, Casework included.
-      if ((await state()).settings?.mode !== 'build') await click('mode-build');
+      // The last check put its settings back, Casework included. Wait for the sidebar to show them: a click
+      // on a header still showing Build does nothing, and Casework then arrives.
+      const restored = (await state()).settings?.mode === 'build' ? 'build' : 'casework';
+      await until(() => document.querySelector(`.sb-head.mode-${restored}`), 'the sidebar showing the settings put back');
+      if (restored !== 'build') await click('mode-build');
       await until(async () => document.querySelector('.sb-head.mode-build') && (await state()).settings?.mode === 'build', 'Build mode');
       (await until(() => tabNamed('Flows'), 'the Flows tab')).click();
       if (query('fl-back') && !query('bp-panel')) await click('fl-back');

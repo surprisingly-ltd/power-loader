@@ -39,12 +39,12 @@ async function licenceOf(dir, key) {
   const at = key.lastIndexOf('@');
   const name = key.slice(0, at), version = key.slice(at + 1);
   const store = path.join(dir, 'node_modules/.pnpm');
-  const folder = `${name.replace('/', '+')}@${version}`;
+  const folder = `${name.replaceAll('/', '+')}@${version}`;
   const hit = fs.readdirSync(store).find((d) => d === folder || d.startsWith(`${folder}_`));
   if (hit) {
     try { return licenceIn(JSON.parse(fs.readFileSync(path.join(store, hit, 'node_modules', name, 'package.json'), 'utf8'))); } catch { /* not unpacked: ask the registry */ }
   }
-  const response = await fetch(`https://registry.npmjs.org/${name.replace('/', '%2F')}/${version}`).catch(() => null);
+  const response = await fetch(`https://registry.npmjs.org/${name.replaceAll('/', '%2F')}/${version}`).catch(() => null);
   return response?.ok ? licenceIn(await response.json()) : undefined;
 }
 

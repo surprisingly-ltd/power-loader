@@ -16,7 +16,7 @@ import type {
   BeforeToolCallResult,
 } from "@earendil-works/pi-agent-core";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import type { ModelThinkingLevel, ThinkingLevelMap } from "@earendil-works/pi-ai";
+import type { Api, Model, ModelThinkingLevel, ThinkingLevelMap, TranscriptContext } from "@earendil-works/pi-ai";
 import {
   setFsRoot,
   setTextConverters,
@@ -105,6 +105,27 @@ export type AfterToolCall = (
   call: ToolCallResultContext,
   signal?: AbortSignal,
 ) => Promise<AfterToolCallResult | undefined>;
+
+/** What {@link BeforeRequest} is told: the request about to go to the model. */
+export interface RequestContext {
+  /** The model the request is for (its id and api). */
+  model: Model<Api>;
+  /**
+   * Everything the request carries to the model, as the provider will
+   * serialise it: every message, including the system messages that hold the
+   * system prompt and the tool definitions.
+   */
+  context: TranscriptContext;
+}
+
+/**
+ * A host hook consulted before every LLM request is sent, on the parent agent
+ * and the `task` subagent alike. Resolve to let the request go; throw (or
+ * reject) to stop it: nothing is sent, and (for the parent agent) the turn
+ * ends with the thrown error's message as its error. See
+ * {@link AgentConfig.beforeRequest}.
+ */
+export type BeforeRequest = (request: RequestContext, signal?: AbortSignal) => Promise<void> | void;
 
 /**
  * A skill file to install into the VFS at `path` (e.g.
@@ -274,6 +295,25 @@ export interface AgentConfig {
    * parent agent and the `task` subagent.
    */
   headers?: () => Record<string, string>;
+  /**
+   * Host hook run before every LLM request is sent, with the full request
+   * content (see {@link BeforeRequest}). The seam for a host that must check
+   * what leaves the browser, e.g. that every message is something its user
+   * approved: throw to stop the request, and nothing is sent. It sees the
+   * request after pi's `transformContext` and `convertToLlm`, as the provider
+   * gets it; after the hook the provider adds only its own fixed framing
+   * (cache markers, the system prompt joined into its field, and, with an
+   * Anthropic OAuth key, a fixed line of Claude Code identity). Awaited; if
+   * the turn is cancelled while it is pending, the request is dropped without
+   * waiting for it, but a hook that parks should still settle on `signal`.
+   *
+   * A refusal ends the turn when the parent agent's request is refused. When a
+   * `task` subagent's request is refused, the parent gets the thrown message
+   * as that tool call's error result and carries on, so the message itself is
+   * in the parent's next request: keep it free of the content refused, and
+   * turn `task` off if any refusal must end the turn.
+   */
+  beforeRequest?: BeforeRequest;
   /** Overrides the built-in system prompt. */
   systemPrompt?: string;
   /**

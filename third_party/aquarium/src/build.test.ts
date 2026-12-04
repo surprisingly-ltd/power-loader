@@ -111,3 +111,91 @@ describe("makeStreamFn — api dispatch", () => {
     expect(streamSimpleMock.mock.calls[0][2]).not.toHaveProperty("cacheRetention");
   });
 });
+
+describe("makeStreamFn — beforeRequest", () => {
+  const claude = { id: "claude", api: "anthropic-messages" } as unknown as Model<Api>;
+  const sent = { messages: [{ role: "user", content: "approved" }] } as unknown as TranscriptContext;
+  beforeEach(() => {
+    streamSimpleMock.mockClear();
+    anthropicStreamMock.mockClear();
+  });
+
+  it("stays synchronous, as before, when the host sets no hook", () => {
+    const result = makeStreamFn(config({}))(model, context, undefined);
+    expect(result).not.toBeInstanceOf(Promise);
+    expect(streamSimpleMock).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["openai-completions", model, streamSimpleMock],
+    ["anthropic-messages", claude, anthropicStreamMock],
+  ] as const)("shows the hook the whole request, then sends it (%s)", async (_api, m, provider) => {
+    const seen: unknown[] = [];
+    const signal = new AbortController().signal;
+    const fn = makeStreamFn(
+      config({ beforeRequest: (request, s) => void seen.push(request, s) }),
+    );
+    await fn(m, sent, { signal });
+    expect(seen).toEqual([{ model: m, context: sent }, signal]);
+    expect(provider).toHaveBeenCalledOnce();
+    expect(provider.mock.calls[0][1]).toBe(sent);
+  });
+
+  it("sends only after an async hook resolves", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const pending = makeStreamFn(config({ beforeRequest: () => gate }))(model, sent, undefined);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(streamSimpleMock).not.toHaveBeenCalled();
+    release();
+    await pending;
+    expect(streamSimpleMock).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["openai-completions", model, streamSimpleMock],
+    ["anthropic-messages", claude, anthropicStreamMock],
+  ] as const)("sends nothing when the hook throws (%s)", async (_api, m, provider) => {
+    const fn = makeStreamFn(
+      config({
+        beforeRequest: () => {
+          throw new Error("Part 7 wasn't approved");
+        },
+      }),
+    );
+    await expect(fn(m, sent, undefined)).rejects.toThrow("Part 7 wasn't approved");
+    expect(provider).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing when the hook rejects", async () => {
+    const fn = makeStreamFn(config({ beforeRequest: async () => Promise.reject(new Error("no")) }));
+    await expect(fn(model, sent, undefined)).rejects.toThrow("no");
+    expect(streamSimpleMock).not.toHaveBeenCalled();
+  });
+
+  it("checks every request, so each one in a turn is seen", async () => {
+    const hook = vi.fn();
+    const fn = makeStreamFn(config({ beforeRequest: hook }));
+    await fn(model, sent, undefined);
+    await fn(model, sent, undefined);
+    expect(hook).toHaveBeenCalledTimes(2);
+    expect(streamSimpleMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops the request when the turn is cancelled while a hook that ignores the signal is pending", async () => {
+    const controller = new AbortController();
+    const fn = makeStreamFn(config({ beforeRequest: () => new Promise<void>(() => {}) }));
+    const pending = fn(model, sent, { signal: controller.signal });
+    controller.abort(new Error("stopped"));
+    await expect(pending).rejects.toThrow("stopped");
+    expect(streamSimpleMock).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing for a turn already cancelled", async () => {
+    const controller = new AbortController();
+    controller.abort(new Error("stopped"));
+    const hook = vi.fn();
+    await expect(makeStreamFn(config({ beforeRequest: hook }))(model, sent, { signal: controller.signal })).rejects.toThrow("stopped");
+    expect(streamSimpleMock).not.toHaveBeenCalled();
+  });
+});

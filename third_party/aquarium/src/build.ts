@@ -112,10 +112,33 @@ async function resolveMounts(config: AgentConfig): Promise<Mount[]> {
 }
 
 /**
+ * Waits for a host hook, but no longer than the turn: pi's loop awaits the
+ * stream function, so a hook that ignored `signal` (a prompt left open, say)
+ * would otherwise keep a cancelled turn running until it settled.
+ */
+async function untilAborted(work: Promise<void> | void, signal?: AbortSignal): Promise<void> {
+  if (!signal) return work;
+  signal.throwIfAborted();
+  let onAbort!: () => void;
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    await Promise.race([work, aborted]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
+}
+
+/**
  * An agent's stream function, wrapped so trace context and the host's
  * per-request `headers` ride on every LLM request. Both are resolved on each
  * call, so they reflect the current context; merged over pi's provider
  * defaults, with the host's values taking precedence.
+ *
+ * With a host `beforeRequest`, each request is shown to it first and sent only
+ * if it resolves; without one, the function stays synchronous as before.
  *
  * `runSpan` is the agent's own run, so it is per agent: a subagent's requests
  * hang under the subagent's root, not the parent's.
@@ -131,7 +154,7 @@ export function makeStreamFn(
   runSpan?: () => SpanRef | undefined,
 ): StreamFn {
   const headers = config.headers;
-  return (model, context, options) => {
+  const send: StreamFn = (model, context, options) => {
     const merged = {
       ...options,
       headers: { ...options?.headers, ...headersFor(runSpan?.()), ...headers?.() },
@@ -143,6 +166,14 @@ export function makeStreamFn(
       });
     }
     return streamSimple(model as Model<"openai-completions">, context, merged);
+  };
+  const check = config.beforeRequest;
+  if (!check) return send;
+  // Checked first, then sent: a throw rejects the stream function, so the
+  // provider is never called and the agent loop ends the turn with the error.
+  return async (model, context, options) => {
+    await untilAborted(check({ model, context }, options?.signal), options?.signal);
+    return send(model, context, options);
   };
 }
 

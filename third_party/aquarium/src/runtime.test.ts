@@ -476,3 +476,37 @@ describe("runTurn — per-turn tools resolution wiring", () => {
     expect(earlier && userContent(earlier)).toBe("earlier");
   });
 });
+
+describe("runTurn — beforeRequest", () => {
+  it("ends the turn with the hook's error and makes no network request when it refuses", async () => {
+    setVfsForTesting(new VirtualFs(new MemoryFsBackend()));
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("network used"));
+    const seen: string[] = [];
+    configureAgent(
+      baseConfig({
+        systemPrompt: "ROLE-MARKER: you help make flows.",
+        tools: [fakeTool("host_tool_marker")],
+        builtinTools: { js: false, files: false, todos: false, task: false },
+        beforeRequest: ({ context }) => {
+          seen.push(JSON.stringify(context.messages));
+          throw new Error("Not approved: part 3");
+        },
+      }),
+    );
+    resetAgentForTesting();
+    try {
+      const events = [];
+      for await (const e of runTurn([], "hello from the person", "t1")) events.push(e);
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toContain("hello from the person");
+      // The whole request: the system prompt and the tool definitions ride in system messages.
+      expect(seen[0]).toContain("ROLE-MARKER");
+      expect(seen[0]).toContain("host_tool_marker");
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(events).toContainEqual({ type: "error", error: "Not approved: part 3" });
+    } finally {
+      fetchSpy.mockRestore();
+      resetAgentForTesting();
+    }
+  });
+});

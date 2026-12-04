@@ -100,6 +100,10 @@ export type {
   AfterToolCallResult,
 } from "@earendil-works/pi-agent-core";
 
+// For hosts checking every LLM request before it is sent (see
+// AgentConfig.beforeRequest).
+export type { BeforeRequest, RequestContext } from "./config";
+
 // For hosts passing image attachments to `runTurn` / persisting them on a
 // `PersistedMessage` (base64 `data` + `mimeType`).
 export type { ImageContent } from "@earendil-works/pi-ai";

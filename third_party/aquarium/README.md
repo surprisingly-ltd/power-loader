@@ -47,6 +47,14 @@ tools — through a single `configureAgent()` call, then drives conversations wi
   same terms either way. A blocked call reaches the model as an error result,
   or the script as a rejection. Both chain *after* the harness's own hooks
   rather than replacing them.
+- **A request hook** — `beforeRequest` is shown every LLM request before it
+  is sent, from the parent agent or a subagent: the model, and every message
+  the provider will serialise, system prompt and tool definitions included.
+  Resolving lets it go; throwing stops it, so nothing is sent and the turn ends
+  with the thrown message as its error (a subagent's refusal comes back to the
+  parent as the `task` call's error result instead; see the option's doc). The
+  seam for a host that must check what leaves the browser, such as one that
+  only sends what its user approved.
 - **Chats and attachments as files** — `saveChat`/`loadChat`/`listChats` keep
   one JSON file per chat under `/chats/`, and `uploadExternalFile` plus
   `composeMessage` put attachments in `/uploads/` and list their paths in the

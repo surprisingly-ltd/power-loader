@@ -71,6 +71,33 @@ describe("makeStreamFn — host header injection", () => {
   });
 });
 
+describe("makeStreamFn — host fetch", () => {
+  beforeEach(() => {
+    streamSimpleMock.mockClear();
+    anthropicStreamMock.mockClear();
+  });
+
+  it("passes no fetch when the host sets none, so pi's providers use the global one", () => {
+    makeStreamFn(config({}))(model, context, {});
+    expect(streamSimpleMock.mock.calls[0][2]).not.toHaveProperty("fetch");
+  });
+
+  it("sends every request through the host's fetch, on both apis", () => {
+    const hostFetch = vi.fn() as unknown as typeof fetch;
+    const fn = makeStreamFn(config({ fetch: hostFetch }));
+    fn(model, context, {});
+    fn({ id: "claude", api: "anthropic-messages" } as unknown as Model<Api>, context, {});
+    expect(streamSimpleMock.mock.calls[0][2]).toMatchObject({ fetch: hostFetch });
+    expect(anthropicStreamMock.mock.calls[0][2]).toMatchObject({ fetch: hostFetch });
+  });
+
+  it("uses the host's fetch after a beforeRequest hook too", async () => {
+    const hostFetch = vi.fn() as unknown as typeof fetch;
+    await makeStreamFn(config({ fetch: hostFetch, beforeRequest: async () => {} }))(model, context, {});
+    expect(streamSimpleMock.mock.calls[0][2]).toMatchObject({ fetch: hostFetch });
+  });
+});
+
 describe("makeStreamFn — api dispatch", () => {
   const claude = { id: "claude", api: "anthropic-messages" } as unknown as Model<Api>;
   beforeEach(() => {

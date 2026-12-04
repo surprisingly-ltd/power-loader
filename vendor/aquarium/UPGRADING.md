@@ -9,6 +9,19 @@ things work now.
 Entries start on 27 October 2026. For earlier changes, read aquarium's commit
 log.
 
+## 4 December 2026: LLM requests can go through the host's fetch
+
+Optional; nothing changes unless you opt in.
+
+- **Consider `configureAgent({ fetch })`** if your LLM endpoint isn't a
+  same-origin proxy. Without it, pi's providers use the global `fetch`, which
+  follows a redirect to another origin with the `x-api-key` or bearer header
+  and the whole conversation. A fetch that sets `redirect: "error"` stops that.
+- **Install with `minimumReleaseAge`**: `pnpm-workspace.yaml` now refuses
+  package versions younger than 7 days, frozen installs included.
+  `package.json` names the pnpm it is installed with (`packageManager`,
+  pnpm 11.3.0), as that setting needs pnpm 11.
+
 ## 25 November 2026: the sandbox reads converted files as bytes
 
 Applies if you pass `configureAgent({ textConverters })` or bundle modules into

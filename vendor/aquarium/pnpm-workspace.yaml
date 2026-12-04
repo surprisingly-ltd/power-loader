@@ -2,3 +2,7 @@ allowBuilds:
   '@google/genai': false
   esbuild: false
   protobufjs: false
+# Install no release younger than 7 days (10080 minutes), frozen installs included: most malicious or broken
+# releases are pulled by then. A fix that can't wait goes in minimumReleaseAgeExclude as name@version, with its
+# reason and the date it is a week old; remove it after that date.
+minimumReleaseAge: 10080

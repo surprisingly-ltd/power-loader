@@ -55,6 +55,11 @@ tools — through a single `configureAgent()` call, then drives conversations wi
   parent as the `task` call's error result instead; see the option's doc). The
   seam for a host that must check what leaves the browser, such as one that
   only sends what its user approved.
+- **The host's transport** — `fetch` replaces the global `fetch` for every
+  LLM request, the parent agent's and a subagent's, on both apis. The global
+  one follows redirects with the key and the conversation; a host that must
+  refuse redirects, omit credentials or allow only certain addresses passes
+  its own, and sees each request's full URL.
 - **Chats and attachments as files** — `saveChat`/`loadChat`/`listChats` keep
   one JSON file per chat under `/chats/`, and `uploadExternalFile` plus
   `composeMessage` put attachments in `/uploads/` and list their paths in the

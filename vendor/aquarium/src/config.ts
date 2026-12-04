@@ -296,6 +296,15 @@ export interface AgentConfig {
    */
   headers?: () => Record<string, string>;
   /**
+   * The `fetch` every LLM request is sent with, for the parent agent and the
+   * `task` subagent alike. Omit it and pi's providers use the global `fetch`,
+   * which follows redirects with the request's headers (the key included) and
+   * body. Set it to send through the host's own transport: one that refuses
+   * redirects, omits credentials, or allows only certain addresses. It gets
+   * each request's full URL, query included, as the provider builds it.
+   */
+  fetch?: typeof globalThis.fetch;
+  /**
    * Host hook run before every LLM request is sent, with the full request
    * content (see {@link BeforeRequest}). The seam for a host that must check
    * what leaves the browser, e.g. that every message is something its user

@@ -154,10 +154,12 @@ export function makeStreamFn(
   runSpan?: () => SpanRef | undefined,
 ): StreamFn {
   const headers = config.headers;
+  const hostFetch = config.fetch;
   const send: StreamFn = (model, context, options) => {
     const merged = {
       ...options,
       headers: { ...options?.headers, ...headersFor(runSpan?.()), ...headers?.() },
+      ...(hostFetch ? { fetch: hostFetch } : {}),
     };
     if (model.api === "anthropic-messages") {
       return anthropicMessagesApi().streamSimple(model, context, {

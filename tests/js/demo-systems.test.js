@@ -11,11 +11,11 @@ import { JSDOM } from 'jsdom';
 import '../../extension/lib/extract.js';
 import '../../extension/lib/json-dom.js';
 import { demoLibrary } from './helpers/library.js';
-import { addClip, clipFromExtract, fieldState, newCase } from '../../extension/lib/case.js';
+import { addClip, clipFromExtract, fieldState, formProgress, newCase, ruleProblems } from '../../extension/lib/case.js';
 import { accessLayers, allowed } from '../../extension/lib/access.js';
 import { planRun, runFetchStep, runSummary } from '../../extension/lib/fetch-steps.js';
 import { exportFlow, importFlow, pagesOf, requestsOf, validateFlow } from '../../extension/lib/flows.js';
-import { CASE_COUNT, FIRST_CASE, MESSAGES_PER_CLIENT, PAGE_SIZE, QUIRKS, REFERRALS, SEED, buildData, buildReferrals, trainingExamples, buildFiles, demoRoot, digest, ensureSystems, fictionProblems, inboxRows } from '../../tools/build-demo-systems.mjs';
+import { CASE_COUNT, FIRST_CASE, MESSAGES_PER_CLIENT, PAGE_SIZE, QUIRKS, REFERRALS, RENT_LIMIT, SEED, buildData, buildReferrals, trainingExamples, buildFiles, demoRoot, digest, ensureSystems, fictionProblems, inboxRows } from '../../tools/build-demo-systems.mjs';
 import { casesDigest, readSample } from '../../tools/record-demo-values.mjs';
 import { DEMO_FLOWS, makeDemoFlow } from '../../tools/build-demo-flows.mjs';
 import { serveDemo } from '../../tools/serve-demo.mjs';
@@ -215,6 +215,7 @@ test('the intranet’s rent support review procedure: the council’s own words,
     'A move': (c) => c.change?.kind === 'moving',
     'No change reported': (c) => !c.change,
     'Arrears or none': (c) => c.tenancy.arrears > 0,
+    'A rent over the limit': (c) => c.tenancy.rent >= RENT_LIMIT,
     'Urgent referrals in the team inbox': (c) => referrals.some((r) => isUrgentOpen(r) && r.clientId === c.clientId),
   };
   const seen = new Set();
@@ -228,8 +229,29 @@ test('the intranet’s rent support review procedure: the council’s own words,
   }
   assert.deepEqual([...seen].sort(), Object.keys(quirk).sort(), 'every planned quirk and branch has its part');
   assert.equal(trainingExamples(cases).otherPerson, QUIRKS.otherPerson[0]);
+  // The monthly-rent limit: stated in step 4 and the checklist, and exactly one case is over it, its example.
+  assert.match(doc.getElementById('step-4').textContent, new RegExp(`Check the monthly rent is less than £${RENT_LIMIT}\\.`));
+  assert.match(doc.getElementById('checklist').textContent, new RegExp(`monthly rent \\(less than £${RENT_LIMIT}\\) and arrears`));
+  assert.deepEqual(cases.filter((c) => c.tenancy.rent >= RENT_LIMIT).map((c) => c.no), [trainingExamples(cases).highRent]);
   // The email to a client without a reference is the template the demo flow sends.
   assert.match(doc.getElementById('ask-for-reference').textContent, /Harbour Homes tenancy reference/);
+});
+
+test('the demo flows’ review form has the procedure’s monthly-rent limit: only the case over it is stopped', () => {
+  for (const spec of DEMO_FLOWS.filter((s) => s.forms.includes('rsr'))) {
+    const form = pagesOf(makeDemoFlow(lib, spec), 'output')[0];
+    assert.deepEqual(form.form.rules.filter((r) => r.field === 'monthlyRent').map((r) => r.below), [RENT_LIMIT], spec.name);
+  }
+  // The rent clipped from Harbour Homes: the case over the limit has a rule problem on it, one under it none.
+  const over = trainingExamples(cases).highRent;
+  const rentProblems = (no) => {
+    const kase = newCase(lib, ['rsr'], { ref: String(no) });
+    clip(kase, `harbour/tenancy-${caseOf(no).tenancy.ref}.html`, 'harbour-homes/tenancy');
+    return ruleProblems(kase, lib, 'rsr').filter((p) => p.field === 'monthlyRent').map((p) => p.message);
+  };
+  assert.deepEqual(rentProblems(over), [`A monthly rent of £${RENT_LIMIT} or more is for your team leader to review`]);
+  assert.deepEqual(rentProblems(cases.find((c) => c.no !== over && c.tenancy.rent >= RENT_LIMIT - 10).no), []);
+  assert.ok(formProgress(newCase(lib, ['rsr'], { ref: String(over) }), lib, 'rsr').rules.length === 0, 'no rent, no problem');
 });
 
 test('Case Manager’s home offers the next case and the oldest five not done, from this browser’s marks', () => {

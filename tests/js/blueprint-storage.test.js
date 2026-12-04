@@ -40,9 +40,9 @@ test('importing several files keeps each good one as { id, doc, file, importedAt
   ]);
   assert.deepEqual(results.map((r) => [r.file, r.ok, r.id]), [['rent-support-review.json', true, 'rent-support-review'], ['broken.json', false, undefined], ['no-steps.json', false, undefined], ['coc.json', true, 'change-of-circumstances']]);
   assert.deepEqual(results.map((r) => r.text).toSpliced(1, 1), [
-    'Imported Rent support review version 2026-11-02',
+    'Imported Rent support review version 2026-12-02',
     "no-steps.json isn't kept: The blueprint has no steps",
-    'Imported Change of circumstances version 2',
+    'Imported Change of circumstances version 3',
   ]);
   assert.match(results[1].text, /^broken\.json isn't kept: The file isn't JSON: /);
 });
@@ -62,18 +62,18 @@ test('an imported file is read as the library reads one: its size before it is p
 test('a blueprint is kept once by id: one with the same id replaces it in its place and says so', () => {
   let { list } = addImported([], [{ name: 'a.json', text: rsr }, { name: 'b.json', text: coc }], AT);
   const later = '2026-12-05T09:00:00.000Z';
-  const out = addImported(list, [{ name: 'rsr-v2.json', text: withVersion(rsr, '2026-12-01') }], later);
+  const out = addImported(list, [{ name: 'rsr-v2.json', text: withVersion(rsr, '2026-12-09') }], later);
   list = out.list;
-  assert.deepEqual(out.results.map((r) => r.text), ['Replaced Rent support review version 2026-11-02 with version 2026-12-01']);
-  assert.deepEqual(list.map((b) => [b.id, b.doc.version, b.file, b.importedAt]), [['rent-support-review', '2026-12-01', 'rsr-v2.json', later], ['change-of-circumstances', '2', 'b.json', AT]]);
+  assert.deepEqual(out.results.map((r) => r.text), ['Replaced Rent support review version 2026-12-02 with version 2026-12-09']);
+  assert.deepEqual(list.map((b) => [b.id, b.doc.version, b.file, b.importedAt]), [['rent-support-review', '2026-12-09', 'rsr-v2.json', later], ['change-of-circumstances', '3', 'b.json', AT]]);
   // Two files with one id in the same import: the second replaces the first.
   const both = addImported([], [{ name: 'one.json', text: rsr }, { name: 'two.json', text: withVersion(rsr, '9') }], AT);
   assert.deepEqual(both.list.map((b) => b.file), ['two.json']);
-  assert.equal(both.results[1].text, 'Replaced Rent support review version 2026-11-02 with version 9');
+  assert.equal(both.results[1].text, 'Replaced Rent support review version 2026-12-02 with version 9');
   // With no version, the file says which copy it is.
   const plain = JSON.parse(rsr);
   delete plain.version;
-  assert.equal(addImported(list, [{ name: 'plain.json', text: JSON.stringify(plain) }], AT).results[0].text, 'Replaced Rent support review version 2026-12-01 with the copy in plain.json');
+  assert.equal(addImported(list, [{ name: 'plain.json', text: JSON.stringify(plain) }], AT).results[0].text, 'Replaced Rent support review version 2026-12-09 with the copy in plain.json');
   assert.equal(addImported([], [{ name: 'plain.json', text: JSON.stringify(plain) }], AT).results[0].text, 'Imported Rent support review');
 });
 
@@ -150,8 +150,8 @@ test('importBlueprints keeps the good files in storage and says what happened to
   const out = await importBlueprints([{ name: 'rsr.json', text: rsr }, { name: 'bad.json', text: 'nope' }], { now });
   assert.deepEqual(out.map((r) => r.ok), [true, false]);
   assert.deepEqual(state.blueprints, [{ id: 'rent-support-review', doc: JSON.parse(rsr), file: 'rsr.json', importedAt: AT }]);
-  const again = await importBlueprints([{ name: 'rsr2.json', text: withVersion(rsr, '2026-12-01') }], { now });
-  assert.equal(again[0].text, 'Replaced Rent support review version 2026-11-02 with version 2026-12-01');
+  const again = await importBlueprints([{ name: 'rsr2.json', text: withVersion(rsr, '2026-12-09') }], { now });
+  assert.equal(again[0].text, 'Replaced Rent support review version 2026-12-02 with version 2026-12-09');
   assert.deepEqual(state.blueprints.map((b) => [b.id, b.file]), [['rent-support-review', 'rsr2.json']]);
   // Nothing good: storage isn't written.
   const revision = state.storageRevision;

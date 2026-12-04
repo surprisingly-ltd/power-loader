@@ -8,7 +8,7 @@ import { indexLibrary, isTextPath } from '../extension/lib/library.js';
 import {
   addField, addLink, addListRequest, addNote, addPage, addRequest, exportFlow, flowFileName, flowFromLibrary, newFlow, pagesOf, removePage, setChoose, setEmail, setRequest, setShow, setStepText, setStepWhen, setThen, validateFlow,
 } from '../extension/lib/flows.js';
-import { ASK_FOR_REFERENCE } from './build-demo-systems.mjs';
+import { ASK_FOR_REFERENCE, RENT_LIMIT } from './build-demo-systems.mjs';
 import { randomDraftId } from '../extension/lib/drafts.js';
 import { contentHash } from '../extension/lib/hash.js';
 
@@ -65,7 +65,7 @@ function casework(flow, lib, { fetch }) {
   // Only for a case with no tenancy reference: Next passes over it otherwise.
   setStepWhen(ask, { field: 'tenancyRef', is: 'missing' });
   setEmail(ask, { to: `{${emailKey}}`, subject: ASK_FOR_REFERENCE.subject, body: ASK_FOR_REFERENCE.body });
-  setStepText(tenancy, 'Clip the rent account. If the address differs from the case, check which is current before you go on.');
+  setStepText(tenancy, `Clip the rent account. A monthly rent of £${RENT_LIMIT} or more is for your team leader to review, not you (the review form won’t take it): give them the case and pick up the next one. If the address differs from the case, check which is current before you go on.`);
   setStepText(income, 'Clip the income record. If Power Loader says this may be a different person, stop: the reference has been reused, so don’t use this record.');
 
   const step = addPage(flow, 'fetch');
@@ -121,7 +121,7 @@ const reviewGuidance = (B, fetch) => [
   `1. Choose a case. Go to the work queue at ${B}cm/queue.html and open the case you want to work on: Pick up the next case offers the oldest one that isn’t done. Power Loader takes the case reference from the case you open.`,
   '2. Case. Clip the case page: the client’s details and the references for the other systems.',
   '3. Ask the client for a missing reference. Only if the case has no Harbour Homes tenancy reference: open the email, check it and send it, then wait for the reply. Power Loader passes over this step for a case that has one.',
-  '4. Harbour Homes tenancy. Clip the rent account. If its address differs from the case, check which is current before you go on.',
+  `4. Harbour Homes tenancy. Clip the rent account. A monthly rent of £${RENT_LIMIT} or more is for your team leader to review, not you (the review form won’t take it): give them the case and pick up the next one. If its address differs from the case, check which is current before you go on.`,
   '5. Employment and income record. Clip it. If Power Loader says it may be a different person, stop: the reference has been reused, so don’t use the record.',
   `6. Customer messages. On the client’s messages, press Fetch: ${fetch === 'data' ? 'one request reads the messages as data' : 'Power Loader reads all six messages, 4 at a time'} and clips any change of circumstances (effective date, new weekly income, tenancy end date).`,
   '7. Rent support review. Fill the form from the case, write your recommendation yourself, check every box and submit.',

@@ -82,8 +82,8 @@ test('the demo library’s blueprints and context note are indexed: blueprints r
   const lib = demoLibrary();
   assert.deepEqual([lib.problems, lib.blueprintProblems], [[], []]);
   assert.deepEqual(lib.blueprints.map((b) => [b.path, b.id, b.name, b.version, b.warnings]), [
-    ['blueprints/change-of-circumstances.json', 'change-of-circumstances', 'Change of circumstances', '2', []],
-    ['blueprints/rent-support-review.json', 'rent-support-review', 'Rent support review', '2026-11-02', []],
+    ['blueprints/change-of-circumstances.json', 'change-of-circumstances', 'Change of circumstances', '3', []],
+    ['blueprints/rent-support-review.json', 'rent-support-review', 'Rent support review', '2026-12-02', []],
   ]);
   const rsr = lib.blueprints[1];
   assert.deepEqual(rsr.doc, JSON.parse(demoBlueprint('rent-support-review')));

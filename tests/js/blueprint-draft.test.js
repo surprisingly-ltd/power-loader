@@ -11,6 +11,7 @@ import { GUIDANCE_CHARS, KINDS, blueprintGuidance, coverage, draftFromBlueprint,
 import { compileFlow, exportFlow, guessType, importFlow, removePage, validateFlow } from '../../extension/lib/flows.js';
 import { TYPES, ruleErrors, typeOf } from '../../extension/lib/fields.js';
 import { conditionsOf } from '../../extension/lib/journey.js';
+import { RENT_LIMIT } from '../../tools/build-demo-systems.mjs';
 
 const root = new URL('../../', import.meta.url);
 const readJson = (p) => JSON.parse(readFileSync(new URL(p, root), 'utf8'));
@@ -408,21 +409,94 @@ test('library field keys are reused, with their definitions, and a clash of type
   assert.deepEqual(bare.flow.fields.x, { label: 'X', type: 'date', blueprint: 'x', drafted: true });
 });
 
-test('the demo’s Rent support review drafts its decisions, emails and form', () => {
-  // The demo procedure states no limit on the monthly rent yet (owner's decision pending), so there is no rule on
-  // it here. Add each demo expectation as a row below.
-  const doc = readJson('demo/library/blueprints/rent-support-review.json');
-  const { flow } = checkDraft(doc, { fields: demoFields });
+// The demo blueprints (demo/library/blueprints/) use every feature of the format and of drafting between them
+// (the owner, 2026-12-04; the coverage table is the plan's phase 5b *As built*). Each row: what, how to get it,
+// what it must be.
+const demoDoc = (id) => readJson(`demo/library/blueprints/${id}.json`);
+// A step's own field (a decision's choice, a check's yes/no): never keyed by a value's id.
+const fieldKeyOf = (flow, sid) => Object.keys(flow.fields).find((k) => flow.fields[k].blueprint === sid && !flow.blueprint.doc.values.some((v) => v.id === k));
+const fieldFrom = (flow, sid) => flow.fields[fieldKeyOf(flow, sid)];
+const linesOf = (page) => page.step.text.split('\n');
+const rows = (expect) => { for (const [what, got, want] of expect) assert.deepEqual(got(), want, what); };
+
+test('the demo blueprints between them use every feature of the format', () => {
+  const docs = ['rent-support-review', 'change-of-circumstances'].map(demoDoc);
+  const steps = docs.flatMap((d) => flattenSteps(d));
+  const of = (kind) => steps.filter(({ step }) => step.kind === kind).map(({ step }) => step);
+  const values = docs.flatMap((d) => d.values);
+  const systems = docs.flatMap((d) => d.systems);
+  rows([
+    ['every kind', () => Object.keys(KINDS).filter((k) => !of(k).length), []],
+    ['a check below, above and equal to a constant, and one with none', () => ['below', 'above', 'equals', null].filter((k) => !of('check').some((s) => (k ? s.check && k in s.check : !s.check))), []],
+    ['a decision with two answers, one with three or more, and one with an empty answer', () => [of('decide').some((s) => s.answers.length === 2), of('decide').some((s) => s.answers.length >= 3), of('decide').some((s) => s.answers.some((a) => !a.steps.length))], [true, true, true]],
+    ['a decision inside a decision', () => steps.some(({ step, path }) => step.kind === 'decide' && path.length > 0), true],
+    ['an email with to, cc, subject and body, and a {name} in it', () => ['to', 'cc', 'subject', 'body'].filter((k) => !of('email').some((s) => s.email[k])).concat(of('email').some((s) => /\{[A-Za-z]\w*\}/.test(s.email.subject + s.email.body)) ? [] : ['{name}']), []],
+    ['an email recipient as an address and one in words', () => [of('email').some((s) => /@/.test(s.email.to)), of('email').some((s) => s.email.to && !/@/.test(s.email.to))], [true, true]],
+    ['reads, fills and notes', () => [of('read').every((s) => s.reads.length), of('fill').every((s) => s.fills.length), of('note').every((s) => typeof s.notes === 'string')], [true, true, true]],
+    ['a step on a system and one on none, of a kind that may have one', () => [steps.some(({ step }) => step.system), of('fill').some((s) => !s.system)], [true, true]],
+    // `text` is what no type means: the conversion gives a type only when the words say one.
+    ['every type hint but text', () => TYPES.filter((t) => t !== 'text' && !values.some((v) => v.type === t)), []],
+    ['values with no type, and with a note', () => [values.some((v) => !v.type), values.some((v) => v.note)], [true, true]],
+    ['systems with a hint and without', () => [systems.some((x) => x.hint), systems.some((x) => !x.hint)], [true, true]],
+    ['the same system by the same id in both', () => docs.map((d) => d.systems.map((x) => x.id)).reduce((a, b) => a.filter((id) => b.includes(id))).sort(), ['biv', 'cm', 'harbourHomes', 'messages']],
+    ['tags, summary, intro and version in both', () => docs.map((d) => [d.tags.length > 0, !!d.summary, !!d.intro, !!d.version]), [[true, true, true, true], [true, true, true, true]]],
+    ['a source with an address and one with only its date', () => [docs.some((d) => d.source.url && d.source.updated), docs.some((d) => !d.source.url && d.source.updated)], [true, true]],
+  ]);
+});
+
+test('the demo’s Rent support review drafts its decisions, its monthly-rent rule, emails and form', () => {
+  const doc = demoDoc('rent-support-review');
+  const { flow, notes } = checkDraft(doc, { fields: demoFields });
   const byStep = (sid) => pageWith(flow, sid);
-  const expect = [
-    ['a choice for “Is there a landlord reference on the case?”', () => flow.fields[Object.keys(flow.fields).find((k) => flow.fields[k].blueprint === 's10')].options, ['No', 'Yes']],
+  // The procedure's limit (tools/build-demo-systems.mjs), the blueprint's check and the demo flow's form rule are one.
+  const formRule = readJson('demo/library/forms/rsr.json').rules.find((r) => r.field === 'monthlyRent');
+  rows([
+    ['the monthly-rent check, at the procedure’s limit', () => flattenSteps(doc).find(({ step }) => step.id === 's45').step.check, { value: 'monthlyRent', below: RENT_LIMIT }],
+    ['a rule on monthly rent on the review form, from the check', () => byStep('s36').form.rules, [{ field: 'monthlyRent', below: RENT_LIMIT, blueprint: 's45' }]],
+    ['the demo flow’s form has the same rule', () => formRule.below, RENT_LIMIT],
+    ['what a higher rent means, on the Harbour Homes page', () => [byStep('s46').id, linesOf(byStep('s46')).includes(doc.steps.find((s) => s.id === 's46').text)], ['p-s15', true]],
+    ['a choice for “Is there a landlord reference on the case?”', () => fieldFrom(flow, 's10').options, ['No', 'Yes']],
     ['the email to the client only when there is no landlord reference', () => byStep('s11').step.when.value, 'No'],
-    ['the email to the income team, with its address', () => byStep('s41').email.to, 'income.team@example.org'],
+    ['the email to the income team, with its address, noted', () => [byStep('s41').email.to, notes.some((n) => n.code === 'email-recipient' && n.step === 's41')], ['income.team@example.org', true]],
     ['the client’s words in the email, not an address', () => byStep('s11').email.to, ''],
-    ['the review form, filled with the library’s fields', () => byStep('s36').role, 'output'],
-    ['the recommendation typed by the caseworker', () => flow.fields.recommendation.manual, true],
-  ];
-  for (const [what, got, want] of expect) assert.deepEqual(got(), want, what);
+    ['the email’s subject and body copied', () => [byStep('s11').email.subject, byStep('s11').email.body.startsWith('Dear [first name] [last name],')], ['Your rent support review: case [case number]', true]],
+    ['a decision of three answers, each on its own page', () => ['s23', 's26', 's27'].map((sid) => byStep(sid).step.when.value), ['The date of birth or the NI number differs', 'Only the spelling of the name differs', 'Otherwise']],
+    ['an answer with no steps has no page', () => flow.pages.filter((p) => p.step.when?.field === fieldKeyOf(flow, 's3') && p.step.when.value === 'No'), []],
+    ['visits on the case’s system join its page', () => ['s6', 's7', 's8'].map((sid) => byStep(sid).id), ['p-s9', 'p-s9', 'p-s9']],
+    ['a visit to another system is a page to visit', () => [byStep('s20').role, byStep('s20').id], ['guide', 'p-s20']],
+    ['the review form, filled with the library’s fields, requiring what is read', () => [byStep('s36').role, byStep('s36').required.includes('monthlyRent'), byStep('s36').required.includes('recommendation')], ['output', true, false]],
+    ['the recommendation typed by the caseworker, its words on the page before', () => [flow.fields.recommendation.manual, linesOf(byStep('s34')).includes(doc.steps.find((s) => s.id === 's35').text)], [true, true]],
+    ['a check with no constant is a yes/no the caseworker confirms', () => [fieldFrom(flow, 's16').type, fieldFrom(flow, 's16').manual], ['boolean', true]],
+    ['a choice type hint where the procedure lists the answers', () => flow.fields.referralStatus.type, 'choice'],
+    ['the library’s field where the blueprint’s type differs, noted', () => notes.filter((n) => n.code === 'clash').map((n) => n.value), ['referralUrgency', 'address']],
+  ]);
+  // Every system given an address: each page on it gets it.
+  const systems = { cm: 'http://localhost:8787/demo/cm/queue.html', harbourHomes: 'http://localhost:8787/demo/harbour/index.html' };
+  const placed = checkDraft(doc, { fields: demoFields, systems }).flow;
+  assert.deepEqual(['s9', 's15', 's27'].map((sid) => pageWith(placed, sid).url), [systems.cm, systems.harbourHomes, '']);
+});
+
+test('the demo’s Change of circumstances drafts its nested decision, its rules, typed values and email', () => {
+  const doc = demoDoc('change-of-circumstances');
+  const { flow, notes } = checkDraft(doc, { fields: demoFields });
+  const byStep = (sid) => pageWith(flow, sid);
+  const income = { field: fieldKeyOf(flow, 's7'), is: 'equals', value: 'income' };
+  const caughtUp = (value) => ({ field: fieldKeyOf(flow, 's18'), is: 'equals', value });
+  rows([
+    ['a check equal to a constant, on a value never read: a yes/no, and the value typed', () => [fieldFrom(flow, 's2').type, flow.fields.caseType.manual, flow.pages.some((p) => p.form?.rules?.some((r) => r.blueprint === 's2'))], ['boolean', true, false]],
+    ['a check above a constant: a rule on the form that fills it', () => byStep('s15').form.rules, [{ field: 'weeklyIncome', above: 0, blueprint: 's21' }]],
+    ['the nested decision asked on the page before it on its branch, the visit to BIV', () => [flow.pages.find((p) => linesOf(p).includes(`Answer “${fieldFrom(flow, 's18').label}”`)).id, byStep('s8').step.when, fieldFrom(flow, 's18').options], ['p-s8', income, ['Yes', 'No']]],
+    ['the pages under it need both answers', () => [byStep('s9').step.when, byStep('s10').step.when], [[income, caughtUp('Yes')], [income, caughtUp('No')]]],
+    ['a read on another system under it', () => [byStep('s10').role, byStep('s10').blueprint], ['input', ['s10']]],
+    ['a visit before a question is a page to visit of its own', () => [byStep('s8').role, byStep('s8').blueprint], ['guide', ['s8']]],
+    ['a decision of three answers', () => fieldFrom(flow, 's7').options, ['income', 'moving', 'anything else']],
+    ['notes on a branch: a number and a yes/no, typed, their words on the branch’s page', () => [flow.fields.bedrooms.type, flow.fields.bedrooms.manual, flow.fields.toldLandlord.type, flow.fields.toldLandlord.manual, ['s19', 's20'].every((sid) => linesOf(byStep('s11')).includes(doc.steps[6].answers[1].steps.find((s) => s.id === sid).text))], ['number', true, 'boolean', true, true]],
+    ['a phone number read and filled', () => [flow.fields.phone.type, byStep('s15').required.includes('phone')], ['phone', true]],
+    ['a form on no system', () => [byStep('s15').role, byStep('s15').url], ['output', '']],
+    ['the email: the address kept and noted, the cc in words left for the person', () => [byStep('s17').email.to, byStep('s17').email.cc, notes.some((n) => n.code === 'email-recipient' && n.step === 's17')], ['income.team@example.org', '', true]],
+    ['the email’s {names} copied and noted, each the case reference or a field', () => [byStep('s17').email.subject, byStep('s17').email.body, notes.find((n) => n.code === 'email-placeholder').step, validateFlow(flow).filter((i) => i.code === 'email-bad')], ['CoC in - {ref}', 'A change of circumstances is in for case {ref}. Arrears are {arrears}.', 's17', []]],
+    ['the email only when the arrears are over £1000', () => byStep('s17').step.when.value, 'Yes'],
+  ]);
 });
 
 // ------------------------------------------------------------------ generated blueprints

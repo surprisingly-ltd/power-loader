@@ -2,7 +2,7 @@
   "schema": "powerloader-blueprint/1",
   "id": "rent-support-review",
   "name": "Rent support review",
-  "version": "2026-11-02",
+  "version": "2026-12-02",
   "summary": "Decide whether a Harbour Homes tenant needs help with their rent, and how much",
   "tags": [
     "housing",
@@ -10,7 +10,8 @@
     "reviews"
   ],
   "source": {
-    "updated": "2026-11-02"
+    "url": "http://localhost:8787/demo/intranet/rent-support-review.html",
+    "updated": "2026-12-02"
   },
   "systems": [
     {
@@ -42,6 +43,7 @@
     {
       "id": "referralStatus",
       "name": "Status",
+      "type": "choice",
       "note": "Open, Accepted or Closed"
     },
     {
@@ -284,6 +286,20 @@
       "text": "Compare the tenant’s name and address with the case."
     },
     {
+      "id": "s45",
+      "kind": "check",
+      "text": "Check the monthly rent is less than £885.",
+      "check": {
+        "value": "monthlyRent",
+        "below": 885
+      }
+    },
+    {
+      "id": "s46",
+      "kind": "other",
+      "text": "A higher rent is for your team leader to review, not you: give them the case, then go back to the work queue and pick up the next case."
+    },
+    {
       "id": "s17",
       "kind": "decide",
       "text": "Does the address differ from the case?",
@@ -523,7 +539,7 @@
     {
       "id": "s44",
       "kind": "check",
-      "text": "Checklist: a finished review has the client’s ID, name, date of birth, NI number, address and postcode, as on the case; the landlord reference, monthly rent and arrears, as in Harbour Homes; the weekly income on record, from an income record whose date of birth and NI number match the case; any change the client reported, with its effective date, and the new weekly income or the tenancy end date; a recommendation in your own words, mentioning any address or spelling another system should correct; an email to the income team, and the case marked done."
+      "text": "Checklist: a finished review has the client’s ID, name, date of birth, NI number, address and postcode, as on the case; the landlord reference, monthly rent (less than £885) and arrears, as in Harbour Homes; the weekly income on record, from an income record whose date of birth and NI number match the case; any change the client reported, with its effective date, and the new weekly income or the tenancy end date; a recommendation in your own words, mentioning any address or spelling another system should correct; an email to the income team, and the case marked done."
     }
   ]
 }

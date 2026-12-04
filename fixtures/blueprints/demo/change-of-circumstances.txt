@@ -1,19 +1,25 @@
-CHANGE OF CIRCS - how to  (v2, updated 14/10/2026)
+CHANGE OF CIRCS - how to  (v3, updated 02/12/2026)
 For anyone in Housing Support picking up a CoC from the queue. Rough notes, ask me if stuck. - Team leader
 (A fictional procedure for the Power Loader demo. Northshire Council and everyone in it are made up.)
 
-1. open case in Case Manager (work queue). check its a CoC
-2. client details - first name, surname, DOB, NI no, address + postcode
+1. open case in Case Manager (work queue). check case type says Change of circumstances
+2. client details - first name, surname, DOB, NI no, address + postcode, phone no
 3. go to the landlord portal (Harbour Homes) and look up the tenancy using the HH- ref on the case
 4. check tenancy is still live. get the rent + arrears
 5. what has changed?
-     income -> go to BIV, find them by surname, get current employer and weekly pay. If BIV hasn't
-               caught up yet use what the client told us in their message
+     income -> go to BIV, find them by surname. has it caught up yet? (last updated after the change)
+                 yes -> get current employer and weekly pay
+                 no -> get the weekly pay the client told us in their message (Customer Messages)
      moving -> get the date the tenancy ends from the portal
+               ask how many bedrooms the new place has (for the size criteria)
+               ask if they've told HH they're moving yet (y/n)
      anything else -> speak to me
 6. employer / weekly pay not on any screen?? - the client will need to tell us
-7. jot down a line on what changed + when (goes in the reason box)
-8. fill in the Change of circumstances form - name, DOB, NI no, address, postcode, employer, weekly pay,
+7. weekly pay has to be more than £0 - no income at all is a new claim not a CoC, so if it's £0 speak to me
+8. jot down a line on what changed + when (goes in the reason box)
+9. fill in the Change of circumstances form - name, DOB, NI no, address, postcode, phone, employer, weekly pay,
    reason
-9. if arrears are more than £1000 email the income team (income.team@example.org) to say a CoC is in,
-   include the case ref
+10. if arrears are more than £1000 email the income team (income.team@example.org), cc me:
+      subject: CoC in - {ref}
+      body: A change of circumstances is in for case {ref}. Arrears are {arrears}.
+    (the email templates fill in the bits in {} from the case)

@@ -1,8 +1,19 @@
 # Rent support review: conversion report
 
-Converted from: Housing Support Team procedures: Rent support review, last reviewed 2026-11-02 (the demo staff
-intranet's page, `demo/intranet/rent-support-review.html`, made by `tools/build-demo-systems.mjs`), on 2026-12-04,
-with the demo library's `fields.json`. Previous blueprint: none.
+Converted from: Housing Support Team procedures: Rent support review, last reviewed 2026-12-02 (the demo staff
+intranet's page, `demo/intranet/rent-support-review.html`, made by `tools/build-demo-systems.mjs`, served at the
+address in `source.url`), on 2026-12-04, with the demo library's `fields.json`. Previous blueprint: version
+2026-11-02 (converted 2026-12-04); its blueprint id, step ids, value ids and system ids are kept.
+
+## What changed
+- Version 2026-11-02 to 2026-12-02, and `source.url`, the procedure's address on the demo intranet.
+- New s45 "Check the monthly rent is less than £885." (step 4): a check with `below: 885` on monthlyRent. The
+  procedure now states the limit.
+- New s46 "A higher rent is for your team leader to review, not you: …" (step 4), right after s45.
+- s44 (the checklist) reworded: "the landlord reference, monthly rent (less than £885) and arrears, as in Harbour
+  Homes".
+- referralStatus has the type hint `choice`: the procedure lists its answers, "(Open, Accepted or Closed)".
+- No step or value removed.
 
 ## Unsure
 - s1 to s7: the procedure's step 1 lists "open the team inbox" and "then open the work queue", and only after
@@ -15,6 +26,12 @@ with the demo library's `fields.json`. Previous blueprint: none.
   email templates also say "[first name] [last name]").
 - s15, s16: "Note the monthly rent, …, and compare the tenant's name and address with the case" is one sentence
   with a read and a check; split.
+- s45, s46: "Check the monthly rent is less than £885. A higher rent is for your team leader to review, not you:
+  give them the case, then go back to the work queue and pick up the next case." The first is a check with the
+  procedure's constant (strictly less than, so `below`); the second is what to do when it fails, a jump back to
+  the queue, so `other` after it rather than a decision: the procedure asks to confirm the rent, not a question
+  with an answer for each case. The *Decisions at a glance* table has a row for it, which is left out like the
+  rest of the table. The drafted rule on the review form is what stops a higher rent there.
 - s18 "Check the client's messages and the case notes for a move": looking for something, with nothing to
   confirm, so `other`.
 - s22 "Does the income record match the case?" is a paraphrase: the procedure gives the three cases as "If …"
@@ -32,7 +49,14 @@ with the demo library's `fields.json`. Previous blueprint: none.
 - s44: the procedure's closing *Checklist* is kept as one check at the end, with its words: it is an instruction
   (what a finished review must have, to confirm before moving on), not a summary of the steps, and the drafted
   yes/no lets the caseworker confirm it.
-- No `check` has a constant: the procedure states no limit on the rent, the arrears or any amount.
+- Only s45 has a constant: the procedure states no other limit (on the arrears or any amount), so s16, s21 and
+  s44 are checks for the caseworker to confirm.
+- referralStatus: `choice`, since the procedure lists its three answers; a blueprint carries no options, so the
+  person grounding it gives them. referralUrgency has no type hint (the words name no answers); the library's
+  field is a choice of Urgent or Routine, which drafting uses, with a note.
+- s11, s41: the templates' blanks ("[case number]", "[first name]", "£[arrears]") are copied as the procedure
+  writes them. They aren't `{name}`s Power Loader fills in, so the person grounding it may change them to the
+  case reference and the flow's fields (`{ref}`, `{firstName}`, `{arrears}`).
 - Systems: the team inbox is taken to be in Customer Messages (the procedure links both to the same place and
   names Customer Messages among the four systems it needs).
 
@@ -57,18 +81,27 @@ with the demo library's `fields.json`. Previous blueprint: none.
 - s33 "Note that none was reported": the procedure says to leave the change fields empty, which is the value
   note on changeEffectiveDate.
 - s38, s39: what to recommend. s40 "Check every box, then submit": Power Loader never submits. s43: timing.
+- s46: a higher rent goes to the team leader, then "go back to the work queue and pick up the next case" (a jump
+  back).
 
 ## Step numbers
-- The procedure's steps are s1–s7 (1), s8–s10 (2), s11–s13 (3, under s10's "No"), s14–s19 (4), s20–s27 (5),
+- The procedure's steps are s1–s7 (1), s8–s10 (2), s11–s13 (3, under s10's "No"), s14–s19 with s45–s46 (4,
+  in the order s14, s15, s16, s45, s46, s17–s19), s20–s27 (5),
   s23–s25 (6, under s22's first answer), s28–s33 (7), s34–s40 (8), s41 (9), s42–s43 (10). The closing checklist
   is s44.
-- "continue from step 4" (s13) is s14. In s36, "(step 2)" is s9, "(step 4)" is s15, "(step 5)" is s27 and
+- "continue from step 4" (s13) is s14; "pick up the next case" in s46 links to step 1, s1. In s36, "(step 2)" is s9, "(step 4)" is s15, "(step 5)" is s27 and
   "(step 7)" is s31–s32. In `intro`, "step 1" starts at s1 and "step 10" is s42–s43.
 
 ## Left out
 - The *Decisions at a glance* table, which repeats the steps' decisions (except s4's words, above).
-- Every *Why we do this* note, and the training examples and named cases in the expandable parts.
+- Every *Why we do this* note, and the training examples and named cases in the expandable parts (including the
+  new *A rent over the limit*).
 - "Started at ______ · Finished at ______", and the page's breadcrumbs, owner and next review date.
+
+## Personal data removed
+- None in the steps. The training examples name demo cases by their case references (and *A rent over the limit*
+  its rent); they were left out with the examples. The email templates' "[first name] [last name]" and "[case
+  number]" are blanks, not people.
 
 ## Checker
 - No errors, no warnings.

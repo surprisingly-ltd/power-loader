@@ -878,7 +878,7 @@ depend on it.
    from `tools/build-demo-systems.mjs`); its recommendation is written (a `note`) before the form that takes it is
    filled. That procedure states no limit on the rent, so the blueprint has no
    check with a constant and won't draft a rule on monthly rent as *Tests*, *The demo*, expects: a stated limit
-   would have to be added to the procedure first (owner's call, phase 4). *Change of circumstances* has no written
+   would have to be added to the procedure first (owner's call, phase 4; done in 5b). *Change of circumstances* has no written
    procedure in the demo, so a rough one was written for it (`change-of-circumstances.txt`, beside the
    blueprint), naming the same landlord portal (`harbourHomes` in both) and the values the demo's
    *Change of circumstances* form takes (`forms/coc.json`), all of them library keys. `pnpm check:blueprints` now checks
@@ -993,7 +993,7 @@ depend on it.
    is a `validateFlow()` error (a blueprint's text has no way to write a literal brace); an email step with no
    subject or body drafts as an email `validateFlow()` asks words for. Not here: the `validateFlow()` warning and
    anything in the sidebar (phase 6). *The demo*'s "a check on monthly rent" waits on the demo blueprint stating a
-   limit (the owner's decision; a separate item); its test lists the demo's expectations as rows to extend.
+   limit (the owner's decision; done in 5b); its test lists the demo's expectations as rows to extend.
    Tests: 15 in `blueprint-draft.test.js` (the drafts, every rule on every fixture with and without the demo
    library's fields, one test a rule, 500 generated blueprints with `{name}`s in their emails, coverage, the
    guidance), 5 in `flows.test.js`, 1 in `blueprints.test.js` (the personal-data warning). The checker also
@@ -1004,6 +1004,69 @@ depend on it.
    `at-limits` (`other1`… on a page of their own after the decision, `deep2`–`deep5` likewise) and
    `personal-data` (the kept recipient noted) were changed by hand from the rules, and matched the code. Each
    rule was broken on purpose to check a test fails.
+
+   **As built (5b, 2026-12-04).** The demo blueprints use every feature of the format and of drafting between
+   them. **The monthly-rent limit**: the demo procedure's step 4 says "Check the monthly rent is less than £885. A
+   higher rent is for your team leader to review, not you: give them the case, then go back to the work queue and
+   pick up the next case" (`RENT_LIMIT` in `tools/build-demo-systems.mjs`, with a row in *The decisions at a
+   glance*, a training example *A rent over the limit* and the checklist's "monthly rent (less than £885)"; *Last reviewed* is now
+   2026-12-02). One demo case is over it: 1013 (HH-32962, £888.96 a month; the next highest is £882.91). The demo
+   library's review form (`forms/rsr.json`) has the same rule, `{ field: 'monthlyRent', below: 885 }` with the
+   message *A monthly rent of £885 or more is for your team leader to review*, so both Rent support review demo
+   flows carry it, and their words for the Harbour Homes step say so (`tools/build-demo-flows.mjs`, from `RENT_LIMIT`); the
+   demo-library flows and manifest were rebuilt with `tools/build-demo-library.mjs`. **Re-converted** by the
+   skill, ids kept: *Rent support review* version 2026-12-02 gains s45 (the check, `below: 885`) and s46 (what a
+   higher rent means, `other`, a jump back to the queue, not a decision: the procedure asks to confirm the rent),
+   s44's checklist words, `source.url` (its address on the demo intranet, which the site build rewrites as it
+   does every library JSON file) and `choice` on referralStatus ("Open, Accepted or Closed"). *Change of
+   circumstances*' rough notes are version 3 (`fixtures/blueprints/demo/change-of-circumstances.txt`, written for
+   the demo, so extended freely): the case type checked (`equals`), the phone number, a nested question in the
+   income branch (after going to BIV, *has it caught up yet?*, s18; s10 is the same instruction reworded, now a
+   `read` on Customer Messages), the bedrooms and whether Harbour Homes has been told on the moving branch (`number` and `boolean`
+   notes), "weekly pay has to be more than £0" (`above: 0`, then s22 "so if it's £0 speak to me") and an email with a cc and `{ref}` and `{arrears}`;
+   the demo's *Change of circumstances* flow isn't made from it and is unchanged. Both reports say what changed
+   and have *Personal data removed* (none in the steps); no warnings. Coverage (RSR: Rent support review; CoC:
+   Change of circumstances; drafted with the demo library's fields):
+
+   | Feature | Where |
+   |---|---|
+   | `visit`: a page of its own; joining the next page | RSR s1, s20, CoC s8 (before a question); RSR s6–s8 (on s9's page) |
+   | `read`, with `reads` | RSR s9, s15, s27, s31, s32; CoC s3, s6, s9, s10, s11 |
+   | `note`, with `notes`, at the top and on a branch | RSR s35; CoC s14; CoC s19, s20 (moving) |
+   | `check` `below`, drafted as a rule on the form | RSR s45 (monthlyRent < 885, on s36's form) |
+   | `check` `above`, drafted as a rule on the form | CoC s21 (weeklyIncome > 0, on s15's form) |
+   | `check` `equals`, on a value never read: a yes/no, the value typed | CoC s2 (caseType is "Change of circumstances") |
+   | `check` with no constant: a yes/no | RSR s16, s21, s44; CoC s5 |
+   | `decide` with 2 answers, one empty | RSR s3, s10, s17, s37; CoC s16 (empty "No": RSR s3, s10, s17; CoC s16) |
+   | `decide` with 3 answers | RSR s22, s30; CoC s7 |
+   | `decide` nested: a list of conditions, the question on the page before it on its branch | CoC s18 under s7 "income" (asked on s8's page; s9 and s10's pages) |
+   | `fill` on a system; on none | RSR s36; CoC s15 |
+   | `email` `to` an address (kept, noted); in words (left out) | RSR s41, CoC s17; RSR s11 |
+   | `email` `cc` (in words), `subject`, `body` | CoC s17; RSR s11, s41, CoC s17 |
+   | `email` with `{placeholder}`s (copied, noted, each the case reference or a field) | CoC s17 (`{ref}`, `{arrears}`) |
+   | `other`: a line on a page; a page of its own on a branch | RSR s46 (Harbour Homes page), CoC s13, s22 (the form's); RSR s4–s5, s23–s25, CoC s12 |
+   | Values: type `money`, `date`, `nino`, `postcode`, `email`, `longtext` | RSR monthlyRent, dob, nino, postcode, email, recommendation (and CoC's) |
+   | Values: type `phone`, `number`, `boolean`; `choice` | CoC phone, bedrooms, toldLandlord; RSR referralStatus |
+   | Values: no type (`text`, by default), a `note`, a library key, a new id | RSR tenancyType, arrears' note, monthlyRent, recommendation; CoC caseType |
+   | A value only noted or only checked: typed by the caseworker | RSR recommendation; CoC bedrooms, toldLandlord, caseType |
+   | A value whose type differs from the library's: the library's field, noted (`clash`) | RSR referralUrgency, address; CoC address, reason |
+   | `systems` with a `hint`; without | RSR messages, harbourHomes, biv, CoC cm, harbourHomes, biv; RSR cm, CoC messages |
+   | The same system id in both | cm, harbourHomes, biv, messages |
+   | `tags`, `summary`, `intro`, `version` | both (RSR version a date, CoC a number) |
+   | `source` with `url` and `updated`; with `updated` only | RSR; CoC |
+
+   Not in the demo, as no procedure would give them naturally (each is in a `fixtures/blueprints/valid/` file and
+   its draft, or in `blueprint-draft.test.js`'s test of its rule): an explicit `text` type (the skill gives a type only when the words say one), a `note` with no `notes`
+   (the skill always makes the value), a `read` with no `reads` or `fill` with no `fills` (warnings), a kind this
+   version doesn't know, a procedure that opens with a question (*Start*), no `fill` or no `read`, a check a form
+   on another branch fills (`check-not-rule`), and text or an intro over its limit. Tests: in
+   `blueprint-draft.test.js`, one that the two demo blueprints between them use every feature of the format, and
+   one for each demo blueprint's draft (rows: pages, conditions, rules, emails and notes, the monthly-rent rule
+   equal to `RENT_LIMIT` and to the form's rule); in `demo-systems.test.js`, the limit in the procedure and its
+   checklist with exactly one case over it, and both review flows' form rule stopping case 1013's clipped rent
+   and no other near it; the version strings in `library.test.js` and `blueprint-storage.test.js`. The Firefox
+   suite needed no change (its cases' rents are under the limit). The blueprints were written by the implementing
+   agent, for review by an independent subagent.
 6. **The sidebar**: the Blueprints tab (`sidebar/blueprints.js`), *Make a flow from this blueprint*, the panel in
    the flow overview (`sidebar/flows.js`) with systems, values, *Make it…*, *Not needed* and *What changed*, and
    the `validateFlow()` warning. Tests: `blueprints-sidebar.test.js`, the Firefox suite by rule. At the end of
@@ -1054,6 +1117,8 @@ The owner's, 2026-12-03 and 2026-12-04:
 - The organisation's gateway offers chat completions and an Anthropic-compatible Messages API, with tool calling.
 - The tests are as thorough as *Tests* sets out.
 - It is built as one pull request, with a commit or more per phase.
+- **The demo blueprints use every feature of the format and of drafting** (2026-12-04), so the demo shows each
+  one; the demo procedure states a monthly-rent limit (£885) that drafts a rule (item 5b).
 - **The AI may propose conditions** (2026-12-04, replacing "no ✦ request sets conditions"): the person stays in
   control and is responsible for reviewing them, as for anything else the AI drafts. So the assistant has
   `set_condition`, and the existing ✦ *Write the steps from the guidance* (`askSteps()`, `prompts/flow-steps.md`),
@@ -1108,9 +1173,9 @@ Made in this plan, for the owner to change:
 | 2 | The format | done | `a9b81e2` |
 | 3 | The conversion skill | done | `1f45da0` |
 | 4 | The library and import | done | `b3e7108` |
-| 5 | Drafting by rule | done | (this commit) |
-| 5b | The demo blueprints use every feature (owner, 2026-12-04), with a stated monthly-rent limit | next | |
-| 6 | The sidebar | queued | |
+| 5 | Drafting by rule | done | `0e020d9` |
+| 5b | The demo blueprints use every feature (owner, 2026-12-04), with a stated monthly-rent limit | done | (this commit) |
+| 6 | The sidebar | next | |
 | 7 | aquarium in the extension | queued (needs 0) | |
 | 8 | The assistant | queued | |
 | 9 | Words | queued | |
@@ -1170,6 +1235,11 @@ commit".
 | `pnpm test:firefox` | 39 checks, 39 pass (ESR and latest, through `tools/ci-local.sh`) |
 | `pnpm --dir vendor/aquarium typecheck` / `test` | clean / 250 tests, 250 pass (install there first with `pnpm install --frozen-lockfile`) |
 | `tools/ci-local.sh` | all 14 jobs pass at phase 0's end (`f9a254e`); run before every push, as `CONTRIBUTING.md` asks |
+
+**Known flaky checks.** In `firefox-latest`, *Build a two-page flow on real pages…* and *Mend a flow from a case…*
+time out now and then (twice in about 8 runs, 2026-12-04, at phases 4 and 5; both passed on re-run, and ESR
+passed). Re-run `tools/ci-local.sh --only firefox-latest --force` once before suspecting a change; a follow-up
+should find the cause.
 
 **Machine state.** `pnpm demo` serves the demo systems on port 8787, which `pnpm start:firefox` and the Firefox
 suite use; stop only servers you started. aquarium is changed only in `vendor/aquarium/` here, never in

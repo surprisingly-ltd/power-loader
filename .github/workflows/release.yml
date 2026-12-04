@@ -1,7 +1,7 @@
 name: Release
 
-# On a v* tag: check, build (twice: CI and from the source archive), run the full CI suite (ci.yml, the
-# Firefox suites included), sign through AMO (unlisted, once both pass and a maintainer approves the
+# On a v* tag: check (aquarium's own checks included), build (twice: CI and from the source archive), run the
+# full CI suite (ci.yml, the Firefox suites included), sign through AMO (unlisted, once both pass and a maintainer approves the
 # `release` environment), then a draft GitHub Release with checksums, an SBOM and build provenance. Publishing the draft deploys it to the site, where installed copies pick it up.
 on:
   push:
@@ -40,6 +40,8 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: $/.github/actions/setup
       - run: pnpm test
+      # aquarium's own typecheck and tests: aquarium.yml runs them only when vendor/aquarium changes.
+      - run: pnpm check:aquarium
       - run: pnpm check:vendor
       - run: pnpm check:lint
       - run: pnpm build:ext

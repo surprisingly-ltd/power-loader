@@ -59,7 +59,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup
-      - name: Vendored files match SOURCES.tsv and their npm releases
+      - name: Vendored files match SOURCES.tsv and their npm releases; aquarium.js a fresh bundle of vendor/aquarium
         run: pnpm check:vendor
       - run: pnpm build:ext
       - run: pnpm bundle:source

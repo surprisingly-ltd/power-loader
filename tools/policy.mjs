@@ -17,6 +17,7 @@ import {
   ALLOWED_ADDRESSES, ALLOWED_SETTINGS, POLICY_DEFAULTS, POLICY_SCHEMA, isDefaultPolicyFile, matchesAllowed, resolvePolicy,
 } from '../extension/lib/policy.js';
 import { DEFAULT_ASSIST_MODEL, DEFAULT_MODEL } from '../extension/lib/model-fetch.js';
+import { AI_APIS, apiEndpoint } from '../extension/lib/ai/settings.js';
 import { OTHER_SWITCHES, TOOLS, TOOL_NAMES, toolState } from '../extension/lib/tools.js';
 import { clearsAfter, hoursError, hoursText } from '../extension/lib/teardown.js';
 
@@ -85,13 +86,21 @@ export function readPolicyFile(file) {
   try { return JSON.parse(text); } catch (e) { throw new Error(`${file} isn’t valid JSON: ${e.message}`); }
 }
 
-// The address each fixed setting is checked as, when a request is sent.
+// The address each fixed setting is checked as, when a request is sent. For the gateway, the ✦ requests' (chat
+// completions); the blueprint assistant's, when policy fixes the Messages API, is assistantMessages().
 const requestAddress = (setting, value) => {
-  if (setting === 'gateway.baseUrl') return `${String(value).replace(/\/+$/, '')}/chat/completions`;
+  if (setting === 'gateway.baseUrl') return apiEndpoint(value, 'openai-completions');
   if (setting === 'library.baseUrl') return String(value).replace('{ref}', 'main');
   return String(value);
 };
 const get = (o, dotted) => dotted.split('.').reduce((v, k) => (isObj(v) ? v[k] : undefined), o);
+// As lib/ai/settings.js assistantAllowed(): on only when gateway.assistant is true or unset.
+const assistantOn = (g) => [true, null, undefined].includes(g.assistant);
+/** The Messages API address the blueprint assistant calls, when the policy fixes the address and that api. */
+const assistantMessages = (policy) => {
+  const g = isObj(policy?.gateway) ? policy.gateway : {};
+  return typeof g.baseUrl === 'string' && g.api === 'anthropic-messages' && assistantOn(g) && g.enabled !== false ? apiEndpoint(g.baseUrl, g.api) : null;
+};
 
 /**
  * Check a policy file: { errors, warnings }. forBuild: the file is meant for an organisation build (any file
@@ -173,6 +182,10 @@ export function checkPolicy(doc) {
     warnings.push(`workstation.clearCaseAfterHours (${ws.clearCaseAfterHours || 'never'}) is above workstation.clearCaseMaxHours (${ws.clearCaseMaxHours}). The fixed value wins, so the maximum does nothing.`);
   }
   if (typeof ws.clearCaseAfterHours === 'number' && ws.clearCaseAfterHours > 9) warnings.push(`workstation.clearCaseAfterHours is ${ws.clearCaseAfterHours} hours. Most organisations will want no more than 9 hours, and many will want less.`);
+  const gw = isObj(policy.gateway) ? policy.gateway : {};
+  if (gw.api !== undefined && gw.api !== null && !Object.hasOwn(AI_APIS, gw.api)) errors.push(`gateway.api must be ${Object.keys(AI_APIS).join(' or ')}`);
+  else if (gw.api === 'anthropic-messages' && assistantOn(gw) && typeof gw.baseUrl === 'string' && !/\/v1\/*$/.test(gw.baseUrl)) errors.push('gateway.baseUrl must end in /v1 for gateway.api anthropic-messages: the Messages API is at …/v1/messages');
+  if (gw.api === 'anthropic-messages' && !assistantOn(gw)) warnings.push('gateway.api only says how the blueprint assistant calls the AI, and gateway.assistant is false: it does nothing');
   if (lib.syncMinutes !== undefined && lib.syncMinutes !== null && (!Number.isInteger(lib.syncMinutes) || lib.syncMinutes < 0)) errors.push('library.syncMinutes must be a whole number of minutes, 0 for off');
   else if (lib.syncMinutes > 0 && lib.syncMinutes < 15) warnings.push('library.syncMinutes is under 15: Power Loader syncs every 15 minutes at most');
   for (const setting of ALLOWED_ADDRESSES) {
@@ -212,6 +225,8 @@ export function checkPolicy(doc) {
       if (fixed !== undefined && fixed !== null && !matchesAllowed(setting, list, setting === 'gateway.model' ? fixed : requestAddress(setting, fixed))) {
         errors.push(`${setting} is fixed to a value its own allowed patterns refuse`);
       }
+      const messages = setting === 'gateway.baseUrl' && fixed && assistantMessages(policy);
+      if (messages && !matchesAllowed(setting, list, messages)) errors.push(`gateway.baseUrl's Messages API address (${messages}), which the blueprint assistant calls with gateway.api anthropic-messages, is refused by allowed.gateway.baseUrl`);
     }
   }
 
@@ -300,6 +315,11 @@ export function explainPolicy(doc) {
     const models = v.allowed?.['gateway.model'];
     out.push(`  - ${locked.has('gateway.model') ? `The model is fixed to ${v.gateway.model}.` : models ? `The model may be ${models.join(' or ')}.` : 'The caseworker chooses the model.'}`);
     out.push('  - Each caseworker still enters a key and agrees to what is sent. Nothing is sent until they check a preview with personal data replaced.');
+    if (!assistantOn(v.gateway)) out.push('  - The blueprint assistant is off. Blueprints still draft flows by rule.');
+    else {
+      const api = { 'openai-completions': 'chat completions', 'anthropic-messages': 'the Anthropic Messages API (…/v1/messages)' }[v.gateway.api];
+      out.push(`  - The blueprint assistant calls it through ${locked.has('gateway.api') && api ? `${api}, fixed` : 'chat completions or the Anthropic Messages API (…/v1/messages), as the caseworker chooses'}. It is hidden once Test the connection finds the model doesn’t call tools that way; a connection never tested is offered.`);
+    }
   }
   out.push('');
   out.push('Forms library:');
@@ -327,7 +347,7 @@ export function explainPolicy(doc) {
   out.push(`  - ${after.locked ? (after.hours ? `It is also deleted after ${hoursText(after.hours)} without use. Caseworkers can’t change this.` : 'It is never deleted for being left without use. Caseworkers can’t change this.')
     : after.max ? `It is also deleted after ${hoursText(after.hours)} without use, unless the caseworker chooses a shorter time; they can’t choose more than ${hoursText(after.max)}, or never.`
       : `It is also deleted after ${hoursText(after.hours)} without use, unless the caseworker changes that in Settings, to any time or never.`}`);
-  const shown = new Set(['gateway.baseUrl', 'gateway.model', 'gateway.enabled', 'library.baseUrl', 'library.auth', 'library.syncMinutes', 'library.pinCommit', 'workstation.clearCaseOnClose', 'workstation.clearCaseAfterHours', 'workstation.clearCaseMaxHours', 'privacyModel.filesUrl', 'privacyModel.baseUrl', 'privacyModel.use', 'assistModel.enabled', 'assistModel.filesUrl', 'siteAccess.allow', 'siteAccess.deny', 'siteAccess.rules', 'siteAccess.backgroundReading', 'siteAccess.lockLibraryRules', ...TOOL_NAMES.map((t) => `tools.${t}`)]);
+  const shown = new Set(['gateway.baseUrl', 'gateway.model', 'gateway.enabled', 'gateway.api', 'gateway.assistant', 'library.baseUrl', 'library.auth', 'library.syncMinutes', 'library.pinCommit', 'workstation.clearCaseOnClose', 'workstation.clearCaseAfterHours', 'workstation.clearCaseMaxHours', 'privacyModel.filesUrl', 'privacyModel.baseUrl', 'privacyModel.use', 'assistModel.enabled', 'assistModel.filesUrl', 'siteAccess.allow', 'siteAccess.deny', 'siteAccess.rules', 'siteAccess.backgroundReading', 'siteAccess.lockLibraryRules', ...TOOL_NAMES.map((t) => `tools.${t}`)]);
   const others = [...locked].filter((k) => !shown.has(k)).sort();
   if (others.length) { out.push(''); out.push('Also set, and locked:'); out.push(list(others.map((k) => `${k}: ${JSON.stringify(get(v, k))}`))); }
   out.push('');

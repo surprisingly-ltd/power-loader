@@ -1,6 +1,6 @@
-// Minimal Chat Completions transport. No case storage, browser messages or UI.
+// Minimal Chat Completions transport, and the blueprint assistant's tool-calling check. No case storage, browser messages or UI.
 // It sends only payloads approved by previewBeforeSend() (lib/ai/boundary.js), exactly as approved.
-import { validateAI } from './settings.js';
+import { apiEndpoint, validateAI } from './settings.js';
 import { isApproved } from './boundary.js';
 export const MAX_RESPONSE_CHARS = 100000;
 export const MAX_REQUEST_CHARS = 200000;
@@ -45,12 +45,9 @@ async function readBounded(response, signal) {
   } finally { void reader.cancel().catch(() => {}); }
 }
 
-export async function complete(payload, config, { signal, fetchFn = globalThis.fetch } = {}) {
-  if (!isApproved(payload)) throw new Error('Power Loader only sends what you approved in the preview');
-  const { messages } = payload;
-  if (requestSize(messages) > MAX_REQUEST_CHARS) throw new Error('This request is larger than the AI budget allows; use a smaller page or document');
-  const ai = validateAI(config);
-  if (ai.auth === 'bearer' && !config.apiKey) throw new Error('Enter an API key in Settings');
+// One POST to the gateway, as every request is sent: no cookies, no redirects, the request timeout and the
+// caller's signal, a bounded response read as JSON, and errors that never echo the server's text.
+async function post(url, ai, headers, body, { signal, fetchFn }) {
   const controller = new AbortController();
   const cancel = () => controller.abort(signal.reason);
   signal?.addEventListener('abort', cancel, { once: true });
@@ -60,10 +57,9 @@ export async function complete(payload, config, { signal, fetchFn = globalThis.f
     let response;
     controller.signal.throwIfAborted();
     try {
-      response = await abortable(fetchFn(`${ai.baseUrl}/chat/completions`, {
+      response = await abortable(fetchFn(url, {
         method: 'POST', redirect: 'error', credentials: 'omit', signal: controller.signal,
-        headers: { 'Content-Type': 'application/json', ...(ai.auth === 'bearer' ? { Authorization: `Bearer ${config.apiKey}` } : {}) },
-        body: JSON.stringify({ model: ai.model, messages, stream: false }),
+        headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body),
       }), controller.signal);
     } catch (error) {
       if (controller.signal.aborted) throw controller.signal.reason;
@@ -75,23 +71,80 @@ export async function complete(payload, config, { signal, fetchFn = globalThis.f
       // Do not echo arbitrary server text: it may contain credentials or prompts.
       const labels = { 401: 'API key rejected', 403: 'API access denied', 404: 'Endpoint or model not found', 429: 'AI endpoint rate limit reached' };
       const error = new Error(labels[response.status] || `AI endpoint returned HTTP ${response.status}`);
+      error.status = response.status;
       error.retryable = response.status === 429 || response.status >= 500;
       throw error;
     }
-    let body;
-    try { body = JSON.parse(await readBounded(response, controller.signal)); }
+    try { return JSON.parse(await readBounded(response, controller.signal)); }
     catch (error) {
       if (controller.signal.aborted) throw controller.signal.reason;
       if (error.message === 'AI response is too large') throw error;
       throw new Error('The AI endpoint did not return a valid JSON response');
     }
-    const choice = body.choices?.[0];
-    if (choice?.message?.refusal || choice?.finish_reason === 'content_filter') throw new Error('The model declined this request');
-    if (choice?.finish_reason === 'length') throw new Error('The model response was cut short; reduce the task size or choose another model');
-    if (typeof choice?.message?.content !== 'string' || !choice.message.content.trim()) throw new Error('The AI endpoint returned no text content');
-    return choice.message.content;
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', cancel);
   }
+}
+
+// Checks shared by every request: approved in the preview, within the budget, a valid connection with its key.
+function checked(payload, config) {
+  if (!isApproved(payload)) throw new Error('Power Loader only sends what you approved in the preview');
+  if (requestSize(payload.messages) > MAX_REQUEST_CHARS) throw new Error('This request is larger than the AI budget allows; use a smaller page or document');
+  const ai = validateAI(config);
+  if (ai.auth === 'bearer' && !config.apiKey) throw new Error('Enter an API key in Settings');
+  return ai;
+}
+
+export async function complete(payload, config, { signal, fetchFn = globalThis.fetch } = {}) {
+  const ai = checked(payload, config);
+  const body = await post(apiEndpoint(ai.baseUrl, 'openai-completions'), ai, ai.auth === 'bearer' ? { Authorization: `Bearer ${config.apiKey}` } : {},
+    { model: ai.model, messages: payload.messages, stream: false }, { signal, fetchFn });
+  const choice = body.choices?.[0];
+  if (choice?.message?.refusal || choice?.finish_reason === 'content_filter') throw new Error('The model declined this request');
+  if (choice?.finish_reason === 'length') throw new Error('The model response was cut short; reduce the task size or choose another model');
+  if (typeof choice?.message?.content !== 'string' || !choice.message.content.trim()) throw new Error('The AI endpoint returned no text content');
+  return choice.message.content;
+}
+
+// The one tool the tool-calling check offers, and asks the model to call.
+export const CHECK_TOOL = Object.freeze({
+  name: 'report', description: 'Report the word you were asked to report.',
+  parameters: { type: 'object', properties: { word: { type: 'string' } }, required: ['word'] },
+});
+
+/**
+ * Does this connection do tool calling, through the api the blueprint assistant uses (config.api)? Sends the
+ * approved payload once, through this module's own transport (no redirects, no cookies), with one tool the
+ * model must call, in the shape the assistant's requests take: chat completions with a bearer key, or the
+ * Messages API with the key as x-api-key, to the address the assistant posts to (apiEndpoint). It isn't sent
+ * through aquarium, so it isn't byte for byte what the SDKs send (they add their own headers).
+ * Resolves { ok: true }, or { ok: false, why } when the gateway or model answers without tool calling; throws
+ * when the check can't tell (unreachable, key refused, rate limited, a server error).
+ */
+export async function checkToolCalling(payload, config, { signal, fetchFn = globalThis.fetch } = {}) {
+  const ai = checked(payload, config);
+  const messagesApi = ai.api === 'anthropic-messages';
+  const headers = messagesApi
+    ? { 'anthropic-version': '2023-06-01', ...(ai.auth === 'bearer' ? { 'x-api-key': config.apiKey } : {}) }
+    : (ai.auth === 'bearer' ? { Authorization: `Bearer ${config.apiKey}` } : {});
+  const body = messagesApi
+    ? { model: ai.model, max_tokens: 256, messages: payload.messages, tools: [{ name: CHECK_TOOL.name, description: CHECK_TOOL.description, input_schema: CHECK_TOOL.parameters }], tool_choice: { type: 'tool', name: CHECK_TOOL.name } }
+    : { model: ai.model, messages: payload.messages, stream: false, tools: [{ type: 'function', function: CHECK_TOOL }], tool_choice: { type: 'function', function: { name: CHECK_TOOL.name } } };
+  let answer;
+  try {
+    answer = await post(apiEndpoint(ai.baseUrl, ai.api), ai, headers, body, { signal, fetchFn });
+  } catch (error) {
+    // Refused as a request (not as a key or a limit): this gateway or model doesn't take tools here.
+    if (error.status === 404 && messagesApi) return { ok: false, why: 'This gateway has no Anthropic Messages API at this address' };
+    // The key just worked for chat completions (Test the connection sends that first); refused on the Messages
+    // API, with the key as x-api-key, it isn't usable there.
+    if ([401, 403].includes(error.status) && messagesApi) return { ok: false, why: `The gateway refused the key on its Anthropic Messages API (HTTP ${error.status})` };
+    if ([400, 404, 405, 422, 501].includes(error.status)) return { ok: false, why: `The gateway refused a request with a tool (HTTP ${error.status})` };
+    throw error;
+  }
+  const called = messagesApi
+    ? (answer.content || []).some((block) => block?.type === 'tool_use' && block.name === CHECK_TOOL.name)
+    : (answer.choices?.[0]?.message?.tool_calls || []).some((call) => call?.function?.name === CHECK_TOOL.name);
+  return called ? { ok: true } : { ok: false, why: 'The model answered without calling the tool' };
 }

@@ -61,6 +61,7 @@ jobs:
       runs-on: ubuntu-24.04
       scan-args: |-
         --lockfile=pnpm-lock.yaml
+        --lockfile=vendor/aquarium/pnpm-lock.yaml
 
   secrets:
     # Actions minutes: CI runs on the public repo only (free there); see tools/ci-local.sh.

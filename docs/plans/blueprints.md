@@ -1166,6 +1166,97 @@ depend on it.
 7. **aquarium in the extension**: the subtree, the esbuild bundle in `tools/vendor.mjs`, `check:vendor`, the
    source bundle; the `gateway.api` and `gateway.assistant` settings and policy keys, the tool-calling check.
    Tests: settings tests; `pnpm lint:ext` on the bundle.
+
+   **As built (phase 7, 2026-12-04).** *The bundle.* `tools/aquarium-bundle.mjs` (used by `tools/vendor.mjs` and
+   `tools/check-vendor.mjs`) bundles `vendor/aquarium/src/index.ts` with esbuild 0.27.2 (the root's) into
+   `extension/vendor/aquarium.js`: ESM, one file, minified, legal comments at the end, 796,869 bytes. It takes in
+   aquarium, `@earendil-works/pi-agent-core`, `pi-ai` and `pi-telemetry` 1.4.0, `@anthropic-ai/sdk` 0.129.0,
+   `openai` 7.19.0, `typebox` 1.3.27 and four small helpers; the Anthropic SDK, behind pi's lazy import, is inlined.
+   What esbuild leaves out by itself: aquarium's `js` sandbox runtime and SES (reachable only from its `./worker`
+   entry; only `runner.ts`'s main-thread side, with its never-reached `new Worker(new URL('./worker.ts', …))`, is
+   in) and every pi provider the two api entries don't import. Unbundled, it had one lint warning
+   (`UNSAFE_VAR_ASSIGNMENT`, pi-ai's `import()` of `node:fs`/`node:os`/`node:path` in `env-api-keys.js`) and one
+   `new globalThis.Function` that lint doesn't see (typebox's validator compiler, `system/environment/evaluate.mjs`).
+   Two esbuild defines remove both without patching anything: `process` is `undefined` (as in an extension page,
+   so the Node-only branch folds away) and `globalThis.Function` is `undefined` (typebox's `TryEvaluate()` then
+   fails and it validates without compiling, which the extension's CSP would make it do anyway). Lint is unchanged:
+   0 errors, the same 16 warnings, none in `aquarium.js`; `tools/lint-baseline.json` is untouched. The extension's
+   CSP and web-ext lint enforce the rule; as an early warning the build also stops if `forbiddenCode()` sees, in the
+   minified text, direct or indirect `eval`, the `Function` constructor however reached (`x["Function"]` only when
+   called, so typebox's enum members don't count), a string-first timer, an `import()` or an import left in the
+   output. `tests/tools/aquarium-smoke.mjs`, run by `aquarium-bundle.test.js` under `node
+   --disallow-code-generation-from-strings`, runs the packaged bundle for a turn through each api against a scripted
+   fake gateway, passed as aquarium's `fetch` with `globalThis.fetch` throwing (as the extension sends): a tool call
+   with an argument of the wrong type is refused by validation, the corrected one runs. (pi's Anthropic client
+   posts to `…/v1/messages?beta=true`.) `BUNDLE.json` is now a list of the two bundles, each input named `<package>@<version>/<path>` (or by its
+   repository path) so a rebuild on another machine matches,
+   `SOURCES.tsv` has a *Generated* row for `aquarium.js`, `VERSION` a line, and every bundled package's licence file
+   is copied; `pi-agent-core`, `pi-ai`, `pi-telemetry` and `standardwebhooks` ship none in their npm packages, so
+   their repositories' MIT texts are kept in `tools/licenses/` (`pi-LICENSE.txt`; `standardwebhooks-LICENSE.txt`,
+   from the package's own folder, whose repository root is Apache-2.0) and copied as ONNX Runtime's is.
+   *Installing it.* The root `package.json` has a `postinstall`, `pnpm --dir vendor/aquarium install
+   --frozen-lockfile`, so every `pnpm install --frozen-lockfile` (CI's setup action, the reproducible rebuild, an
+   AMO reviewer) installs aquarium's dependencies from its own lockfile, under the 7-day rule set in
+   `vendor/aquarium/pnpm-workspace.yaml` (pnpm checks it on a frozen install; tried with a longer age, it refuses);
+   `CONTRIBUTING.md` says an exclusion for aquarium goes there. *Checks.* `pnpm check:vendor` rebuilds the bundle and compares bytes (on a working copy, a subtree changed
+   without `pnpm vendor`; in CI, where `pnpm vendor` has just run, only that it comes out the same twice); the
+   reproducible job is CI's real check that it rebuilds from the source archive.
+   `pnpm check:aquarium` is aquarium's `typecheck` and `test`; it runs in `.github/workflows/aquarium.yml` (on a
+   change under `vendor/aquarium/`, to the workflow, the setup action or `package.json`) and as `tools/ci-local.sh`'s `aquarium` job (a change under
+   `vendor/aquarium/` runs every job, as any `vendor/` change did), and `release.yml`'s build job runs it on every
+   tag, as `aquarium.yml` runs only on a change to the subtree. osv scans `vendor/aquarium/pnpm-lock.yaml` too
+   (`security.yml`, `ci-local.sh`), and `tools/ci-local-licences.mjs` checks both lockfiles, reading a licence
+   from the npm registry for a platform package not installed here. *The source archive* has `vendor/aquarium`
+   without `node_modules` and `evals/results`; rebuilt from it, the package is identical. `REVIEWERS.md`'s *Rebuild*
+   says how `aquarium.js` is made. *Settings.* `ai.api` (`AI_APIS`: `openai-completions`, the default, or
+   `anthropic-messages`) with policy `gateway.api` (default `null`, the caseworker's) and `gateway.assistant`
+   (default `true`); *How this AI is called* sits under the model name, locked when policy sets it and gone when the
+   assistant is off. The Messages API is at the same `/v1` address (`…/v1/messages`), so with it the assistant
+   needs the address to end in `/v1` (`assistantBase()`, checked on Save while the assistant is on, and by
+   `assistantConfig()`, never for the ✦ requests), and aquarium gets `apiBase` without `/v1` (the SDK adds
+   `/v1/messages`). `connectionConfig()` (the ✦ requests) always uses chat completions, so the api never stops them, and checks
+   `…/chat/completions` against `allowed`; `assistantConfig()` checks the address the chosen api calls
+   (`apiEndpoint()`, the exact address each api is sent to: `…/chat/completions`, or `…/v1/messages?beta=true` as
+   the Anthropic SDK posts it; Save, `assistantConfig()`, `checkToolCalling()` and `tools/policy.mjs check` all use
+   it, so an `allowed` pattern for `…/v1/messages` without the query is refused up front, not on the assistant's
+   first request), refuses with the assistant off, and returns the `fetch` aquarium must send with
+   (`lib/ai/assistant-fetch.js`): `redirect: 'error'`, `credentials: 'omit'`, only the endpoint's origin, and
+   `checkAllowed()` on each request's real URL (so `…/messages?beta=true` is what's checked). A security review
+   found aquarium's providers used the global fetch, which followed a 307 to another origin with `x-api-key` and the
+   conversation; aquarium now takes a host `fetch` (below) and phase 8 must pass this one. Policy `gateway.api` is
+   applied, and shown locked in Settings, only when it is a known value; `gateway.assistant` fails closed (on only when `true` or unset). Save,
+   with the assistant on, also refuses the chosen api's address outside `allowed`.
+   *Test the connection*, with the assistant on, sends a second synthetic request through the boundary
+   (`checkToolCalling()` in `lib/ai/client.js`, sharing `complete()`'s transport): one tool the model must call
+   (`tool_choice`), as chat completions with a bearer key or as the Messages API with `x-api-key`, to the address
+   the assistant posts to. An answer without the call, an HTTP 400/404/405/422/501, or a 401/403 from the Messages API (the key had
+   just worked for chat completions; refused as `x-api-key` there) is "no tool calling", kept in
+   `settings.toolCalling` with the address, model and api it was made on, compared as `validateAI()` normalises
+   them; a 401/403 on chat completions, limits and server errors are shown and not kept. `assistantOffered()` (for phase 8) is false with the assistant off, without the remote AI,
+   or once *Test the connection* finds no tool calling for the current connection; a connection never checked is
+   offered, and phase 8 checks before the first turn. `tools/policy.mjs` checks `gateway.api`'s value, the `/v1` rule,
+   and a fixed address's Messages API against `allowed`, and `explain` says what the assistant does; the keys are in
+   the how-it-works table, `docs/organisation-builds.md`, the README and the `policy-file` skill, which recommend
+   `allowed` patterns for the whole `/v1` folder (`…/v1/*`), since the real URL, query included, is what's checked.
+   *aquarium change* (in `vendor/aquarium/` only, generic, to commit on its own and send upstream): an optional
+   `fetch` in `AgentConfig`, passed into the stream options in `makeStreamFn` (parent and `task` alike), with 3
+   tests and README and UPGRADING notes; `minimumReleaseAge: 10080` in its `pnpm-workspace.yaml`; and
+   `"packageManager": "pnpm@11.3.0"` in its `package.json`. Its checks:
+   typecheck clean, 253 tests. Tests: 20 in `ai-assistant-settings.test.js` (the api values, the `/v1` rule on Save,
+   a policy address written differently matching its check, unknown policy values failing safe, Save refusing the
+   chosen api's address, the assistant's fetch against two real local servers (a 307 to another origin fails and
+   nothing reaches it) and refusing another origin or an address outside `allowed`, *Test the connection* when the
+   check can't tell, policy fixing it, an unknown policy api neither locked nor blocking Save, an exact `…/v1/messages`
+   pattern refused by every check of the assistant's address, the assistant off,
+   the allowed check per api endpoint, the checker, the tool-calling check against a fake gateway with and without
+   tool calling or the Messages API, the ✦ requests staying on chat completions, the check kept per connection, the
+   Settings card, and *Test the connection* end to end), 4 in `aquarium-bundle.test.js` (each forbidden form, typebox's enum shape not counted, input names, a package
+   found in two versions, the packaged bundle's smoke run), and a Firefox check (`tests/firefox/model.js`): the bundle imported
+   by an extension page under the real CSP runs a scripted turn and refuses the badly typed call. *Needs the owner:* osv
+   finds 16 advisories in aquarium's lockfile (vite, vitest, postcss, nanoid, source-map-js, protobufjs, ws, zod;
+   all dev or unbundled, every fixed release older than 7 days), and the licence check finds `lightningcss` (MPL-2.0,
+   vite's, dev only) outside the allow list: both fail until aquarium's dependencies are updated upstream or the
+   owner decides otherwise.
 8. **The assistant**: `lib/blueprint-agent/` (configuration, tools, ledger, the `beforeRequest` check, mounts),
    `prompts/blueprint-assistant.md`, the assistant pane in Build and *Assistant's notes*. Tests:
    `blueprint-agent-tools.test.js`, `blueprint-agent-privacy.test.js`, `blueprint-agent.test.js`, the Firefox
@@ -1265,9 +1356,9 @@ Made in this plan, for the owner to change:
 | 4 | The library and import | done | `b3e7108` |
 | 5 | Drafting by rule | done | `0e020d9` |
 | 5b | The demo blueprints use every feature (owner, 2026-12-04), with a stated monthly-rent limit | done | `431074f` |
-| 6 | The sidebar | done | (this commit) |
-| 7 | aquarium in the extension | next | |
-| 8 | The assistant | queued | |
+| 6 | The sidebar | done | `72f688f`; fixes `248cb60`, `08c13ee` |
+| 7 | aquarium in the extension | done | (this commit) |
+| 8 | The assistant | next | |
 | 9 | Words | queued | |
 
 ## Resuming this work

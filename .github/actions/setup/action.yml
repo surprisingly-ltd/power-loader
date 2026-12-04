@@ -1,5 +1,5 @@
 name: Set up Node, pnpm and dependencies
-description: Node 24.19.0 and pnpm from packageManager, a frozen install, and optionally the vendored runtime files.
+description: Node 24.19.0 and pnpm from packageManager, a frozen install (its postinstall installs vendor/aquarium's own dependencies from its lockfile), and optionally the vendored runtime files.
 inputs:
   vendor:
     description: Also run pnpm vendor (extension/vendor/ is not in git)

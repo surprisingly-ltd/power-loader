@@ -217,7 +217,14 @@ tool_firefox() { # esr|latest: the version setup-firefox would install today
 # Only the commit's own history, as a runner checks out: no other branches (gitleaks scans all it sees).
 target_ref="refs/ci-local/$$"
 git update-ref "$target_ref" "$sha"
-trap 'git -C "$repo" update-ref -d "$target_ref"' EXIT
+# On any exit (pass, fail or interrupt) the clones and builds go; only a failed run's logs stay.
+cleanup() {
+  git -C "$repo" update-ref -d "$target_ref"
+  [ $keep = 1 ] || find "$run_dir" -mindepth 1 -maxdepth 1 ! -name logs -exec rm -rf {} +
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 checkout() { # name -> prints work dir
   local w="$run_dir/$1"
   git init -q "$w" && git -C "$w" fetch -q "$repo" "$target_ref" && git -C "$w" checkout -q --detach FETCH_HEAD && echo "$w"
@@ -346,7 +353,8 @@ for j in "${jobs[@]}"; do
   start=$SECONDS
   printf '%-16s ' "$j"
   w=$(checkout "$j") || { echo "clone failed"; exit 2; }
-  ( cd "$w" && "job_$j" ) > "$logs/$j.log" 2>&1
+  mkdir -p "$run_dir/tmp"
+  ( cd "$w" && TMPDIR="$run_dir/tmp" "job_$j" ) > "$logs/$j.log" 2>&1
   rc=$?
   secs[$j]=$((SECONDS - start))
   if [ $rc = 0 ]; then result[$j]=pass; printf '\033[32mpass\033[0m %4ss\n' "${secs[$j]}"

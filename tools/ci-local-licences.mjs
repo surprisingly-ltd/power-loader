@@ -1,8 +1,8 @@
 // The local stand-in for dependency-review in security.yml (which runs on pull requests only): every npm
-// package a lockfile adds compared with the public repo's main must carry a licence on the same allow list.
-// Two lockfiles: ours, and vendor/aquarium's (the agent harness bundled into the extension), each read
-// against its own node_modules. A lockfile main doesn't have yet adds every package in it. Vulnerabilities
-// are osv-scanner's job (tools/ci-local.sh runs it over both lockfiles).
+// package our lockfile adds compared with the public repo's main must carry a licence on the same allow list.
+// vendor/aquarium's lockfile is left out: aquarium is the owner's own software, and the only packages in it
+// off the list are lightningcss's (MPL-2.0, used by its test tooling, never bundled), which security.yml lets
+// through by name. Vulnerabilities are osv-scanner's job (tools/ci-local.sh runs it over both lockfiles).
 //   node tools/ci-local-licences.mjs <owner/repo>      run in a checkout with node_modules installed
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -11,7 +11,7 @@ import path from 'node:path';
 const repo = process.argv[2];
 const workflow = fs.readFileSync('.github/workflows/security.yml', 'utf8');
 const allow = new Set(workflow.match(/allow-licenses:\s*(.+)/)[1].split(',').map((s) => s.trim()));
-const LOCKFILES = ['.', 'vendor/aquarium'];
+const LOCKFILES = ['.'];
 
 // Keys of the lockfile's packages: section, e.g. "@scope/name@1.2.3" or "name@1.2.3".
 function packages(lock) {

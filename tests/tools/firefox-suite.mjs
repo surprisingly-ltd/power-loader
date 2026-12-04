@@ -210,6 +210,10 @@ addEventListener('unhandledrejection', event => PowerLoaderTestErrors.push(Strin
   process.removeListener('SIGTERM', interrupt);
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));
-  if (process.exitCode || process.env.POWERLOADER_KEEP_TEST_PROFILE === '1') console.error(`Test artifacts retained: ${temp}`);
-  else await fs.rm(temp, { recursive: true, force: true });
+  if (process.env.POWERLOADER_KEEP_TEST_PROFILE === '1') console.error(`Test artifacts retained: ${temp}`);
+  else if (process.exitCode) {
+    // A failed run keeps its Firefox logs; the profile and copies run to over a gigabyte.
+    for (const dir of ['profile', 'extension', 'demo']) await fs.rm(path.join(temp, dir), { recursive: true, force: true });
+    console.error(`Firefox logs retained: ${temp} (POWERLOADER_KEEP_TEST_PROFILE=1 keeps the profile too)`);
+  } else await fs.rm(temp, { recursive: true, force: true });
 }

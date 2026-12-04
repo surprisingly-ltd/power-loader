@@ -526,7 +526,8 @@ aquarium is the owner's own software (as Power Loader is), so its licence is not
 - aquarium's dependencies follow the 7-day release-age rule like everything else.
 - Its own checks run in this repository too: phase 7 adds `pnpm --dir vendor/aquarium typecheck` and `pnpm
   --dir vendor/aquarium test` to `tools/ci-local.sh` and CI (a change under `vendor/aquarium/` runs
-  them), and checks that its `pnpm-lock.yaml` passes the same scans (osv, licences) as ours.
+  them), and checks that its `pnpm-lock.yaml` passes osv as ours does. The owner left it out of the licence
+  check: aquarium is their own software (decided 2026-12-04).
 
 ### Changing aquarium
 
@@ -1209,8 +1210,9 @@ depend on it.
    change under `vendor/aquarium/`, to the workflow, the setup action or `package.json`) and as `tools/ci-local.sh`'s `aquarium` job (a change under
    `vendor/aquarium/` runs every job, as any `vendor/` change did), and `release.yml`'s build job runs it on every
    tag, as `aquarium.yml` runs only on a change to the subtree. osv scans `vendor/aquarium/pnpm-lock.yaml` too
-   (`security.yml`, `ci-local.sh`), and `tools/ci-local-licences.mjs` checks both lockfiles, reading a licence
-   from the npm registry for a platform package not installed here. *The source archive* has `vendor/aquarium`
+   (`security.yml`, `ci-local.sh`). The licence checks leave it out (the owner's decision):
+   `tools/ci-local-licences.mjs` reads only our lockfile, and `security.yml`'s dependency-review, which can't skip
+   a folder, lets `lightningcss` and its platform packages (MPL-2.0, vite's, never bundled) through by name. *The source archive* has `vendor/aquarium`
    without `node_modules` and `evals/results`; rebuilt from it, the package is identical. `REVIEWERS.md`'s *Rebuild*
    says how `aquarium.js` is made. *Settings.* `ai.api` (`AI_APIS`: `openai-completions`, the default, or
    `anthropic-messages`) with policy `gateway.api` (default `null`, the caseworker's) and `gateway.assistant`
@@ -1256,11 +1258,13 @@ depend on it.
    tool calling or the Messages API, the ✦ requests staying on chat completions, the check kept per connection, the
    Settings card, and *Test the connection* end to end), 4 in `aquarium-bundle.test.js` (each forbidden form, typebox's enum shape not counted, input names, a package
    found in two versions, the packaged bundle's smoke run), and a Firefox check (`tests/firefox/model.js`): the bundle imported
-   by an extension page under the real CSP runs a scripted turn and refuses the badly typed call. *Needs the owner:* osv
-   finds 16 advisories in aquarium's lockfile (vite, vitest, postcss, nanoid, source-map-js, protobufjs, ws, zod;
-   all dev or unbundled, every fixed release older than 7 days), and the licence check finds `lightningcss` (MPL-2.0,
-   vite's, dev only) outside the allow list: both fail until aquarium's dependencies are updated upstream or the
-   owner decides otherwise.
+   by an extension page under the real CSP runs a scripted turn and refuses the badly typed call. osv found 16
+   advisories in aquarium's lockfile (vite, vitest, postcss, nanoid, source-map-js, protobufjs, ws, zod); at the
+   owner's word they were updated in the subtree (vite 8.4, vitest and `@vitest/runner` 4.1.12, ws 8.23.1,
+   protobufjs 7.6.6 and the rest within their ranges, all older than 7 days; zod, an optional peer of the
+   SDKs that nothing here imports, is no longer installed), and osv is clean. The
+   bundle comes out the same 796,869 bytes. That commit and the host-fetch one went upstream together as aquarium
+   branch `pl/host-fetch`.
 8. **The assistant**: `lib/blueprint-agent/` (configuration, tools, ledger, the `beforeRequest` check, mounts),
    `prompts/blueprint-assistant.md`, the assistant pane in Build and *Assistant's notes*. Tests:
    `blueprint-agent-tools.test.js`, `blueprint-agent-privacy.test.js`, `blueprint-agent.test.js`, the Firefox

@@ -294,3 +294,71 @@ export function blueprintMatches(blueprint, query) {
   const text = searchText(blueprint);
   return fold(query).split(/\s+/).filter(Boolean).every((w) => text.includes(w));
 }
+
+// ------------------------------------------------------------------ on this computer
+
+// How many blueprints may be imported on this computer: the library is the place for more.
+export const MAX_IMPORTED = 200;
+// A file's name as a message shows it.
+const fileName = (name) => [...String(name ?? '')].slice(0, 80).join('') || 'The file';
+const named = (doc) => `${doc.name}${doc.version ? ` version ${doc.version}` : ''}`;
+
+/**
+ * Blueprint files opened on this computer (Build → Blueprints → Import a blueprint…), added to the imported
+ * list, storage's `blueprints: [{ id, doc, file, importedAt }]`. files: [{ name, text }]. Each is read with
+ * readBlueprint(); one with errors says why and isn't kept. One id is kept once: a file whose id is already
+ * there replaces it, in its place, and says so. At most MAX_IMPORTED are kept. Pure: returns the new list and, for each file in order,
+ * { file, ok, text, id?, warnings? }.
+ */
+export function addImported(list, files, at) {
+  const next = [...list];
+  const results = [];
+  for (const { name, text } of files) {
+    const file = fileName(name);
+    const read = typeof text === 'string' ? readBlueprint(text) : { errors: ["The file isn't text"] };
+    if (read.errors.length) {
+      results.push({ file, ok: false, text: `${file} isn't kept: ${read.errors[0]}${read.errors.length > 1 ? ` (and ${read.errors.length - 1} more)` : ''}` });
+      continue;
+    }
+    const { doc, warnings } = read;
+    const i = next.findIndex((b) => b.id === doc.id);
+    if (i < 0 && next.length >= MAX_IMPORTED) {
+      results.push({ file, ok: false, text: `${file} isn't kept: this computer already has ${MAX_IMPORTED} imported blueprints, the most it keeps. Remove one first, or ask for it to be put in the library.` });
+      continue;
+    }
+    const said = i < 0 ? `Imported ${named(doc)}` : `Replaced ${named(next[i].doc)} with ${doc.version ? `version ${doc.version}` : `the copy in ${file}`}`;
+    const entry = { id: doc.id, doc, file, importedAt: at };
+    if (i < 0) next.push(entry); else next[i] = entry;
+    results.push({ file, ok: true, id: doc.id, text: said, warnings });
+  }
+  return { list: next, results };
+}
+
+/** The imported list without this blueprint. Throws when it isn't there. */
+export function removeImported(list, id) {
+  if (!list.some((b) => b.id === id)) throw new Error('That blueprint is no longer on this computer');
+  return list.filter((b) => b.id !== id);
+}
+
+/**
+ * The address of a blueprint's system on this computer, storage's `blueprintSystems: { [systemId]: address }`,
+ * set by the person (Use the current page, or an address). Only the address's site and path are kept (as a
+ * flow's form address is), never its query or fragment, which may hold a case's values. An empty address
+ * forgets it. Pure: returns the new map. Throws on a system id a blueprint can't have, or an address that isn't
+ * http or https or has a user name or password in it.
+ */
+export function setSystemAddress(map, systemId, address) {
+  if (typeof systemId !== 'string' || !ID.test(systemId)) throw new Error(`A system's id is ${ID_RULE}`);
+  const rest = Object.fromEntries(Object.entries(map).filter(([k]) => k !== systemId));
+  if (address === null || address === undefined || address === '') return rest;
+  let url;
+  try { url = new URL(address); } catch { throw new Error("That isn't a web address"); }
+  if (!['http:', 'https:'].includes(url.protocol)) throw new Error("A system's address starts with http:// or https://");
+  if (url.username || url.password) throw new Error("A system's address must not contain a user name or password");
+  const bare = `${url.origin}${url.pathname}`;
+  if (bare.length > 2000) throw new Error('That address is too long');
+  return { ...rest, [systemId]: bare };
+}
+
+/** The address kept for a system, or null. */
+export const systemAddress = (map, systemId) => (Object.hasOwn(map || {}, systemId) ? map[systemId] : null);

@@ -4,7 +4,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import '../extension/lib/extract.js'; // defines globalThis.PowerLoaderExtract, which the library checks use
-import { indexLibrary } from '../extension/lib/library.js';
+import { indexLibrary, isTextPath } from '../extension/lib/library.js';
 import {
   addField, addLink, addListRequest, addNote, addPage, addRequest, exportFlow, flowFileName, flowFromLibrary, newFlow, pagesOf, removePage, setChoose, setEmail, setRequest, setShow, setStepText, setStepWhen, setThen, validateFlow,
 } from '../extension/lib/flows.js';
@@ -172,7 +172,10 @@ function triage(lib) {
 export async function buildDemoFlows({ libraryDir, outDir, from }) {
   const manifest = JSON.parse(await fs.readFile(path.join(libraryDir, 'library.json'), 'utf8'));
   const files = {};
-  for (const f of manifest.files) files[f.path] = JSON.parse(await fs.readFile(path.join(libraryDir, f.path), 'utf8'));
+  for (const f of manifest.files) {
+    const text = await fs.readFile(path.join(libraryDir, f.path), 'utf8');
+    files[f.path] = isTextPath(f.path) ? text : JSON.parse(text);
+  }
   const lib = indexLibrary({ commit: manifest.commit, message: manifest.message, files }, manifest);
   if (lib.problems.length) throw new Error(`Demo library problems: ${JSON.stringify(lib.problems)}`);
   await fs.rm(outDir, { recursive: true, force: true });

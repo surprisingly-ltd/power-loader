@@ -1,5 +1,6 @@
 // Writes demo/library/library.json: the manifest a real library repo's CI would publish at each
-// commit, listing every file with its SHA-256. `--check` fails if the manifest is out of date.
+// commit, listing every file with its SHA-256 (JSON files, and the notes under context/). `--check` fails if
+// the manifest is out of date.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -7,12 +8,12 @@ import { fileURLToPath } from 'node:url';
 
 export const root = fileURLToPath(new URL('../demo/library/', import.meta.url));
 
-async function walk(dir) {
+async function walk(dir, top = dir) {
   const out = [];
   for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...await walk(full));
-    else if (entry.name.endsWith('.json')) out.push(full);
+    if (entry.isDirectory()) out.push(...await walk(full, top));
+    else if (entry.name.endsWith('.json') || (/\.(?:md|txt)$/.test(entry.name) && path.relative(top, full).startsWith(`context${path.sep}`))) out.push(full);
   }
   return out;
 }
@@ -54,13 +55,14 @@ export async function buildManifest({ dir = root, approvedHosts = ['localhost:87
  */
 export async function demoLibraryFlows(dir = root) {
   await import('../extension/lib/extract.js');
-  const { indexLibrary } = await import('../extension/lib/library.js');
+  const { indexLibrary, isTextPath } = await import('../extension/lib/library.js');
   const { libraryFlowFiles } = await import('./build-demo-flows.mjs');
   const manifest = await buildManifest({ dir });
+  // The flows are made from the library's forms, profiles and fields: not its flows, blueprints or context.
+  const own = manifest.files.filter((f) => !f.path.startsWith('flows/') && !isTextPath(f.path));
   const files = {};
-  for (const f of manifest.files) if (!f.path.startsWith('flows/')) files[f.path] = JSON.parse(await fs.readFile(path.join(dir, f.path), 'utf8'));
+  for (const f of own) files[f.path] = JSON.parse(await fs.readFile(path.join(dir, f.path), 'utf8'));
   // The flows' own commit is that of the files they're made from, so writing them doesn't change them.
-  const own = manifest.files.filter((f) => !f.path.startsWith('flows/'));
   const commit = createHash('sha256').update(own.map((f) => `${f.path}:${f.sha256}`).join('\n')).digest('hex').slice(0, 7);
   const lib = indexLibrary({ commit, files }, { ...manifest, commit, files: own });
   if (lib.problems.length) throw new Error(`Demo library problems: ${JSON.stringify(lib.problems)}`);

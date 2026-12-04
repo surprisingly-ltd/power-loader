@@ -20,7 +20,7 @@ import { casesDigest, readSample } from '../../tools/record-demo-values.mjs';
 import { DEMO_FLOWS, makeDemoFlow } from '../../tools/build-demo-flows.mjs';
 import { serveDemo } from '../../tools/serve-demo.mjs';
 import { buildManifest, root as libraryRoot } from '../../tools/build-demo-library.mjs';
-import { indexLibrary, pageProfiles } from '../../extension/lib/library.js';
+import { indexLibrary, isTextPath, pageProfiles } from '../../extension/lib/library.js';
 import { caseVars, emailFor, markStep, stepStatus } from '../../extension/lib/journey.js';
 
 const E = globalThis.PowerLoaderExtract;
@@ -550,7 +550,7 @@ test('hosted: the library moved to the site keeps its fetch rule, and the manife
   };
   copy('');
   const manifest = await buildManifest({ dir, approvedHosts: [new URL(SITE).host] });
-  const filesIn = Object.fromEntries(manifest.files.map((f) => [f.path, JSON.parse(readFileSync(path.join(dir, f.path), 'utf8'))]));
+  const filesIn = Object.fromEntries(manifest.files.map((f) => [f.path, isTextPath(f.path) ? readFileSync(path.join(dir, f.path), 'utf8') : JSON.parse(readFileSync(path.join(dir, f.path), 'utf8'))]));
   const hosted = indexLibrary({ commit: manifest.commit, files: filesIn }, manifest);
   assert.deepEqual(hosted.problems, []);
   assert.ok(hosted.access.locked.every((r) => r.pattern.startsWith(`${SITE}/demo/messages/`)));

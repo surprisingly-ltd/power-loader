@@ -1,6 +1,6 @@
 {
   "schema": "powerloader-library/1",
-  "commit": "3a44b71",
+  "commit": "2bdc7c4",
   "message": "Demo library for the fictional Northshire pages",
   "approvedHosts": [
     "localhost:8787",
@@ -10,6 +10,18 @@
     {
       "path": "access.json",
       "sha256": "232243c7bc234465000f61851805644dd856ec4b2a50830b9ab40474e04ad729"
+    },
+    {
+      "path": "blueprints/change-of-circumstances.json",
+      "sha256": "50999b9afa12c9b3b8c9f7eea518c0791505ecf451b55bc65d6fd6ba945771ca"
+    },
+    {
+      "path": "blueprints/rent-support-review.json",
+      "sha256": "644802264ba0763cfa64ea54218d5054e74416123340e77cda457a48902f4785"
+    },
+    {
+      "path": "context/systems/harbourHomes.md",
+      "sha256": "6bd199f0a78f8b65952f3a3a5696ca7b58b7b9bbe5ddaa72dd8457bf31690c74"
     },
     {
       "path": "fields.json",

@@ -64,14 +64,17 @@ test('the three fictional procedures, in HTML, Markdown and plain text, each bes
   }
 });
 
-test('the demo blueprints are valid, each with its report, and use the same system ids for the same systems', () => {
-  const dir = `${root}fixtures/blueprints/demo/`;
-  const files = readdirSync(dir).filter((f) => f.endsWith('.json')).sort();
+test('the demo blueprints are valid, each with its report kept out of the library, and use the same system ids for the same systems', () => {
+  // The blueprints are in the demo library; their reports and the rough procedure stay under fixtures/.
+  const dir = `${root}demo/library/blueprints/`;
+  const reports = `${root}fixtures/blueprints/demo/`;
+  const files = readdirSync(dir).sort();
   assert.deepEqual(files, ['change-of-circumstances.json', 'rent-support-review.json']);
+  assert.deepEqual(readdirSync(reports).sort(), ['change-of-circumstances.report.md', 'change-of-circumstances.txt', 'rent-support-review.report.md']);
   const docs = files.map((f) => {
     const { doc, errors, warnings } = readBlueprint(readFileSync(dir + f, 'utf8'));
     assert.deepEqual({ errors, warnings }, { errors: [], warnings: [] }, f);
-    assert.ok(existsSync(dir + f.replace(/\.json$/, '.report.md')), f);
+    assert.ok(existsSync(reports + f.replace(/\.json$/, '.report.md')), f);
     return doc;
   });
   const ids = (d) => d.systems.map((s) => s.id);

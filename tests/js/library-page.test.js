@@ -63,3 +63,17 @@ test('a form without a fill template says it is made in a flow', async () => {
   assert.match(doc.body.textContent, /None yet: it is made in a flow that fills this form/);
   assert.equal(doc.querySelector('[data-key^="make-fill-"]'), null);
 });
+
+test('blueprints and notes the library left out are listed beside its problems, each with its first error', async () => {
+  assert.equal(doc.querySelector('[data-key="lib-blueprint-problems"]'), null, 'none in the demo library');
+  const bad = { ...set, syncedAt: '2026-12-04T10:00:00Z', files: { ...set.files, 'blueprints/bad.json': '{ "schema": ', 'context/big.md': null }, skipped: { 'context/big.md': 'The file is over 2000000 bytes' } };
+  await browser.storage.local.set({ library: { ...local.library, sets: { [set.commit]: bad } } });
+  const box = await until(() => doc.querySelector('[data-key="lib-blueprint-problems"]'), 'the notice');
+  assert.match(box.textContent, /^2 blueprints or notes skipped; the rest of the library is used/);
+  const items = [...box.querySelectorAll('li')].map((li) => li.textContent);
+  assert.equal(items.length, 2);
+  assert.equal(items[1], 'context/big.md (The file is over 2000000 bytes)');
+  assert.match(box.querySelector('li').textContent, /^blueprints\/bad\.json \(The file isn't JSON: /);
+  assert.ok(!doc.querySelector('.notice.bad'), 'not a problem for the library');
+  await browser.storage.local.set({ library: { ...local.library, sets: { [set.commit]: set } } });
+});

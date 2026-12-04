@@ -885,6 +885,59 @@ depend on it.
 4. **The library and import**: `blueprints/` and `context/` in `indexLibrary()`, `MAX_FILES`, storage of imported
    blueprints and `blueprintSystems` (beside `updateFlows()` in `lib/core.js`), and the demo blueprints and
    context. Tests: `library.test.js` with the before-and-after comparison, `library-sync.test.js`.
+
+   **As built (phase 4, 2026-12-04).** A set keeps `blueprints/` and `context/` files as text, not parsed
+   (`isTextPath()` in `lib/library.js`): the sync decodes them as UTF-8, keeping `null` for a file that isn't
+   or that is over `MAX_FILE` (2 MB; any other file that large, or a missing file, still refuses the commit),
+   with why in the set's `skipped: { path: reason }` (only when there is one; an oversized one is still checked
+   against its hash, and fetched again at every sync rather than reused), and `indexLibrary()` reads each blueprint with `readBlueprint()`, so its 100 000-byte limit is checked before
+   it is parsed. **A bad blueprint or context file never stops the library** ("the rest of the library is used
+   as usual"): it is left out and reported in `lib.blueprintProblems` (`[{ path, errors }]`, for the sidebar's
+   *N blueprints skipped*), not `lib.problems`, so `fetchLibrary()` takes the rest of the commit. They are shown
+   on the library page beside its problems (*N blueprints or notes skipped; the rest of the library is used*,
+   with each path and first error) and in the diagnostics (`collectFacts()`: `blueprintProblems: [path]`, a
+   *Blueprints or notes skipped* line with up to 20 paths, then *and N more*). That covers a
+   blueprint with errors (including a type or kind a later version adds that this one refuses), duplicate ids,
+   a file that isn't UTF-8, one held parsed (another version's set: *sync the library again*), and a context
+   file over `MAX_CONTEXT` (100 000 bytes of UTF-8). A wrong hash still refuses the whole commit. Two or more
+   with one id: each is reported naming up to 3 of the others' paths, then *and N more*, and none is used.
+   `lib.blueprints` entries have `version` and `summary` `''` and `tags` `[]` when the file has none; warnings
+   stay on the entry. A timed sync reuses a held copy only when it is held as this version keeps it (text or
+   `null` for text paths; anything for JSON files), and on an unchanged commit doesn't answer *unchanged* when
+   a held text file isn't, so it is fetched again. The manifest may list `.md` and `.txt` files under
+   `context/` only, every folder and the name starting with a letter or digit (`safePath()`), up to
+   `MAX_FILES` 2000 (exported), with its own message over the limit. `libraryAt()` in `lib/core.js` caches an
+   index by commit and `syncedAt`, so a set fetched again on the same commit (Sync now) is indexed again; only the
+   latest index of a commit is kept.
+   **Older versions:** 1.3.0 and older refuse a library whose manifest lists a `.md`/`.txt` file or more than 500
+   files, so the release notes must say that a library should add `context/` (or grow past 500 files) only once
+   its installs have this version; the hosted demo library's `context/` won't sync on 1.3.0 until the release
+   (the owner's decision, *Decisions*, 2026-12-04). Imported blueprints: `addImported()`, `removeImported()`,
+   `setSystemAddress()` and `systemAddress()` (pure, `lib/blueprints.js`), stored by `importBlueprints(files)`,
+   `removeBlueprint(id)` and `setBlueprintSystem(id, address)` in `lib/core.js` (after `updateFlow()`); `blueprints`
+   and `blueprintSystems` are storage `KEYS`. An import takes `[{ name, text }]` (the sidebar reads the files,
+   phase 6) and says for each: *Imported Rent support review version 2026-11-02*, *Replaced … version 2026-11-02
+   with version 2026-12-01* (in its place; *with the copy in <file>* when the new one has no version), or *<file>
+   isn't kept: <first error> (and N more)*; file names are cut to 80 characters; at most `MAX_IMPORTED` (200)
+   are kept, and one more is refused saying so (a replacement is still taken). A system's address is http or
+   https with no user name or password, and only its origin and path are kept (as `bareUrl()` in
+   `lib/flows.js`, written out in `lib/blueprints.js` to avoid an import cycle), never its query or fragment, at
+   most 2000 characters; an empty one forgets it; system ids follow the blueprint id rule. Not yet: imported blueprints and `blueprintSystems` aren't in Settings' backup, and the
+   sidebar doesn't yet redraw on them (phase 6). **The demo**: the two `.json` files moved to
+   `demo/library/blueprints/`; their reports and `change-of-circumstances.txt` stay in `fixtures/blueprints/demo/`
+   (out of the library); `pnpm check:blueprints` checks `demo/library/blueprints/` in place of `fixtures/blueprints/demo/`.
+   `demo/library/context/systems/harbourHomes.md` is the shared note (the portal's pages, address shapes, labels,
+   how to reach a tenancy; no case values). `tools/build-demo-library.mjs` lists `.md`/`.txt` under `context/`,
+   and makes the demo flows only from the library's other files, so the flows didn't change; `pnpm demo` serves
+   `.md` as Markdown, and `tools/preview/stub.js` reads text paths as text. No monthly-rent limit was added: nothing in this phase needs it (owner's call, phase 3).
+   **Before and after**: `indexLibrary()` of the demo library was saved before the change; after it, the same
+   library (the old manifest) indexed by the new code is identical apart from `blueprints: []` and `context: []`,
+   and the new demo library differs only in `commit`, `blueprints` and `context`. That comparison with the old
+   code's output was a one-off, run once during this phase and not kept as a test (a frozen copy would break at
+   every unrelated demo change); `library.test.js` keeps instead the demo library indexed with and without its
+   blueprints and context, equal apart from them. Tests: 5 in `library.test.js`, 10 in `library-sync.test.js`, 12
+   in `blueprint-storage.test.js`, 1 in `library-page.test.js`, 1 in `readiness.test.js` (diagnostics); each
+   rule was broken on purpose to check a test fails.
 5. **Drafting by rule**: `draftFromBlueprint()`, `coverage()`, the new keys through export, import and compile,
    and *Blueprint steps as guidance* in the `profile` and `flowForm` requests. Tests: `blueprint-draft.test.js`
    with `drafts/` (reviewed) and the generator; the `flows.test.js` additions.
@@ -943,6 +996,10 @@ The owner's, 2026-12-03 and 2026-12-04:
   `set_condition`, and the existing ✦ *Write the steps from the guidance* (`askSteps()`, `prompts/flow-steps.md`),
   which already sets `missing`/`present`, may also propose `equals` and lists (with phase 5). Neither replaces a
   condition the person set; drafting by rule still takes conditions from the blueprint's paths.
+- **Context notes are in the library's one `files` list** (2026-12-04): `.md` and `.txt` files are allowed in
+  `library.json`'s `files`, only under `context/`, beside the JSON files, and a manifest may list up to 2000
+  files; there is no separate list. Versions 1.3.0 and older refuse such a manifest, so the release notes tell
+  libraries to add `context/` (or grow past 500 files) only once their installs have this version.
 
 Made in this plan, for the owner to change:
 
@@ -981,9 +1038,9 @@ Made in this plan, for the owner to change:
 | 0 | aquarium subtree and its `beforeRequest` hook (*Changing aquarium*) | done; merged upstream | `1bce45c` (the hook, sent upstream), `1dddeae`, `1b07a28` (the subtree at `vendor/aquarium`) |
 | 1 | Conditions on a value, lists of conditions, amount and equals rules | done | `7784b62` |
 | 2 | The format | done | `a9b81e2` |
-| 3 | The conversion skill | done | (this commit) |
-| 4 | The library and import | next | |
-| 5 | Drafting by rule | queued | |
+| 3 | The conversion skill | done | `1f45da0` |
+| 4 | The library and import | done | (this commit) |
+| 5 | Drafting by rule | next | |
 | 6 | The sidebar | queued | |
 | 7 | aquarium in the extension | queued (needs 0) | |
 | 8 | The assistant | queued | |

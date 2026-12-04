@@ -11,18 +11,27 @@ import { contentHash } from './hash.js';
 import { Blocked, PAGE_ACTIONS, accessLayers, allowed, originVerdict } from './access.js';
 import { getPolicy } from './policy.js';
 import { abortInPage, fetchInPage } from './fetch-steps.js';
+import { addImported, removeImported, setSystemAddress } from './blueprints.js';
 
 export { getSettings, saveSettings } from './ai/settings.js';
 
 // ------------------------------------------------------------------ library
 
-// Indexing is pure and a stored set never changes, so each commit is indexed once.
+// Indexing is pure, so each stored set is indexed once: by its commit and when it was synced, since Sync now
+// fetches a held commit again (a blueprint or note a previous copy held another way, say).
 const indexed = new Map();
+// How many indexes of a commit are cached (for the tests: only the latest is kept).
+export const indexedCount = (commit) => [...indexed.keys()].filter((k) => k.startsWith(`${commit}@`)).length;
 export function libraryAt(state, commit) {
   const set = state?.sets?.[commit];
   if (!set) return null;
-  if (!indexed.has(commit)) indexed.set(commit, indexLibrary(set));
-  return indexed.get(commit);
+  const key = `${commit}@${set.syncedAt || ''}`;
+  if (!indexed.has(key)) {
+    // Only the latest copy of a commit is kept.
+    for (const k of indexed.keys()) if (k.startsWith(`${commit}@`)) indexed.delete(k);
+    indexed.set(key, indexLibrary(set));
+  }
+  return indexed.get(key);
 }
 
 export async function getLibraryState() {
@@ -377,6 +386,29 @@ export const updateFlow = (id, fn) => updateFlows((list) => {
   f.updated = new Date().toISOString();
   return out;
 });
+
+// ------------------------------------------------------------------ blueprints on this computer (lib/blueprints.js)
+
+/**
+ * Keep blueprint files opened on this computer: files [{ name, text }]. Resolves a line for each file, in
+ * order ({ file, ok, text, id?, warnings? }); one that fails says why and isn't kept, and one whose id is
+ * already here replaces it.
+ */
+export async function importBlueprints(files, { now = new Date() } = {}) {
+  return mutateStorage(({ blueprints = [] }) => {
+    const { list, results } = addImported(blueprints, files, now.toISOString());
+    return { patch: results.some((r) => r.ok) ? { blueprints: list } : null, result: results };
+  }, ['blueprints']);
+}
+
+export async function removeBlueprint(id) {
+  return mutateStorage(({ blueprints = [] }) => ({ patch: { blueprints: removeImported(blueprints, id) } }), ['blueprints']);
+}
+
+/** Keep (or, with an empty address, forget) the address of a blueprint's system on this computer. */
+export async function setBlueprintSystem(systemId, address) {
+  return mutateStorage(({ blueprintSystems = {} }) => ({ patch: { blueprintSystems: setSystemAddress(blueprintSystems, systemId, address) } }), ['blueprintSystems']);
+}
 
 export const probeTab = (tabId, profile) => ask(tabId, { type: 'powerloader:probe', profile });
 export const pageValues = (tabId) => ask(tabId, { type: 'powerloader:values' });

@@ -3,13 +3,14 @@
 // every file is checked against the manifest and validated before the set replaces the last known good one.
 /* global browser */
 import { mutateStorage } from './storage.js';
-import { indexLibrary } from './library.js';
+import { indexLibrary, isTextPath } from './library.js';
 import { allowedFor, checkAllowed, getPolicy } from './policy.js';
 import { sha256Hex } from './hash.js';
 import { recordFailure } from './diagnostics.js';
 
 const MAX_FILE = 2_000_000;
-const MAX_FILES = 500;
+// A library may carry hundreds of blueprints (blueprints/), so the manifest may list this many files.
+export const MAX_FILES = 2000;
 
 // Where the library comes from: policy first (locked), then the caseworker's settings.
 export async function libraryConfig() {
@@ -44,21 +45,32 @@ export function libraryOrigin(base) {
   return `${u.protocol}//${u.hostname}/*`;
 }
 
-const safePath = (p) => typeof p === 'string' && /^[A-Za-z0-9][A-Za-z0-9._/-]*\.json$/.test(p) && !p.split('/').includes('..');
+// JSON files, and the plain-text notes under context/ (Markdown or text), each of whose folders and name starts
+// with a letter or digit.
+const safePath = (p) => typeof p === 'string' && (/^[A-Za-z0-9][A-Za-z0-9._/-]*\.json$/.test(p) || /^context(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)+\.(?:md|txt)$/.test(p)) && !p.split('/').includes('..');
+
+// Is a held copy of a file kept as this version keeps it? Blueprints and context notes as text (or null, for one
+// that isn't UTF-8); any other file as parsed JSON.
+const heldAsKept = (path, copy) => (isTextPath(path) ? typeof copy === 'string' || copy === null : copy !== undefined);
 
 export function validateManifest(m) {
   const errors = [];
   if (!m || typeof m !== 'object') return ['library.json is not a JSON object'];
   if (m.schema !== 'powerloader-library/1') errors.push('library.json has an unknown schema');
   if (typeof m.commit !== 'string' || !/^[0-9a-f]{7,40}$/.test(m.commit)) errors.push('library.json has no commit');
-  if (!Array.isArray(m.files) || !m.files.length || m.files.length > MAX_FILES) errors.push('library.json lists no files');
+  if (!Array.isArray(m.files) || !m.files.length) errors.push('library.json lists no files');
+  else if (m.files.length > MAX_FILES) errors.push(`library.json lists ${m.files.length} files: at most ${MAX_FILES}`);
   else for (const f of m.files) if (!safePath(f?.path) || !/^[0-9a-f]{64}$/.test(f?.sha256 || '')) errors.push(`library.json has a bad entry: ${String(f?.path).slice(0, 80)}`);
   if (m.history !== undefined && (typeof m.history !== 'object' || Array.isArray(m.history))) errors.push('library.json history must map paths to versions');
   if (m.approvedHosts !== undefined && !(Array.isArray(m.approvedHosts) && m.approvedHosts.every((h) => typeof h === 'string'))) errors.push('library.json approvedHosts must be a list of hosts');
   return errors;
 }
 
-async function get(url, cfg, fetchFn) {
+// A file over MAX_FILE: refused, unless the caller leaves it out (a blueprint or note, never the rest), when
+// get() resolves { tooLarge: bytes }, still to be checked against its hash.
+const TOO_LARGE = `The file is over ${MAX_FILE} bytes`;
+
+async function get(url, cfg, fetchFn, { leaveOut = false } = {}) {
   if (cfg.allowed) checkAllowed({ values: { allowed: { 'library.baseUrl': cfg.allowed } } }, 'library.baseUrl', url);
   const headers = cfg.auth === 'token' && cfg.token ? { Authorization: `Bearer ${cfg.token}` } : {};
   let res;
@@ -72,7 +84,10 @@ async function get(url, cfg, fetchFn) {
   if (res.status === 401 || res.status === 403) throw new Error(`The library refused access (HTTP ${res.status}). Ask IT to check the library sign-in.`);
   if (!res.ok) throw new Error(`The library returned HTTP ${res.status} for ${new URL(url).pathname.split('/').pop()}`);
   const buf = await res.arrayBuffer();
-  if (buf.byteLength > MAX_FILE) throw new Error('A library file is too large');
+  if (buf.byteLength > MAX_FILE) {
+    if (leaveOut) return { tooLarge: new Uint8Array(buf) };
+    throw new Error('A library file is too large');
+  }
   return new Uint8Array(buf);
 }
 
@@ -93,18 +108,38 @@ export async function fetchLibrary(cfg, { fetchFn = globalThis.fetch, now = new 
   if (cfg.pinCommit && !manifest.commit.startsWith(cfg.pinCommit) && !cfg.pinCommit.startsWith(manifest.commit)) {
     throw new Error(`The library is pinned to ${cfg.pinCommit} by policy, but the server offered ${manifest.commit}`);
   }
-  if (have?.files && have.commit === manifest.commit) return { unchanged: true, commit: manifest.commit };
+  // The same commit is unchanged, unless a text file is held as another version kept it: then it is fetched again.
+  const keptAsThis = have?.files && Object.entries(have.files).every(([p, v]) => !isTextPath(p) || heldAsKept(p, v));
+  if (keptAsThis && have.commit === manifest.commit) return { unchanged: true, commit: manifest.commit };
   const held = new Map((have?.files && Array.isArray(have.manifest?.files) ? have.manifest.files : []).map((f) => [f.path, f.sha256]));
   const files = {};
+  // Why a blueprint or note held as null was left out, for indexLibrary() to report.
+  const skipped = {};
   for (const f of manifest.files) {
-    // Checked against its hash when it was fetched, and the hash is the same: the held copy is this file.
-    if (held.get(f.path) === f.sha256 && have.files[f.path] !== undefined) { files[f.path] = have.files[f.path]; continue; }
-    // From the commit the manifest names, so a push during the sync can't mix two versions.
-    const bytes = await get(libraryUrl(cfg.baseUrl, manifest.commit, f.path), cfg, fetchFn);
+    // Checked against its hash when it was fetched, and the hash is the same: the held copy is this file, if it
+    // is held as this version keeps it (text for blueprints/ and context/, parsed JSON for the rest).
+    // One left out for its size is fetched again, to check it: it is never reused.
+    const tooLargeBefore = have?.skipped && Object.hasOwn(have.skipped, f.path) && have.skipped[f.path] === TOO_LARGE;
+    if (held.get(f.path) === f.sha256 && heldAsKept(f.path, have.files[f.path]) && !tooLargeBefore) {
+      files[f.path] = have.files[f.path];
+      if (files[f.path] === null && have.skipped && Object.hasOwn(have.skipped, f.path)) skipped[f.path] = have.skipped[f.path];
+      continue;
+    }
+    // From the commit the manifest names, so a push during the sync can't mix two versions. A blueprint or note
+    // too large to fetch is left out, as one that is too large to use is; a file that is missing still refuses it.
+    const got = await get(libraryUrl(cfg.baseUrl, manifest.commit, f.path), cfg, fetchFn, { leaveOut: isTextPath(f.path) });
+    const bytes = got.tooLarge || got;
     if (await sha256Hex(bytes) !== f.sha256) throw new Error(`${f.path} doesn’t match the library manifest (wrong hash)`);
-    try { files[f.path] = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new Error(`${f.path} isn’t valid JSON`); }
+    if (got.tooLarge) { files[f.path] = null; skipped[f.path] = TOO_LARGE; continue; }
+    // Blueprints and context notes are kept as text: a blueprint is read with its own size check (indexLibrary()).
+    // One that isn't UTF-8 is kept as null, which indexLibrary() reports and leaves out: it doesn't stop the sync.
+    if (isTextPath(f.path)) {
+      try { files[f.path] = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { files[f.path] = null; skipped[f.path] = 'The file isn’t UTF-8 text'; }
+    } else {
+      try { files[f.path] = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new Error(`${f.path} isn’t valid JSON`); }
+    }
   }
-  const set = { commit: manifest.commit, message: String(manifest.message || '').slice(0, 200), syncedAt: now.toISOString(), manifest: { ...manifest }, files };
+  const set = { commit: manifest.commit, message: String(manifest.message || '').slice(0, 200), syncedAt: now.toISOString(), manifest: { ...manifest }, files, ...(Object.keys(skipped).length ? { skipped } : {}) };
   const lib = indexLibrary(set);
   if (lib.problems.length) {
     const p = lib.problems[0];

@@ -546,7 +546,10 @@ call's error result rather than ending the turn: Power Loader turns `task` off, 
 and its refusal messages must not quote what they refused. aquarium's checks: typecheck clean, 250 tests (11
 new). Reviewed by an independent subagent: no paths around the hook (the only request builders are the two
 `makeStreamFn` calls; pi's retries resend the same context); two MEDIUMs (abort, subagent refusal) fixed or
-documented. Pushed upstream as aquarium branch `pl/before-request` (one commit, `5ca3a34`) and merged by the owner (aquarium
+documented. Bringing the subtree in needed two of this repository's checks explained, not weakened:
+`.gitleaks.toml` allows a made-up token in one aquarium eval, and `tools/codeql-baseline.json` gives the reasons
+for CodeQL's three findings in aquarium (host-controlled input; a dedicated worker; two of them in the `js`
+sandbox Power Loader turns off). Pushed upstream as aquarium branch `pl/before-request` (one commit, `5ca3a34`) and merged by the owner (aquarium
 `main` at `7a11136`). The subtree was first added at `third_party/aquarium`, then moved at the owner's request to
 `vendor/aquarium` by adding it again from aquarium's `main`, so `git subtree pull` and `push` work with the new
 prefix.
@@ -906,15 +909,16 @@ sections it names; *Decisions*; the standing instructions above; "check the code
 may have moved"; "add a test for every rule you implement, and run the phase's tests and `pnpm test`"; "don't
 commit".
 
-**Verification, and the baselines at `2c11495` on 2026-12-04**
+**Verification, and the baselines on 2026-12-04** (`pnpm test` and lint at `2c11495`, the rest at phase 0's end)
 
 | Command | Baseline |
 |---|---|
 | `pnpm test` | 528 tests, 528 pass |
 | `pnpm lint:ext` / `pnpm check:lint` | 0 errors, 0 notices, 16 warnings, all in `tools/lint-baseline.json` (vendored code) |
 | `pnpm check:demo` | clean |
-| `pnpm test:firefox` | not run for this plan yet: run it once before phase 1 and record the result here |
-| `tools/ci-local.sh` | run before the pull request; it skips jobs already passed on the same tree |
+| `pnpm test:firefox` | 39 checks, 39 pass (ESR and latest, through `tools/ci-local.sh`) |
+| `pnpm --dir vendor/aquarium typecheck` / `test` | clean / 250 tests, 250 pass (install there first with `pnpm install --frozen-lockfile`) |
+| `tools/ci-local.sh` | all 14 jobs pass at phase 0's end (`f9a254e`); run before every push, as `CONTRIBUTING.md` asks |
 
 **Machine state.** `pnpm demo` serves the demo systems on port 8787, which `pnpm start:firefox` and the Firefox
 suite use; stop only servers you started. aquarium is changed only in `vendor/aquarium/` here, never in

@@ -1,0 +1,105 @@
+{
+  "about": "The flow draftFromBlueprint() must give for valid/personal-data.json with the inputs below (fields: a library fields.json; systems: this computer’s addresses). flow.blueprint.doc, the copy of the blueprint, is left out here and checked by the test.",
+  "input": {},
+  "flow": {
+    "schema": "powerloader-flow/1",
+    "id": "f-identity-check",
+    "name": "Identity check",
+    "guidance": "A fictional procedure whose text has a made-up National Insurance number and email address, for the redaction tests.",
+    "created": "",
+    "updated": "",
+    "fields": {
+      "nino": {
+        "label": "National Insurance number",
+        "type": "nino",
+        "blueprint": "nino",
+        "drafted": true
+      },
+      "checkItIsNotQq123456cTheNumberOnTheTrain": {
+        "label": "Check it is not QQ123456C, the number on the training case",
+        "type": "boolean",
+        "manual": true,
+        "blueprint": "s2",
+        "drafted": true
+      }
+    },
+    "pages": [
+      {
+        "id": "p-s1",
+        "role": "input",
+        "name": "Read the National Insurance number, written like QQ 12 34 5…",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "Read the National Insurance number, written like QQ 12 34 56 C",
+          "links": []
+        },
+        "blueprint": [
+          "s1"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-s3",
+        "role": "email",
+        "name": "If it is, tell Jo Bloggs at jo.bloggs@northshire.example",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "email": {
+          "to": "jo.bloggs@northshire.example",
+          "cc": "",
+          "subject": "Training case used",
+          "body": ""
+        },
+        "step": {
+          "text": "If it is, tell Jo Bloggs at jo.bloggs@northshire.example",
+          "links": []
+        },
+        "blueprint": [
+          "s3"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-form",
+        "role": "output",
+        "name": "Form to fill",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "",
+          "links": []
+        },
+        "blueprint": [],
+        "drafted": true
+      }
+    ],
+    "journey": [
+      "p-s1",
+      "p-s3",
+      "p-form"
+    ],
+    "timelines": [],
+    "blueprint": {
+      "id": "identity-check",
+      "version": "",
+      "name": "Identity check",
+      "from": "library",
+      "notNeeded": []
+    }
+  },
+  "notes": [
+    {
+      "code": "email-recipient",
+      "step": "s3",
+      "text": "Step s3’s email goes to jo.bloggs@northshire.example, as the procedure says: check it is who it should go to"
+    },
+    {
+      "code": "no-fill",
+      "text": "The blueprint has no step that fills in a form, so the draft has an empty form to fill, “Form to fill”: a flow needs one"
+    }
+  ]
+}

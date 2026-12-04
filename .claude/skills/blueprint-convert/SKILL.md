@@ -24,7 +24,7 @@ Ask the maintainer for:
   procedure into this repository**: they are an organisation's own documents. Only the fictional fixtures under
   `fixtures/blueprints/procedures/` are here.
 - **Where to write**: a folder they name, usually `blueprints/` in a checkout of their forms library.
-- **The library's `fields.json`**, if there is one, so values reuse its keys (step 5).
+- **The library's `fields.json`**, if there is one, so values reuse its keys (step 6).
 - **The previous blueprints**, when a procedure is being converted again (*Re-converting*, below). In a library,
   look in its `blueprints/` for a file with the procedure's id, and for the system ids its other blueprints use.
 
@@ -69,7 +69,15 @@ Do these in order, for each procedure.
    `name` from its title, `version` from its own version or last-changed date, `summary` as one line, and
    `source` (`url`, `updated`) when the source gives them. `id`: the name in lower case with hyphens
    (`rent-support-review`), or the previous blueprint's id.
-2. **Split it into steps**, in order, keeping the procedure's own words in `text`. Don't invent steps, and don't
+2. **Take out personal data** before writing anything. A blueprint must not have any: it is published in a
+   library and its words reach the AI unscanned. Look for names of real people, National Insurance numbers, case
+   references, addresses, phone numbers and personal email addresses, wherever they are (worked examples and
+   training cases most often, but also an instruction like "tell Jo at jo.bloggs@…"). Replace each with a
+   description of it ("the duty manager", "the case reference"), or leave the example out, and list each
+   removal in the report under *Personal data removed*. A team's mailbox or a role's address
+   (`income.team@example.org`) may stay. The checker warns about what a pattern can see (a National Insurance
+   number, an address like `first.last@`), not everything, so read for the rest.
+3. **Split it into steps**, in order, keeping the procedure's own words in `text`. Don't invent steps, and don't
    merge two instructions the procedure gives separately. Each instruction the procedure gives separately is its
    own step, even within one numbered item ("Log in to the portal. Search for the tenancy ref" is two steps; "get
    the rent and check the tenancy is still live" is a `read` and a `check`); a numbered item that is one
@@ -79,15 +87,15 @@ Do these in order, for each procedure.
    risk level is it?") stays with the decision. Leave out what isn't an instruction (worked examples, training cases, "why we do this", a
    summary table that repeats the steps) and list it in the report. Ids `s1`, `s2`, … in reading order, unique at
    every depth.
-3. **Give each step a kind** from the table above. When unsure, `other`: a rough blueprint is fine, and a wrong
+4. **Give each step a kind** from the table above. When unsure, `other`: a rough blueprint is fine, and a wrong
    kind is worse than `other`.
-4. **Find decisions and their branches, and nest them.** A question or an "if … otherwise …" with different steps
+5. **Find decisions and their branches, and nest them.** A question or an "if … otherwise …" with different steps
    for each case is a `decide` with an answer for each case and that case's steps under it ("Yes" and "No" for a
    yes/no question; an answer with nothing to do has no steps). After the decision the procedure carries on with
    the next step at the outer level. There is no goto: a jump back ("start again from step 3") or to a later step
    that skips others is written as `other`, with the procedure's words, for the person to decide. A loop ("repeat
    for each payslip") is `other` too. Decisions nest at most 5 deep.
-5. **Make the value list**: every thing a step reads, notes, checks or fills, matched across steps ("the claim
+6. **Make the value list**: every thing a step reads, notes, checks or fills, matched across steps ("the claim
    amount" in step 3 and "the amount claimed" in step 9 are one value), named as the procedure most often names
    it, at most 80 characters. Reuse a key from the library's `fields.json` when it is clearly the same thing
    ("Monthly rent" is `monthlyRent`); otherwise make an id (`^[a-z][A-Za-z0-9]{0,39}$`, camel case from the name).
@@ -95,20 +103,20 @@ Do these in order, for each procedure.
    and the report says so. `type` is a hint from the words only (`money` for an amount of money, `date` for a date; one of `TYPES` in
    `extension/lib/fields.js`), and is left out when the words don't say. Use `note` on a value for words the
    person should see ("Note the figure exactly as shown").
-6. **Fill `reads`, `fills`, `notes` and `check`** with value ids. A check gets a constant only when the procedure
+7. **Fill `reads`, `fills`, `notes` and `check`** with value ids. A check gets a constant only when the procedure
    states one ("less than £2,000" is `below: 2000`); "no more than" and "at least" are not `below` and `above`
    (which are strict), so keep those as text and say so in the report.
-7. **Name the systems the procedure names**, as `{ "id", "name", "hint" }`: `name` as the procedure names it,
+8. **Name the systems the procedure names**, as `{ "id", "name", "hint" }`: `name` as the procedure names it,
    `hint` any words it gives on reaching the system ("open it from the desktop shortcut"). Reuse the id the
    library's other blueprints give the same system, so what Power Loader learns about it on a computer carries
    over. Never guess hosts, addresses, pages or which steps share a screen; a blueprint has none of them.
-8. **Check the output** and fix every error; read every warning and fix it or say in the report why it stands:
+9. **Check the output** and fix every error; read every warning and fix it or say in the report why it stands:
 
    ```sh
    node tools/check-blueprints.mjs <the folder you wrote to>
    ```
 
-9. **Write the conversion report** beside each file, as `<id>.report.md` (below). It maps every step number the
+10. **Write the conversion report** beside each file, as `<id>.report.md` (below). It maps every step number the
    procedure cites ("go to step 11", "continue from step 4", "(step 2)") to the step's id in the blueprint: the
    procedure's numbers and the blueprint's ids differ, and `text` keeps the procedure's words.
 
@@ -147,6 +155,9 @@ Previous blueprint: none.
 
 ## Left out
 - The worked example under step 3.
+
+## Personal data removed
+- s6 "Refer it to the senior team": the procedure named a person and their own email address; now the team.
 
 ## Checker
 - No errors, no warnings.

@@ -337,12 +337,12 @@ pure: the same input always gives the same draft. `fields` are the connected lib
 - **Order and conditions.** `flattenSteps(blueprint)` gives every step in reading order with its **path**: the
   decisions and answers it is under, e.g. `[{ step: 's6', answer: 'The fraud team' }]`. Every page drafted from a
   step gets `step.when` from its path: one `{ field, is: 'equals', value: answer }` for each decision in the path, as a list
-  when there is more than one (*What flows need*). Conditions are always derived from the path, by rule; neither
-  the assistant nor the person's ✦ requests ever set one.
+  when there is more than one (*What flows need*). Drafting derives conditions from the path, by rule; the AI may
+  propose others for the person to review (*Decisions*, 2026-12-04).
 - **`decide`** → a field `{ label: <the question, cut to 80>, type: 'choice', options: [answers], manual: true }`,
   key by `fieldKey()` (`lib/flows.js`). It goes on the page its question is asked on: the page drafted from the
-  nearest step before it at the same path, or the first page if there is none, whose instructions gain "Answer
-  *Who is the case for?*".
+  nearest step before it at the same path, or a page of its own at that path if there is none (never a later
+  page: its answers' pages come first), whose instructions gain "Answer *Who is the case for?*".
 - **`read`** → a page to clip named after the step's text, for its system, gathering its `reads` fields.
   Consecutive `read` steps on the same system at the same path are one page. A `read` with no `reads` makes the
   page and no fields. This grouping is only a starting point: the blueprint can't say what shares a page, so the
@@ -352,14 +352,16 @@ pure: the same input always gives the same draft. `fields` are the connected lib
 - **`note`** → its value's field (typed by the caseworker), on the page before it; with no `notes`, a `longtext`
   field labelled with the step's text.
 - **`check`** with `check` → a rule (`below`, `above`; `equals` as a rule that the field equals the string) on
-  every form to fill that fills the value, when the flow gathers the value (it is read on a page); otherwise, and
+  every form to fill that fills the value at the check's path or inside it, when the flow gathers the value (it is read on a page); otherwise, and
   for a check with no `check`, a yes/no field typed by the caseworker, labelled with the step's text.
 - **`fill`** → a form to fill for its system, named after the step's text, with its `fills` as the fields it
   expects (the form's mapping is made on the real form, by hand or ✦).
 - **`email`** → an email to send with `subject` and `body` copied and `to`/`cc` set only when they are email
   addresses (each cut to the email limits in `lib/flows.js`), the step's text as its instructions.
 - **`other`, and kinds this version doesn't know** → a line in the instructions of the page drafted from the
-  nearest step before it at the same path (or after it, for a first step).
+  nearest step before it at the same path (or after it, for a first step), never across a decision at that path;
+  with neither, a page of its own. (A `note` after a decision still goes on the page before it, so its line can
+  sit before the branches: acceptable, left as is.)
 - **What a flow must have.** A flow needs a form to fill and a page to clip (`flow-authoring.md`). If the
   blueprint has no `fill` step, the draft adds an empty form to fill named "Form to fill", and the panel says the
   blueprint has none; the same for pages to clip.
@@ -941,6 +943,67 @@ depend on it.
 5. **Drafting by rule**: `draftFromBlueprint()`, `coverage()`, the new keys through export, import and compile,
    and *Blueprint steps as guidance* in the `profile` and `flowForm` requests. Tests: `blueprint-draft.test.js`
    with `drafts/` (reviewed) and the generator; the `flows.test.js` additions.
+
+   **As built (phase 5, 2026-12-04).** `draftFromBlueprint(blueprint, { fields, systems, from, id, at })` in
+   `lib/blueprints.js`; `id` (default `f-<blueprint id>`) and `at` (default `''`) are the caller's, so the draft
+   stays pure. Each `KINDS` entry has its `draft(step, d)`; the context `d` places the step (`join` on a page,
+   `value`/`field`, `rule`) and defers what needs every page: rules, then visits (from the last back, so a run of
+   visits joins one page), then other steps, then lines. Readings of the rules: a visit's "next step" is the next
+   step at its path; reads group when consecutive at one path with the same `system` (or both none); "the page
+   before" (a decision's question, a note's words) is a page at the step's own path, never one with another
+   condition: the nearest earlier there, else (a note) the first page there, else at the top the first page and
+   on a branch a page to visit of its own (a decision is never asked on a page after the pages its answers lead
+   to). An `other` step joins the nearest page at its path before it, else after it, never across a decision at
+   its path (its answers' pages come between, so a page never has steps on both sides of one); with neither, a
+   page to visit of its own, at its place. **Start**: when the first
+   page would have a condition (a procedure that opens with a question), the draft puts a page to visit, *Start*,
+   first, and noted (the first step can't depend on the case). A check is a rule only when its value is read, a
+   form at the check's path or under it fills it (a form on another branch isn't the one it is for) and
+   `ruleErrors()` accepts it (a library field of another type may not), else the yes/no, with a `check-not-rule`
+   note when a form fills it but on another branch or without the rule. A library field is used whole (its
+   label, type, identity, through `libraryDef()`, so never its `bound`, `drafted` or `blueprint`), `manual` added
+   when typed;
+   a step's own field never takes a value's or the library's key. Email recipients are kept only when the whole
+   string is one address within the limit, and each kept one is noted (`email-recipient`); a `{name}` copied
+   into the subject or text is noted too (`email-placeholder`). Page ids are `p-<step id>` (`p-start`, `p-clip`, `p-form` for the
+   added ones); names are cut to 60 and labels to 80 with `…`; instructions are the pages' steps' words in reading
+   order, cut to 5000 with a note. Notes are `{ code, text, step?, value? }`: `no-fill`, `no-read`, `intro-cut`,
+   `read-no-values`, `clash`, `check-not-rule`, `start`, `text-cut`, `email-recipient`, `email-placeholder`. `Field.blueprint` holds a value id or a step
+   id, and the two may be the same (`demo-field-clash.json`): a value's field is the one keyed by its id, which a
+   step's field never is. `coverage(flow, blueprint)` gives `{ steps: [{ id, kind, path, place }], values: [{ id,
+   name, key, bound }], missing }`, a step still on a page shown there even if marked not needed.
+   `blueprintGuidance(flow, page)` gives the part's text, the values with their keys first and then the steps,
+   within `GUIDANCE_CHARS` (20 000): over it the longest steps' words are cut alike, never the values; `profile`
+   and `flowForm` send it as *Blueprint steps for this page* before the guidance, and their prompts say what it
+   is. Text from a blueprint (field labels, page names, the options for `equals`) goes in those requests as
+   before, outside the scanned parts: a blueprint must not have personal data (*Decisions*, 2026-12-04), so
+   `validateBlueprint()` warns, naming the step, about a National Insurance number or an email address that looks
+   like a person's (`first.last@`, unless a word in it is a team's or role's), and the conversion skill takes
+   personal data out before writing (step 2) and lists each removal in its report. `personal-data.json` stays,
+   with those warnings, for phase 8's redaction tests. In `lib/flows.js`: `cleanDef()` (exported)
+   keeps `blueprint`, `bound`, `drafted`, `libraryDef()` leaves them out for `compileFlow()` (also its rules'
+   `blueprint`) and the flows made from a library; `pageExtras()` keeps `page.blueprint` and `drafted`;
+   `blueprintLink()` is the file's `blueprint` (no `doc`), read back by `importFlow()` and counted by
+   `flowSnapshot()`. `drafted` is cleared by `setStepText()`, `setStepWhen()`, `renamePage()`, `bindPage()`,
+   `bindJsonPage()` and `setField()`. **The AI proposing conditions** (*Decisions*, 2026-12-04): the `flowSteps`
+   request lists the fields with options; its answer may give `equals` and lists, each kept only if `whenErrors()`
+   accepts it, and `applyStepsAnswer()` (moved out of the sidebar's `askSteps()`) checks again against the flow
+   and never replaces a condition or words already there. `prompts/flow-steps.md` says so.
+   *Follow-ups:* an email's subject or body with `{name}` in it is copied as it is, and a name that isn't a field
+   is a `validateFlow()` error (a blueprint's text has no way to write a literal brace); an email step with no
+   subject or body drafts as an email `validateFlow()` asks words for. Not here: the `validateFlow()` warning and
+   anything in the sidebar (phase 6). *The demo*'s "a check on monthly rent" waits on the demo blueprint stating a
+   limit (the owner's decision; a separate item); its test lists the demo's expectations as rows to extend.
+   Tests: 15 in `blueprint-draft.test.js` (the drafts, every rule on every fixture with and without the demo
+   library's fields, one test a rule, 500 generated blueprints with `{name}`s in their emails, coverage, the
+   guidance), 5 in `flows.test.js`, 1 in `blueprints.test.js` (the personal-data warning). The checker also
+   holds that a note's or decision's line is on a page at its path and that no page straddles a decision. The
+   `drafts/` files were written from the rules by hand (`at-limits.json` by a script of its own), then compared
+   with the code: one difference, a name the hand copy had cut to 61 characters. After review, `claim-review`
+   (s10), `every-kind` (`file`), `nested-5-deep` (`end`, questions 2–5 each asked on a page of its own),
+   `at-limits` (`other1`… on a page of their own after the decision, `deep2`–`deep5` likewise) and
+   `personal-data` (the kept recipient noted) were changed by hand from the rules, and matched the code. Each
+   rule was broken on purpose to check a test fails.
 6. **The sidebar**: the Blueprints tab (`sidebar/blueprints.js`), *Make a flow from this blueprint*, the panel in
    the flow overview (`sidebar/flows.js`) with systems, values, *Make it…*, *Not needed* and *What changed*, and
    the `validateFlow()` warning. Tests: `blueprints-sidebar.test.js`, the Firefox suite by rule. At the end of
@@ -1000,6 +1063,11 @@ The owner's, 2026-12-03 and 2026-12-04:
   `library.json`'s `files`, only under `context/`, beside the JSON files, and a manifest may list up to 2000
   files; there is no separate list. Versions 1.3.0 and older refuse such a manifest, so the release notes tell
   libraries to add `context/` (or grow past 500 files) only once their installs have this version.
+- **A blueprint must not contain personal data** (2026-12-04): so its words need no privacy scan or preview when
+  a ✦ request sends them. The conversion skill finds and takes out names of real people, National Insurance
+  numbers, case references, addresses, phone numbers and personal email addresses (a team's or role's address
+  may stay) and lists each removal in its report; `validateBlueprint()` warns about what a pattern can see,
+  whatever made the file.
 
 Made in this plan, for the owner to change:
 
@@ -1039,8 +1107,9 @@ Made in this plan, for the owner to change:
 | 1 | Conditions on a value, lists of conditions, amount and equals rules | done | `7784b62` |
 | 2 | The format | done | `a9b81e2` |
 | 3 | The conversion skill | done | `1f45da0` |
-| 4 | The library and import | done | (this commit) |
-| 5 | Drafting by rule | next | |
+| 4 | The library and import | done | `b3e7108` |
+| 5 | Drafting by rule | done | (this commit) |
+| 5b | The demo blueprints use every feature (owner, 2026-12-04), with a stated monthly-rent limit | next | |
 | 6 | The sidebar | queued | |
 | 7 | aquarium in the extension | queued (needs 0) | |
 | 8 | The assistant | queued | |

@@ -19,13 +19,14 @@ const schema = JSON.parse(readFileSync(new URL('powerloader-blueprint-1.schema.j
 
 // ------------------------------------------------------------------ the kinds
 
-test('KINDS holds the eight kinds, each with its words, its own keys and their checks, and its line for the assistant', () => {
+test('KINDS holds the eight kinds, each with its words, its own keys and their checks, its drafting rule and its line for the assistant', () => {
   assert.deepEqual(Object.keys(KINDS), ['visit', 'read', 'note', 'check', 'decide', 'fill', 'email', 'other']);
   const keys = Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, Object.keys(v.keys)]));
   assert.deepEqual(keys, { visit: ['system'], read: ['system', 'reads'], note: ['notes'], check: ['check'], decide: ['answers'], fill: ['system', 'fills'], email: ['email'], other: [] });
   for (const [kind, k] of Object.entries(KINDS)) {
     assert.ok(typeof k.label === 'string' && k.label, kind);
     assert.ok(Object.values(k.keys).every((fn) => typeof fn === 'function'), kind);
+    assert.equal(typeof k.draft, 'function', `${kind} has its drafting rule`);
     assert.ok(k.prompt.startsWith(`${kind}: `), kind);
   }
 });
@@ -48,7 +49,9 @@ const VALID_WARNINGS = {
   'every-kind.json': [],
   'nested-5-deep.json': [],
   'no-fill.json': ['Value landlordContact isn\'t used by any step'],
-  'personal-data.json': [],
+  // Kept for the redaction tests: a blueprint must not have personal data, so each is a warning.
+  'personal-data.json': ['s1', 's2'].map((s) => `Step ${s} may have personal data in it, a National Insurance number: a blueprint must not have any, so replace it with a description or a team’s address`)
+    .concat('Step s3 may have personal data in it, an email address that looks like a person’s: a blueprint must not have any, so replace it with a description or a team’s address'),
   'rough.json': [
     'Step 3 is a read step that reads no values',
     'Step 5 is a decision whose answers all have no steps',
@@ -181,6 +184,23 @@ test('answers that differ only in case and spaces are the same answer', () => {
 test('a blueprint of plain-text steps with no values is valid', () => {
   const r = validateBlueprint({ schema: SCHEMA, id: 'plain', name: 'Plain', steps: [{ id: 'a', kind: 'other', text: 'Do the thing' }] });
   assert.deepEqual(r, { errors: [], warnings: [] });
+});
+
+test('personal data a pattern can see is a warning naming its step; a team’s address is not', () => {
+  const warn = (at, what) => `${at} may have personal data in it, ${what}: a blueprint must not have any, so replace it with a description or a team’s address`;
+  const steps = [
+    { id: 'a', kind: 'other', text: 'Send it to income.team@example.org or housing_office@example.org, or to duty.desk@example.org or dhp.payments@example.org' },
+    { id: 'b', kind: 'email', text: 'Tell them', email: { to: 'sam.patel@example.org', subject: 'S' } },
+    { id: 'c', kind: 'decide', text: 'Which?', answers: [{ answer: 'AB 12 34 56 A', steps: [{ id: 'c1', kind: 'other', text: 'Go on' }] }, { answer: 'Other' }] },
+    { id: 'd', kind: 'other', text: 'Ask a.b@example.org about QQ123456C' },
+  ];
+  const r = validateBlueprint({ schema: SCHEMA, id: 'p', name: 'P', intro: 'Ring jo.bloggs@example.org', steps });
+  assert.deepEqual(r, { errors: [], warnings: [
+    warn('Step b', 'an email address that looks like a person’s'),
+    warn('Step c', 'a National Insurance number'),
+    warn('Step d', 'a National Insurance number and an email address that looks like a person’s'),
+    warn('The blueprint’s name, summary, intro, tags, values or systems', 'an email address that looks like a person’s'),
+  ] });
 });
 
 test('a step’s place is its id when it has one, otherwise where it is in the file', () => {

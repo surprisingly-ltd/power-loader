@@ -120,7 +120,10 @@ export function moveStep(flow, id, delta) {
 
 const stepOf = (page) => { page.step = { text: '', links: [], ...(page.step || {}) }; page.step.links = page.step.links || []; return page.step; };
 
-export function setStepText(page, text) { stepOf(page).text = String(text || '').slice(0, 5000); }
+// A page drafted from a blueprint stays marked as drafted until the person changes it: its name, step or profile.
+const changed = (page) => { delete page.drafted; };
+
+export function setStepText(page, text) { stepOf(page).text = String(text || '').slice(0, 5000); changed(page); }
 
 // A condition as a flow keeps it: its shape only. validateFlow() says what's wrong with its field or value.
 const cleanCondition = (w) => (isObj(w) && typeof w.field === 'string' && w.field && WHEN_IS.includes(w.is)
@@ -138,6 +141,7 @@ export function setStepWhen(page, when) {
   const clean = cleanWhen(when);
   if (clean) st.when = clean;
   else delete st.when;
+  changed(page);
 }
 
 function cleanWhen(when) {
@@ -314,7 +318,7 @@ export function recordFetchedTest(draft, test) {
 
 // ------------------------------------------------------------------ email and scan steps
 
-const EMAIL_PARTS = { to: 500, cc: 500, subject: 300, body: 5000 };
+export const EMAIL_PARTS = { to: 500, cc: 500, subject: 300, body: 5000 };
 
 /** Change an email step's templates: { to?, cc?, subject?, body? }, each text with {ref} or {fieldKey} in it. */
 export function setEmail(page, change) {
@@ -497,9 +501,14 @@ export function guessType(label) {
   return 'text';
 }
 
+// Ids a blueprint gives its steps and values (lib/blueprints.js), as a flow keeps them.
+const BLUEPRINT_ID = /^[A-Za-z0-9_-]{1,40}$/;
+
 // A field definition as fields.json has it. Identity, privacy and placeholder categories come from a library
-// field and are kept, so a case from the flow checks identity and redacts as the library's would.
-const cleanDef = (d) => {
+// field and are kept, so a case from the flow checks identity and redacts as the library's would. A field
+// drafted from a blueprint keeps where it came from (blueprint: a value or step id), whether it is still as
+// drafted, and where it was found (bound: { page, label } or 'typed'); libraryDef() leaves those out.
+export const cleanDef = (d) => {
   const out = { label: String(d.label || '').trim().slice(0, 80) };
   if (d.type && TYPES.includes(d.type) && d.type !== 'text') out.type = d.type;
   if (Array.isArray(d.options) && d.options.length) out.options = d.options.map(String).slice(0, 40);
@@ -509,8 +518,14 @@ const cleanDef = (d) => {
   if (Array.isArray(d.accepts) && d.accepts.every((a) => typeof a === 'string')) out.accepts = [...d.accepts];
   if (typeof d.privacy === 'string') out.privacy = d.privacy;
   if (typeof d.section === 'string' && d.section.trim()) out.section = d.section.trim().slice(0, 60);
+  if (typeof d.blueprint === 'string' && BLUEPRINT_ID.test(d.blueprint)) out.blueprint = d.blueprint;
+  if (d.bound === 'typed') out.bound = 'typed';
+  else if (isObj(d.bound) && typeof d.bound.page === 'string' && typeof d.bound.label === 'string') out.bound = { page: d.bound.page.slice(0, 40), label: d.bound.label.slice(0, 80) };
+  if (d.drafted === true) out.drafted = true;
   return out;
 };
+// A field definition as a library file has it: without what a flow keeps about its blueprint.
+export const libraryDef = (d) => { const { blueprint, bound, drafted, ...out } = cleanDef(d); return out; }; // eslint-disable-line no-unused-vars
 
 /**
  * Add a field to the contract, or find the one with the same key or label. Returns its key.
@@ -527,9 +542,11 @@ export function addField(flow, def) {
   return key;
 }
 
+/** Change a field. It is no longer as drafted from a blueprint. */
 export function setField(flow, key, change) {
   if (!flow.fields[key]) return;
   flow.fields[key] = cleanDef({ ...flow.fields[key], ...change });
+  delete flow.fields[key].drafted;
 }
 
 /** Remove a field from the contract and from every page that maps it. */
@@ -591,6 +608,7 @@ const bareUrl = (url) => { const u = new URL(url); return `${u.origin}${u.pathna
 export function bindPage(flow, pageId, { url, title = '', values = [] }) {
   const p = pageOf(flow, pageId);
   if (!p) throw new Error('That page is no longer in the flow');
+  changed(p);
   const name = String(title).split(/ [–|-] /)[0].trim().slice(0, 60);
   const leaks = name && values.some((v) => String(v).trim().length > 3 && name.includes(String(v).trim()));
   if (name && !leaks && /^(Form to fill|Page to clip|Page to visit|Pages to fetch|Page to fetch) \d+$/.test(p.name)) {
@@ -629,6 +647,7 @@ export function bindJsonPage(flow, pageId, { url }) {
   let u;
   try { u = new URL(String(url || '').trim()); } catch { throw new Error('Paste the data’s full address, such as https://cases.example.gov.uk/api/clients/1042'); }
   if (!/^https?:$/.test(u.protocol)) throw new Error('The data’s address must start with https:// or http://');
+  changed(p);
   u.hash = '';
   p.url = suggestPatterns(u.href).urlPattern;
   p.draft = newPageDraft({ url: u.href, title: p.name, from: 'you' });
@@ -673,6 +692,7 @@ export function setRequired(page, key, on) {
 
 export function renamePage(page, name) {
   page.name = String(name).trim().slice(0, 60) || page.name;
+  changed(page);
   if (page.draft) editDraft(page.draft, (pr) => { pr.name = page.name; });
 }
 
@@ -717,6 +737,25 @@ export function applyPageAnswer(page, fields, { only = null } = {}) {
     const taken = new Set(keep.map((p) => p.key));
     ps.splice(0, ps.length, ...keep, ...Object.entries(fields).filter(([k]) => !taken.has(k)).map(([key, selector]) => ({ key, selector, part: 'all', by: 'ai', check: true })));
   });
+}
+
+/**
+ * Apply the AI's steps (✦ Write the steps from the guidance): instructions for steps that have none, its
+ * condition for a step that has none (missing, present, equals, or a list of them, kept only if whenErrors()
+ * accepts it against the flow's fields now), and links not already there. The person's own instructions and
+ * conditions are never replaced. Returns how many steps got instructions.
+ */
+export function applyStepsAnswer(flow, steps) {
+  let wrote = 0;
+  for (const st of steps) {
+    const p = pageOf(flow, st.page);
+    if (!p) continue;
+    if (!p.step?.text?.trim() && st.text) { setStepText(p, st.text); wrote++; }
+    // Guidance that says "only if" becomes a condition rather than a sentence.
+    if (st.when && !conditionsOf(p.step?.when).length && !whenErrors(st.when, flow.fields).length) setStepWhen(p, st.when);
+    for (const l of st.links || []) if (!(p.step?.links || []).some((x) => x.to === l.to && x.url === l.url)) addLink(p, l);
+  }
+  return wrote;
 }
 
 // ------------------------------------------------------------------ validation
@@ -956,7 +995,7 @@ const uniq = (base, used) => { let id = base; for (let n = 2; used.has(id); n++)
 export function compileFlow(flow, { identifierTypes = null } = {}) {
   const files = {};
   const section = String(flow.name || 'Flow').slice(0, 60);
-  const fields = Object.fromEntries(Object.entries(flow.fields).map(([k, f]) => [k, { section, ...cleanDef(f) }]));
+  const fields = Object.fromEntries(Object.entries(flow.fields).map(([k, f]) => [k, { section, ...libraryDef(f) }]));
   files['fields.json'] = { schema: 'powerloader-fields/1', fields, ...(identifierTypes ? { identifierTypes } : {}) };
   const formIds = new Set();
   const pageIds = new Set();
@@ -972,7 +1011,7 @@ export function compileFlow(flow, { identifierTypes = null } = {}) {
       const version = /^v\d+$/.test(meta.version || '') ? meta.version : 'v1';
       // Rules on this form's fields, as the library's validateForm() accepts them: a date before or after a field
       // or today, an amount below or above a number, a value equal to one.
-      const rules = (meta.rules || []).filter((r) => keys.includes(r?.field) && !ruleErrors(r, flow.fields).length);
+      const rules = (meta.rules || []).filter((r) => keys.includes(r?.field) && !ruleErrors(r, flow.fields).length).map(({ blueprint, ...r }) => r); // eslint-disable-line no-unused-vars
       files[`forms/${id}.json`] = {
         schema: 'powerloader-form/1', id, name: p.name, ...(meta.short ? { short: meta.short } : {}), category: meta.category || section, version, ...(p.url ? { url: p.url } : {}), fill: `fill/${id}`,
         fields: keys.map((key) => ({ key, ...((p.required || []).includes(key) ? { required: true } : {}) })),
@@ -1087,6 +1126,9 @@ function pageExtras(p) {
       })),
     };
   }
+  // Where a page drafted from a blueprint came from: its steps' ids, and whether the person has changed it.
+  if (Array.isArray(p.blueprint)) out.blueprint = [...new Set(p.blueprint.filter((x) => typeof x === 'string' && BLUEPRINT_ID.test(x)))].slice(0, 200);
+  if (p.drafted === true) out.drafted = true;
   if (typeof p.formId === 'string' && /^[A-Za-z0-9][\w-]*$/.test(p.formId)) out.formId = p.formId;
   if (typeof p.profileId === 'string' && /^[\w.-]+(\/[\w.-]+)*$/.test(p.profileId)) out.profileId = p.profileId;
   if (isObj(p.form)) {
@@ -1101,11 +1143,23 @@ function pageExtras(p) {
   return out;
 }
 
+/**
+ * The blueprint a flow was made from, as a flow file carries it: { id, version, name, from, notNeeded }, without
+ * the copy of the blueprint itself (doc), which the flow keeps on this computer. null when it isn't one.
+ */
+export function blueprintLink(b) {
+  if (!isObj(b) || typeof b.id !== 'string' || !BLUEPRINT_ID.test(b.id)) return null;
+  return {
+    id: b.id, version: typeof b.version === 'string' ? b.version.slice(0, 200) : '', name: typeof b.name === 'string' ? b.name.slice(0, 80) : '', from: b.from === 'file' ? 'file' : 'library',
+    notNeeded: (Array.isArray(b.notNeeded) ? [...new Set(b.notNeeded.filter((x) => typeof x === 'string' && BLUEPRINT_ID.test(x)))] : []).slice(0, 200),
+  };
+}
+
 /** The export file, without its hash (see contentHash in lib/hash.js). */
 export function exportFlow(flow, issues = validateFlow(flow)) {
   const { files, hosts } = compileFlow(flow);
   return {
-    schema: FLOW_SCHEMA, id: flow.id, name: flow.name, guidance: flow.guidance || '', hosts,
+    schema: FLOW_SCHEMA, id: flow.id, name: flow.name, guidance: flow.guidance || '', hosts, ...(flow.blueprint ? { blueprint: blueprintLink(flow.blueprint) } : {}),
     fields: structuredClone(flow.fields), journey: journeyOf(flow).map((p) => p.id), timelines: structuredClone(flow.timelines || []),
     pages: flow.pages.map((p) => ({ id: p.id, role: p.role, name: p.name, url: p.url || '', required: [...(p.required || [])], ...pageExtras(p), ...(p.draft ? { kind: p.draft.kind, profile: structuredClone(p.draft.profile), picks: structuredClone(picksOf(p.draft)) } : {}) })),
     problems: issues.filter((i) => i.level === 'error').map((i) => i.text),
@@ -1126,6 +1180,8 @@ export function importFlow(doc, { keepIds = false } = {}) {
   if (!isObj(doc.fields) || validateFieldDefs(doc.fields).length) throw new Error('The flow’s fields aren’t valid');
   if (!Array.isArray(doc.pages) || !doc.pages.length) throw new Error('The flow has no pages');
   const flow = newFlow({ name: String(doc.name || 'Imported flow').slice(0, 80), guidance: String(doc.guidance || '').slice(0, 5000) });
+  const link = blueprintLink(doc.blueprint);
+  if (link) flow.blueprint = link;
   flow.fields = Object.fromEntries(Object.entries(doc.fields).map(([k, f]) => [k, cleanDef(f)]));
   const ids = new Map();
   flow.pages = doc.pages.filter((p) => isObj(p) && ROLES[p.role]).map((p) => {
@@ -1179,6 +1235,7 @@ export function importFlow(doc, { keepIds = false } = {}) {
 export const flowSnapshot = (flow) => canonical({
   name: flow.name, guidance: flow.guidance, fields: flow.fields, pages: flow.pages.map((p) => ({ ...p, draft: p.draft?.profile || null })),
   ...(flow.journey?.length ? { journey: flow.journey } : {}), ...(flow.timelines?.length ? { timelines: flow.timelines } : {}),
+  ...(flow.blueprint ? { blueprint: blueprintLink(flow.blueprint) } : {}),
 });
 export const exportedNow = (flow) => !!(flow.exported && flow.exported.snapshot === flowSnapshot(flow));
 
@@ -1206,7 +1263,7 @@ export function flowFromLibrary(lib, formIds) {
   flow.pages = [];
   flow.source = { commit: lib.commit, forms: forms.map((f) => `${f.id}@${f.version}`) };
   const keys = new Set(forms.flatMap((f) => f.fields.map((x) => x.key)));
-  for (const k of keys) if (lib.fields[k]) flow.fields[k] = cleanDef(lib.fields[k]);
+  for (const k of keys) if (lib.fields[k]) flow.fields[k] = libraryDef(lib.fields[k]);
   for (const f of forms) {
     const fill = lib.fill.find((p) => p.id === f.fill) || lib.fill.find((p) => p.form?.id === f.id) || null;
     flow.pages.push({
@@ -1323,7 +1380,7 @@ export function flowFromLibraryPage(lib, profileId) {
   const flow = newFlow({ name: p.name });
   flow.pages = [newPage('output')];
   flow.source = { commit: lib.commit, pages: [`${p.id}@${p.version}`] };
-  for (const k of Object.keys(p.fields || {})) if (lib.fields[k]) flow.fields[k] = cleanDef(lib.fields[k]);
+  for (const k of Object.keys(p.fields || {})) if (lib.fields[k]) flow.fields[k] = libraryDef(lib.fields[k]);
   flow.pages.push({ id: rid('p'), role: 'input', name: p.name, url: p.urlPattern || '', profileId: p.id, required: [], draft: publishedDraft(p, lib.commit, 'extract') });
   return flow;
 }

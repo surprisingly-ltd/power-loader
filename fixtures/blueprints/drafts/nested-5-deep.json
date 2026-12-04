@@ -1,0 +1,495 @@
+{
+  "about": "The flow draftFromBlueprint() must give for valid/nested-5-deep.json with the inputs below (fields: a library fields.json; systems: this computer’s addresses). flow.blueprint.doc, the copy of the blueprint, is left out here and checked by the test.",
+  "input": {},
+  "flow": {
+    "schema": "powerloader-flow/1",
+    "id": "f-arrears-escalation",
+    "name": "Arrears escalation",
+    "guidance": "",
+    "created": "",
+    "updated": "",
+    "fields": {
+      "question1IsTheTenantInArrearsForMoreThan": {
+        "label": "Question 1: is the tenant in arrears for more than 1 months?",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "manual": true,
+        "blueprint": "q1",
+        "drafted": true
+      },
+      "question2IsTheTenantInArrearsForMoreThan": {
+        "label": "Question 2: is the tenant in arrears for more than 2 months?",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "manual": true,
+        "blueprint": "q2",
+        "drafted": true
+      },
+      "question3IsTheTenantInArrearsForMoreThan": {
+        "label": "Question 3: is the tenant in arrears for more than 3 months?",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "manual": true,
+        "blueprint": "q3",
+        "drafted": true
+      },
+      "question4IsTheTenantInArrearsForMoreThan": {
+        "label": "Question 4: is the tenant in arrears for more than 4 months?",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "manual": true,
+        "blueprint": "q4",
+        "drafted": true
+      },
+      "question5IsTheTenantInArrearsForMoreThan": {
+        "label": "Question 5: is the tenant in arrears for more than 5 months?",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "manual": true,
+        "blueprint": "q5",
+        "drafted": true
+      }
+    },
+    "pages": [
+      {
+        "id": "p-start",
+        "role": "guide",
+        "name": "Open the arrears report",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Open the arrears report\nAnswer “Question 1: is the tenant in arrears for more than 1 months?”",
+          "links": []
+        },
+        "blueprint": [
+          "start"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-q2",
+        "role": "guide",
+        "name": "Question 2: is the tenant in arrears for more than 2 months?",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Answer “Question 2: is the tenant in arrears for more than 2 months?”",
+          "links": [],
+          "when": {
+            "field": "question1IsTheTenantInArrearsForMoreThan",
+            "is": "equals",
+            "value": "Yes"
+          }
+        },
+        "blueprint": [],
+        "drafted": true
+      },
+      {
+        "id": "p-q3",
+        "role": "guide",
+        "name": "Question 3: is the tenant in arrears for more than 3 months?",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Answer “Question 3: is the tenant in arrears for more than 3 months?”",
+          "links": [],
+          "when": [
+            {
+              "field": "question1IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "question2IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "Yes"
+            }
+          ]
+        },
+        "blueprint": [],
+        "drafted": true
+      },
+      {
+        "id": "p-q4",
+        "role": "guide",
+        "name": "Question 4: is the tenant in arrears for more than 4 months?",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Answer “Question 4: is the tenant in arrears for more than 4 months?”",
+          "links": [],
+          "when": [
+            {
+              "field": "question1IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "question2IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "question3IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "Yes"
+            }
+          ]
+        },
+        "blueprint": [],
+        "drafted": true
+      },
+      {
+        "id": "p-q5",
+        "role": "guide",
+        "name": "Question 5: is the tenant in arrears for more than 5 months?",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Answer “Question 5: is the tenant in arrears for more than 5 months?”",
+          "links": [],
+          "when": [
+            {
+              "field": "question1IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "question2IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "question3IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "question4IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "Yes"
+            }
+          ]
+        },
+        "blueprint": [],
+        "drafted": true
+      },
+      {
+        "id": "p-deepest",
+        "role": "guide",
+        "name": "Refer the case to the Harbour Homes arrears team",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Refer the case to the Harbour Homes arrears team",
+          "links": [],
+          "when": [
+            {
+              "field": "question1IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "question2IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "question3IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "question4IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "question5IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "Yes"
+            }
+          ]
+        },
+        "blueprint": [
+          "deepest"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-carry-on-5",
+        "role": "guide",
+        "name": "Carry on with the review",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Carry on with the review",
+          "links": [],
+          "when": [
+            {
+              "field": "question1IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "question2IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "question3IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "question4IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "question5IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "No"
+            }
+          ]
+        },
+        "blueprint": [
+          "carry-on-5"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-carry-on-4",
+        "role": "guide",
+        "name": "Carry on with the review",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Carry on with the review",
+          "links": [],
+          "when": [
+            {
+              "field": "question1IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "question2IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "question3IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "question4IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "No"
+            }
+          ]
+        },
+        "blueprint": [
+          "carry-on-4"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-carry-on-3",
+        "role": "guide",
+        "name": "Carry on with the review",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Carry on with the review",
+          "links": [],
+          "when": [
+            {
+              "field": "question1IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "question2IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "question3IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "No"
+            }
+          ]
+        },
+        "blueprint": [
+          "carry-on-3"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-carry-on-2",
+        "role": "guide",
+        "name": "Carry on with the review",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Carry on with the review",
+          "links": [],
+          "when": [
+            {
+              "field": "question1IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "question2IsTheTenantInArrearsForMoreThan",
+              "is": "equals",
+              "value": "No"
+            }
+          ]
+        },
+        "blueprint": [
+          "carry-on-2"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-carry-on-1",
+        "role": "guide",
+        "name": "Carry on with the review",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Carry on with the review",
+          "links": [],
+          "when": {
+            "field": "question1IsTheTenantInArrearsForMoreThan",
+            "is": "equals",
+            "value": "No"
+          }
+        },
+        "blueprint": [
+          "carry-on-1"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-end",
+        "role": "guide",
+        "name": "Close the review",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Close the review",
+          "links": []
+        },
+        "blueprint": [
+          "end"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-clip",
+        "role": "input",
+        "name": "Page to clip",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "",
+          "links": []
+        },
+        "blueprint": [],
+        "drafted": true
+      },
+      {
+        "id": "p-form",
+        "role": "output",
+        "name": "Form to fill",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "",
+          "links": []
+        },
+        "blueprint": [],
+        "drafted": true
+      }
+    ],
+    "journey": [
+      "p-start",
+      "p-q2",
+      "p-q3",
+      "p-q4",
+      "p-q5",
+      "p-deepest",
+      "p-carry-on-5",
+      "p-carry-on-4",
+      "p-carry-on-3",
+      "p-carry-on-2",
+      "p-carry-on-1",
+      "p-end",
+      "p-clip",
+      "p-form"
+    ],
+    "timelines": [],
+    "blueprint": {
+      "id": "arrears-escalation",
+      "version": "",
+      "name": "Arrears escalation",
+      "from": "library",
+      "notNeeded": []
+    }
+  },
+  "notes": [
+    {
+      "code": "no-read",
+      "text": "The blueprint has no step that reads values from a page, so the draft has an empty page to clip, “Page to clip”: a flow needs one"
+    },
+    {
+      "code": "no-fill",
+      "text": "The blueprint has no step that fills in a form, so the draft has an empty form to fill, “Form to fill”: a flow needs one"
+    }
+  ]
+}

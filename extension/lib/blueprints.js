@@ -2,7 +2,9 @@
 // text only: steps in plain language, each of a kind, and the values the procedure talks about. It never
 // starts a case and adds no hosts or site rules. Pure functions, no browser APIs.
 
-import { TYPES } from './fields.js';
+import { TYPES, ruleErrors, typeOf } from './fields.js';
+import { EMAIL_PARTS as EMAIL_LIMITS, FLOW_SCHEMA, cleanDef, fieldKey, guessType, libraryDef } from './flows.js';
+import { isAddress, templateVars } from './journey.js';
 
 export const SCHEMA = 'powerloader-blueprint/1';
 
@@ -93,20 +95,93 @@ const email = (v, at, c) => {
   c.unused(v, EMAIL_PARTS, `${at}'s email`);
 };
 
+// The drafting rules (*Drafting by rule*), one a kind. Each gets the step and its drafting context (`d`, made by
+// draftFromBlueprint()) and puts the step in exactly one place: a page (d.join), a field (d.value, d.field) or
+// rules (d.rule). Work that needs every page made first waits for its phase (d.later).
+
+// A visit is a page to visit, unless the next step at its path is on the same system, when its words are the
+// first line of that step's page (resolved from the last visit back, so a run of visits joins one page).
+const draftVisit = (step, d) => d.later('visits', () => {
+  const next = d.nextSibling();
+  const joins = !d.first && isText(step.system) && next && onSystem(next.step) && next.step.system === step.system;
+  d.join(joins ? d.pageOf(next.index) : d.newPage('guide'));
+});
+// Consecutive reads on the same system at the same path are one page to clip.
+const draftRead = (step, d) => {
+  for (const id of step.reads || []) d.value(id);
+  const prev = d.prevSibling();
+  d.join(prev && kindOf(prev.step) === 'read' && prev.step.system === step.system ? d.pageOf(prev.index) : d.newPage('input'));
+  if (!step.reads?.length) d.note('read-no-values', `Step ${step.id} reads no values, so its page to clip, ${d.pageOf(d.index).name}, has no fields yet`);
+};
+const draftNote = (step, d) => {
+  if (typeof step.notes === 'string') d.value(step.notes);
+  else d.field({ label: nameFrom(step.text, LABEL), type: 'longtext', manual: true });
+  d.later('lines', () => d.line(d.pageBefore(), step.text));
+};
+const draftCheck = (step, d) => {
+  const c = isObj(step.check) ? step.check : null;
+  if (c) d.value(c.value);
+  const how = c && ['below', 'above', 'equals'].find((k) => k in c);
+  const rule = c && { field: c.value, [how]: c[how], blueprint: step.id };
+  // A rule only on a form at the check's path or under it: a form on another branch isn't one the check is for.
+  const filled = c && d.gathered(c.value) ? d.fillers(c.value) : [];
+  const forms = filled.filter((j) => d.under(j));
+  if (rule && forms.length && !ruleErrors(rule, d.fields).length) {
+    d.later('rules', () => { for (const i of forms) d.rule(d.pageOf(i), rule); });
+    return;
+  }
+  if (rule && forms.length) d.note('check-not-rule', `Step ${step.id} checks ${d.fields[c.value].label}, which the library’s field can’t have that rule for, so the caseworker confirms it`);
+  else if (rule && filled.length) d.note('check-not-rule', `Step ${step.id} checks ${d.fields[c.value].label}, but no form that fills it is on the step’s branch, so the caseworker confirms it`);
+  d.field({ label: nameFrom(step.text, LABEL), type: 'boolean', manual: true });
+};
+const draftDecide = (step, d) => {
+  const label = nameFrom(step.text, LABEL);
+  d.field({ label, type: 'choice', options: step.answers.map((a) => a.answer), manual: true });
+  // Asked before the pages its answers lead to: never on a later page at its path.
+  d.later('lines', () => d.line(d.pageBefore({ later: false }), `Answer “${label}”`));
+};
+const draftFill = (step, d) => {
+  for (const id of step.fills || []) d.value(id);
+  const page = d.newPage('output');
+  // A value read on a page is required by the forms that fill it; one the caseworker types is not.
+  page.required = [...new Set((step.fills || []).filter((id) => d.gathered(id)))];
+  d.join(page);
+};
+const draftEmail = (step, d) => {
+  const e = isObj(step.email) ? step.email : {};
+  const text = (k) => (typeof e[k] === 'string' ? e[k] : '');
+  // Recipients are the procedure's words; only a string that is an email address is kept, for the person to check.
+  const address = (k) => (isAddress(text(k).trim()) && text(k).trim().length <= EMAIL_LIMITS[k] ? text(k).trim() : '');
+  const page = d.newPage('email');
+  page.email = { to: address('to'), cc: address('cc'), subject: cutTo(text('subject'), EMAIL_LIMITS.subject), body: cutTo(text('body'), EMAIL_LIMITS.body) };
+  d.join(page);
+  const kept = ['to', 'cc'].filter((k) => page.email[k]);
+  if (kept.length) d.note('email-recipient', `Step ${step.id}’s email goes to ${kept.map((k) => page.email[k]).join(' and ')}, as the procedure says: check ${kept.length > 1 ? 'they are' : 'it is'} who it should go to`);
+  const names = [...new Set([page.email.subject, page.email.body].flatMap((t) => templateVars(t)))];
+  if (names.length) d.note('email-placeholder', `Step ${step.id}’s email has ${names.map((k) => `{${k}}`).join(', ')} from the procedure: check each is the case reference or one of the flow’s fields`);
+};
+// A line in the instructions of the page of the nearest step before it at its path, or after it, with no decision
+// at its path between (its answers' pages come between); with neither, a page to visit of its own, so a branch's
+// words show only on that branch.
+const draftOther = (step, d) => d.later('others', () => d.join(d.samePath(-1) || d.samePath(1) || d.newPage('guide')));
+
 /**
- * The kinds of step this version knows: the words the panel uses, the step's own keys with their checks, and
- * the line that describes the kind to the assistant. Adding a kind is a new entry here (*Adding kinds later*).
+ * The kinds of step this version knows: the words the panel uses, the step's own keys with their checks, the
+ * drafting rule, and the line that describes the kind to the assistant. Adding a kind is a new entry here
+ * (*Adding kinds later*).
  */
 export const KINDS = {
-  visit: { label: 'Go to', keys: { system }, prompt: 'visit: go somewhere, or click something by its name or description, on a system' },
-  read: { label: 'Read', keys: { system, reads: valueList('reads', 'reads') }, prompt: 'read: take the values in `reads` from what is on screen, on a system' },
-  note: { label: 'Write down', keys: { notes }, prompt: 'note: the caseworker writes something down or makes a judgement, the value in `notes`' },
-  check: { label: 'Check', keys: { check }, prompt: 'check: confirm something holds; `check` gives a value and a constant it must be below, above or equal to' },
-  decide: { label: 'Decide', keys: { answers }, prompt: 'decide: a question with two or more answers, and the steps for each answer' },
-  fill: { label: 'Fill in', keys: { system, fills: valueList('fills', 'fills') }, prompt: 'fill: put the values in `fills` into a form, on a system' },
-  email: { label: 'Email', keys: { email }, prompt: 'email: send an email; `to` and `cc` are who the procedure says, in words' },
-  other: { label: 'Other', keys: {}, prompt: 'other: a step the conversion did not place; the person decides what it becomes' },
+  visit: { label: 'Go to', keys: { system }, draft: draftVisit, prompt: 'visit: go somewhere, or click something by its name or description, on a system' },
+  read: { label: 'Read', keys: { system, reads: valueList('reads', 'reads') }, draft: draftRead, prompt: 'read: take the values in `reads` from what is on screen, on a system' },
+  note: { label: 'Write down', keys: { notes }, draft: draftNote, prompt: 'note: the caseworker writes something down or makes a judgement, the value in `notes`' },
+  check: { label: 'Check', keys: { check }, draft: draftCheck, prompt: 'check: confirm something holds; `check` gives a value and a constant it must be below, above or equal to' },
+  decide: { label: 'Decide', keys: { answers }, draft: draftDecide, prompt: 'decide: a question with two or more answers, and the steps for each answer' },
+  fill: { label: 'Fill in', keys: { system, fills: valueList('fills', 'fills') }, draft: draftFill, prompt: 'fill: put the values in `fills` into a form, on a system' },
+  email: { label: 'Email', keys: { email }, draft: draftEmail, prompt: 'email: send an email; `to` and `cc` are who the procedure says, in words' },
+  other: { label: 'Other', keys: {}, draft: draftOther, prompt: 'other: a step the conversion did not place; the person decides what it becomes' },
 };
+// A step on a system: of a kind with a system, naming one.
+const onSystem = (step) => Object.hasOwn(KINDS[kindOf(step)].keys, 'system') && isText(step.system);
 
 const STEP_KEYS = ['id', 'kind', 'text'];
 const TOP_KEYS = ['schema', 'id', 'name', 'version', 'summary', 'tags', 'source', 'systems', 'intro', 'values', 'steps'];
@@ -115,6 +190,22 @@ const TOP_KEYS = ['schema', 'id', 'name', 'version', 'summary', 'tags', 'source'
 export const kindOf = (step) => (Object.hasOwn(KINDS, step.kind) ? step.kind : 'other');
 
 // ------------------------------------------------------------------ validation
+
+// A blueprint must not have personal data in it (the conversion takes it out); these are what can be seen by a
+// pattern, so check-blueprints, the library page and import say so whatever made the file. A National Insurance
+// number as lib/privacy-detect.js finds one, and an email address that looks like a person's (first.last@),
+// unless a word in it says it is a team's or a role's.
+const NI_NUMBER = /\b[A-Z]{2}\s?\d{2}\s?\d{2}\s?\d{2}\s?[A-D]\b/;
+const PERSON_EMAIL = /\b([A-Za-z]+[._][A-Za-z]+)@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\b/g;
+const ROLE_WORD = /^(team|teams|office|admin|info|support|help|helpdesk|enquiries|contact|service|services|referrals|mailbox|no|noreply|reply|duty|unit|desk|income|housing|benefits|records|payments|finance|accounts|claims|complaints|fraud|repairs|rents|revenues|lettings|customer|customers|general|hr|it)$/i;
+const personalIn = (texts) => {
+  const all = texts.filter((t) => typeof t === 'string');
+  const found = [];
+  if (all.some((t) => NI_NUMBER.test(t))) found.push('a National Insurance number');
+  if (all.some((t) => [...t.matchAll(PERSON_EMAIL)].some((m) => !m[1].split(/[._]/).some((w) => ROLE_WORD.test(w))))) found.push('an email address that looks like a person’s');
+  return found;
+};
+const personalWarning = (at, found) => `${at} may have personal data in it, ${found.join(' and ')}: a blueprint must not have any, so replace it with a description or a team’s address`;
 
 /**
  * Check a parsed blueprint. Returns { errors, warnings }, each a list of sentences; a blueprint with errors is
@@ -228,6 +319,9 @@ export function validateBlueprint(doc) {
         }
         unused(step, allowed, at, 'its kind');
         for (const [k, fn] of Object.entries(own)) if (k in step || k === 'answers') fn(step[k], at, c, step, path, p);
+        const email = step.kind === 'email' && isObj(step.email) ? Object.values(step.email) : [];
+        const found = personalIn([step.text, ...email, ...(step.kind === 'decide' && Array.isArray(step.answers) ? step.answers.map((a) => a?.answer) : [])]);
+        if (found.length) warnings.push(personalWarning(at, found));
         if (step.kind === 'read' && !(step.reads?.length)) warnings.push(`${at} is a read step that reads no values`);
         if (step.kind === 'fill' && !(step.fills?.length)) warnings.push(`${at} is a fill step that fills no values`);
       });
@@ -239,6 +333,9 @@ export function validateBlueprint(doc) {
     if (count > LIMITS.steps) errors.push(`The blueprint has ${count} steps counting nested ones: at most ${LIMITS.steps}`);
   }
   for (const id of values.keys()) if (!used.has(id)) warnings.push(`Value ${id} isn't used by any step`);
+  const about = personalIn([doc.name, doc.summary, doc.intro, ...(Array.isArray(doc.tags) ? doc.tags : []),
+    ...[...values.values()].flatMap((v) => [v.name, v.note]), ...(Array.isArray(doc.systems) ? doc.systems.flatMap((x) => (isObj(x) ? [x.name, x.hint] : [])) : [])]);
+  if (about.length) warnings.push(personalWarning('The blueprint’s name, summary, intro, tags, values or systems', about));
   return { errors, warnings };
 }
 
@@ -273,6 +370,265 @@ export function flattenSteps(blueprint) {
   };
   walk(blueprint.steps, []);
   return out;
+}
+
+// ------------------------------------------------------------------ drafting by rule
+
+const PAGE_NAME = 60; // a page's name, as renamePage() keeps it
+const LABEL = 80; // a field's label
+const TEXT = 5000; // a step's instructions, and a flow's guidance
+// Text cut to at most n UTF-16 units (the flow's own limits count them), never splitting a character.
+const cutTo = (s, n) => {
+  if (s.length <= n) return s;
+  let out = '';
+  for (const ch of s) { if (out.length + ch.length > n) break; out += ch; }
+  return out;
+};
+// A name or label from a step's text: one line, cut to n, ending … when it was longer.
+const nameFrom = (s, n) => { const one = s.trim().replace(/\s+/g, ' '); return one.length <= n ? one : `${cutTo(one, n - 1).trimEnd()}…`; };
+const pathKey = (path) => JSON.stringify(path.map((p) => [p.step, p.answer]));
+// Is inner the same path as outer, or under it?
+const within = (outer, inner) => outer.length <= inner.length && outer.every((p, i) => p.step === inner[i].step && p.answer === inner[i].answer);
+
+/**
+ * A draft flow from a valid blueprint, by rule (*Drafting by rule*), with no AI: pages, fields, conditions, rules
+ * and instructions, none of it tested. Pure: the same input always gives the same draft. fields: the connected
+ * library's fields; systems: the addresses this computer has for the blueprint's systems (`blueprintSystems`);
+ * from: where the blueprint came from, 'library' or 'file'; id and at: the new flow's id and when it is made.
+ * Every step ends up in exactly one place, recorded there as its `blueprint` key: a page (`page.blueprint`, its
+ * own page or a line in another's instructions), a field (`field.blueprint`: the value, or the step for a
+ * decision or a yes/no check) or rules (`rule.blueprint`). Returns { flow, notes }: notes are what the panel
+ * says about the draft, each { code, text, step? }.
+ */
+export function draftFromBlueprint(blueprint, { fields: library = {}, systems = {}, from = 'library', id = `f-${blueprint.id}`, at = '' } = {}) {
+  const flat = flattenSteps(blueprint);
+  const keys = flat.map(({ path }) => pathKey(path));
+  const values = new Map((blueprint.values || []).map((v) => [v.id, v]));
+  // How each value is used anywhere in the blueprint, by the keys its steps' kinds use, and which fill steps fill it.
+  const uses = new Map();
+  const fillers = new Map();
+  const use = (vid, how) => { if (!uses.has(vid)) uses.set(vid, new Set()); uses.get(vid).add(how); };
+  flat.forEach(({ step }, i) => {
+    const own = KINDS[kindOf(step)].keys;
+    for (const k of ['reads', 'fills']) if (Object.hasOwn(own, k) && Array.isArray(step[k])) for (const vid of step[k]) use(vid, k);
+    if (Object.hasOwn(own, 'fills') && Array.isArray(step.fills)) for (const vid of new Set(step.fills)) fillers.set(vid, [...(fillers.get(vid) || []), i]);
+    if (Object.hasOwn(own, 'notes') && typeof step.notes === 'string') use(step.notes, 'notes');
+    if (Object.hasOwn(own, 'check') && isObj(step.check) && typeof step.check.value === 'string') use(step.check.value, 'checks');
+  });
+  const notes = [];
+  const intro = typeof blueprint.intro === 'string' ? blueprint.intro : '';
+  if (intro.length > TEXT) notes.push({ code: 'intro-cut', text: `The blueprint’s intro is over ${TEXT} characters, so the flow’s guidance has only its first ${TEXT}` });
+  const flow = {
+    schema: FLOW_SCHEMA, id, name: nameFrom(blueprint.name, 80), guidance: cutTo(intro, TEXT), created: at, updated: at, fields: {}, pages: [], journey: [], timelines: [],
+    blueprint: { id: blueprint.id, version: blueprint.version || '', name: blueprint.name, from, doc: structuredClone(blueprint), notNeeded: [] },
+  };
+
+  // Fields. A value's key is its id; a step's own field (a decision, a yes/no) gets a key no value or library field has.
+  const taken = Object.fromEntries([...Object.keys(library), ...values.keys()].map((k) => [k, true]));
+  const value = (vid) => {
+    if (Object.hasOwn(flow.fields, vid)) return;
+    const v = values.get(vid);
+    const how = uses.get(vid);
+    // Typed by the caseworker: written down or checked, and never read on a page.
+    const typed = !how.has('reads') && (how.has('notes') || how.has('checks'));
+    const type = v.type || guessType(v.name);
+    let def = { label: nameFrom(v.name, LABEL), type, ...(typed ? { manual: true } : {}) };
+    if (Object.hasOwn(library, vid) && isObj(library[vid])) {
+      if (typeOf(library[vid]) !== type) notes.push({ code: 'clash', value: vid, text: `${v.name} (${vid}) is ${type} in the blueprint but ${typeOf(library[vid])} in the library’s fields: the library’s field is used` });
+      def = { ...libraryDef(library[vid]), ...(typed ? { manual: true } : {}) };
+    }
+    flow.fields[vid] = cleanDef({ ...def, blueprint: vid, drafted: true });
+  };
+  const field = (def, stepId) => {
+    const key = fieldKey(def.label, taken);
+    taken[key] = true;
+    flow.fields[key] = cleanDef({ ...def, blueprint: stepId, drafted: true });
+    return key;
+  };
+
+  // Pages, each with the index and path of the step that made it.
+  const entries = [];
+  const placed = new Map(); // step index → the page it is on
+  const held = new Map(); // step index → the page with its line, for a step whose place is a field
+  const lines = new Map(); // page → [{ index, text }]
+  const ids = new Set();
+  const pageId = (base) => { let pid = base; for (let n = 2; ids.has(pid); n++) pid = `${base}-${n}`; ids.add(pid); return pid; };
+  const page = (role, name, base, index, path, system) => {
+    const url = ['guide', 'input', 'output'].includes(role) && system && Object.hasOwn(systems, system) && typeof systems[system] === 'string' ? systems[system] : '';
+    const p = {
+      id: pageId(base), role, name, url, required: [], draft: null, ...(role === 'guide' ? { match: '' } : {}),
+      ...(role === 'email' ? { email: { to: '', cc: '', subject: '', body: '' } } : {}), step: { text: '', links: [] }, blueprint: [], drafted: true,
+    };
+    entries.push({ page: p, index, path });
+    return p;
+  };
+  const addLine = (p, index, text) => { if (!lines.has(p)) lines.set(p, []); lines.get(p).push({ index, text }); };
+  const visits = new Map(); // step index → its placement, waiting for the visits phase
+  const pending = { rules: [], others: [], lines: [] };
+  const pageOf = (j) => {
+    if (!placed.has(j) && visits.has(j)) { const fn = visits.get(j); visits.delete(j); fn(); }
+    return placed.get(j) || null;
+  };
+  let start = null;
+  // The flow's first page, when it is always needed; otherwise a page to visit put first, "Start": the first step
+  // can't depend on the case. Questions asked before any page are answered there.
+  const firstPage = () => {
+    const first = [...entries].sort((a, b) => a.index - b.index)[0];
+    if (first && !first.path.length) return first.page;
+    if (!start) {
+      start = page('guide', 'Start', 'p-start', -1, []);
+      notes.push({ code: 'start', text: 'The first page drafted is needed only for some answers, so the draft starts with a page to visit, “Start”: the first step can’t depend on the case' });
+    }
+    return start;
+  };
+  const ctx = (i) => {
+    const { step } = flat[i];
+    const sibling = (j) => (j >= 0 && j < flat.length && keys[j] === keys[i] ? { step: flat[j].step, index: j } : null);
+    return {
+      index: i, first: i === 0, fields: flow.fields,
+      value, field: (def) => field(def, step.id),
+      gathered: (vid) => !!uses.get(vid)?.has('reads'),
+      fillers: (vid) => fillers.get(vid) || [],
+      later: (phase, fn) => (phase === 'visits' ? visits.set(i, fn) : pending[phase].push(fn)),
+      note: (code, text) => notes.push({ code, step: step.id, text }),
+      newPage: (role) => page(role, nameFrom(step.text, PAGE_NAME), `p-${step.id}`, i, flat[i].path, onSystem(step) ? step.system : null),
+      join: (p) => { placed.set(i, p); p.blueprint.push(step.id); addLine(p, i, step.text); },
+      line: (p, text) => addLine(p, i, text),
+      rule: (p, rule) => { p.form = p.form || { rules: [] }; p.form.rules.push(structuredClone(rule)); },
+      pageOf,
+      prevSibling: () => sibling(i - 1),
+      nextSibling: () => sibling(i + 1),
+      // The page of the nearest step before (dir -1) or after (1) at this path that is on a page.
+      // It stops at a decision at this path: a page never has steps on both sides of one.
+      samePath: (dir) => {
+        for (let j = i + dir; j >= 0 && j < flat.length; j += dir) {
+          if (keys[j] !== keys[i]) continue;
+          if (placed.has(j)) return placed.get(j);
+          if (kindOf(flat[j].step) === 'decide') return null;
+        }
+        return null;
+      },
+      // Is step j's path this step's path or under it?
+      under: (j) => within(flat[i].path, flat[j].path),
+      // A page at this step's path for a line of its own, so it shows only when the step applies: the page of the
+      // nearest step before it there; else (later: true) the first page there; else, at the top, the first page,
+      // and on a branch a page to visit of its own.
+      pageBefore: ({ later = true } = {}) => {
+        for (let j = i - 1; j >= 0; j--) if (keys[j] === keys[i] && (placed.has(j) || held.has(j))) return placed.get(j) || held.get(j);
+        const there = later ? entries.filter((e) => pathKey(e.path) === keys[i]).sort((a, b) => a.index - b.index)[0] : null;
+        const p = there ? there.page : flat[i].path.length ? page('guide', nameFrom(step.text, PAGE_NAME), `p-${step.id}`, i, flat[i].path, null) : firstPage();
+        held.set(i, p);
+        return p;
+      },
+    };
+  };
+
+  flat.forEach(({ step }, i) => KINDS[kindOf(step)].draft(step, ctx(i)));
+  for (const fn of pending.rules) fn();
+  for (const i of [...visits.keys()]) pageOf(i);
+  for (const fn of pending.others) fn();
+  // A flow needs a form to fill and a page to clip.
+  if (!entries.some((e) => e.page.role === 'input')) {
+    page('input', 'Page to clip', 'p-clip', Infinity, []);
+    notes.push({ code: 'no-read', text: 'The blueprint has no step that reads values from a page, so the draft has an empty page to clip, “Page to clip”: a flow needs one' });
+  }
+  if (!entries.some((e) => e.page.role === 'output')) {
+    page('output', 'Form to fill', 'p-form', Infinity, []);
+    notes.push({ code: 'no-fill', text: 'The blueprint has no step that fills in a form, so the draft has an empty form to fill, “Form to fill”: a flow needs one' });
+  }
+  for (const fn of pending.lines) fn();
+  firstPage();
+
+  // Instructions in reading order, and a condition for each decision the page's steps are under.
+  const decisionKey = (sid) => stepFieldFor(flow, blueprint, sid);
+  entries.sort((a, b) => a.index - b.index);
+  const order = new Map(flat.map(({ step }, i) => [step.id, i]));
+  for (const { page: p, path } of entries) {
+    let text = (lines.get(p) || []).sort((a, b) => a.index - b.index).map((l) => l.text).join('\n');
+    if (text.length > TEXT) {
+      text = cutTo(text, TEXT);
+      notes.push({ code: 'text-cut', text: `The instructions for ${p.name} are over ${TEXT} characters, so they are cut short` });
+    }
+    p.step.text = text;
+    p.blueprint.sort((a, b) => order.get(a) - order.get(b));
+    const when = path.map((x) => ({ field: decisionKey(x.step), is: 'equals', value: x.answer }));
+    if (when.length) p.step.when = when.length === 1 ? when[0] : when;
+  }
+  flow.pages = entries.map((e) => e.page);
+  flow.journey = flow.pages.map((p) => p.id);
+  return { flow, notes };
+}
+
+// The kinds whose step is a page of a role of its own; any other step on a page is a line in its instructions.
+const PAGE_ROLE = { visit: 'guide', read: 'input', fill: 'output', email: 'email' };
+// The field drafted for a value, if the flow still has it: keyed by the value's id, with that id as its blueprint.
+const fieldFor = (flow, vid) => (Object.hasOwn(flow.fields, vid) && flow.fields[vid].blueprint === vid ? vid : null);
+// The field drafted for a step (a decision, a yes/no), if the flow still has it. A step and a value may share an
+// id; a step's own field never has a value's id as its key, so the value's field is not the step's.
+const stepFieldFor = (flow, blueprint, sid) => Object.keys(flow.fields).find((k) => flow.fields[k].blueprint === sid && !(k === sid && (blueprint.values || []).some((v) => v.id === sid))) || null;
+
+/**
+ * Where each step of the blueprint is in the flow, and each value's field: worked out from the flow's
+ * `blueprint` keys and `flow.blueprint.notNeeded`, never stored, so removing a page or field puts its steps back.
+ * { steps: [{ id, kind, path, place }], values: [{ id, name, key, bound }], missing }: place is
+ * { type: 'page' | 'instructions', pageId } | { type: 'field', key } | { type: 'rule', key, pageIds } |
+ * { type: 'notNeeded' } | null (not in the flow yet); missing counts the nulls.
+ */
+export function coverage(flow, blueprint) {
+  const notNeeded = flow.blueprint?.notNeeded || [];
+  const steps = flattenSteps(blueprint).map(({ step, path }) => {
+    const kind = kindOf(step);
+    const page = flow.pages.find((p) => Array.isArray(p.blueprint) && p.blueprint.includes(step.id));
+    const key = kind === 'note' && typeof step.notes === 'string' ? fieldFor(flow, step.notes) : stepFieldFor(flow, blueprint, step.id);
+    const rules = flow.pages.filter((p) => (p.form?.rules || []).some((r) => r?.blueprint === step.id));
+    let place = null;
+    if (page) place = { type: PAGE_ROLE[kind] === page.role ? 'page' : 'instructions', pageId: page.id };
+    else if (key) place = { type: 'field', key };
+    else if (rules.length) place = { type: 'rule', key: rules[0].form.rules.find((r) => r?.blueprint === step.id).field, pageIds: rules.map((p) => p.id) };
+    else if (notNeeded.includes(step.id)) place = { type: 'notNeeded' };
+    return { id: step.id, kind: step.kind, path, place };
+  });
+  const values = (blueprint.values || []).map((v) => {
+    const key = fieldFor(flow, v.id);
+    return { id: v.id, name: v.name, key, bound: !!(key && flow.fields[key].bound) };
+  });
+  return { steps, values, missing: steps.filter((s) => !s.place).length };
+}
+
+// The most *Blueprint steps for this page* has, as the ✦ request's part keeps it (lib/ai/tasks.js).
+export const GUIDANCE_CHARS = 20000;
+
+/**
+ * *Blueprint steps for this page*, for the ✦ requests that make its template (profile, flowForm): the names,
+ * keys and types of the values its steps read or fill that the flow has a field for, then the text of the steps
+ * it came from. Within GUIDANCE_CHARS: the longest steps' text is cut, never the values. '' for a page with no
+ * blueprint steps.
+ */
+export function blueprintGuidance(flow, page) {
+  const doc = flow.blueprint?.doc;
+  const ids = Array.isArray(page?.blueprint) ? page.blueprint : [];
+  if (!isObj(doc) || !ids.length) return '';
+  const steps = flattenSteps(doc).map((x) => x.step).filter((s) => ids.includes(s.id));
+  if (!steps.length) return '';
+  const names = new Map((doc.values || []).map((v) => [v.id, v.name]));
+  const used = [...new Set(steps.flatMap((s) => [...(kindOf(s) === 'read' ? s.reads || [] : []), ...(kindOf(s) === 'fill' ? s.fills || [] : [])]))];
+  const rows = used.map((vid) => [vid, fieldFor(flow, vid)]).filter(([, key]) => key).map(([vid, key]) => `- ${names.get(vid)}: key ${key}, ${typeOf(flow.fields[key])}`);
+  const head = [...(rows.length ? ['Values, with the key to give each:', ...rows] : []), 'Steps:'];
+  const items = steps.map((s, n) => [`${n + 1}. `, s.text]);
+  // What's left for the steps' text, shared so a short step keeps all of its text and the longest are cut alike.
+  let room = GUIDANCE_CHARS - head.join('\n').length - items.reduce((n, [num]) => n + 1 + num.length, 0);
+  let cap = Infinity;
+  const lengths = items.map(([, t]) => t.length).sort((a, b) => a - b);
+  if (lengths.reduce((a, b) => a + b, 0) > room) {
+    cap = null;
+    lengths.forEach((len, n) => {
+      if (cap !== null) return;
+      const share = Math.floor(room / (lengths.length - n));
+      if (len > share) cap = share; else room -= len;
+    });
+  }
+  const cut = (t) => (t.length <= cap ? t : cap > 1 ? `${cutTo(t, cap - 1)}…` : '…');
+  return cutTo([...head, ...items.map(([num, t]) => num + cut(t))].join('\n'), GUIDANCE_CHARS);
 }
 
 // ------------------------------------------------------------------ search

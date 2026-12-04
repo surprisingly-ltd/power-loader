@@ -13,7 +13,7 @@ import { contentHash } from '../lib/hash.js';
 import { TYPES } from '../lib/fields.js';
 import { addRowField, guessKey, judgeFillTest, judgeTest, picksOf, recordTest, removeRowField, rowPicksOf, testedNow } from '../lib/drafts.js';
 import {
-  addField, addLink, addPage, addSeries, addTimeline, applyFormAnswer, applyPageAnswer, bindPage, contract, exportBlocked, exportedNow, exportFlow, flowFileName, flowLib,
+  addField, addLink, addPage, addSeries, addTimeline, applyFormAnswer, applyPageAnswer, applyStepsAnswer, bindPage, contract, exportBlocked, exportedNow, exportFlow, flowFileName, flowLib,
   choosesFrom, setChoose, copyLibraryFlow, libraryFlow, flowFromLibrary, flowReady, flowSnapshot, guessType, importFlow, journeyOf, startable, keysOf, linkUrl, linkVars, mapPick, moveStep, newFlow, pageAddress, pageMatches, pageOf, pagesOf,
   removeCondition, removeField, removeLink, removePage, removeSeries, removeTimeline, renamePage, ROLES, SERIES_KINDS, seriesSpec, setField, setLink, setRequired, setSeries, setStepText, setStepWhen,
   addRead, readsOf, removeRead, setEmail, setRead, addNote, notable, notesOf, removeNote, setNote, setAutoClipDelay,
@@ -24,6 +24,7 @@ import {
 import { FETCH_LIMITS, FORMATS, failureText, formatOf, judgeDocument, judgeFetched, keyIsPersonal, listAddresses, planRequest } from '../lib/fetch-steps.js';
 import { jsonTree } from './json-tree.js';
 import { hostsLayer } from '../lib/access.js';
+import { blueprintGuidance } from '../lib/blueprints.js';
 import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_REQUESTS, SHAPES, WHEN_IS, colourOf, conditionsOf, REF_LABEL, templateVars } from '../lib/journey.js';
 import { ANNOTATION_TYPES, STYLE_PRESETS } from '../lib/annotations.js';
 import { noteState } from './annotate.js';
@@ -289,7 +290,7 @@ async function askAi(context, keys = flowUi.aiKeys) {
   if (page.role === 'output') {
     const form = flowUi.form || await describeForm(ui.page.id);
     const boxes = [...(form.controls || []), ...(form.groups || []).flatMap((g) => g.controls)];
-    await runAi(ai, 'flowForm', { form, title: ui.page.title, url: ui.page.url, guidance: flow.guidance }, async (out) => {
+    await runAi(ai, 'flowForm', { form, title: ui.page.title, url: ui.page.url, guidance: flow.guidance, blueprint: blueprintGuidance(flow, page) }, async (out) => {
       const r = await updateFlow(flow.id, (f) => {
         const p = pageOf(f, page.id);
         if (out.name && /^Form to fill \d+$/.test(p.name)) renamePage(p, out.name);
@@ -304,7 +305,7 @@ async function askAi(context, keys = flowUi.aiKeys) {
   if (!want.length) { announce('The flow has no fields to find yet. Make a form to fill first: its fields are what the pages gather.'); return; }
   const snap = await captureTab(ui.page.id);
   const targets = pagesOf(flow, 'output').map((p) => p.name);
-  await runAi(ai, 'profile', { html: snap.html, url: ui.page.url, title: ui.page.title, document, keys: want, targets, guidance: flow.guidance }, async (out) => {
+  await runAi(ai, 'profile', { html: snap.html, url: ui.page.url, title: ui.page.title, document, keys: want, targets, guidance: flow.guidance, blueprint: blueprintGuidance(flow, page) }, async (out) => {
     await updateFlow(flow.id, (f) => applyPageAnswer(pageOf(f, page.id), out.fields, { only: keys?.length ? keys : null }));
     Object.assign(flowUi, { manual: true, aiKeys: null, probes: {} });
     announce(`The AI found ${plural(Object.keys(out.fields).length, 'field')} on this page${out.dropped.length ? `; ${out.dropped.length} left out` : ''}${out.problems?.length ? `; ${plural(out.problems.length, 'problem')} reading it` : ''}. Check them, then test.`);
@@ -869,7 +870,7 @@ function pageEditorBody(context, flow, page, issues) {
           h('button', { type: 'button', class: `sm magic${mapped ? '' : ' primary'}`, 'data-key': 'fl-ai', disabled: busy, onclick: () => (aiReady(context.data.settings) ? askAi(context) : toAiSettings(context)) }, aiLabel),
           !showTool ? h('button', { type: 'button', class: 'sm', 'data-key': 'fl-manual', onclick: () => { flowUi.manual = true; act.render(); } }, 'Make it by hand') : null),
         aiUnavailable(context),
-        aiReady(context.data.settings) ? h('span', { class: 'small muted' }, `Sends ${page.role === 'output' ? 'the form’s boxes (labels and options, not what’s typed in)' : 'the page’s HTML and the flow’s fields, with every value on the page replaced by a placeholder'}${flow.guidance ? ', and your guidance' : ''}. You see exactly what will be sent first.`) : null) : null,
+        aiReady(context.data.settings) ? h('span', { class: 'small muted' }, `Sends ${page.role === 'output' ? 'the form’s boxes (labels and options, not what’s typed in)' : 'the page’s HTML and the flow’s fields, with every value on the page replaced by a placeholder'}${blueprintGuidance(flow, page) ? ', the blueprint’s steps for this page' : ''}${flow.guidance ? ', and your guidance' : ''}. You see exactly what will be sent first.`) : null) : null,
       showTool ? [
         typeahead(context, flow, page),
         targetBar(context, flow, page),
@@ -1780,19 +1781,7 @@ async function askSteps(context, flow) {
   const pages = journeyOf(flow).map((p) => ({ id: p.id, role: ROLES[p.role], name: p.name, url: pageAddress(p) }));
   const ai = { ...context, lib: flowLib(flow, context.data.lib) };
   await runAi(ai, 'flowSteps', { guidance: flow.guidance, pages }, async (out) => {
-    const n = await updateFlow(flow.id, (f) => {
-      let wrote = 0;
-      for (const st of out.steps) {
-        const p = pageOf(f, st.page);
-        if (!p) continue;
-        const had = !!p.step?.text?.trim();
-        if (!had && st.text) { setStepText(p, st.text); wrote++; }
-        // Guidance that says "only if" becomes a condition rather than a sentence.
-        if (st.when && !p.step?.when && (st.when.field === 'ref' || f.fields[st.when.field])) setStepWhen(p, st.when);
-        for (const l of st.links) if (!(p.step?.links || []).some((x) => x.to === l.to && x.url === l.url)) addLink(p, l);
-      }
-      return wrote;
-    });
+    const n = await updateFlow(flow.id, (f) => applyStepsAnswer(f, out.steps));
     announce(`The AI wrote instructions for ${plural(n, 'step')}${n < out.steps.length ? '; your own instructions are kept' : ''}. Check each step and its links.`);
   });
 }

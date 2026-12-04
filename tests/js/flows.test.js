@@ -5,14 +5,16 @@ import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import '../../extension/lib/extract.js';
 import {
-  addField, addPage, applyFormAnswer, applyPageAnswer, bindPage, compileFlow, contract, exportBlocked, exportFlow, fieldKey, flowLib, flowReady,
+  addField, addPage, applyFormAnswer, applyPageAnswer, bindJsonPage, bindPage, compileFlow, contract, exportBlocked, exportFlow, fieldKey, flowLib, flowReady,
   guessType, importFlow, mapPick, newFlow, pageOf, pagesOf, removeField, removePage, setField, validateFlow,
+  applyStepsAnswer, flowSnapshot, renamePage, setStepText, setStepWhen,
 } from '../../extension/lib/flows.js';
 import { judgeFillTest, judgeTest, recordTest, testedNow } from '../../extension/lib/drafts.js';
 import { indexLibrary } from '../../extension/lib/library.js';
 import { buildRequest, runTask } from '../../extension/lib/ai/tasks.js';
 import { registerPresenter } from '../../extension/lib/ai/boundary.js';
 import { effectiveSettings } from '../../extension/lib/privacy-detect.js';
+import { blueprintGuidance, draftFromBlueprint } from '../../extension/lib/blueprints.js';
 
 const E = globalThis.PowerLoaderExtract;
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
@@ -424,4 +426,150 @@ test('a form’s rules on amounts and values: compiled when they fit the form’
   assert.deepEqual(lib.problems, [], 'the library’s check accepts what is compiled');
   // Export and import keep the form's rules as they are.
   assert.deepEqual(importFlow(JSON.parse(JSON.stringify(exportFlow(flow)))).pages.find((p) => p.role === 'output').form.rules, out.form.rules);
+});
+
+// ------------------------------------------------------------------ flows drafted from a blueprint
+
+const claimReview = () => JSON.parse(read('fixtures/blueprints/valid/claim-review.json'));
+// The claim review drafted by rule, its form and page made on the demo pages.
+function draftedFlow() {
+  const { flow } = draftFromBlueprint(claimReview(), { from: 'file' });
+  const out = pageOf(flow, 'p-s9');
+  const inp = pageOf(flow, 'p-s3');
+  bindPage(flow, out.id, { url: `${base}dhp.html`, title: 'Discretionary housing payment' });
+  bindPage(flow, inp.id, { url: `${base}rent-account-1042.html`, title: 'Rent account' });
+  mapPick(out, 'claimAmount', '#d-rent');
+  mapPick(inp, 'claimAmount', 'dl label(Monthly rent)');
+  flow.fields.claimAmount.bound = { page: inp.id, label: 'Monthly rent' };
+  flow.blueprint.notNeeded = ['s10'];
+  return { flow, out, inp };
+}
+
+test('a flow drafted from a blueprint keeps its blueprint keys through export and import, and the file has no copy of the blueprint', () => {
+  const { flow } = draftedFlow();
+  const file = JSON.parse(JSON.stringify(exportFlow(flow)));
+  assert.deepEqual(file.blueprint, { id: 'claim-review', version: '4', name: 'Claim review', from: 'file', notNeeded: ['s10'] });
+  const back = importFlow(file, { keepIds: true });
+  assert.deepEqual(back.blueprint, file.blueprint, 'the link comes back; the copy stays on the computer that made it');
+  for (const p of flow.pages) {
+    const q = pageOf(back, p.id);
+    assert.deepEqual(q.blueprint, p.blueprint, p.id);
+    assert.equal(q.drafted, p.drafted, p.id);
+  }
+  assert.equal(pageOf(back, 'p-s1').drafted, true, 'a page not changed since it was drafted');
+  assert.equal(pageOf(back, 'p-s9').drafted, undefined, 'made on its page: changed');
+  assert.deepEqual(back.fields, flow.fields, 'blueprint, drafted and bound on fields');
+  assert.deepEqual(pageOf(back, 'p-s9').form.rules, [{ field: 'claimAmount', below: 100000, blueprint: 's5' }]);
+  // Junk in a file is dropped, not kept.
+  const junk = structuredClone(file);
+  junk.blueprint.notNeeded = ['ok', 3, 'not ok!'];
+  junk.pages[0].blueprint = ['s1', { x: 1 }, 's1'];
+  junk.pages[0].drafted = 'yes';
+  junk.fields.claimAmount.bound = { page: 3 };
+  junk.fields.claimAmount.blueprint = 'not an id!';
+  const j = importFlow(junk, { keepIds: true });
+  assert.deepEqual(j.blueprint.notNeeded, ['ok']);
+  assert.deepEqual([j.pages[0].blueprint, j.pages[0].drafted], [['s1'], undefined]);
+  assert.deepEqual(j.fields.claimAmount, { label: 'Claim amount', type: 'money', drafted: true });
+  assert.equal(importFlow({ ...file, blueprint: { id: 'no good!' } }).blueprint, undefined);
+  // The link counts for "changed since it was exported"; the copy doesn't.
+  const before = flowSnapshot(flow);
+  flow.blueprint.notNeeded = [];
+  assert.notEqual(flowSnapshot(flow), before);
+  flow.blueprint.notNeeded = ['s10'];
+  flow.blueprint.doc.name = 'Changed';
+  assert.equal(flowSnapshot(flow), before);
+});
+
+test('compileFlow() leaves the blueprint keys out of the library files it writes', () => {
+  const { flow } = draftedFlow();
+  const { files, hosts } = compileFlow(flow);
+  const keys = new Set();
+  const walk = (v) => { if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { keys.add(k); walk(x); } };
+  walk(files);
+  for (const k of ['blueprint', 'drafted', 'bound']) assert.ok(!keys.has(k), k);
+  const form = Object.entries(files).find(([k]) => k.startsWith('forms/'))[1];
+  assert.deepEqual(form.rules, [{ field: 'claimAmount', below: 100000 }], 'the rule is compiled, without where it came from');
+  assert.deepEqual(files['fields.json'].fields.claimAmount, { section: 'Claim review', label: 'Claim amount', type: 'money' });
+  assert.deepEqual(indexLibrary({ files }, { approvedHosts: hosts }).problems, []);
+});
+
+test('a drafted page or field stays marked as drafted until the person changes it', () => {
+  const { flow } = draftFromBlueprint(claimReview());
+  const changes = [
+    ['p-s1', (p) => setStepText(p, 'New words')],
+    ['p-s7', (p) => setStepWhen(p, null)],
+    ['p-s8', (p) => renamePage(p, 'Fraud')],
+  ];
+  for (const [id, fn] of changes) { fn(pageOf(flow, id)); assert.equal(pageOf(flow, id).drafted, undefined, id); }
+  assert.equal(pageOf(flow, 'p-s3').drafted, true, 'the others are as drafted');
+  bindPage(flow, 'p-s3', { url: `${base}rent-account-1042.html`, title: 'Rent account' });
+  assert.equal(pageOf(flow, 'p-s3').drafted, undefined, 'made on its page');
+  const json = draftFromBlueprint(claimReview()).flow;
+  bindJsonPage(json, 'p-s3', { url: 'https://cases.example/api/claims/1042' });
+  assert.equal(pageOf(json, 'p-s3').drafted, undefined, 'made as data from an address');
+  setField(flow, 'claimAmount', { label: 'Amount claimed' });
+  assert.deepEqual(flow.fields.claimAmount, { label: 'Amount claimed', type: 'money', blueprint: 'claimAmount' });
+  assert.equal(flow.fields.dateReceived.drafted, true);
+});
+
+test('✦ for a drafted page sends its blueprint steps as a part of their own, before the guidance', () => {
+  const { flow } = draftFromBlueprint(claimReview());
+  const lib = flowLib(flow);
+  const text = blueprintGuidance(flow, pageOf(flow, 'p-s3'));
+  const profile = buildRequest('profile', { html: '<p>x</p>', url: `${base}rent-account-1042.html`, title: 'Rent', document: new JSDOM('').window.document, keys: ['claimAmount'], guidance: flow.guidance, blueprint: text }, { lib, system: '' });
+  assert.deepEqual(profile.parts.slice(0, 2).map((p) => [p.id, p.label]), [['blueprint', 'Blueprint steps for this page'], ['guidance', 'Flow guidance']]);
+  assert.equal(profile.parts[0].text, text);
+  const sent = profile.compose({ blueprint: 'STEPS', guidance: 'GUIDE', meta: 'M', html: 'H' })[1].content;
+  assert.match(sent, /^Blueprint steps for this page:\nSTEPS\n\nGuidance from the flow's author:\nGUIDE\n\n/);
+  const form = buildRequest('flowForm', { form: { controls: boxes, groups: [] }, title: 'Form', url: `${base}dhp.html`, blueprint: blueprintGuidance(flow, pageOf(flow, 'p-s9')) }, { lib, system: '' });
+  assert.equal(form.parts[0].id, 'blueprint');
+  assert.match(form.parts[0].text, /- Claim amount: key claimAmount, money/);
+  assert.match(form.compose({ blueprint: 'STEPS', meta: 'M', form: 'F' })[1].content, /^Blueprint steps for this page:\nSTEPS\n\nFields the flow already has/);
+  // No blueprint, no part, and the request is as before.
+  assert.equal(buildRequest('flowForm', { form: { controls: boxes, groups: [] }, title: 'Form', url: `${base}dhp.html`, blueprint: '' }, { lib, system: '' }).parts[0].id, 'meta');
+  // The prompts say what the part is.
+  for (const p of ['flow-form', 'profile']) assert.match(read(`extension/prompts/${p}.md`), /blueprint steps for this page/, p);
+});
+
+test('✦ Write the steps from the guidance may propose equals conditions and lists, checked as whenErrors() checks them, never replacing one', async () => {
+  const flow = newFlow({ name: 'Risk', guidance: 'Tell the safeguarding lead only when the risk is High and there is a landlord.' });
+  const [out, inp] = [pagesOf(flow, 'output')[0], pagesOf(flow, 'input')[0]];
+  const email = addPage(flow, 'email');
+  const visit = addPage(flow, 'guide');
+  addField(flow, { label: 'Risk level', key: 'riskLevel', options: ['Low', 'High'], manual: true });
+  addField(flow, { label: 'Landlord' });
+  registerPresenter(async () => true);
+  const ctx = { known: [], patterns: [], settings: effectiveSettings(), identifierTypes: {}, model: { ready: true, required: false } };
+  const pages = [out, inp, email, visit].map((p) => ({ id: p.id, role: p.role, name: p.name, url: '' }));
+  let sent;
+  const reply = { steps: [
+    { page: email.id, text: 'Tell the lead.', when: [{ field: 'riskLevel', is: 'equals', value: 'High' }, { field: 'landlord', is: 'present' }] },
+    { page: visit.id, text: 'Check.', when: { field: 'riskLevel', is: 'equals', value: 'high' } },
+    { page: out.id, text: 'Fill.', when: { field: 'riskLevel', is: 'equals', value: 'Low' } },
+    { page: inp.id, text: 'Clip.', when: Array.from({ length: 6 }, () => ({ field: 'landlord', is: 'present' })) },
+  ] };
+  const res = await runTask('flowSteps', { guidance: flow.guidance, pages }, { lib: flowLib(flow), context: () => ctx, config: {}, completeFn: async (payload) => { sent = payload.messages[1].content; return JSON.stringify(reply); } });
+  assert.match(sent, /Names with options, for "is": "equals" \(the value must be one of the options exactly\): riskLevel \(Risk level\): "Low", "High"/);
+  assert.deepEqual(res.steps.map((s) => s.when ?? null), [
+    [{ field: 'riskLevel', is: 'equals', value: 'High' }, { field: 'landlord', is: 'present' }],
+    null, // not one of the options exactly
+    { field: 'riskLevel', is: 'equals', value: 'Low' },
+    null, // more than 5
+  ]);
+  assert.deepEqual(res.steps.map((s) => s.text), ['Tell the lead.', 'Check.', 'Fill.', 'Clip.'], 'the words are kept when a condition is dropped');
+  // Applied: a condition the person set is never replaced, nor are their words.
+  setStepWhen(out, { field: 'landlord', is: 'missing' });
+  setStepText(inp, 'My own words');
+  assert.equal(applyStepsAnswer(flow, res.steps), 3);
+  assert.deepEqual(email.step.when, [{ field: 'riskLevel', is: 'equals', value: 'High' }, { field: 'landlord', is: 'present' }]);
+  assert.deepEqual(out.step.when, { field: 'landlord', is: 'missing' });
+  assert.equal(inp.step.text, 'My own words');
+  // A field gone by the time the answer comes is checked again: the condition is left out.
+  const flow2 = structuredClone(flow);
+  delete flow2.fields.riskLevel;
+  const e2 = pageOf(flow2, email.id);
+  setStepWhen(e2, null);
+  applyStepsAnswer(flow2, res.steps);
+  assert.equal(e2.step.when, undefined);
 });

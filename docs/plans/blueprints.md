@@ -1072,7 +1072,97 @@ depend on it.
    the `validateFlow()` warning. Tests: `blueprints-sidebar.test.js`, the Firefox suite by rule. At the end of
    this phase blueprints are complete and useful without any AI beyond today's. Every new screen meets
    `accessibility.md` as built in its Phase 1 (focus, wrapping, errors announced with `announce(…, { error: true
-   })`, 44px targets, forced colours): the Blueprints tab, the panel, the previews and the assistant pane.
+   })`, 24px targets (accessibility.md), forced colours): the Blueprints tab, the panel, the previews and the assistant pane.
+
+   **As built (phase 6, 2026-12-04).** `extension/sidebar/blueprints.js`: the tab, a blueprint's own view, the
+   systems, *Make a flow from this blueprint* and the panel, which `overview()` in `sidebar/flows.js` puts under the
+   name and guidance. **The tab** (Build: *Flows · Templates · Blueprints · Privacy · Settings*): *Import a
+   blueprint…* (several files; a file over `LIMITS.bytes` is never read; each file's line from `addImported()` is
+   shown under the button, and any file not kept makes the whole announcement an error), a search box
+   (`blueprintMatches()`; "N blueprints found" / "No blueprint matches …" is shown, and said through `announce()` once
+   typing pauses for half a second, not as a status of its own), *From your library · N* with the commit, *N
+   blueprints or notes in your library were skipped* from `lib.blueprintProblems` (path and first error, up to 20), *On
+   this computer · N*. A row: the name (opens it), summary, `version … · N steps · N warnings · from <file>`, *Already a
+   flow:* with a link to each flow on this computer or in the library whose `blueprint.id` is its id (worked out once
+   a drawing), and *Remove* (asked first) on an imported one. **A blueprint's view**: warnings first, *Make a flow
+   from this blueprint*, the written procedure's address as text with *Open it in this tab* (`act.openUrl()`, so the
+   site rules), the intro under a disclosure, the systems, the steps numbered in reading order (`N. <kind label>
+   <text>`, a kind this version doesn't know as *Other (<kind>)*, then its system, values, check, email parts) with
+   each answer's steps under *If “answer”* in an edged, indented list (*Nothing more: carry on.* for an empty one),
+   then the values. Nothing on the tab or the view writes a blueprint (tested: only search, file and address inputs).
+   **Systems** (in the view, before making, so the draft gets the addresses; and in the panel): *Use the current
+   page* or a typed address, checked with `setSystemAddress()` and the site rules (`navigate`, asked whatever the
+   rules are, as `openUrl()` does; a blocked one is refused, as an error) before `setBlueprintSystem()`; *Known* with
+   *Change* and *Forget it*. Only `scheme://` is a scheme: `portal.example:8443/x` and `localhost:8787/x` get
+   `https://`. Focus goes to *Change* after *Save*, *Use the current page* or *Keep the address it has*, and to the
+   address after *Forget it* (the data drawn from is updated at once, so that control is there before storage's own
+   change draws again). In the panel, setting one also gives its address to the flow's pages for that system that
+   have none (`useSystemAddress()`: the page's first step on a system names it). **Making a flow**:
+   `draftFromBlueprint()` with the library's fields and `blueprintSystems`, id `f-<blueprint id>` (then `-2`, `-3`…),
+   saved, opened in Flows with focus on the panel's heading. **The draft's notes are kept on the flow** as
+   `flow.blueprint.notes` (not in the plan's data: they are about the draft as made, which a later library can't
+   redo; `blueprintLink()` leaves them out of the file). A note is one a (code, step, value): *Make it…* replaces what
+   was said about the step, `removePage()` drops the notes of the page's steps, and each note has *Dismiss*
+   (`dismissNote()`; focus to the next note's, or the panel's heading). **The panel** (*From the blueprint <name>*):
+   *Check these*, the notes with the email ones (`email-recipient`, then `email-placeholder`) first, each with *Open
+   <page>*; the email step's editor says them too (*From the blueprint: check before you use it*); the systems; *Steps
+   · N not in the flow yet* (or *all in the flow*) with *Only those not in the flow yet* (`aria-pressed`), each step
+   with *Only when “question” is “answer”* and its place (`<role>: <page>` and *In the instructions of <page>* link to
+   the page, keyed by step and page, *Field: …*, *Rule on … , on …*), or *Not in the flow yet* with *Make it…* and *Not
+   needed*, or *Not needed* with *Needed after all*; the values, each with its field and *✓ Bound* (`field.bound`),
+   *✓ Typed by the caseworker*, *✓ Found on <page>* (mapped on a made page to clip or a screenshot), *Not found on a
+   page yet* or *No field in the flow*; a row wraps at narrow widths (its pill too). The panel's state (*Make it…*
+   open, the filter, *What changed*, a system being changed) is the flow's: another flow's panel starts afresh. **Make
+   it…** (`makeOptions(step, flow)`, `makeStep()` in `lib/blueprints.js`): radios, the kind's drafting first: visit →
+   page to visit, line, page to clip, form; read → page to clip, line, page to visit; note → its field, line; check →
+   *A rule on the form that fills its value* when the flow has a form drafting would put it on (the page of a fill
+   step at the check's path or under it that fills its value, the value read on a page, the field able to have the
+   rule: drafting's own `checkRule()` and test), then a yes or no, line; decide → its choice only (conditions need the
+   field); fill → form, line; email → email, line; other and unknown kinds → line, page to visit, field. A page made
+   gets the drafting shape (shared helpers, so a removed page's step made again as its kind is the page drafting made,
+   tested), the conditions of its path from the decisions' fields the flow still has, and its place in the journey
+   after the last page holding an earlier step; values get their fields as drafted, and a field the flow already has
+   by a value's key becomes that value's. **A lost condition** (decided): the page is still made, always needed, and
+   the draft's notes keep a `condition-lost` note until the step is made again; `coverage()` gives a step's own page
+   `condition: 'lost'` when a question's field it is under is gone (its row: *Always needed: its question's field is
+   gone*), and `condition: 'changed'` when the field is there but the page's condition isn't the blueprint's answer
+   (*Its condition isn't the blueprint's answer*). A line is added to the chosen page's instructions (the page is no longer drafted), and refused, as
+   an error, when it would put them over 5000 characters; a visit on a page to visit counts as that page's, as
+   `coverage()` says. **What changed** (`blueprintChanges()`): the copy from the flow's own source (where its copy came
+   from) is compared first, and when it is the same nothing is offered; when it differs, *Your library has version X of
+   this blueprint; this flow keeps version Y*, *What changed* and *Use this version*. A copy from the other source is
+   offered only as a choice of its own (*Also: … has version X of a blueprint with this id … use this one only if it is
+   the same procedure*, *Use the library's* / *Use the imported one*, its own *What changed*), when the flow's source
+   has no copy here or a different one. Steps are compared whole, keys in any order, a decision's answers as their
+   words in any order (the steps under them compared as their own): a line for each part that changed: new, gone, a
+   new kind, new words, *Step N's question has new answers: conditions on its field may not match* (new and gone
+   answers), *checks something else … A rule made from it may not match*, another system, other values read, filled or
+   written down, *Step N's email is different*, *under another question or answer now* (not for an answer renamed, which is said
+   once under its question's answers), and anything else the version
+   doesn't show; values new, gone, renamed or retyped, by id. *No step or value is different: only its other words
+   are* only when none of those changed. A flow from a file (no `doc`) says it keeps no copy and offers *Use this
+   version*. **The warning**: `validateFlow()` adds `blueprint-missing`, *N blueprint steps aren't in the flow yet* (a
+   warning), whose *Show them* lists only those and focuses the list (`flows.js` imports `coverage()`: `flows.js` and
+   `library.js` already import each other, so the cycle is of the same kind, and nothing uses it at load). The Flows
+   list says *From the blueprint <name>* on such flows. **Storage and backup**: the sidebar loads `blueprints` and
+   `blueprintSystems` and draws again when either changes; *Back up settings and flows* also has both. Changes on the
+   tab draw it again rather than `act.refresh()`, which in Build opens the flow editor when the tab shows a page of the
+   open flow (tested: the tab isn't asked for). **Accessibility**: every control has a stable `data-key`; focus goes to
+   the panel after making a flow, back to the blueprint's name from its view, to the import button after a remove, to
+   a step's row after *Not needed* or *Make it* (its list's heading when the row isn't listed); errors use
+   `announce(…, { error: true })`; existing classes (`fcard`, `notice`, `pill`, link buttons) give the 24px targets
+   (`accessibility.md`) and forced colours, and a branch's edge is a border. Blueprint text reaches the page only as
+   text. Nothing calls the AI; *✦ Ground it with the assistant* is phase 8. Tests: 15 in `blueprints-sidebar.test.js`
+   (jsdom, the demo library with a skipped file and a library flow made from a blueprint), 17 in
+   `blueprint-draft.test.js` (`makeOptions()`, `makeStep()` for each kind of place, a check's rule and its branch,
+   refusals, lost conditions and their note, the notes kept once and dismissed, `setNotNeeded()`,
+   `useSystemAddress()`, `blueprintChanges()` part by part, the warning), and in `tests/firefox/blueprints.js` two
+   checks: the demo blueprints after a real sync and an import through a real file input; a flow made from *Rent
+   support review* with Case Manager set from the tab, its form bound, mapped and tested on the real form page, and a
+   case of it whose first question, answered *No* then *Yes*, makes its branch's step not needed, then needed. Each
+   rule was broken on purpose to check a test fails. *Follow-ups:* a decision is judged only once the steps before it
+   are done (phase 1's rule), so a drafted flow's branches show *If needed* until then; *Make it…* doesn't offer a
+   decision as anything but its field.
 7. **aquarium in the extension**: the subtree, the esbuild bundle in `tools/vendor.mjs`, `check:vendor`, the
    source bundle; the `gateway.api` and `gateway.assistant` settings and policy keys, the tool-calling check.
    Tests: settings tests; `pnpm lint:ext` on the bundle.
@@ -1174,9 +1264,9 @@ Made in this plan, for the owner to change:
 | 3 | The conversion skill | done | `1f45da0` |
 | 4 | The library and import | done | `b3e7108` |
 | 5 | Drafting by rule | done | `0e020d9` |
-| 5b | The demo blueprints use every feature (owner, 2026-12-04), with a stated monthly-rent limit | done | (this commit) |
-| 6 | The sidebar | next | |
-| 7 | aquarium in the extension | queued (needs 0) | |
+| 5b | The demo blueprints use every feature (owner, 2026-12-04), with a stated monthly-rent limit | done | `431074f` |
+| 6 | The sidebar | done | (this commit) |
+| 7 | aquarium in the extension | next | |
 | 8 | The assistant | queued | |
 | 9 | Words | queued | |
 

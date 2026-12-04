@@ -28,6 +28,7 @@
 import { canonical } from './hash.js';
 import { TYPES, ruleErrors, validateFieldDefs } from './fields.js';
 import { indexLibrary } from './library.js';
+import { coverage } from './blueprints.js';
 import { allowed, globVerdict, isBackgroundRule } from './access.js';
 import { LIMITS as NOTE_LIMITS, annotationErrors, noteVars } from './annotations.js';
 import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, SHAPES, STEPS_SCHEMA, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, showErrors, emailErrors, fetchTemplateErrors, scanErrors, templateErrors, templateVars, whenErrors } from './journey.js';
@@ -89,6 +90,11 @@ export function removePage(flow, id) {
   for (const q of flow.pages) if (q.choose?.next === id) delete q.choose;
   for (const q of flow.pages) if (q.fetch?.then?.to === id) q.fetch.then.to = '';
   for (const t of flow.timelines || []) for (const s of t.series) if (s.source?.pageId === id) s.source.pageId = '';
+  // What a blueprint's draft said about the page's steps goes with it: making a step again says it anew.
+  if (Array.isArray(flow.blueprint?.notes) && Array.isArray(p.blueprint)) {
+    flow.blueprint.notes = flow.blueprint.notes.filter((n) => !p.blueprint.includes(n?.step));
+    if (!flow.blueprint.notes.length) delete flow.blueprint.notes;
+  }
   return true;
 }
 
@@ -826,6 +832,12 @@ export function validateFlow(flow, { access = null } = {}) {
     if (!row.gathered.length && !row.needed.length && !usedElsewhere(flow).has(row.key)) out.push(issue('warn', 'unused', `${row.label} isn’t used by any page`, { key: row.key }));
   }
   timelineIssues(flow, out);
+  // A flow made from a blueprint: the steps of it the flow has nowhere yet (lib/blueprints.js coverage()). A
+  // warning, so a half-made flow can still be exported for someone else to finish.
+  if (isObj(flow.blueprint?.doc)) {
+    const { missing } = coverage(flow, flow.blueprint.doc);
+    if (missing) out.push(issue('warn', 'blueprint-missing', `${missing} blueprint ${missing === 1 ? 'step isn’t' : 'steps aren’t'} in the flow yet`, { count: missing }));
+  }
   // The files the flow becomes must pass the library's own checks.
   if (!out.some((i) => i.level === 'error')) {
     const { files, hosts } = compileFlow(flow);

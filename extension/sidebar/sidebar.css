@@ -214,3 +214,8 @@ button.step-jump:hover:not(:disabled) { background: var(--accent); border-color:
    its controls 44 px targets. */
 .when-cond { border-left: 3px solid var(--border); padding-left: 8px; }
 .when-row select, .when-row button, button.when-add { min-height: 44px; }
+
+/* Blueprints: a step under a decision's answer is indented under it, with an edge (a border, so it shows in
+   forced colours too). */
+.bp-branch { margin-left: 4px; padding-left: 10px; border-left: 3px solid var(--border); }
+[data-key=bp-panel] h3, [data-key=bp-detail] h3 { font-size: 16px; overflow-wrap: anywhere; }

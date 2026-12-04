@@ -3,7 +3,7 @@
 // starts a case and adds no hosts or site rules. Pure functions, no browser APIs.
 
 import { TYPES, ruleErrors, typeOf } from './fields.js';
-import { EMAIL_PARTS as EMAIL_LIMITS, FLOW_SCHEMA, cleanDef, fieldKey, guessType, libraryDef } from './flows.js';
+import { EMAIL_PARTS as EMAIL_LIMITS, FLOW_SCHEMA, ROLES, cleanDef, fieldKey, guessType, journeyOf, libraryDef } from './flows.js';
 import { isAddress, templateVars } from './journey.js';
 
 export const SCHEMA = 'powerloader-blueprint/1';
@@ -118,11 +118,16 @@ const draftNote = (step, d) => {
   else d.field({ label: nameFrom(step.text, LABEL), type: 'longtext', manual: true });
   d.later('lines', () => d.line(d.pageBefore(), step.text));
 };
+// The rule a check is drafted as: its value's field, below, above or equal to its constant. null for a check with none.
+const checkRule = (step) => {
+  const c = isObj(step.check) ? step.check : null;
+  const how = c && ['below', 'above', 'equals'].find((k) => k in c);
+  return how && typeof c.value === 'string' ? { field: c.value, [how]: c[how], blueprint: step.id } : null;
+};
 const draftCheck = (step, d) => {
   const c = isObj(step.check) ? step.check : null;
   if (c) d.value(c.value);
-  const how = c && ['below', 'above', 'equals'].find((k) => k in c);
-  const rule = c && { field: c.value, [how]: c[how], blueprint: step.id };
+  const rule = checkRule(step);
   // A rule only on a form at the check's path or under it: a form on another branch isn't one the check is for.
   const filled = c && d.gathered(c.value) ? d.fillers(c.value) : [];
   const forms = filled.filter((j) => d.under(j));
@@ -147,18 +152,28 @@ const draftFill = (step, d) => {
   page.required = [...new Set((step.fills || []).filter((id) => d.gathered(id)))];
   d.join(page);
 };
-const draftEmail = (step, d) => {
+// An email step's parts as a page keeps them. Recipients are the procedure's words; only a string that is an email
+// address is kept, for the person to check.
+const emailOf = (step) => {
   const e = isObj(step.email) ? step.email : {};
   const text = (k) => (typeof e[k] === 'string' ? e[k] : '');
-  // Recipients are the procedure's words; only a string that is an email address is kept, for the person to check.
   const address = (k) => (isAddress(text(k).trim()) && text(k).trim().length <= EMAIL_LIMITS[k] ? text(k).trim() : '');
+  return { to: address('to'), cc: address('cc'), subject: cutTo(text('subject'), EMAIL_LIMITS.subject), body: cutTo(text('body'), EMAIL_LIMITS.body) };
+};
+// What the person must check about an email drafted from a step: the recipients kept, and {names} copied.
+const emailNotes = (step, email) => {
+  const out = [];
+  const kept = ['to', 'cc'].filter((k) => email[k]);
+  if (kept.length) out.push({ code: 'email-recipient', step: step.id, text: `Step ${step.id}’s email goes to ${kept.map((k) => email[k]).join(' and ')}, as the procedure says: check ${kept.length > 1 ? 'they are' : 'it is'} who it should go to` });
+  const names = [...new Set([email.subject, email.body].flatMap((t) => templateVars(t)))];
+  if (names.length) out.push({ code: 'email-placeholder', step: step.id, text: `Step ${step.id}’s email has ${names.map((k) => `{${k}}`).join(', ')} from the procedure: check each is the case reference or one of the flow’s fields` });
+  return out;
+};
+const draftEmail = (step, d) => {
   const page = d.newPage('email');
-  page.email = { to: address('to'), cc: address('cc'), subject: cutTo(text('subject'), EMAIL_LIMITS.subject), body: cutTo(text('body'), EMAIL_LIMITS.body) };
+  page.email = emailOf(step);
   d.join(page);
-  const kept = ['to', 'cc'].filter((k) => page.email[k]);
-  if (kept.length) d.note('email-recipient', `Step ${step.id}’s email goes to ${kept.map((k) => page.email[k]).join(' and ')}, as the procedure says: check ${kept.length > 1 ? 'they are' : 'it is'} who it should go to`);
-  const names = [...new Set([page.email.subject, page.email.body].flatMap((t) => templateVars(t)))];
-  if (names.length) d.note('email-placeholder', `Step ${step.id}’s email has ${names.map((k) => `{${k}}`).join(', ')} from the procedure: check each is the case reference or one of the flow’s fields`);
+  for (const n of emailNotes(step, page.email)) d.note(n.code, n.text);
 };
 // A line in the instructions of the page of the nearest step before it at its path, or after it, with no decision
 // at its path between (its answers' pages come between); with neither, a page to visit of its own, so a branch's
@@ -390,6 +405,45 @@ const pathKey = (path) => JSON.stringify(path.map((p) => [p.step, p.answer]));
 // Is inner the same path as outer, or under it?
 const within = (outer, inner) => outer.length <= inner.length && outer.every((p, i) => p.step === inner[i].step && p.answer === inner[i].answer);
 
+// How each value is used anywhere in the blueprint (flattenSteps()), by the keys its steps' kinds use: uses, value
+// id → Set of 'reads' | 'fills' | 'notes' | 'checks'; fillers, value id → the indexes of the fill steps that fill it.
+const usesOf = (flat) => {
+  const uses = new Map();
+  const fillers = new Map();
+  const use = (vid, how) => { if (!uses.has(vid)) uses.set(vid, new Set()); uses.get(vid).add(how); };
+  flat.forEach(({ step }, i) => {
+    const own = KINDS[kindOf(step)].keys;
+    for (const k of ['reads', 'fills']) if (Object.hasOwn(own, k) && Array.isArray(step[k])) for (const vid of step[k]) use(vid, k);
+    if (Object.hasOwn(own, 'fills') && Array.isArray(step.fills)) for (const vid of new Set(step.fills)) fillers.set(vid, [...(fillers.get(vid) || []), i]);
+    if (Object.hasOwn(own, 'notes') && typeof step.notes === 'string') use(step.notes, 'notes');
+    if (Object.hasOwn(own, 'check') && isObj(step.check) && typeof step.check.value === 'string') use(step.check.value, 'checks');
+  });
+  return { uses, fillers };
+};
+
+// The field drafted for a value: keyed by its id, labelled with its name, typed by its hint or a guess from its
+// name; the library's own field when it has one by that key, with clash saying so when the types differ. Typed by
+// the caseworker when it is written down or checked, and never read on a page. { def, clash: text | null }
+const valueField = (v, how = new Set(), library = {}) => {
+  const typed = !how.has('reads') && (how.has('notes') || how.has('checks'));
+  const type = v.type || guessType(v.name);
+  let def = { label: nameFrom(v.name, LABEL), type, ...(typed ? { manual: true } : {}) };
+  let clash = null;
+  if (Object.hasOwn(library, v.id) && isObj(library[v.id])) {
+    if (typeOf(library[v.id]) !== type) clash = `${v.name} (${v.id}) is ${type} in the blueprint but ${typeOf(library[v.id])} in the library’s fields: the library’s field is used`;
+    def = { ...libraryDef(library[v.id]), ...(typed ? { manual: true } : {}) };
+  }
+  return { def: cleanDef({ ...def, blueprint: v.id, drafted: true }), clash };
+};
+
+// A page as drafting makes it: no template, no instructions yet, marked as drafted.
+const blankPage = (role, name, id, url) => ({
+  id, role, name, url, required: [], draft: null, ...(role === 'guide' ? { match: '' } : {}),
+  ...(role === 'email' ? { email: { to: '', cc: '', subject: '', body: '' } } : {}), step: { text: '', links: [] }, blueprint: [], drafted: true,
+});
+// The address this computer has for a page's system, for the roles that have one.
+const addressFor = (role, system, systems) => (['guide', 'input', 'output'].includes(role) && system && Object.hasOwn(systems, system) && typeof systems[system] === 'string' ? systems[system] : '');
+
 /**
  * A draft flow from a valid blueprint, by rule (*Drafting by rule*), with no AI: pages, fields, conditions, rules
  * and instructions, none of it tested. Pure: the same input always gives the same draft. fields: the connected
@@ -404,17 +458,7 @@ export function draftFromBlueprint(blueprint, { fields: library = {}, systems = 
   const flat = flattenSteps(blueprint);
   const keys = flat.map(({ path }) => pathKey(path));
   const values = new Map((blueprint.values || []).map((v) => [v.id, v]));
-  // How each value is used anywhere in the blueprint, by the keys its steps' kinds use, and which fill steps fill it.
-  const uses = new Map();
-  const fillers = new Map();
-  const use = (vid, how) => { if (!uses.has(vid)) uses.set(vid, new Set()); uses.get(vid).add(how); };
-  flat.forEach(({ step }, i) => {
-    const own = KINDS[kindOf(step)].keys;
-    for (const k of ['reads', 'fills']) if (Object.hasOwn(own, k) && Array.isArray(step[k])) for (const vid of step[k]) use(vid, k);
-    if (Object.hasOwn(own, 'fills') && Array.isArray(step.fills)) for (const vid of new Set(step.fills)) fillers.set(vid, [...(fillers.get(vid) || []), i]);
-    if (Object.hasOwn(own, 'notes') && typeof step.notes === 'string') use(step.notes, 'notes');
-    if (Object.hasOwn(own, 'check') && isObj(step.check) && typeof step.check.value === 'string') use(step.check.value, 'checks');
-  });
+  const { uses, fillers } = usesOf(flat);
   const notes = [];
   const intro = typeof blueprint.intro === 'string' ? blueprint.intro : '';
   if (intro.length > TEXT) notes.push({ code: 'intro-cut', text: `The blueprint’s intro is over ${TEXT} characters, so the flow’s guidance has only its first ${TEXT}` });
@@ -427,17 +471,9 @@ export function draftFromBlueprint(blueprint, { fields: library = {}, systems = 
   const taken = Object.fromEntries([...Object.keys(library), ...values.keys()].map((k) => [k, true]));
   const value = (vid) => {
     if (Object.hasOwn(flow.fields, vid)) return;
-    const v = values.get(vid);
-    const how = uses.get(vid);
-    // Typed by the caseworker: written down or checked, and never read on a page.
-    const typed = !how.has('reads') && (how.has('notes') || how.has('checks'));
-    const type = v.type || guessType(v.name);
-    let def = { label: nameFrom(v.name, LABEL), type, ...(typed ? { manual: true } : {}) };
-    if (Object.hasOwn(library, vid) && isObj(library[vid])) {
-      if (typeOf(library[vid]) !== type) notes.push({ code: 'clash', value: vid, text: `${v.name} (${vid}) is ${type} in the blueprint but ${typeOf(library[vid])} in the library’s fields: the library’s field is used` });
-      def = { ...libraryDef(library[vid]), ...(typed ? { manual: true } : {}) };
-    }
-    flow.fields[vid] = cleanDef({ ...def, blueprint: vid, drafted: true });
+    const { def, clash } = valueField(values.get(vid), uses.get(vid), library);
+    if (clash) notes.push({ code: 'clash', value: vid, text: clash });
+    flow.fields[vid] = def;
   };
   const field = (def, stepId) => {
     const key = fieldKey(def.label, taken);
@@ -454,11 +490,7 @@ export function draftFromBlueprint(blueprint, { fields: library = {}, systems = 
   const ids = new Set();
   const pageId = (base) => { let pid = base; for (let n = 2; ids.has(pid); n++) pid = `${base}-${n}`; ids.add(pid); return pid; };
   const page = (role, name, base, index, path, system) => {
-    const url = ['guide', 'input', 'output'].includes(role) && system && Object.hasOwn(systems, system) && typeof systems[system] === 'string' ? systems[system] : '';
-    const p = {
-      id: pageId(base), role, name, url, required: [], draft: null, ...(role === 'guide' ? { match: '' } : {}),
-      ...(role === 'email' ? { email: { to: '', cc: '', subject: '', body: '' } } : {}), step: { text: '', links: [] }, blueprint: [], drafted: true,
-    };
+    const p = blankPage(role, name, pageId(base), addressFor(role, system, systems));
     entries.push({ page: p, index, path });
     return p;
   };
@@ -567,12 +599,24 @@ const fieldFor = (flow, vid) => (Object.hasOwn(flow.fields, vid) && flow.fields[
 // id; a step's own field never has a value's id as its key, so the value's field is not the step's.
 const stepFieldFor = (flow, blueprint, sid) => Object.keys(flow.fields).find((k) => flow.fields[k].blueprint === sid && !(k === sid && (blueprint.values || []).some((v) => v.id === sid))) || null;
 
+// Is a step's own page conditioned as its path says, a condition on each decision's field it is under for its
+// answer? null when it is; 'lost' when a decision's field is gone; 'changed' when the field is there but the page's
+// condition isn't the blueprint's answer (the person or the assistant changed it).
+const conditionOf = (flow, blueprint, page, path) => {
+  const when = [page.step?.when || []].flat();
+  const keys = path.map((x) => stepFieldFor(flow, blueprint, x.step));
+  if (keys.some((k) => !k)) return 'lost';
+  return path.every((x, i) => when.some((w) => w?.field === keys[i] && w.value === x.answer)) ? null : 'changed';
+};
+
 /**
  * Where each step of the blueprint is in the flow, and each value's field: worked out from the flow's
  * `blueprint` keys and `flow.blueprint.notNeeded`, never stored, so removing a page or field puts its steps back.
  * { steps: [{ id, kind, path, place }], values: [{ id, name, key, bound }], missing }: place is
  * { type: 'page' | 'instructions', pageId } | { type: 'field', key } | { type: 'rule', key, pageIds } |
- * { type: 'notNeeded' } | null (not in the flow yet); missing counts the nulls.
+ * { type: 'notNeeded' } | null (not in the flow yet); missing counts the nulls. A step's own page (type 'page') under
+ * a decision has condition: 'lost' when a question's field it is under is gone (the page is always needed), or
+ * 'changed' when the field is there but the page's condition isn't the blueprint's answer.
  */
 export function coverage(flow, blueprint) {
   const notNeeded = flow.blueprint?.notNeeded || [];
@@ -582,7 +626,8 @@ export function coverage(flow, blueprint) {
     const key = kind === 'note' && typeof step.notes === 'string' ? fieldFor(flow, step.notes) : stepFieldFor(flow, blueprint, step.id);
     const rules = flow.pages.filter((p) => (p.form?.rules || []).some((r) => r?.blueprint === step.id));
     let place = null;
-    if (page) place = { type: PAGE_ROLE[kind] === page.role ? 'page' : 'instructions', pageId: page.id };
+    const condition = page && PAGE_ROLE[kind] === page.role ? conditionOf(flow, blueprint, page, path) : null;
+    if (page) place = { type: PAGE_ROLE[kind] === page.role ? 'page' : 'instructions', pageId: page.id, ...(condition ? { condition } : {}) };
     else if (key) place = { type: 'field', key };
     else if (rules.length) place = { type: 'rule', key: rules[0].form.rules.find((r) => r?.blueprint === step.id).field, pageIds: rules.map((p) => p.id) };
     else if (notNeeded.includes(step.id)) place = { type: 'notNeeded' };
@@ -593,6 +638,250 @@ export function coverage(flow, blueprint) {
     return { id: v.id, name: v.name, key, bound: !!(key && flow.fields[key].bound) };
   });
   return { steps, values, missing: steps.filter((s) => !s.place).length };
+}
+
+// ------------------------------------------------------------------ the panel: changing where steps are
+
+// What a step that isn't in the flow can be made into (*Make it…*): what its kind is drafted as first, then the
+// others that make sense for it. A page of a role of its own, 'field' (one the caseworker types: a note's value,
+// a yes or no for a check, a choice for a decision), 'line' (a line in the instructions of a page the flow has),
+// or, for a check with a constant, 'rule' when the flow has a form drafting would put the rule on (ruleForms()).
+const MAKE = {
+  visit: ['guide', 'line', 'input', 'output'],
+  read: ['input', 'line', 'guide'],
+  note: ['field', 'line'],
+  check: ['field', 'line'],
+  decide: ['field'],
+  fill: ['output', 'line'],
+  email: ['email', 'line'],
+  other: ['line', 'guide', 'field'],
+};
+const MAKE_LABELS = { guide: 'A page to visit', input: 'A page to clip', output: 'A form to fill', email: 'An email to send', line: 'A line in a page’s instructions', rule: 'A rule on the form that fills its value' };
+const FIELD_LABELS = { note: 'A field the caseworker fills in', check: 'A yes or no the caseworker answers', decide: 'A choice the caseworker makes', other: 'A field the caseworker fills in' };
+
+const stepAt = (flow, stepId) => {
+  const doc = flow.blueprint?.doc;
+  if (!isObj(doc)) throw new Error('This flow has no copy of its blueprint');
+  const flat = flattenSteps(doc);
+  const i = flat.findIndex((x) => x.step.id === stepId);
+  if (i < 0) throw new Error('That step isn’t in the blueprint');
+  return { doc, flat, i, ...flat[i] };
+};
+
+// The forms a check can be a rule on, as drafting finds them: the pages of the fill steps at the check's path or
+// under it that fill its value, when that value is read on a page and the flow's field for it can have the rule.
+function ruleForms(flow, doc, flat, i) {
+  const rule = checkRule(flat[i].step);
+  if (!rule || !Object.hasOwn(flow.fields, rule.field) || ruleErrors(rule, flow.fields).length) return [];
+  const { uses, fillers } = usesOf(flat);
+  if (!uses.get(rule.field)?.has('reads')) return [];
+  const places = coverage(flow, doc).steps;
+  return [...new Set((fillers.get(rule.field) || []).filter((j) => within(flat[i].path, flat[j].path))
+    .map((j) => places[j].place).filter((pl) => pl?.type === 'page').map((pl) => pl.pageId))];
+}
+
+/**
+ * What a step can be made into, what its kind is drafted as first: [{ as, label }]. Given the flow, a check that
+ * can be a rule on its forms (as drafting makes it) has that first.
+ */
+export function makeOptions(step, flow = null) {
+  const kind = kindOf(step);
+  let list = MAKE[kind];
+  if (kind === 'check' && flow && isObj(flow.blueprint?.doc)) {
+    const { doc, flat, i } = stepAt(flow, step.id);
+    if (ruleForms(flow, doc, flat, i).length) list = ['rule', ...list];
+  }
+  return list.map((as) => ({ as, label: as === 'field' ? FIELD_LABELS[kind] : MAKE_LABELS[as] }));
+}
+
+// A note is one a (code, step, value): one said again replaces the one there.
+const noteKey = (n) => JSON.stringify([n?.code ?? '', n?.step ?? '', n?.value ?? '']);
+// The draft's notes (flow.blueprint.notes) without those drop() says to take out, then add's, each once.
+function putNotes(flow, add, drop = () => false) {
+  const keys = new Set(add.map(noteKey));
+  const out = [...(Array.isArray(flow.blueprint.notes) ? flow.blueprint.notes : []).filter((n) => !drop(n) && !keys.has(noteKey(n))), ...add];
+  if (out.length) flow.blueprint.notes = out;
+  else delete flow.blueprint.notes;
+}
+
+/** Take a note the person has dealt with out of the draft's notes. Returns whether it was there. */
+export function dismissNote(flow, note) {
+  const before = Array.isArray(flow.blueprint?.notes) ? flow.blueprint.notes.length : 0;
+  if (!before) return false;
+  putNotes(flow, [], (n) => noteKey(n) === noteKey(note) && n?.text === note.text);
+  return (flow.blueprint.notes || []).length < before;
+}
+
+/**
+ * Put a step that isn't in the flow yet (or is marked not needed) into it, as `as` (makeOptions()): a page of its
+ * own, after the pages of the steps before it, with a condition for each decision it is under whose field the flow
+ * still has; a field the caseworker types; a line in the instructions of the page pageId; or a check's rule on the
+ * forms drafting would put it on. Values it reads or fills get their fields as drafting makes them (a field the
+ * flow already has by a value's key becomes that value's). Changes the flow; returns { text, pageId?, key? }. What
+ * the draft's notes said about the step is replaced by what is said about it now (flow.blueprint.notes).
+ */
+export function makeStep(flow, stepId, as, { fields: library = {}, systems = {}, pageId = null } = {}) {
+  const { doc, flat, i, step, path } = stepAt(flow, stepId);
+  const kind = kindOf(step);
+  if (!makeOptions(step, flow).some((o) => o.as === as)) throw new Error(`Step ${i + 1} can’t be made into that`);
+  const place = coverage(flow, doc).steps[i].place;
+  if (place && place.type !== 'notNeeded') throw new Error(`Step ${i + 1} is already in the flow`);
+  const { uses } = usesOf(flat);
+  const values = new Map((doc.values || []).map((v) => [v.id, v]));
+  const notes = [];
+  const value = (vid) => {
+    if (!values.has(vid)) return null;
+    if (Object.hasOwn(flow.fields, vid)) flow.fields[vid] = { ...flow.fields[vid], blueprint: vid };
+    else {
+      const { def, clash } = valueField(values.get(vid), uses.get(vid), library);
+      if (clash) notes.push({ code: 'clash', value: vid, text: clash });
+      flow.fields[vid] = def;
+    }
+    return vid;
+  };
+  const finish = (out) => {
+    flow.blueprint.notNeeded = (flow.blueprint.notNeeded || []).filter((x) => x !== step.id);
+    putNotes(flow, notes, (n) => n?.step === step.id);
+    return out;
+  };
+  const label = nameFrom(step.text, LABEL);
+  if (as === 'line') {
+    const p = flow.pages.find((x) => x.id === pageId);
+    if (!p) throw new Error('Choose a page the flow has for its words');
+    const text = [p.step?.text, step.text].filter(Boolean).join('\n');
+    if (text.length > TEXT) throw new Error(`Step ${i + 1}’s words would make ${p.name}’s instructions over ${TEXT} characters: choose another page, or make it a page of its own`);
+    const order = new Map(flat.map((x, j) => [x.step.id, j]));
+    p.blueprint = [...(Array.isArray(p.blueprint) ? p.blueprint : []), step.id].sort((a, b) => (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity));
+    p.step = { text: '', links: [], ...(p.step || {}), text };
+    delete p.drafted;
+    return finish({ text: `Step ${i + 1} is now in ${p.name}’s instructions`, pageId: p.id });
+  }
+  if (as === 'rule') {
+    const rule = checkRule(step);
+    const forms = ruleForms(flow, doc, flat, i).map((id) => flow.pages.find((p) => p.id === id));
+    for (const p of forms) p.form = { ...(p.form || {}), rules: [...(p.form?.rules || []), structuredClone(rule)] };
+    return finish({ text: `Step ${i + 1} is now a rule on ${flow.fields[rule.field].label}, on ${forms.map((p) => p.name).join(', ')}`, key: rule.field, pageId: forms[0].id });
+  }
+  if (as === 'field') {
+    if (kind === 'note' && typeof step.notes === 'string') {
+      const key = value(step.notes);
+      return finish({ text: `Step ${i + 1} is now the field ${flow.fields[key].label}`, key });
+    }
+    if (kind === 'check' && isObj(step.check)) value(step.check.value);
+    const def = kind === 'decide' ? { label, type: 'choice', options: step.answers.map((a) => a.answer), manual: true }
+      : kind === 'check' ? { label, type: 'boolean', manual: true } : { label, type: 'longtext', manual: true };
+    const taken = Object.fromEntries([...Object.keys(library), ...values.keys(), ...Object.keys(flow.fields)].map((k) => [k, true]));
+    const key = fieldKey(def.label, taken);
+    flow.fields[key] = cleanDef({ ...def, blueprint: step.id, drafted: true });
+    return finish({ text: `Step ${i + 1} is now the field ${def.label}, which the caseworker fills in`, key });
+  }
+  const ids = new Set(flow.pages.map((p) => p.id));
+  let id = `p-${step.id}`;
+  for (let n = 2; ids.has(id); n++) id = `p-${step.id}-${n}`;
+  const p = blankPage(as, nameFrom(step.text, PAGE_NAME), id, addressFor(as, onSystem(step) ? step.system : null, systems));
+  p.blueprint = [step.id];
+  p.step.text = cutTo(step.text, TEXT);
+  if (as === 'input' && kind === 'read') for (const vid of step.reads || []) value(vid);
+  if (as === 'output' && kind === 'fill') {
+    for (const vid of step.fills || []) value(vid);
+    p.required = [...new Set((step.fills || []).filter((vid) => uses.get(vid)?.has('reads') && Object.hasOwn(flow.fields, vid)))];
+  }
+  if (as === 'email' && kind === 'email') { p.email = emailOf(step); notes.push(...emailNotes(step, p.email)); }
+  // A condition for each decision it is under, from the decision's field; one the flow no longer has can't be one,
+  // so the page is always needed, which the notes keep saying until the step is made again.
+  const when = path.map((x) => ({ field: stepFieldFor(flow, doc, x.step), is: 'equals', value: x.answer })).filter((w) => w.field);
+  if (when.length) p.step.when = when.length === 1 ? when[0] : when;
+  const lost = path.length - when.length;
+  const lostText = lost ? `the flow no longer has the field for ${lost === 1 ? 'a question' : `${lost} questions`} it is under` : '';
+  if (lost) notes.push({ code: 'condition-lost', step: step.id, text: `Step ${step.id}’s page, ${p.name}, is always needed: ${lostText}. Give the page a condition if it is only for some answers` });
+  // In the caseworker's order after the last page with a step before it in the blueprint.
+  const order = journeyOf(flow).map((q) => q.id);
+  const before = new Set(flat.slice(0, i).map((x) => x.step.id));
+  let at = 0;
+  order.forEach((qid, n) => { if ((flow.pages.find((q) => q.id === qid)?.blueprint || []).some((s) => before.has(s))) at = n + 1; });
+  order.splice(at, 0, p.id);
+  flow.pages.push(p);
+  flow.journey = order;
+  return finish({ text: `Step ${i + 1} is now ${ROLES[as].toLowerCase()}, ${p.name}${lost ? `. It is always needed: ${lostText}` : ''}`, pageId: p.id });
+}
+
+/** Mark a step that isn't in the flow as not needed, or (on false) as needed after all. */
+export function setNotNeeded(flow, stepId, on) {
+  const { doc, i } = stepAt(flow, stepId);
+  const place = coverage(flow, doc).steps[i].place;
+  const rest = (flow.blueprint.notNeeded || []).filter((x) => x !== stepId);
+  if (on && place && place.type !== 'notNeeded') throw new Error(`Step ${i + 1} is in the flow: take it out there first`);
+  flow.blueprint.notNeeded = on ? [...rest, stepId] : rest;
+}
+
+/**
+ * A system's address, set on this computer: each page of the flow drafted for that system (its first step on a
+ * system names it) that has no address gets it. Returns the ids of the pages set.
+ */
+export function useSystemAddress(flow, systemId, address) {
+  const doc = flow.blueprint?.doc;
+  if (!isObj(doc) || !address) return [];
+  const steps = new Map(flattenSteps(doc).map(({ step }) => [step.id, step]));
+  const set = [];
+  for (const p of flow.pages) {
+    if (!['guide', 'input', 'output'].includes(p.role) || p.url || !Array.isArray(p.blueprint)) continue;
+    const first = p.blueprint.map((sid) => steps.get(sid)).find((s) => s && onSystem(s));
+    if (first?.system === systemId) { p.url = address; set.push(p.id); }
+  }
+  return set;
+}
+
+// Text for comparing: the same whatever order an object's keys were written in.
+const canon = (v) => (Array.isArray(v) ? `[${v.map(canon).join(',')}]` : isObj(v) ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon(v[k])}`).join(',')}}` : String(JSON.stringify(v)));
+// The parts of a step What changed names, besides where it is ('place') and anything else ('other').
+const ASPECTS = ['kind', 'text', 'answers', 'check', 'system', 'reads', 'fills', 'notes', 'email'];
+const answerWords = (step) => (Array.isArray(step.answers) ? step.answers.map((a) => (isObj(a) ? a.answer : a)) : []);
+// A step as What changed compares it: its own keys, a decision's answers as their words in any order (the steps
+// under them are compared as steps of their own).
+const shapeOf = (step) => ({ ...step, answers: Array.isArray(step.answers) ? answerWords(step).map(canon).sort() : step.answers });
+const without = (o, keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
+
+/**
+ * *What changed* between the copy of a blueprint a flow keeps and another version of it, by id: steps and values
+ * added and removed; steps that differ in any key, with what: the ASPECTS that differ, 'place' when it is under
+ * another answer, 'other' for any other key, and answers: { added, removed } (by their words) when a decision's
+ * answers differ; values whose name or type differs.
+ * { steps: { added, removed, changed: [{ was, now, what, answers? }] }, values: { added, removed, changed }, count }
+ */
+export function blueprintChanges(was, now) {
+  const stepsOf = (doc) => new Map(flattenSteps(doc).map((x) => [x.step.id, x]));
+  const valuesOf = (doc) => new Map((doc.values || []).map((v) => [v.id, v]));
+  const a = stepsOf(was);
+  const b = stepsOf(now);
+  // The same place: under the same decisions, each by the same answer, or one renamed (said under its question's
+  // answers): the was answer is gone from the decision and the now one is new there.
+  const renamed = (d, wa, na) => a.has(d) && b.has(d) && !answerWords(b.get(d).step).includes(wa) && !answerWords(a.get(d).step).includes(na);
+  const samePlace = (pa, pb) => pa.length === pb.length && pa.every((p, i) => p.step === pb[i].step && (p.answer === pb[i].answer || renamed(p.step, p.answer, pb[i].answer)));
+  const changed = [];
+  for (const [id, y] of b) {
+    const x = a.get(id);
+    if (!x) continue;
+    const [sx, sy] = [shapeOf(x.step), shapeOf(y.step)];
+    const what = ASPECTS.filter((k) => canon(sx[k]) !== canon(sy[k]));
+    if (!samePlace(x.path, y.path)) what.push('place');
+    if (canon(without(sx, ASPECTS)) !== canon(without(sy, ASPECTS))) what.push('other');
+    if (!what.length) continue;
+    const entry = { was: x.step, now: y.step, what };
+    if (what.includes('answers')) {
+      const [wa, na] = [answerWords(x.step), answerWords(y.step)];
+      entry.answers = { added: na.filter((t) => !wa.includes(t)), removed: wa.filter((t) => !na.includes(t)) };
+    }
+    changed.push(entry);
+  }
+  const steps = { added: [...b.values()].filter((y) => !a.has(y.step.id)).map((y) => y.step), removed: [...a.values()].filter((x) => !b.has(x.step.id)).map((x) => x.step), changed };
+  const [va, vb] = [valuesOf(was), valuesOf(now)];
+  const values = {
+    added: [...vb.values()].filter((v) => !va.has(v.id)),
+    removed: [...va.values()].filter((v) => !vb.has(v.id)),
+    changed: [...vb.values()].filter((v) => va.has(v.id) && (va.get(v.id).name !== v.name || (va.get(v.id).type || '') !== (v.type || ''))).map((v) => ({ was: va.get(v.id), now: v })),
+  };
+  const count = [steps, values].reduce((n, d) => n + d.added.length + d.removed.length + d.changed.length, 0);
+  return { steps, values, count };
 }
 
 // The most *Blueprint steps for this page* has, as the ✦ request's part keeps it (lib/ai/tasks.js).

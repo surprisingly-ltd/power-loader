@@ -36,6 +36,7 @@ import { aiReady } from '../lib/ai/settings.js';
 import { runAi } from './privacy.js';
 import { blockedCard } from './caseview.js';
 import { openTemplate } from './templates.js';
+import { blueprintPanel, emailNotes, showMissingSteps } from './blueprints.js';
 
 const E = globalThis.PowerLoaderExtract;
 const TYPE_LABELS = { text: 'Text', longtext: 'Long text', date: 'Date', money: 'Money', number: 'Number', nino: 'NI number', postcode: 'Postcode', phone: 'Phone', email: 'Email', choice: 'Choice', boolean: 'Yes or no' };
@@ -366,6 +367,7 @@ function fixButtons(context, flow, i) {
       onclick: () => change(context, (f) => (one ? removeCondition(pageOf(f, i.pageId), i.when) : setStepWhen(pageOf(f, i.pageId), null)), one ? 'Condition removed' : 'Condition removed: the step is always needed'),
     }, 'Remove the condition'));
   }
+  if (i.code === 'blueprint-missing') out.push(h('button', { type: 'button', class: 'link sm', 'data-key': 'fx-blueprint-missing', onclick: () => showMissingSteps(context) }, 'Show them'));
   if (i.code === 'no-name') out.push(h('button', { type: 'button', class: 'link sm', 'data-key': 'fx-name', onclick: () => document.querySelector('[data-key="fl-name"]')?.focus() }, 'Name it'));
   if (i.pageId) {
     if (flowUi.page !== i.pageId) out.push(open(i.pageId, i.keys || null));
@@ -522,6 +524,7 @@ function listView(context) {
       return h('div', { class: 'fcard flow' },
         h('span', { class: 'nm' }, f.name || 'Untitled flow'),
         f.copiedFrom ? h('span', { class: 'meta', 'data-key': `fl-copied-${f.id}` }, `Copied from your library (commit ${f.copiedFrom.commit})`) : null,
+        f.blueprint ? h('span', { class: 'meta', 'data-key': `fl-blueprint-${f.id}` }, `From the blueprint ${f.blueprint.name || f.blueprint.id}`) : null,
         h('span', { class: 'meta' }, `${plural(pagesOf(f, 'output').length, 'form')} to fill · ${plural(pagesOf(f, 'input').length, 'page')} to clip${pagesOf(f, 'guide').length ? ` · ${plural(pagesOf(f, 'guide').length, 'page')} to visit` : ''}${pagesOf(f, 'scan').length ? ` · ${plural(pagesOf(f, 'scan').length, 'screenshot')} to read` : ''}${pagesOf(f, 'email').length ? ` · ${plural(pagesOf(f, 'email').length, 'email')}` : ''}${pagesOf(f, 'fetch').length ? ` · ${plural(pagesOf(f, 'fetch').length, 'fetch step')}` : ''} · ${plural(Object.keys(f.fields).length, 'field')}`),
         h('span', { class: 'acts' },
           h('span', { class: `pill ${errors ? 'bad' : 'ok'}` }, errors ? plural(errors, 'problem') : exportedNow(f) ? '✓ Exported' : '✓ Ready'),
@@ -637,6 +640,7 @@ function overview(context, flow, issues) {
       h('label', { class: 'field' }, 'Guidance (optional)',
         h('span', { class: 'hint' }, 'Describe the flow: what it’s for, which form it fills, which pages hold what, and anything the caseworker types themselves. The AI reads this with each page, after the usual redaction preview. Saved as you type.'),
         draftInput('fl-guidance', { rows: 6, value: flow.guidance, oninput: (e) => saveText(context, flow.id, 'guidance', e.target.value), onchange: (e) => saveText(context, flow.id, 'guidance', e.target.value, true) }, 'textarea'))),
+    blueprintPanel(context, flow),
     h('div', { class: 'sec-title' }, h('span', {}, '1. Forms to fill'), h('span', { class: 'small' }, 'start here')),
     h('p', { class: 'small muted' }, 'The forms say what the flow has to collect.'),
     pageList(context, flow, 'output', issues),
@@ -1433,6 +1437,7 @@ function emailCard(context, flow, page) {
     hint ? h('span', { class: 'hint' }, hint) : null,
     draftInput(`fl-em-${page.id}-${k}`, { value: e[k] || '', ...attrs, onchange: (ev) => changePage(context, (f, p) => setEmail(p, { [k]: ev.target.value }), 'Email saved') }, tag));
   return h('div', { class: 'stack', style: 'gap:6px' },
+    emailNotes(flow, page),
     h('p', { class: 'small muted' }, 'Power Loader doesn’t send it. On the Case tab the caseworker sees it written from the case, and opens it in their email app to check and send.'),
     part('to', 'To', 'Addresses, separated by commas, or {field} for an email address the case holds. Leave it empty for the caseworker to choose.', { type: 'text', placeholder: 'e.g. housing.team@council.gov.uk, {landlordEmail}' }),
     part('cc', 'Cc (optional)', '', { type: 'text' }),

@@ -5,6 +5,7 @@ import { network } from './network.js';
 import { recovery, seedRecovery } from './recovery.js';
 import { privacyModel } from './model.js';
 import { build } from './build.js';
+import { blueprints } from './blueprints.js';
 import { conflicts } from './conflicts.js';
 import { filter } from './filter.js';
 
@@ -15,6 +16,7 @@ if (new URL(location.href).searchParams.get('testRun') === config.runId) {
     if (config.phase === 'main') {
       await workflow();
       await build();
+      await blueprints();
       await conflicts();
       await network();
       await documents();

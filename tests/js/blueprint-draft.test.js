@@ -7,8 +7,10 @@ import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
 import { readFileSync, readdirSync } from 'node:fs';
 import '../../extension/lib/extract.js';
-import { GUIDANCE_CHARS, KINDS, blueprintGuidance, coverage, draftFromBlueprint, flattenSteps, kindOf, validateBlueprint } from '../../extension/lib/blueprints.js';
-import { compileFlow, exportFlow, guessType, importFlow, removePage, validateFlow } from '../../extension/lib/flows.js';
+import {
+  GUIDANCE_CHARS, KINDS, blueprintChanges, blueprintGuidance, coverage, dismissNote, draftFromBlueprint, flattenSteps, kindOf, makeOptions, makeStep, setNotNeeded, useSystemAddress, validateBlueprint,
+} from '../../extension/lib/blueprints.js';
+import { compileFlow, exportFlow, guessType, importFlow, journeyOf, removePage, validateFlow } from '../../extension/lib/flows.js';
 import { TYPES, ruleErrors, typeOf } from '../../extension/lib/fields.js';
 import { conditionsOf } from '../../extension/lib/journey.js';
 import { RENT_LIMIT } from '../../tools/build-demo-systems.mjs';
@@ -632,4 +634,336 @@ test('the blueprint steps for a page: the values they read or fill, with keys an
   assert.deepEqual([lines[3], lines[16]], ['1. Short words', '14. Read it']);
   const cut = lines.slice(4, 16);
   assert.ok(cut.every((l) => l.endsWith('…') && l.length >= 1600 && Math.abs(l.length - cut[0].length) <= 1), 'the long ones cut alike');
+});
+
+// ------------------------------------------------------------------ the panel: Make it…, Not needed, systems, What changed
+
+// A page taken out of the flow, as drop() does, even the only form or page to clip.
+const drop = (flow, id) => { flow.pages = flow.pages.filter((p) => p.id !== id); flow.journey = (flow.journey || []).filter((x) => x !== id); };
+
+test('what each kind can be made into: what it is drafted as first, then the others; unknown kinds as other', () => {
+  const first = Object.fromEntries(Object.keys(KINDS).map((k) => [k, makeOptions({ kind: k }).map((o) => o.as)]));
+  assert.deepEqual(first, {
+    visit: ['guide', 'line', 'input', 'output'], read: ['input', 'line', 'guide'], note: ['field', 'line'], check: ['field', 'line'],
+    decide: ['field'], fill: ['output', 'line'], email: ['email', 'line'], other: ['line', 'guide', 'field'],
+  });
+  assert.deepEqual(makeOptions({ kind: 'wait' }), makeOptions({ kind: 'other' }));
+  assert.ok(makeOptions({ kind: 'decide' }).every((o) => o.label === 'A choice the caseworker makes'));
+  assert.equal(makeOptions({ kind: 'check' })[0].label, 'A yes or no the caseworker answers');
+});
+
+test('a removed page’s step made again as its kind is the page drafting made, in its place, with its condition', () => {
+  const doc = fixture('claim-review.json');
+  const systems = { cms: 'https://cms.example/cases' };
+  for (const pid of ['p-s7', 'p-s8', 'p-s9', 'p-s10', 'p-s1']) {
+    const { flow } = draftFromBlueprint(doc, { systems });
+    const was = structuredClone(flow.pages.find((p) => p.id === pid));
+    const order = journeyOf(flow).map((p) => p.id);
+    drop(flow, pid);
+    const sid = was.blueprint[0];
+    assert.equal(coverage(flow, doc).steps.find((s) => s.id === sid).place, null);
+    // Each as its kind is drafted, and other words (s8, s10: a line on a page of their own when drafted) as a page to visit.
+    const as = makeOptions(flattenSteps(doc).find((x) => x.step.id === sid).step)[0].as;
+    const out = makeStep(flow, sid, as === 'line' ? 'guide' : as, { systems });
+    assert.equal(out.pageId, pid);
+    // A form made again has no rule: the check's rule went with the page, and is not in the flow until made.
+    if (pid === 'p-s9') { assert.ok(was.form.rules.length); delete was.form; }
+    assert.deepEqual(flow.pages.find((p) => p.id === pid), was, pid);
+    assert.deepEqual(journeyOf(flow).map((p) => p.id), order, `${pid} goes back where it was`);
+  }
+});
+
+test('making a step: values get their fields, forms require gathered ones, emails keep addresses and say so, systems give addresses', () => {
+  const doc = bp([
+    { id: 'r', kind: 'read', system: 'cm', text: 'Read the amount', reads: ['amount', 'name'] },
+    { id: 'n', kind: 'note', text: 'Note why', notes: 'why' },
+    { id: 'f', kind: 'fill', system: 'cm', text: 'Fill the form', fills: ['amount', 'why'] },
+    { id: 'e', kind: 'email', text: 'Tell the team', email: { to: 'team@example.org', cc: 'the manager', subject: 'About {ref}' } },
+  ], { ...vals('amount', 'name', 'why'), systems: [{ id: 'cm', name: 'Case Manager' }] });
+  const { flow } = draft(doc);
+  for (const pid of ['p-r', 'p-f', 'p-e']) drop(flow, pid);
+  delete flow.fields.amount;
+  delete flow.fields.name;
+  flow.fields.name = { label: 'Name I made', type: 'text' };
+  makeStep(flow, 'r', 'input', { systems: { cm: 'https://cm.example/case' } });
+  const read = flow.pages.find((p) => p.id === 'p-r');
+  assert.equal(read.url, 'https://cm.example/case', 'the system’s address');
+  assert.deepEqual(flow.fields.amount, { label: 'amount', type: 'money', blueprint: 'amount', drafted: true }, 'a value’s field as drafting makes it');
+  assert.deepEqual(flow.fields.name, { label: 'Name I made', type: 'text', blueprint: 'name' }, 'a field the flow has by the value’s key becomes the value’s');
+  makeStep(flow, 'f', 'output');
+  assert.deepEqual(flow.pages.find((p) => p.id === 'p-f').required, ['amount'], 'a value read on a page is required; one typed is not');
+  assert.equal(flow.pages.find((p) => p.id === 'p-f').url, '', 'no address known');
+  assert.deepEqual(flow.blueprint.notes || [], []);
+  makeStep(flow, 'e', 'email');
+  assert.deepEqual(flow.pages.find((p) => p.id === 'p-e').email, { to: 'team@example.org', cc: '', subject: 'About {ref}', body: '' });
+  assert.deepEqual(flow.blueprint.notes.map((n) => [n.code, n.step]), [['email-recipient', 'e'], ['email-placeholder', 'e']]);
+  assert.equal(coverage(flow, doc).missing, 0);
+  // Made as another kind of page: no values are gathered by it.
+  const other = draft(doc).flow;
+  drop(other, 'p-r');
+  makeStep(other, 'r', 'guide');
+  assert.equal(other.pages.find((p) => p.id === 'p-r').role, 'guide');
+  assert.equal(coverage(other, doc).steps[0].place.type, 'instructions', 'a read on a page to visit is in its instructions');
+});
+
+test('making a step a field: a note’s value, a yes or no for a check, a choice for a decision, long text for other words', () => {
+  const doc = fixture('claim-review.json');
+  const { flow } = draftFromBlueprint(doc);
+  delete flow.fields.claimBasis;
+  delete flow.fields.whoIsTheCaseFor;
+  drop(flow, 'p-s9');
+  drop(flow, 'p-s10');
+  makeStep(flow, 's4', 'field');
+  assert.deepEqual(flow.fields.claimBasis, { label: 'Basis of the claim', type: 'longtext', manual: true, blueprint: 'claimBasis', drafted: true });
+  makeStep(flow, 's6', 'field');
+  assert.deepEqual(flow.fields.whoIsTheCaseFor, { label: 'Who is the case for?', type: 'choice', options: ['A senior caseworker', 'The fraud team', 'Anyone else'], manual: true, blueprint: 's6', drafted: true });
+  makeStep(flow, 's5', 'field');
+  const yes = Object.entries(flow.fields).find(([, f]) => f.blueprint === 's5');
+  assert.deepEqual(yes[1], { label: 'Check and confirm the case is for less than £100,000', type: 'boolean', manual: true, blueprint: 's5', drafted: true });
+  makeStep(flow, 's10', 'field');
+  assert.equal(Object.values(flow.fields).find((f) => f.blueprint === 's10').type, 'longtext');
+  assert.deepEqual(coverage(flow, doc).steps.filter((s) => !s.place).map((s) => s.id), ['s9']);
+});
+
+test('making a step a line on a page: its words added to the page’s, the page no longer as drafted', () => {
+  const doc = fixture('claim-review.json');
+  const { flow } = draftFromBlueprint(doc);
+  drop(flow, 'p-s10');
+  makeStep(flow, 's10', 'line', { pageId: 'p-s1' });
+  const p = flow.pages.find((x) => x.id === 'p-s1');
+  assert.deepEqual(p.blueprint, ['s1', 's10']);
+  assert.equal(p.step.text, 'Open the case from your work queue\nFile the case notes');
+  assert.equal(p.drafted, undefined);
+  assert.deepEqual(coverage(flow, doc).steps.find((s) => s.id === 's10').place, { type: 'instructions', pageId: 'p-s1' });
+  const other = draftFromBlueprint(doc).flow;
+  drop(other, 'p-s10');
+  assert.throws(() => makeStep(other, 's10', 'line', { pageId: 'nope' }), /Choose a page/);
+});
+
+test('making a step refuses one already in the flow, one it can’t be, an unknown step and a flow with no copy', () => {
+  const doc = fixture('claim-review.json');
+  const { flow } = draftFromBlueprint(doc);
+  assert.throws(() => makeStep(flow, 's1', 'guide'), /Step 1 is already in the flow/);
+  drop(flow, 'p-s8');
+  assert.throws(() => makeStep(flow, 's8', 'email'), /can’t be made into that/);
+  assert.throws(() => makeStep(flow, 'zz', 'guide'), /isn’t in the blueprint/);
+  assert.throws(() => makeStep({ ...flow, blueprint: { id: 'x' } }, 's8', 'guide'), /no copy of its blueprint/);
+  // Marked not needed, then made after all: no longer marked.
+  setNotNeeded(flow, 's8', true);
+  makeStep(flow, 's8', 'guide');
+  assert.deepEqual(flow.blueprint.notNeeded, []);
+});
+
+test('a step under a decision whose field is gone is made always needed, and says so; the others keep their condition', () => {
+  const doc = fixture('nested-5-deep.json');
+  const { flow } = draftFromBlueprint(doc);
+  const deepest = coverage(flow, doc).steps.filter((s) => s.place?.pageId).sort((a, b) => b.path.length - a.path.length)[0];
+  const page = flow.pages.find((p) => p.id === deepest.place.pageId);
+  const was = structuredClone(page.step.when);
+  drop(flow, page.id);
+  const outerKey = Object.keys(flow.fields).find((k) => flow.fields[k].blueprint === deepest.path[0].step);
+  delete flow.fields[outerKey];
+  const out = makeStep(flow, deepest.id, makeOptions(flattenSteps(doc).find((x) => x.step.id === deepest.id).step).find((o) => o.as !== 'line').as);
+  assert.match(out.text, /always needed: the flow no longer has the field for a question it is under/);
+  const now = flow.pages.find((p) => p.id === out.pageId).step.when;
+  assert.deepEqual([now].flat(), [was].flat().slice(1));
+});
+
+test('not needed: only a step not in the flow; needed after all puts it back', () => {
+  const doc = fixture('claim-review.json');
+  const { flow } = draftFromBlueprint(doc);
+  assert.throws(() => setNotNeeded(flow, 's1', true), /in the flow: take it out there first/);
+  drop(flow, 'p-s1');
+  setNotNeeded(flow, 's1', true);
+  assert.deepEqual(coverage(flow, doc).steps[0].place, { type: 'notNeeded' });
+  setNotNeeded(flow, 's1', true);
+  assert.deepEqual(flow.blueprint.notNeeded, ['s1'], 'once');
+  setNotNeeded(flow, 's1', false);
+  assert.equal(coverage(flow, doc).steps[0].place, null);
+});
+
+test('a system’s address goes to the flow’s pages drafted for it that have none', () => {
+  const doc = fixture('claim-review.json');
+  const { flow } = draftFromBlueprint(doc);
+  flow.pages.find((p) => p.id === 'p-s9').url = 'https://cms.example/decision';
+  assert.deepEqual(useSystemAddress(flow, 'cms', 'https://cms.example/cases'), ['p-s1', 'p-s3']);
+  assert.deepEqual(flow.pages.map((p) => [p.id, p.url]), [['p-s1', 'https://cms.example/cases'], ['p-s3', 'https://cms.example/cases'], ['p-s7', ''], ['p-s8', ''], ['p-s9', 'https://cms.example/decision'], ['p-s10', '']]);
+  assert.deepEqual(useSystemAddress(flow, 'other', 'https://x.example/'), []);
+  assert.deepEqual(useSystemAddress({ ...flow, blueprint: { id: 'x' } }, 'cms', 'https://x.example/'), []);
+});
+
+test('what changed between two copies of a blueprint: steps and values added, gone and different, by id', () => {
+  const was = fixture('claim-review.json');
+  const now = structuredClone(was);
+  now.steps = now.steps.filter((s) => s.id !== 's1');
+  now.steps[0].text = 'Choose Case summary';
+  now.steps.push({ id: 's11', kind: 'other', text: 'Close the case' });
+  now.steps.find((s) => s.id === 's10').kind = 'note';
+  now.values[0].name = 'Amount claimed';
+  now.values[1].type = 'text';
+  now.values.pop();
+  now.values.push({ id: 'ref', name: 'Reference' });
+  const c = blueprintChanges(was, now);
+  assert.deepEqual(c.steps.added.map((s) => s.id), ['s11']);
+  assert.deepEqual(c.steps.removed.map((s) => s.id), ['s1']);
+  assert.deepEqual(c.steps.changed.map((x) => x.now.id), ['s2', 's10']);
+  assert.deepEqual(c.values.added.map((v) => v.id), ['ref']);
+  assert.deepEqual(c.values.removed.map((v) => v.id), ['claimBasis']);
+  assert.deepEqual(c.values.changed.map((x) => x.now.id), ['claimAmount', 'dateReceived']);
+  assert.equal(c.count, 8);
+  assert.equal(blueprintChanges(was, structuredClone(was)).count, 0);
+  // Nested steps count too.
+  const deeper = structuredClone(was);
+  deeper.steps.find((s) => s.id === 's6').answers[1].steps[0].text = 'Refer it to fraud';
+  assert.deepEqual(blueprintChanges(was, deeper).steps.changed.map((x) => x.now.id), ['s8']);
+});
+
+test('validateFlow() warns, once, while blueprint steps aren’t in the flow; not needed counts as placed', () => {
+  const doc = fixture('claim-review.json');
+  const { flow } = draftFromBlueprint(doc);
+  const warning = () => validateFlow(flow).filter((i) => i.code === 'blueprint-missing');
+  assert.deepEqual(warning(), []);
+  drop(flow, 'p-s8');
+  assert.deepEqual(warning(), [{ level: 'warn', code: 'blueprint-missing', text: '1 blueprint step isn’t in the flow yet', count: 1 }]);
+  drop(flow, 'p-s10');
+  assert.equal(warning()[0].text, '2 blueprint steps aren’t in the flow yet');
+  setNotNeeded(flow, 's8', true);
+  setNotNeeded(flow, 's10', true);
+  assert.deepEqual(warning(), []);
+  // A flow from a file keeps no copy of its blueprint: nothing to say.
+  drop(flow, 'p-s1');
+  assert.deepEqual(validateFlow({ ...flow, blueprint: { id: 'claim-review', name: 'Claim review' } }).filter((i) => i.code === 'blueprint-missing'), []);
+});
+
+test('what changed names every part of a step that differs: answers, check, system, values, email, place and the rest', () => {
+  const was = demoDoc('rent-support-review');
+  const at = (doc, id) => flattenSteps(doc).find((x) => x.step.id === id).step;
+  const changed = (fn) => { const now = structuredClone(was); fn(now); return blueprintChanges(was, now).steps.changed.map((x) => [x.now.id, x.what]); };
+  assert.deepEqual(changed((d) => { at(d, 's10').answers[1].answer = 'Yes, on the case'; }), [['s10', ['answers']]]);
+  // A renamed answer is said once, under its question: the steps under it haven't moved.
+  assert.deepEqual(changed((d) => { at(d, 's10').answers[0].answer = 'Not yet'; }), [['s10', ['answers']]]);
+  assert.deepEqual(changed((d) => { at(d, 's22').answers[0].answer = 'The date of birth differs'; }), [['s22', ['answers']]]);
+  // Moved to another answer that was there before: its place.
+  assert.deepEqual(changed((d) => { const q = at(d, 's22'); q.answers[1].steps.push(q.answers[0].steps.pop()); }), [['s25', ['place']]]);
+  const ans = (() => { const now = structuredClone(was); at(now, 's10').answers.push({ answer: 'Unsure' }); return blueprintChanges(was, now).steps.changed[0].answers; })();
+  assert.deepEqual(ans, { added: ['Unsure'], removed: [] });
+  assert.deepEqual(changed((d) => { at(d, 's45').check.below = 900; }), [['s45', ['check']]]);
+  assert.deepEqual(changed((d) => { at(d, 's45').check = { value: 'monthlyRent', above: 885 }; }), [['s45', ['check']]]);
+  assert.deepEqual(changed((d) => { at(d, 's36').system = 'harbourHomes'; }), [['s36', ['system']]]);
+  assert.deepEqual(changed((d) => { at(d, 's15').reads.pop(); }), [['s15', ['reads']]]);
+  assert.deepEqual(changed((d) => { at(d, 's36').fills.pop(); }), [['s36', ['fills']]]);
+  assert.deepEqual(changed((d) => { at(d, 's35').notes = 'monthlyRent'; }), [['s35', ['notes']]]);
+  assert.deepEqual(changed((d) => { at(d, 's41').email.subject = 'Another subject'; }), [['s41', ['email']]]);
+  assert.deepEqual(changed((d) => { at(d, 's45').text = 'New words'; at(d, 's45').kind = 'other'; }), [['s45', ['kind', 'text']]]);
+  assert.deepEqual(changed((d) => { at(d, 's45').wait = '3 days'; }), [['s45', ['other']]]);
+  // Moved under an answer: its place.
+  assert.deepEqual(changed((d) => { const s = d.steps.splice(d.steps.findIndex((x) => x.id === 's46'), 1)[0]; at(d, 's10').answers[1].steps = [s]; }), [['s46', ['place']]]);
+  // Not changes: the order keys or answers are written in, and the steps under an answer (compared as their own).
+  assert.deepEqual(changed((d) => { at(d, 's10').answers.reverse(); at(d, 's45').check = { below: 885, value: 'monthlyRent' }; }), []);
+  assert.deepEqual(changed((d) => { at(d, 's11').text = 'Other words'; }), [['s11', ['text']]]);
+});
+
+test('a check can be made a rule on the form drafting would put it on, once that form is in the flow, as drafting makes it', () => {
+  const doc = demoDoc('rent-support-review');
+  const { flow } = draftFromBlueprint(doc);
+  const drafted = structuredClone(flow.pages.find((p) => p.id === 'p-s36').form.rules);
+  const s45 = flattenSteps(doc).find((x) => x.step.id === 's45').step;
+  assert.deepEqual(makeOptions(s45).map((o) => o.as), ['field', 'line'], 'without the flow, no rule');
+  drop(flow, 'p-s36');
+  assert.equal(coverage(flow, doc).steps.find((s) => s.id === 's45').place, null, 'its rule went with the form');
+  assert.deepEqual(makeOptions(s45, flow).map((o) => o.as), ['field', 'line'], 'no form fills its value');
+  assert.throws(() => makeStep(flow, 's45', 'rule'), /can’t be made into that/);
+  makeStep(flow, 's36', 'output');
+  assert.deepEqual(makeOptions(s45, flow).map((o) => o.as), ['rule', 'field', 'line']);
+  assert.equal(makeOptions(s45, flow)[0].label, 'A rule on the form that fills its value');
+  const out = makeStep(flow, 's45', 'rule');
+  assert.equal(out.text, `Step ${flattenSteps(doc).findIndex((x) => x.step.id === 's45') + 1} is now a rule on Monthly rent, on ${flow.pages.find((p) => p.id === 'p-s36').name}`);
+  assert.deepEqual(flow.pages.find((p) => p.id === 'p-s36').form.rules, drafted);
+  assert.deepEqual(coverage(flow, doc).steps.find((s) => s.id === 's45').place, { type: 'rule', key: 'monthlyRent', pageIds: ['p-s36'] });
+  // A field that can't have the rule: not offered.
+  const other = draftFromBlueprint(doc).flow;
+  drop(other, 'p-s36');
+  makeStep(other, 's36', 'output');
+  other.fields.monthlyRent = { ...other.fields.monthlyRent, type: 'text' };
+  assert.ok(!makeOptions(s45, other).some((o) => o.as === 'rule'));
+});
+
+test('a page made under a question whose field is gone: noted until made again, and coverage says it is always needed', () => {
+  const doc = demoDoc('rent-support-review');
+  const { flow } = draftFromBlueprint(doc);
+  assert.ok(coverage(flow, doc).steps.every((s) => !s.place?.condition), 'drafted pages have their conditions');
+  const key = Object.keys(flow.fields).find((k) => flow.fields[k].blueprint === 's10');
+  const def = flow.fields[key];
+  drop(flow, 'p-s11');
+  delete flow.fields[key];
+  makeStep(flow, 's11', 'email');
+  const notes = () => (flow.blueprint.notes || []).filter((n) => n.step === 's11');
+  assert.deepEqual(notes().map((n) => n.code), ['condition-lost']);
+  assert.match(notes()[0].text, /^Step s11’s page, .*, is always needed: the flow no longer has the field for a question it is under/);
+  assert.equal(coverage(flow, doc).steps.find((s) => s.id === 's11').place.condition, 'lost');
+  // Made again, with the field back: what was said about the step goes, and it has its condition.
+  drop(flow, 'p-s11');
+  flow.fields[key] = def;
+  makeStep(flow, 's11', 'email');
+  assert.deepEqual(notes(), []);
+  assert.equal(coverage(flow, doc).steps.find((s) => s.id === 's11').place.condition, undefined);
+  // The field there, but the page's condition changed from the blueprint's answer: said apart from a lost one.
+  flow.pages.find((p) => p.id === 'p-s11').step.when = { field: key, is: 'equals', value: 'Yes' };
+  assert.equal(coverage(flow, doc).steps.find((s) => s.id === 's11').place.condition, 'changed');
+  delete flow.pages.find((p) => p.id === 'p-s11').step.when;
+  assert.equal(coverage(flow, doc).steps.find((s) => s.id === 's11').place.condition, 'changed', 'no condition, the field there');
+});
+
+test('the draft’s notes: one a code and step, gone with the step’s page, and dismissed one at a time', () => {
+  const doc = bp([{ id: 'r', kind: 'read', text: 'Read it', reads: ['amount'] }, { id: 'f', kind: 'fill', text: 'Fill it', fills: ['amount'] }, { id: 'e', kind: 'email', text: 'Tell the team', email: { to: 'team@example.org', subject: 'About {ref}' } }], vals('amount'));
+  const { flow, notes } = draft(doc);
+  flow.blueprint.notes = notes;
+  const codes = () => (flow.blueprint.notes || []).map((n) => `${n.code} ${n.step}`);
+  assert.deepEqual(codes(), ['email-recipient e', 'email-placeholder e']);
+  for (let n = 0; n < 2; n++) {
+    drop(flow, 'p-e');
+    makeStep(flow, 'e', 'email');
+  }
+  assert.deepEqual(codes(), ['email-recipient e', 'email-placeholder e'], 'made again twice: no copies');
+  assert.equal(removePage(flow, 'p-e'), true);
+  assert.equal(flow.blueprint.notes, undefined, 'the page went, and what was said about its step');
+  makeStep(flow, 'e', 'email');
+  assert.equal(dismissNote(flow, flow.blueprint.notes[0]), true);
+  assert.deepEqual(codes(), ['email-placeholder e']);
+  assert.equal(dismissNote(flow, { code: 'email-recipient', step: 'e', text: 'gone' }), false);
+  assert.equal(dismissNote(flow, flow.blueprint.notes[0]), true);
+  assert.equal(flow.blueprint.notes, undefined);
+});
+
+test('making a step a line refuses one that would put the page’s instructions over 5000 characters', () => {
+  const doc = fixture('claim-review.json');
+  const { flow } = draftFromBlueprint(doc);
+  drop(flow, 'p-s10');
+  const p = flow.pages.find((x) => x.id === 'p-s1');
+  p.step.text = 'x'.repeat(5000 - 'File the case notes'.length - 1);
+  const before = structuredClone(flow);
+  makeStep(structuredClone(flow), 's10', 'line', { pageId: 'p-s1' });
+  p.step.text += 'x';
+  assert.throws(() => makeStep(flow, 's10', 'line', { pageId: 'p-s1' }), /Step \d+’s words would make .*’s instructions over 5000 characters: choose another page, or make it a page of its own/);
+  before.pages.find((x) => x.id === 'p-s1').step.text += 'x';
+  assert.deepEqual(flow, before, 'nothing changed');
+});
+
+test('a check’s rule is offered only for a form at its path or under it, never one on another branch', () => {
+  const doc = bp([
+    { id: 'r', kind: 'read', text: 'Read the amount', reads: ['amount'] },
+    { id: 'd', kind: 'decide', text: 'Which way?', answers: [
+      { answer: 'A', steps: [{ id: 'c', kind: 'check', text: 'Check the amount', check: { value: 'amount', below: 10 } }, { id: 'f2', kind: 'fill', text: 'Fill form two', fills: ['amount'] }] },
+      { answer: 'B', steps: [{ id: 'f', kind: 'fill', text: 'Fill form one', fills: ['amount'] }] },
+    ] },
+  ], vals('amount'));
+  const { flow } = draft(doc);
+  assert.deepEqual(coverage(flow, doc).steps.find((s) => s.id === 'c').place, { type: 'rule', key: 'amount', pageIds: ['p-f2'] });
+  drop(flow, 'p-f2');
+  const c = flattenSteps(doc).find((x) => x.step.id === 'c').step;
+  assert.deepEqual(makeOptions(c, flow).map((o) => o.as), ['field', 'line'], 'p-f fills it, on another branch');
+  makeStep(flow, 'f2', 'output');
+  makeStep(flow, 'c', 'rule');
+  assert.deepEqual(coverage(flow, doc).steps.find((s) => s.id === 'c').place.pageIds, ['p-f2']);
+  assert.equal(flow.pages.find((p) => p.id === 'p-f').form, undefined);
 });

@@ -15,6 +15,7 @@ import { renderCaseTab } from './caseview.js';
 import { mainControl, valuesWanted } from './steps.js';
 import { clearValues, followSource, gather, gatherUi, outlineFirst, syncValues } from './gather-ui.js';
 import { renderTemplates } from './templates.js';
+import { renderBlueprints } from './blueprints.js';
 import { renderSettings } from './settings.js';
 import { libraryConfig, libraryOrigin as libraryOriginOf, syncLibrary } from '../lib/library-sync.js';
 import { openFullPage, returnToSidebar } from '../lib/pages.js';
@@ -46,7 +47,7 @@ const sameAddress = (a, b) => !!a && !!b && String(a).split('#')[0] === String(b
 // for everyone: no setting or policy hides it. The site rules bind a flow whoever made it.
 export const MODES = {
   casework: ['case', 'tools', 'privacy', 'settings'],
-  build: ['flows', 'templates', 'privacy', 'settings'],
+  build: ['flows', 'templates', 'blueprints', 'privacy', 'settings'],
 };
 export const modeOf = (settings) => (settings?.mode === 'build' ? 'build' : 'casework');
 
@@ -65,7 +66,7 @@ export const ui = {
 let data = { drafts: [], flows: [], starred: [] };
 
 async function load() {
-  const s = await browser.storage.local.get(['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'settings', 'cases', 'profiles', 'processLog']);
+  const s = await browser.storage.local.get(['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'settings', 'cases', 'profiles', 'processLog', 'blueprints', 'blueprintSystems']);
   const c = s.case && !s.teardown ? s.case : null;
   let caseLib = null;
   let caseError = null;
@@ -449,7 +450,7 @@ function render() {
   const c = data.case;
   const n = c && data.caseLib ? conflictKeys(c, data.caseLib).length : 0;
   const mode = modeOf(data.settings);
-  const labels = { case: 'Case', tools: 'Tools', privacy: 'Privacy', settings: 'Settings', flows: 'Flows', templates: 'Templates' };
+  const labels = { case: 'Case', tools: 'Tools', privacy: 'Privacy', settings: 'Settings', flows: 'Flows', templates: 'Templates', blueprints: 'Blueprints' };
   const tabs = MODES[mode].map((key) => ({ key, label: labels[key], ...(key === 'case' && n ? { badge: String(n) } : {}) }));
   if (!MODES[mode].includes(ui.tab)) ui.tab = MODES[mode][0];
   errorPlaced(); // the open step puts the last error in itself; anywhere else it goes at the top
@@ -459,6 +460,7 @@ function render() {
   else if (ui.tab === 'privacy') panel = renderPrivacy(ctx());
   else if (ui.tab === 'flows') panel = renderFlows(ctx());
   else if (ui.tab === 'templates') panel = renderTemplates(ctx());
+  else if (ui.tab === 'blueprints') panel = renderBlueprints(ctx());
   else if (ui.tab === 'tools') panel = renderTools(ctx());
   else if (c && data.caseError) panel = [h('div', { class: 'notice bad' }, data.caseError), h('p', {}, 'You can still finish or discard this case.')];
   else if (c) panel = [readOnlyBanner(), expiryNotice(data, () => act.update((cs) => { logEvent(cs, 'keep_case'); }, 'Case kept: it isn’t deleted yet')), idleCard(), renderCaseTab(ctx())];
@@ -507,7 +509,7 @@ async function init() {
   browser.storage.onChanged.addListener((changes, area) => { if (area === 'session' && changes.pendingRegion?.newValue) void startPendingRegion(ctx()); });
   browser.storage.onChanged.addListener(async (changes, area) => {
     if (area !== 'local') return;
-    if (!['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'settings', 'cases', 'processLog'].some((k) => k in changes)) return;
+    if (!['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'settings', 'cases', 'processLog', 'blueprints', 'blueprintSystems'].some((k) => k in changes)) return;
     // The case ended here or elsewhere (a context never receives its own CASE_ENDED message).
     if ('case' in changes && changes.case.oldValue && !changes.case.newValue) resetCaseViews();
     // The site rules decide what this page is to Power Loader, so a change to them works the page out again.

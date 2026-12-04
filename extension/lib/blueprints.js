@@ -889,7 +889,8 @@ export const GUIDANCE_CHARS = 20000;
 
 /**
  * *Blueprint steps for this page*, for the ✦ requests that make its template (profile, flowForm): the names,
- * keys and types of the values its steps read or fill that the flow has a field for, then the text of the steps
+ * keys and types of the values its steps read or fill that the flow has a field for (and the label next to each
+ * value bound on this page), then the text of the steps
  * it came from. Within GUIDANCE_CHARS: the longest steps' text is cut, never the values. '' for a page with no
  * blueprint steps.
  */
@@ -901,7 +902,14 @@ export function blueprintGuidance(flow, page) {
   if (!steps.length) return '';
   const names = new Map((doc.values || []).map((v) => [v.id, v.name]));
   const used = [...new Set(steps.flatMap((s) => [...(kindOf(s) === 'read' ? s.reads || [] : []), ...(kindOf(s) === 'fill' ? s.fills || [] : [])]))];
-  const rows = used.map((vid) => [vid, fieldFor(flow, vid)]).filter(([, key]) => key).map(([vid, key]) => `- ${names.get(vid)}: key ${key}, ${typeOf(flow.fields[key])}`);
+  // A value bound to a label on this page (by the blueprint assistant, from what the person let it see) says where
+  // it is, so the template request finds it there.
+  const near = (key) => { const b = flow.fields[key]?.bound; return isObj(b) && b.page === page.id && b.label ? `, next to “${b.label}”` : ''; };
+  const boundHere = Object.keys(flow.fields).filter((k) => near(k) && !used.some((vid) => fieldFor(flow, vid) === k));
+  const rows = [
+    ...used.map((vid) => [vid, fieldFor(flow, vid)]).filter(([, key]) => key).map(([vid, key]) => `- ${names.get(vid)}: key ${key}, ${typeOf(flow.fields[key])}${near(key)}`),
+    ...boundHere.map((key) => `- ${flow.fields[key].label}: key ${key}, ${typeOf(flow.fields[key])}${near(key)}`),
+  ];
   const head = [...(rows.length ? ['Values, with the key to give each:', ...rows] : []), 'Steps:'];
   const items = steps.map((s, n) => [`${n + 1}. `, s.text]);
   // What's left for the steps' text, shared so a short step keeps all of its text and the longest are cut alike.

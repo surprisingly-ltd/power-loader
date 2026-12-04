@@ -268,15 +268,16 @@ function supportCard({ data, act }) {
         type: 'button', class: 'sm', 'data-key': 'backup',
         onclick: async () => {
           // Settings, starred flows, flows, imported blueprints and where their systems are (an address's site and
-          // path only). Never the case, the logs or any key. Keys are stored apart from settings, so they can't be in it.
+          // path only), and the blueprint assistant's notes (checked for personal data when written). Never the case,
+          // the logs or any key. Keys are stored apart from settings, so they can't be in it.
           const backup = {
             schema: 'powerloader-backup/1', made: new Date().toISOString(), settings: data.settings || {}, starred: data.starred, flows: data.flows || [],
-            blueprints: data.blueprints || [], blueprintSystems: data.blueprintSystems || {},
+            blueprints: data.blueprints || [], blueprintSystems: data.blueprintSystems || {}, assistantNotes: data.assistantNotes || {},
           };
           await saveFile(`power-loader-backup-${backup.made.slice(0, 10)}.json`, JSON.stringify(backup, null, 2)).then(() => announce('Backup saved'), (e) => announce(describeError(e)));
         },
       }, 'Back up settings and flows')),
-    h('p', { class: 'small muted' }, 'Diagnostics list versions, policy keys set, the library commit, how many site rules are set, the model and gateway status and failure counts. They never include page links, case values, notes or keys. Backups include settings, starred flows, your flows, the blueprints you imported and where their systems are, never the case, logs or keys.'));
+    h('p', { class: 'small muted' }, 'Diagnostics list versions, policy keys set, the library commit, how many site rules are set, the model and gateway status and failure counts. They never include page links, case values, notes or keys. Backups include settings, starred flows, your flows, the blueprints you imported and where their systems are, and the assistant’s notes, never the case, logs or keys.'));
 }
 
 // The first time the sidebar opens it starts here: what to set up, in order, all on this page.

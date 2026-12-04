@@ -400,7 +400,8 @@ The scenes of the demo, in order:
 3. **Looks at a tab only through a preview.** `look_at_tab` reads the page on this computer (as `profile` does
    today, through `lib/agent.js`, so with the real-time privacy filter on it still reads the page's own text via
    `withOriginals()`, never the filter's placeholders or made-up details), redacts it with the same detectors as
-   the preview (`lib/privacy-detect.js`), and waits for the person to let it in, remove lines, or refuse.
+   the preview (`lib/privacy-detect.js`), and waits for the person to let it in (redacting more of it, a line at a
+   time if they choose) or refuse.
 4. **Binds values to labels**: "the rent" is *Monthly rent* here. Then the page's template is made with the
    existing `profile` or `flowForm` request (its own preview, as today), and the page test runs on this computer
    with the real values. A bound value whose test fails is unbound, and the model is told.
@@ -452,7 +453,7 @@ The assistant's filesystem is aquarium's virtual filesystem, with:
 | `/flow/` | A view of the draft: pages, fields, rules, where each step is. Rebuilt after every tool call | no |
 | `/library/fields.json`, `/library/flows/` | The connected library's fields and flows, as examples of finished flows | no |
 | `/library/context/` | The library's `context/`, if it has one: shared system notes, a glossary | no |
-| `/memory/` | Its notes, on this computer (IndexedDB, through aquarium's backend) | yes |
+| `/memory/` | Its notes, on this computer (`storage.local`, under `assistantNotes`); each shown to the person the first time it is read in a conversation | yes |
 
 **Notes** are plain Markdown, one file a system (`/memory/systems/<system id>.md`) plus `/memory/notes.md` for
 anything else. They hold addresses as shapes, page names, labels, and how to reach a page; never values from a
@@ -599,12 +600,15 @@ Flow.blueprint?   { id, version, name, from: 'library' | 'file', doc, notNeeded:
 Page.blueprint?   [stepId]   the steps this page came from, or that the person or assistant placed on it
 Page.drafted?     true until the person changes the page (its name, step or profile)
 Field.blueprint?  valueId | stepId   the value (or, for a decide or a check with no value, the step) it came from
-Field.bound?      { page, label } | 'typed'   set by bind_value, mark_typed or the person; cleared by a failed test
+Field.bound?      { page, label, by?: 'ai' } | 'typed'   set by bind_value, mark_typed or the person; cleared by a failed
+                  test; by 'ai' until the page's test passes for it or the person edits the field
+Step.whenBy?      'ai' | 'person'   who chose when a page's step is needed (an AI proposal to check, or the person's)
+Page.emailBy?     { to?: 'ai', cc?: 'ai' }   a part set from the person's answer to the assistant, until they see to it
 Field.drafted?    true until the person changes the field
 Rule.blueprint?   stepId     the check a rule came from
 storage           blueprints: [{ id, doc, file, importedAt }]   imported blueprints
                   blueprintSystems: { [systemId]: address }
-                  assistant memory: aquarium's IndexedDB store, /memory/ only
+                  assistantNotes: { [/memory/ path]: text }   the assistant's notes (storage.local, in a backup)
                   assistant conversations: not kept; closing the assistant ends it
 lib.blueprints    [{ path, id, name, version, summary, tags, doc, warnings }]   from indexLibrary()
 lib.context       [{ path, text }]   the library's context/ files
@@ -665,7 +669,6 @@ tests, not left to how a real model happens to behave.
   drafting rule changes these files in the same commit, and the diff is the review.
 - `procedures/`: three fictional written procedures (HTML, Markdown and plain text) with their reviewed
   blueprints, for the conversion eval.
-- `pages/`: the demo systems' pages as the assistant's `look_at_tab` reads them, for the assistant tests.
 
 **Unit tests** (`node --test`, in `tests/js/`):
 
@@ -690,7 +693,7 @@ tests, not left to how a real model happens to behave.
   redacted before it enters; an `ask_user` field value never appears in any request; email recipients and bodies
   never appear; library files appear only after their preview; the ref map is gone when the assistant is closed.
 - `blueprint-agent.test.js`: whole conversations with a scripted model (a list of tool calls and texts, as
-  `ai.test.js` scripts `completeFn`), over the fixtures and `pages/`: grounding the example blueprint end to end;
+  `ai.test.js` scripts `completeFn`), over the fixtures and page text written inline in each test: grounding the example blueprint end to end;
   a second blueprint grounded from memory; the person refusing a look; a failed page test unbinding a value; a
   model that calls tools with nonsense (unknown ids, wrong types, 500 calls) leaving the flow valid and the
   person's work unchanged; text in a blueprint or page that gives the model instructions (it is only text).
@@ -1261,6 +1264,152 @@ depend on it.
    `prompts/blueprint-assistant.md`, the assistant pane in Build and *Assistant's notes*. Tests:
    `blueprint-agent-tools.test.js`, `blueprint-agent-privacy.test.js`, `blueprint-agent.test.js`, the Firefox
    suite with the assistant, and a run of `blueprint-assistant-eval.mjs` in the pull request.
+
+   **As built (phase 8, 2026-12-04).** *Where it is.* `lib/blueprint-agent/`: `ledger.js` (the ledger and
+   `checkRequest()`), `view.js` (what the model reads: `blueprintText()`, `flowView()`, `addressShape()`, the
+   library files), `fs.js` (aquarium backends: read-only mounts, the notes backend, and an upper store that refuses
+   every write, so nothing but `/memory/` can be written and aquarium's eviction never runs), `notes.js`,
+   `tools.js` (the flow operations, pure and tested alone) and `session.js` (`createSession()`: aquarium's config,
+   hooks, the host tools, previews, Undo); `prompts/blueprint-assistant.md`; `sidebar/assistant.js` (the pane and
+   *Assistant's notes*). *Every request through the assistant's fetch*: each turn calls `host.config()`, which in
+   the sidebar is `assistantConfig()`, and passes its `fetch` to aquarium; the tool-calling check
+   (`ensureToolCalling()`) runs before the first turn when this connection was never checked, through the same
+   fetch (`checkToolCalling(…, { fetchFn })`), and is kept as *Test the connection* keeps it; with no tool calling
+   the conversation ends there and the button goes (`assistantOffered()`). The policy is read on every turn
+   (`assistantConfig()` throws with the assistant off) and on every request: `beforeRequest` reads the policy
+   again (`assistantAllowed()`, `checkAllowed()` on the endpoint) before `checkRequest()`. *The check*: system
+   messages must start with the fixed prompt and match the first request's (aquarium's date line normalised);
+   user messages and tool results must be ledger entries, word for word; the model's own messages pass; a picture
+   never does; a tool result that isn't in the ledger passes only as one of the harness's own errors for that call
+   (an unknown tool, aborted, blocked, a call cancelled by a new message, or a validation failure whose listed
+   problems have the validator's shape and whose echoed arguments are the call's own, plus the file tools'
+   defaults). *What enters*: one start preview (the blueprint as numbered text, the flow view, the notes on the
+   blueprint's systems from `/memory/` and the library's `context/systems/`), composed into the first message; a
+   look (`look_at_tab(page?)`: only a tab on one of the flow's systems' hosts that the site rules let Power Loader
+   read, with the page's own values as known personal data, as a template request treats them); typed messages and
+   free-text answers (previewed); a library file on its first `read_file` (previewed; `grep` is refused over
+   library files not yet seen); tool results (registered as returned). Text the person redacted at the start is
+   kept out of the later `/flow/` and `/blueprint/` files as the same placeholder. A placeholder in a tool argument
+   is restored only from the payload that issued it; one that can't be is refused. Everything is forgotten on
+   Close. *Decisions made here*: notes live in `storage.local` under `assistantNotes` (in `KEYS`, loaded and watched
+   by the sidebar, in the backup), not in aquarium's IndexedDB, so backup and the Blueprints tab read them as any
+   setting; a note is checked when written (`noteProblem()`: its path, `/memory/notes.md` or
+   `/memory/systems/<id>.md`, 20,000 characters, 200 notes, no placeholder, and the patterns and on-device model
+   finding nothing). `/blueprint/` holds only the numbered text, as the person let it in (not the JSON); `/flow/`
+   leaves out step instructions, email parts and selectors. `ask_user`'s field is `answerTo: { page, part }` (an
+   email's `to` or `cc`): the answer is saved to the flow and the model is told only that it was set.
+   `set_condition` takes a page id or a blueprint step id; its condition is marked `step.whenBy: 'ai'` (kept by
+   `cleanDef`, never in `steps.json`) and shown *Proposed by the AI · check this* (so is one ✦ Write the steps found) until the person edits
+   it, which `setStepWhen()` makes theirs; it never replaces a condition the person set (`personsCondition()`).
+   `bind_value` marks `bound.by: 'ai'`, shown *✓ Bound by the assistant · check this*. `make_template` is the
+   page's ✦ request and test (`templateForAssistant()` in `sidebar/flows.js`), refused unless the page is made and
+   open in the tab, and unbinds the values whose test failed. *Undo* reverts the assistant's last change only while
+   the flow is as it left it. *The pane* (in the flow's overview, under the blueprint panel's *✦ Ground it with the
+   assistant*): the conversation as a list under a heading, each entry said once through `announce()` (see the
+   review fixes below), a message box, *✦ Send*, *Stop*, *Undo its last change*, *What
+   the assistant has seen* (every ledger entry, as sent), questions (where a system is, with *Use the current tab*
+   or a typed address kept as the panel keeps it; the assistant's own questions, with options) taking focus,
+   answers returning it to the message box, errors through `announce(…, { error: true })`; closed when a case
+   opens. *Known gaps*: the look preview has no *remove lines* (the shared preview has none): a line is redacted
+   whole instead (a test says so), which scene 3 above now says; the Firefox check runs chat completions only (both
+   apis run through the real bundle in Node); the second blueprint grounded from notes and the unpreviewed page are
+   checked in Node, not Firefox. aquarium is unchanged. Tests, as first built (the totals now are at the end of the
+   review fixes below): 13 in
+   `blueprint-agent-tools.test.js` (each tool and its refusals, a 2,000-call fuzz, the backends and the note
+   checks), 12 in `blueprint-agent-privacy.test.js` (`checkRequest()`, every tool made to return unregistered text
+   stopping the turn, refused previews sending nothing, a redacted look and message, an email's recipient and words
+   never sent, library previews and `grep`, the tool-calling check, the policy turned off mid-turn and an address
+   outside `allowed`, a line redacted whole), 7 in `blueprint-agent.test.js` (whole conversations on both apis
+   through the real bundle with `globalThis.fetch` throwing: grounding *Rent support review* with a failed test
+   unbinding a value, *Change of circumstances* starting from the note, 500 nonsense calls, instructions written
+   into a blueprint, Undo), 4 in `assistant-sidebar.test.js` (jsdom: offered or not, a conversation through the
+   pane, a refused start, the notes edited and deleted), and a Firefox check in `tests/firefox/blueprints.js`
+   (`modes.gateway: 'script'` in `firefox-suite.mjs`, answers from `tests/tools/fake-gateway.mjs`).
+
+   **As built (phase 8 review fixes, 2026-12-04).** *Security.* The backends refuse to read a `/library/` file
+   not previewed or a `/memory/` note not shown in this conversation (`filesBackend`/`notesBackend` take a
+   `readable` check), so no path spelling (relative, `//`, `./`, `..`, a folder for `grep` or `glob`) gets one
+   out; `beforeToolCall` normalises every path with `norm()` before its checks, refuses `edit_file` and
+   `write_file` outside `/memory/` before anything is read, previews a library file or note on its first
+   `read_file` or `edit_file`, and `afterToolCall` registers a result only for a call it let through. The ledger
+   scrubs every tool and file entry with the start's redactions (`ledger.setScrub()`), so a name the person kept
+   out at the start stays out of a note read later and of a tool's answer. A note written with the on-device model
+   not ready is shown to the person (*Keep the note*) before it is kept; the note count counts only other notes. A
+   re-read of `/flow/flow.md` whose words weren't let in at the start (a page name the person typed since) is
+   previewed first (`assistant-flow`); restored values are never sent. `addressShape()` shapes every path segment
+   after the first, and *Use the current tab* shows that shape before it is sent (`assistant-system`).
+   `ask_user` with `answerTo` refuses `options`, a page that isn't a drafted email page and a part already set; it
+   records through `change()` (Undo works) and marks the part `emailBy` (shown *From your answer to the assistant ·
+   check this*). Every tool does nothing while a case is open (`host.caseOpen()`), and the pane closes when one
+   opens anywhere (the sidebar's storage listener). *Correctness.* The pane is drawn above the page editor and the
+   timeline editor too, so `make_template` (which opens the page's editor) and arriving on a page keep it, with a
+   pending question. Bound labels go in the page's *Blueprint steps for this page* guidance (`, next to “label”`).
+   `ask_user`'s schema and `answerTo` have `additionalProperties: false`. Every change (unbinding after a failed
+   test, `ask_user`'s recipient, `set_system`) goes through `change()`; *Undo the assistant's last change* is
+   disabled with the reason when it can't run (`undoBlocked()`). `split_page` refuses a page not drafted;
+   `set_condition` refuses when the person chose when a step is needed, *always* included (`setStepWhen()` marks a
+   blueprint page `whenBy: 'person'`; a page not drafted counts as the person's unless `whenBy: 'ai'`);
+   `place_step` refuses a step needing another role, except onto a drafted visit page, which switches. Marks clear:
+   `bound.by` when the page's test passes for that key (`boundChecked()`) or the person edits the field; `whenBy:
+   'ai'` with *Keep it*; `emailBy` when the person edits the part. A start that throws or is refused closes the
+   session, and `send()` refuses before a start; focus returns to *✦ Ground it with the assistant*. The log speaks
+   in page names and field labels (`plain`), with no second announcement. Removed: `draftFiles` in `view.js`, the
+   `/blueprint` build in `session.js`. *The eval.* `tests/tools/blueprint-assistant-eval.mjs`: each demo blueprint
+   grounded by the real session and bundle with a scripted person (demo pages for its systems, reviewed labels),
+   reporting steps, values bound and matching, refusals, requests, previews and tokens; `runEval()` is run against
+   a scripted gateway in `blueprint-agent.test.js`. The owner runs it against a model. *Tests added*: path
+   variants (5 `read_file`, 6 `grep`), edits outside `/memory/`, the backends alone, notes previewed and confirmed,
+   start redactions scrubbed, the flow re-read preview, `ask_user`'s rules and Undo, the shape preview, a case
+   open, a failed start, roles, marks clearing, guidance labels, `compileFlow` leaving out `whenBy` and `by`,
+   `validateFlow` after 500 calls, `make_template` through the pane in jsdom and in Firefox (the real ✦ request and
+   page test on the demo form).
+
+   **As built (phase 8, second review, 2026-12-04).** *What the model is told.* Tool answers and refusals name
+   pages, fields and systems by id and key only (`Step 5 is now on p-s9`, `monthlyRent is typed by the
+   caseworker`), never a page's name or a field's label, which the person may have typed since the start, and never
+   echo the model's arguments (`There is no page with that id`; a condition's problem by its number and field key,
+   never the field's options); the pane turns ids into names for the person (`plainWords()`, one pass, for every
+   kind of entry). The redactions of every preview let in (the start, a look, a typed message or answer, a file, the
+   address's shape, the flow's what's-new) are added to the scrub, so the same words stay placeholders in every
+   later tool answer and file. *What's new in the flow* is by line: a line of `/flow/flow.md` is served only if that
+   exact line (scrubbed) was let in at the start or in an earlier what's-new preview; anything else (a renamed page,
+   the same words in another order) is previewed first; nothing the model wrote and no tool's answer counts.
+   *A look*: the address's shape is the first line of the preview, and the answer says nothing of the tab outside
+   what was previewed. *Notes*: `write_file` over a note that is kept and not read in this conversation is refused
+   (read it first, and the person sees it); replacing a note the assistant didn't write in this conversation is
+   always shown to the person (*Keep the note*), the model ready or not; a listing gives no size for a file or note
+   not let in. *Screen readers*: the conversation is a plain list under a heading; each new entry is said once
+   through `announce()` (entries arriving together in one announcement; refusals and problems as errors; what the
+   person did themselves not said back). *✦ Write the steps*: a condition it finds is `whenBy: 'ai'` and leaves the
+   page as drafted (`setStepWhen(page, when, { by: 'ai' })`). *Keep it* records `whenBy: 'person'` without making
+   the page the person's (`{ by: 'person' }`), and an email part set from the person's answer has *Keep it* too
+   (`keepEmailPart()`). *Forms*: a form's test is by box; `testByKey()`/`failedKeys()` map boxes to the fields they
+   fill (`picksOf()`), for `templateForAssistant()`'s failed list and `boundChecked()`. *The eval* also runs the
+   `fixtures/blueprints/valid/` blueprints, with no pages (their systems are made up), reporting steps and coverage
+   only (`--demo-only` leaves them out). Token counts: aquarium already asks chat-completions providers for usage
+   (`stream_options.include_usage`), and the anthropic api always gives it; a provider may still leave it out.
+   *Tests now*: 20 in `blueprint-agent-tools.test.js`, 40 in `blueprint-agent-privacy.test.js` (the path variants
+   among them), 9 in `blueprint-agent.test.js`, 6 in `assistant-sidebar.test.js`, and two assistant checks in
+   `tests/firefox/blueprints.js`.
+
+   **As built (phase 8, third review, 2026-12-04).** Tool answers and refusals mark each id and key in backticks
+   (`` `p-s9` ``, `tag()` in `tools.js`); the pane gives a name only to what is marked (`plainWords()`), so an
+   ordinary word that happens to be a field's key (*email*) stays as it is. `templateForAssistant()`'s refusals name
+   the page by its id. `make_template`'s *test failed for* and *Unbound* name only keys the model has been let see
+   (a blueprint value's, or one in a line of `/flow/flow.md` let in); any other, such as a field the person added
+   since the start, is counted (*1 other field*). The email parts' *From your answer to the assistant* mark and its
+   *Keep it* sit outside the box's `<label>` (the box is named *To* or *Cc (optional)* alone; its hint describes it,
+   `aria-describedby`). A proposed condition reads *Proposed by the AI · check this*. *The eval*: the person's tab
+   shows the demo page for the step the assistant asks to look at (a referral, MSG-122091, for step 2; a change
+   form, NC-3101-2, for the change of income; else its system's page, for Sophie Harrison, case 1001, on each
+   system where the demo has her); reviewed labels are by system and value (`Landlord reference` and
+   `Telephone` on Case Manager, `Weekly income` on Benefits and Income Verification, `New weekly income` in a
+   message); a binding counts as correct only with that label on a page of that system; values the page doesn't
+   show as a label of their own (the tenancy end date on Harbour Homes, the postcode inside Case Manager's address)
+   are reported as typed, unbound or bound (wrong) (`scoreValues()`, tested). Tests now: 20 in
+   `blueprint-agent-tools.test.js`, 42 in `blueprint-agent-privacy.test.js`, 10 in `blueprint-agent.test.js`, 6 in
+   `assistant-sidebar.test.js`, the email part's name and *Keep it* in `blueprints-sidebar.test.js`, and two
+   assistant checks in Firefox.
 9. **Words**: the README (a paragraph on blueprints after what a flow is, and one on the assistant), the
    how-it-works page and `REVIEWERS.md`: a blueprint is text that only ever becomes a draft flow and adds no
    permission or site; the assistant sees only what the person lets in, every request is checked against it, and
@@ -1357,9 +1506,9 @@ Made in this plan, for the owner to change:
 | 5 | Drafting by rule | done | `0e020d9` |
 | 5b | The demo blueprints use every feature (owner, 2026-12-04), with a stated monthly-rent limit | done | `431074f` |
 | 6 | The sidebar | done | `72f688f`; fixes `248cb60`, `08c13ee` |
-| 7 | aquarium in the extension | done | (this commit) |
-| 8 | The assistant | next | |
-| 9 | Words | queued | |
+| 7 | aquarium in the extension | done | `af2a19c` (aquarium `66afaa4`) |
+| 8 | The assistant | done | (this commit) |
+| 9 | Words | next | |
 
 ## Resuming this work
 

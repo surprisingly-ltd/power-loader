@@ -6,8 +6,9 @@ const WIPE = 'powerloader:storage-wipe';
 // case: the one active case. teardown: a Finish or Discard in progress, completed at the next start if interrupted.
 // cases, activeCaseId, profiles, profileSettings: data from Power Loader 0.5, kept until the caseworker downloads or deletes it.
 // blueprints, blueprintSystems: blueprints imported from files, and the addresses of their systems (lib/blueprints.js).
+// assistantNotes: the blueprint assistant's notes, by path (lib/blueprint-agent/notes.js).
 export const KEYS = ['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'processLog', 'settings',
-  'cases', 'activeCaseId', 'profiles', 'profileSettings', 'blueprints', 'blueprintSystems'];
+  'cases', 'activeCaseId', 'profiles', 'profileSettings', 'blueprints', 'blueprintSystems', 'assistantNotes'];
 let writer = null;
 
 export function registerStorageWriter() {

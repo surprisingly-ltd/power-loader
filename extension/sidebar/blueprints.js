@@ -12,6 +12,7 @@ import {
 import { ROLES, keysOf, pageOf, readsOf } from '../lib/flows.js';
 import { importBlueprints, removeBlueprint, setBlueprintSystem, updateFlow, updateFlows } from '../lib/core.js';
 import { libraryFlows, openFlowAt } from './flows.js';
+import { assistantButton, assistantNotes } from './assistant.js';
 
 export const bpUi = {
   open: null, // the blueprint open on the tab: { from: 'library' | 'file', id }
@@ -261,6 +262,7 @@ export function renderBlueprints(context) {
     h('div', { class: 'sec-title' }, h('span', {}, `On this computer · ${here.length}`), h('span', { class: 'small' }, 'imported from files')),
     here.length ? h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'bp-here' }, here.map((b) => row(context, b, made)))
       : none(q ? 'None imported on this computer match.' : 'None imported. Import one to try it before it is in the library.'),
+    assistantNotes(context),
   ];
 }
 
@@ -517,7 +519,7 @@ function stepRow(context, flow, { s, step, number }, questions) {
 // found on a page that is made; otherwise not yet.
 function valueState(flow, v) {
   if (!v.key) return ['warn', 'No field in the flow'];
-  if (v.bound) return ['ok', '✓ Bound'];
+  if (v.bound) return flow.fields[v.key]?.bound?.by === 'ai' ? ['warn', '✓ Bound by the assistant · check this'] : ['ok', '✓ Bound'];
   const f = flow.fields[v.key];
   if (f.manual) return ['ok', '✓ Typed by the caseworker'];
   const on = flow.pages.filter((p) => (p.role === 'input' && p.draft && keysOf(p).includes(v.key)) || (p.role === 'scan' && readsOf(p).some((r) => r.key === v.key)));
@@ -541,6 +543,7 @@ export function blueprintPanel(context, flow) {
     h('h3', { id: 'bp-panel-title', 'data-key': 'bp-panel-title', tabindex: '-1', style: 'margin:0' }, `From the blueprint ${b.name || b.id}`),
     h('p', { class: 'small muted' }, `${b.version ? `Version ${b.version}, ` : ''}${b.from === 'file' ? 'imported from a file' : 'from your library'}. Drafted by rule: make each page on its real system and test it.`),
     versionNotice(context, flow),
+    assistantButton(context, flow),
   ];
   if (!doc) {
     return h('section', { class: 'card stack', 'aria-labelledby': 'bp-panel-title', 'data-key': 'bp-panel' }, head,

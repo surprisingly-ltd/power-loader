@@ -1,0 +1,78 @@
+// A scripted person and computer for the blueprint assistant's tests (lib/blueprint-agent/session.js's host): a
+// flow in memory, notes in memory, previews decided by the test (accepted, refused, or with extra text redacted),
+// a tab with page text, and answers to the assistant's questions. With the real aquarium bundle and the fake
+// gateway (tests/tools/fake-gateway.mjs), a whole conversation runs in Node.
+import { readFileSync } from 'node:fs';
+import { approve, prepare } from '../../../extension/lib/ai/boundary.js';
+import { effectiveSettings } from '../../../extension/lib/privacy-detect.js';
+import { assistantFetch } from '../../../extension/lib/ai/assistant-fetch.js';
+import { apiEndpoint, assistantBase } from '../../../extension/lib/ai/settings.js';
+import { draftFromBlueprint } from '../../../extension/lib/blueprints.js';
+import { noteProblem } from '../../../extension/lib/blueprint-agent/notes.js';
+
+const read = (p) => readFileSync(new URL(`../../../${p}`, import.meta.url), 'utf8');
+export const RSR = JSON.parse(read('demo/library/blueprints/rent-support-review.json'));
+export const COC = JSON.parse(read('demo/library/blueprints/change-of-circumstances.json'));
+export const PROMPT = read('extension/prompts/blueprint-assistant.md');
+export const bundle = await import('../../../extension/vendor/aquarium.js');
+
+/** A flow drafted from a blueprint, with Case Manager known. */
+export const draftOf = (doc = RSR, systems = { cm: 'http://localhost:8787/demo/cm/' }) => draftFromBlueprint(doc, { systems, at: '2026-12-04T00:00:00.000Z' }).flow;
+
+/**
+ * The host. options: flow; api; gateway (a fetch, the fake); policy; decide(request) → 'accept' | 'refuse' |
+ * { redact: ['text', …] } for each preview; tab { url, title, text }; answers: a list of answers to ask_user /
+ * set_system in turn; template(pageId) → { found, test }; toolCalling: the kept check, or null. A test may set
+ * host.modelReadyNow, host.keepNotes (the person's answer when a note is shown to them) and host.caseOpenNow.
+ */
+export function makeHost({ flow = draftOf(), api = 'openai-completions', gateway, policy = { values: {}, locked: new Set() }, decide = () => 'accept', tab = null, answers = [], template = null, toolCalling = { ok: true }, notes = {}, library = null, systems = { cm: 'http://localhost:8787/demo/cm/' } } = {}) {
+  let current = structuredClone(flow);
+  const baseUrl = 'https://ai.example.test/v1';
+  const host = {
+    previews: [], events: [], asked: [], saved: [], notesData: { ...notes }, policyNow: policy, toolCallingNow: toolCalling, templatesMade: [],
+    // The on-device model: ready unless a test says not; without it, each note is shown to the person (confirmed).
+    modelReadyNow: true, keepNotes: true, confirmed: [], caseOpenNow: false,
+    modelReady: async () => host.modelReadyNow,
+    async confirmNote(path, text, { replaces = false } = {}) { host.confirmed.push({ path, text, replaces }); return host.keepNotes; },
+    caseOpen: async () => host.caseOpenNow,
+    get flowNow() { return current; },
+    async config() {
+      if (host.policyNow.values?.gateway?.assistant === false) throw new Error('Your organisation has turned off the blueprint assistant');
+      const ai = { baseUrl, model: 'test-model', api, auth: 'bearer', requestTimeoutMs: 5000 };
+      const endpoint = apiEndpoint(baseUrl, api);
+      return { ...ai, apiKey: 'gateway-key', endpoint, apiBase: assistantBase(ai), fetch: assistantFetch(endpoint, host.policyNow, gateway) };
+    },
+    async policy() { return host.policyNow; },
+    async toolCalling() { return host.toolCallingNow; },
+    async saveToolCalling(result) { host.toolCallingNow = result; host.saved.push(result); },
+    async flow() { return structuredClone(current); },
+    async updateFlow(fn) { const copy = structuredClone(current); const out = fn(copy); current = copy; return out; },
+    library: () => library,
+    systems: () => systems,
+    notes: {
+      all: async () => ({ ...host.notesData }),
+      put: async (p, t) => { host.notesData[p] = t; },
+      remove: async (p) => { delete host.notesData[p]; },
+    },
+    scan: async () => [],
+    async preview(request) {
+      const d = decide(request);
+      host.previews.push({ purpose: request.purpose, parts: request.parts.map((p) => ({ id: p.id, text: p.text })), decision: d });
+      if (d === 'refuse') return null;
+      const state = prepare(request, { known: [], patterns: undefined, settings: effectiveSettings(), model: { ready: true, required: false } });
+      if (d?.redact) state.extra.push(...d.redact.map((text) => ({ text, category: 'person_name' })));
+      return approve(state);
+    },
+    async tab() { return tab; },
+    async pageText() { return { text: tab.text, title: tab.title, url: tab.url }; },
+    readAllowed: (url) => !host.blocked?.includes(new URL(url).host),
+    async askSystem(system) { host.asked.push({ system: system.id }); return answers.shift() ?? null; },
+    async askUser(q) { host.asked.push(q); const a = answers.shift(); return a == null ? null : { answer: a }; },
+    async makeTemplate(pageId) { host.templatesMade.push(pageId); if (!template) throw new Error('no template here'); return template(pageId); },
+    onEvent: (e) => host.events.push(e),
+  };
+  return host;
+}
+
+/** The notes check with no on-device model, for tests of what the notes backend refuses. */
+export const noteCheck = (path, text) => noteProblem(path, text);

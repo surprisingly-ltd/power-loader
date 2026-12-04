@@ -114,7 +114,7 @@ input[aria-invalid=true], input.bad { border: 3px solid var(--danger); }
 textarea { resize: vertical; }
 /* Targets are 24 px at least (WCAG 2.5.8): checkboxes, summaries, chips, the small link-buttons on their own row and the star. */
 input[type=checkbox], input[type=radio] { width: 24px; height: 24px; margin: 0; accent-color: var(--text); flex: none; cursor: pointer; }
-label.field { display: flex; flex-direction: column; gap: 4px; font-weight: 700; font-size: 13.5px; color: var(--text); }
+label.field, div.field { display: flex; flex-direction: column; gap: 4px; font-weight: 700; font-size: 13.5px; color: var(--text); }
 label.field > span.hint, .hint { font-weight: 400; color: var(--muted); font-size: 12.5px; }
 label.check { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
 label.check > span { padding-top: 3px; }

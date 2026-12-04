@@ -315,6 +315,23 @@ test('the panel: every step’s place, every value’s state, the draft’s note
   byKey('bp-note-0-open').click();
   await until(() => byKey('fl-em-blueprint'), 'the email’s editor');
   assert.match(text('fl-em-blueprint'), /From the blueprint: check before you use it.*income\.team@example\.org/);
+  // A part set from the person's answer to the assistant: its mark and Keep it sit outside the box's label, so the
+  // box is named by its part alone.
+  const email = flowOf().pages.find((p) => p.role === 'email' && /income\.team/.test(p.email?.to || ''));
+  await updateFlow(flow.id, (f) => { f.pages.find((p) => p.id === email.id).emailBy = { to: 'ai', cc: 'ai' }; });
+  await until(() => byKey('fl-em-keep-to') && byKey('fl-em-keep-cc'), 'the marks');
+  for (const [k, name] of [['to', 'To'], ['cc', 'Cc (optional)']]) {
+    const box = byKey(`fl-em-${email.id}-${k}`);
+    assert.equal(box.labels.length, 1);
+    assert.equal(box.labels[0].textContent, name, `the ${k} box’s name`);
+    assert.ok(!box.labels[0].contains(byKey(`fl-em-keep-${k}`)) && !box.labels[0].contains(byKey(`fl-em-by-ai-${k}`)));
+  }
+  assert.match(doc.getElementById(byKey(`fl-em-${email.id}-to`).getAttribute('aria-describedby')).textContent, /Addresses, separated by commas/);
+  byKey('fl-em-keep-to').click();
+  await until(() => !byKey('fl-em-keep-to'), 'kept');
+  assert.deepEqual(flowOf().pages.find((p) => p.id === email.id).emailBy, { cc: 'ai' });
+  assert.equal(doc.activeElement, byKey(`fl-em-${email.id}-to`), 'focus on the box');
+  await updateFlow(flow.id, (f) => { delete f.pages.find((p) => p.id === email.id).emailBy; });
   byKey('fl-page-done').click();
   await until(() => byKey('bp-panel'), 'back to the flow');
 });

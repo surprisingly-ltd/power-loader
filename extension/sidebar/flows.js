@@ -15,7 +15,7 @@ import { addRowField, guessKey, judgeFillTest, judgeTest, picksOf, recordTest, r
 import {
   addField, addLink, addPage, addSeries, addTimeline, applyFormAnswer, applyPageAnswer, applyStepsAnswer, bindPage, contract, exportBlocked, exportedNow, exportFlow, flowFileName, flowLib,
   choosesFrom, setChoose, copyLibraryFlow, libraryFlow, flowFromLibrary, flowReady, flowSnapshot, guessType, importFlow, journeyOf, startable, keysOf, linkUrl, linkVars, mapPick, moveStep, newFlow, pageAddress, pageMatches, pageOf, pagesOf,
-  removeCondition, removeField, removeLink, removePage, removeSeries, removeTimeline, renamePage, ROLES, SERIES_KINDS, seriesSpec, setField, setLink, setRequired, setSeries, setStepText, setStepWhen,
+  boundChecked, failedKeys, keepEmailPart, removeCondition, removeField, removeLink, removePage, removeSeries, removeTimeline, renamePage, ROLES, SERIES_KINDS, seriesSpec, setField, setLink, setRequired, setSeries, setStepText, setStepWhen,
   addRead, readsOf, removeRead, setEmail, setRead, addNote, notable, notesOf, removeNote, setNote, setAutoClipDelay,
   splitRowSelector, testCurrent, timelineOf, unmapKey, validateFlow,
   addRequest, addListRequest, isListRequest, linkLists, setShow, fetchedNow, recordFetchedTest, removeRequest, requestPreview, requestUrl, requestsOf, setRequest, setThen, stepPagesOf, thenUrl,
@@ -37,6 +37,8 @@ import { runAi } from './privacy.js';
 import { blockedCard } from './caseview.js';
 import { openTemplate } from './templates.js';
 import { blueprintPanel, emailNotes, showMissingSteps } from './blueprints.js';
+import { assistantPane } from './assistant.js';
+import { Refusal } from '../lib/blueprint-agent/tools.js';
 
 const E = globalThis.PowerLoaderExtract;
 const TYPE_LABELS = { text: 'Text', longtext: 'Long text', date: 'Date', money: 'Money', number: 'Number', nino: 'NI number', postcode: 'Postcode', phone: 'Phone', email: 'Email', choice: 'Choice', boolean: 'Yes or no' };
@@ -276,12 +278,16 @@ function aiUnavailable(context) {
     h('button', { type: 'button', class: 'link sm', 'data-key': 'fl-ai-settings', onclick: () => toAiSettings(context) }, 'Turn it on in Settings'), ', or make it by hand.');
 }
 
-/** Ask the remote AI for this page's profile: for a form, the fields it collects; for a page, where they are. */
+/**
+ * Ask the remote AI for this page's profile: for a form, the fields it collects; for a page, where they are.
+ * Resolves how many fields the answer had, or null when nothing was sent or the answer wasn't used.
+ */
 async function askAi(context, keys = flowUi.aiKeys) {
+  let found = null;
   const { ui, data } = context;
   const flow = currentFlow(data);
   const page = currentPage(data);
-  if (!flow || !page?.draft) return;
+  if (!flow || !page?.draft) return null;
   const lib = flowLib(flow, data.lib);
   // With no case there are no known values, so every value on the page is treated as personal: the AI needs
   // the page's layout and labels, never what it says about someone.
@@ -298,19 +304,22 @@ async function askAi(context, keys = flowUi.aiKeys) {
         return applyFormAnswer(f, page.id, out, boxes);
       });
       flowUi.manual = true;
+      found = r.mapped;
       announce(`The AI found ${plural(r.mapped, 'field')} on this form${r.added ? `, ${r.added} new to the flow` : ''}${r.dropped.length ? `; ${r.dropped.length} suggestions weren’t boxes on it` : ''}. Check them, then test.`);
     });
-    return;
+    return found;
   }
   const want = (keys?.length ? keys : Object.keys(flow.fields)).filter((k) => flow.fields[k] && !flow.fields[k].manual);
-  if (!want.length) { announce('The flow has no fields to find yet. Make a form to fill first: its fields are what the pages gather.'); return; }
+  if (!want.length) { announce('The flow has no fields to find yet. Make a form to fill first: its fields are what the pages gather.'); return null; }
   const snap = await captureTab(ui.page.id);
   const targets = pagesOf(flow, 'output').map((p) => p.name);
   await runAi(ai, 'profile', { html: snap.html, url: ui.page.url, title: ui.page.title, document, keys: want, targets, guidance: flow.guidance, blueprint: blueprintGuidance(flow, page) }, async (out) => {
     await updateFlow(flow.id, (f) => applyPageAnswer(pageOf(f, page.id), out.fields, { only: keys?.length ? keys : null }));
     Object.assign(flowUi, { manual: true, aiKeys: null, probes: {} });
+    found = Object.keys(out.fields).length;
     announce(`The AI found ${plural(Object.keys(out.fields).length, 'field')} on this page${out.dropped.length ? `; ${out.dropped.length} left out` : ''}${out.problems?.length ? `; ${plural(out.problems.length, 'problem')} reading it` : ''}. Check them, then test.`);
   });
+  return found;
 }
 
 // ------------------------------------------------------------------ testing
@@ -331,11 +340,37 @@ async function runTest(context) {
       flowUi.probes = probes;
       test = judgeTest(page.draft, probes, { url: ui.page.url, lib, pageValues: await pageValues(ui.page.id).catch(() => []) });
     }
-    await updateFlow(flow.id, (f) => recordTest(pageOf(f, page.id).draft, test));
+    await updateFlow(flow.id, (f) => { recordTest(pageOf(f, page.id).draft, test); boundChecked(f, page.id, test); });
     const failed = Object.values(test.fields).filter((x) => !x.ok).length;
     announce(test.ok ? 'Test passed on this page.' : `Test failed: ${failed ? plural(failed, 'field') : test.leaks[0]}`);
+    context.act.refresh();
+    return test;
   } catch (e) { announce(`Couldn’t test: ${describeError(e)}`, { error: true }); }
   context.act.refresh();
+  return null;
+}
+
+/**
+ * make_template, for the blueprint assistant (lib/blueprint-agent/session.js): the page's ✦ template request, with
+ * its own preview, then its test, on the page open in the tab. The page must already be made (its form or page in
+ * use, which only the person chooses); the assistant never sets an address. { found, test: { ok, failed: [field keys] } }:
+ * a form's test is by box, so only the fields' keys are said, never a selector.
+ */
+export async function templateForAssistant(context, flowId, pageId) {
+  const flow = (context.data.flows || []).find((f) => f.id === flowId);
+  const page = flow && pageOf(flow, pageId);
+  if (!page) throw new Refusal('That page isn’t in the flow');
+  // The model is told ids only: a page's name may be words the person typed since the start.
+  if (!page.draft) throw new Refusal(`\`${page.id}\` isn’t made yet: ask the person to open it in Build and press Use the current ${page.role === 'output' ? 'form' : 'page'}`);
+  if (!pageMatches(page, context.ui.page?.url, E.matchUrl)) throw new Refusal(`\`${page.id}\` isn’t open in the tab: ask the person to open it`);
+  Object.assign(flowUi, { open: flowId, page: pageId });
+  const found = await askAi(context, null);
+  if (found === null) throw new Refusal('The person didn’t send the template request');
+  const test = await runTest(context);
+  if (!test) throw new Refusal('The page couldn’t be tested');
+  // The flow as the test left it: a form's results are by box, given here by the field each box fills.
+  const now = ((await browser.storage.local.get('flows')).flows || []).find((f) => f.id === flowId) || flow;
+  return { found, test: { ok: !!test.ok, failed: failedKeys(now, pageOf(now, pageId), test) } };
 }
 
 // ------------------------------------------------------------------ problems and their fixes
@@ -641,6 +676,7 @@ function overview(context, flow, issues) {
         h('span', { class: 'hint' }, 'Describe the flow: what it’s for, which form it fills, which pages hold what, and anything the caseworker types themselves. The AI reads this with each page, after the usual redaction preview. Saved as you type.'),
         draftInput('fl-guidance', { rows: 6, value: flow.guidance, oninput: (e) => saveText(context, flow.id, 'guidance', e.target.value), onchange: (e) => saveText(context, flow.id, 'guidance', e.target.value, true) }, 'textarea'))),
     blueprintPanel(context, flow),
+    assistantPane(context, flow),
     h('div', { class: 'sec-title' }, h('span', {}, '1. Forms to fill'), h('span', { class: 'small' }, 'start here')),
     h('p', { class: 'small muted' }, 'The forms say what the flow has to collect.'),
     pageList(context, flow, 'output', issues),
@@ -1433,9 +1469,18 @@ const fieldChoices = (flow) => [['ref', REF_LABEL], ...Object.entries(flow.field
 // The email's parts, each a template: {ref} or {fieldKey} is filled in from the case when the step is shown.
 function emailCard(context, flow, page) {
   const e = page.email || {};
-  const part = (k, label, hint, attrs = {}, tag) => h('label', { class: 'field small' }, label,
-    hint ? h('span', { class: 'hint' }, hint) : null,
-    draftInput(`fl-em-${page.id}-${k}`, { value: e[k] || '', ...attrs, onchange: (ev) => changePage(context, (f, p) => setEmail(p, { [k]: ev.target.value }), 'Email saved') }, tag));
+  // Each part: its label for the box, then (outside the label, so the box's name is the part's alone) the mark of a
+  // part set from the person's answer to the assistant, with Keep it, and the hint, which describes the box.
+  const part = (k, label, hint, attrs = {}, tag) => {
+    const id = `fl-em-${page.id}-${k}`;
+    return h('div', { class: 'field small' },
+      h('label', { for: id }, label),
+      page.emailBy?.[k] === 'ai' ? h('div', { class: 'row', style: 'gap:6px' },
+        h('span', { class: 'pill warn', 'data-key': `fl-em-by-ai-${k}` }, 'From your answer to the assistant · check this'),
+        h('button', { type: 'button', class: 'link sm', 'data-key': `fl-em-keep-${k}`, onclick: () => changePage(context, (f, p) => keepEmailPart(p, k), 'Kept as it is').then(() => document.getElementById(id)?.focus()) }, 'Keep it')) : null,
+      hint ? h('span', { class: 'hint', id: `${id}-hint` }, hint) : null,
+      draftInput(id, { id, 'aria-describedby': hint ? `${id}-hint` : undefined, value: e[k] || '', ...attrs, onchange: (ev) => changePage(context, (f, p) => setEmail(p, { [k]: ev.target.value }), 'Email saved') }, tag));
+  };
   return h('div', { class: 'stack', style: 'gap:6px' },
     emailNotes(flow, page),
     h('p', { class: 'small muted' }, 'Power Loader doesn’t send it. On the Case tab the caseworker sees it written from the case, and opens it in their email app to check and send.'),
@@ -1530,7 +1575,7 @@ function whenEditor(context, flow, page) {
   const firstField = choices.find(([k]) => k !== 'ref')?.[0] || 'ref';
   // Once the editor is drawn again: focus on what to do next.
   const focus = (key) => context.act.refresh().then(() => document.querySelector(`[data-key="${key}"]`)?.focus());
-  const save = (next, said) => changePage(context, (f, p) => setStepWhen(p, next), said);
+  const save = (next, said, by) => changePage(context, (f, p) => setStepWhen(p, next, { by }), said);
   const put = (i, w) => save(list.map((x, j) => (j === i ? w : x)), 'Saved: Next passes over it when it isn’t needed');
   // A condition on a value: the field kept if it has options, else the first that does; its first option.
   const equalsOn = (field) => {
@@ -1579,7 +1624,12 @@ function whenEditor(context, flow, page) {
           : save({ field: firstField, is: 'missing' }, 'Saved: say when it is needed').then(() => focus('fl-when-is-0'))),
       },
       h('option', { value: 'always', selected: !list.length }, 'always'),
-      h('option', { value: 'when', selected: !!list.length }, list.length > 1 ? 'only when all of these hold' : 'only when'))),
+      h('option', { value: 'when', selected: !!list.length }, list.length > 1 ? 'only when all of these hold' : 'only when')),
+      // A condition the blueprint assistant proposed: the person's to check. Any change here makes it theirs.
+      list.length && page.step?.whenBy === 'ai' ? [
+        h('span', { class: 'pill warn', 'data-key': 'fl-when-by-ai' }, 'Proposed by the AI · check this'),
+        h('button', { type: 'button', class: 'link sm', 'data-key': 'fl-when-keep', onclick: () => save(page.step.when, 'Kept: the condition is yours now', 'person').then(() => focus('fl-when-is')) }, 'Keep it'),
+      ] : null),
     list.map(row),
     list.length && list.length < MAX_CONDITIONS ? h('button', {
       type: 'button', class: 'link sm when-add', 'data-key': 'fl-when-add', style: 'align-self:flex-start',
@@ -1946,8 +1996,9 @@ export function renderFlows(context) {
   const issues = validateFlow(flow, { access: context.data.access });
   const page = currentPage(context.data);
   const tl = flowUi.timeline && timelineOf(flow, flowUi.timeline);
-  if (tl && !page) return timelineEditor(context, flow, tl, issues);
-  return page ? pageEditor(context, flow, page, issues) : [addPageCard(context, flow), overview(context, flow, issues)];
+  // The blueprint assistant's pane stays in view when one of its tools (or the tab) opens a page's editor.
+  if (tl && !page) return [assistantPane(context, flow), timelineEditor(context, flow, tl, issues)];
+  return page ? [assistantPane(context, flow), pageEditor(context, flow, page, issues)] : [addPageCard(context, flow), overview(context, flow, issues)];
 }
 
 // ------------------------------------------------------------------ Build: the page in view

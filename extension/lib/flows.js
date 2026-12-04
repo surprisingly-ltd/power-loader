@@ -142,12 +142,29 @@ const cleanCondition = (w) => (isObj(w) && typeof w.field === 'string' && w.fiel
  * the field's options. One condition is kept on its own, more as a list. The caseworker's Next passes over a step
  * that isn't needed for the case (lib/journey.js stepNeeded()).
  */
-export function setStepWhen(page, when) {
+/**
+ * When a step is needed. by: left out, the person's edit (the page is theirs from then on); 'ai', proposed by an AI
+ * request (✦ Write the steps) for the person to check, the page still as drafted; 'person', the person keeping a
+ * proposal as it is (Keep it), the page still as drafted.
+ */
+export function setStepWhen(page, when, { by } = {}) {
   const st = stepOf(page);
   const clean = cleanWhen(when);
   if (clean) st.when = clean;
   else delete st.when;
-  changed(page);
+  if (by === 'ai') { if (clean) st.whenBy = 'ai'; else delete st.whenBy; return; }
+  // On a page drafted from a blueprint, the person's choice now, always needed included: the blueprint assistant
+  // never replaces it (its own proposals are whenBy 'ai', set by lib/blueprint-agent/tools.js setCondition()).
+  if (Array.isArray(page.blueprint) || by === 'person') st.whenBy = 'person';
+  else delete st.whenBy;
+  if (by !== 'person') changed(page);
+}
+
+/** Keep what the assistant set from the person's answer to it (an email's recipient or copy), as it is. */
+export function keepEmailPart(page, part) {
+  if (!isObj(page.emailBy)) return;
+  delete page.emailBy[part];
+  if (!Object.keys(page.emailBy).length) delete page.emailBy;
 }
 
 function cleanWhen(when) {
@@ -330,6 +347,11 @@ export const EMAIL_PARTS = { to: 500, cc: 500, subject: 300, body: 5000 };
 export function setEmail(page, change) {
   page.email = { to: '', cc: '', subject: '', body: '', ...(page.email || {}) };
   for (const [k, max] of Object.entries(EMAIL_PARTS)) if (typeof change[k] === 'string') page.email[k] = change[k].slice(0, max);
+  // A part the person sets is theirs: one set from their answer to the blueprint assistant needs no more checking.
+  if (isObj(page.emailBy)) {
+    for (const k of Object.keys(change)) delete page.emailBy[k];
+    if (!Object.keys(page.emailBy).length) delete page.emailBy;
+  }
 }
 
 /** The values a scan step reads: { key, anchor, pattern }, key a field of the flow or ref. */
@@ -526,7 +548,7 @@ export const cleanDef = (d) => {
   if (typeof d.section === 'string' && d.section.trim()) out.section = d.section.trim().slice(0, 60);
   if (typeof d.blueprint === 'string' && BLUEPRINT_ID.test(d.blueprint)) out.blueprint = d.blueprint;
   if (d.bound === 'typed') out.bound = 'typed';
-  else if (isObj(d.bound) && typeof d.bound.page === 'string' && typeof d.bound.label === 'string') out.bound = { page: d.bound.page.slice(0, 40), label: d.bound.label.slice(0, 80) };
+  else if (isObj(d.bound) && typeof d.bound.page === 'string' && typeof d.bound.label === 'string') out.bound = { page: d.bound.page.slice(0, 40), label: d.bound.label.slice(0, 80), ...(d.bound.by === 'ai' ? { by: 'ai' } : {}) };
   if (d.drafted === true) out.drafted = true;
   return out;
 };
@@ -553,6 +575,36 @@ export function setField(flow, key, change) {
   if (!flow.fields[key]) return;
   flow.fields[key] = cleanDef({ ...flow.fields[key], ...change });
   delete flow.fields[key].drafted;
+  // The person has seen to the field: a binding the blueprint assistant made is theirs now.
+  if (isObj(flow.fields[key].bound)) delete flow.fields[key].bound.by;
+}
+
+/**
+ * A page's test passed for these keys: a binding the blueprint assistant made to this page, for a key the test
+ * found, needs no more checking (its *Check this* goes).
+ */
+/**
+ * A page test's results by field key: a form's are by box, mapped to the field each box fills (picksOf); a page to
+ * clip's are by key already. A key with more than one box is failed when any of them fails.
+ */
+export function testByKey(page, test) {
+  const boxes = page?.role === 'output' && page.draft ? new Map(picksOf(page.draft).filter((x) => x.box).map((x) => [x.box, x.key])) : new Map();
+  const out = {};
+  for (const [k, r] of Object.entries(test?.fields || {})) {
+    const key = boxes.get(k) ?? k;
+    if (!out[key] || out[key].ok) out[key] = r;
+  }
+  return out;
+}
+
+/** The keys a page test failed for, that are fields of the flow. */
+export const failedKeys = (flow, page, test) => Object.entries(testByKey(page, test)).filter(([k, r]) => !r?.ok && Object.hasOwn(flow.fields, k)).map(([k]) => k);
+
+export function boundChecked(flow, pageId, test) {
+  for (const [key, r] of Object.entries(testByKey(pageOf(flow, pageId), test))) {
+    const b = flow.fields[key]?.bound;
+    if (r?.ok && isObj(b) && b.by === 'ai' && b.page === pageId) delete b.by;
+  }
 }
 
 /** Remove a field from the contract and from every page that maps it. */
@@ -758,7 +810,7 @@ export function applyStepsAnswer(flow, steps) {
     if (!p) continue;
     if (!p.step?.text?.trim() && st.text) { setStepText(p, st.text); wrote++; }
     // Guidance that says "only if" becomes a condition rather than a sentence.
-    if (st.when && !conditionsOf(p.step?.when).length && !whenErrors(st.when, flow.fields).length) setStepWhen(p, st.when);
+    if (st.when && !conditionsOf(p.step?.when).length && !whenErrors(st.when, flow.fields).length) setStepWhen(p, st.when, { by: 'ai' });
     for (const l of st.links || []) if (!(p.step?.links || []).some((x) => x.to === l.to && x.url === l.url)) addLink(p, l);
   }
   return wrote;
@@ -1123,6 +1175,9 @@ function pageExtras(p) {
   if (p.role === 'email') {
     const e = isObj(p.email) ? p.email : {};
     out.email = Object.fromEntries(Object.entries(EMAIL_PARTS).map(([k, max]) => [k, typeof e[k] === 'string' ? e[k].slice(0, max) : '']));
+    // The parts set from the person's answer to the blueprint assistant, for them to check.
+    const by = isObj(p.emailBy) ? Object.keys(p.emailBy).filter((k) => ['to', 'cc'].includes(k) && p.emailBy[k] === 'ai') : [];
+    if (by.length) out.emailBy = Object.fromEntries(by.map((k) => [k, 'ai']));
   }
   if (p.role === 'scan') {
     const reads = Array.isArray(p.scan?.reads) ? p.scan.reads : [];
@@ -1132,6 +1187,9 @@ function pageExtras(p) {
     const when = cleanWhen(p.step.when);
     out.step = {
       ...(when ? { when } : {}),
+      // Who chose when the step is needed: the blueprint assistant (a proposal, for the person to review, only with
+      // a condition), or the person (always needed included), which the assistant never replaces.
+      ...(when && p.step.whenBy === 'ai' ? { whenBy: 'ai' } : p.step.whenBy === 'person' ? { whenBy: 'person' } : {}),
       text: typeof p.step.text === 'string' ? p.step.text.slice(0, 5000) : '',
       links: (Array.isArray(p.step.links) ? p.step.links : []).filter(isObj).slice(0, 12).map((l) => ({
         id: typeof l.id === 'string' ? l.id.slice(0, 40) : rid('l'), label: String(l.label || '').slice(0, 80), url: String(l.url || '').slice(0, 2000), to: String(l.to || ''),

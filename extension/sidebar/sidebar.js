@@ -16,6 +16,7 @@ import { mainControl, valuesWanted } from './steps.js';
 import { clearValues, followSource, gather, gatherUi, outlineFirst, syncValues } from './gather-ui.js';
 import { renderTemplates } from './templates.js';
 import { renderBlueprints } from './blueprints.js';
+import { caseOpened, useContext } from './assistant.js';
 import { renderSettings } from './settings.js';
 import { libraryConfig, libraryOrigin as libraryOriginOf, syncLibrary } from '../lib/library-sync.js';
 import { openFullPage, returnToSidebar } from '../lib/pages.js';
@@ -66,7 +67,7 @@ export const ui = {
 let data = { drafts: [], flows: [], starred: [] };
 
 async function load() {
-  const s = await browser.storage.local.get(['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'settings', 'cases', 'profiles', 'processLog', 'blueprints', 'blueprintSystems']);
+  const s = await browser.storage.local.get(['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'settings', 'cases', 'profiles', 'processLog', 'blueprints', 'blueprintSystems', 'assistantNotes']);
   const c = s.case && !s.teardown ? s.case : null;
   let caseLib = null;
   let caseError = null;
@@ -522,9 +523,11 @@ async function init() {
   browser.storage.onChanged.addListener((changes, area) => { if (area === 'session' && changes.pendingRegion?.newValue) void startPendingRegion(ctx()); });
   browser.storage.onChanged.addListener(async (changes, area) => {
     if (area !== 'local') return;
-    if (!['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'settings', 'cases', 'processLog', 'blueprints', 'blueprintSystems'].some((k) => k in changes)) return;
+    if (!['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'settings', 'cases', 'processLog', 'blueprints', 'blueprintSystems', 'assistantNotes'].some((k) => k in changes)) return;
     // The case ended here or elsewhere (a context never receives its own CASE_ENDED message).
     if ('case' in changes && changes.case.oldValue && !changes.case.newValue) resetCaseViews();
+    // A case opened here or elsewhere: the blueprint assistant does nothing while one runs.
+    if ('case' in changes && changes.case.newValue && !changes.case.oldValue) caseOpened();
     // The site rules decide what this page is to Power Loader, so a change to them works the page out again.
     const rulesChanged = 'settings' in changes && JSON.stringify(changes.settings.oldValue?.siteAccess) !== JSON.stringify(changes.settings.newValue?.siteAccess);
     const modeChanged = 'settings' in changes && changes.settings.oldValue?.mode !== changes.settings.newValue?.mode;
@@ -546,6 +549,7 @@ async function init() {
   });
   await loadFlowEditing();
   installPresenter(ctx());
+  useContext(ctx);
   watchModel(act);
   await load();
   // The first time the sidebar opens, it starts on Settings with what to set up.

@@ -43,5 +43,20 @@
     "finding": "js/missing-origin-check extension/tools/calc-worker.js",
     "count": 1,
     "reason": "A dedicated worker: only the extension page that created it can post to it, and its message events carry no origin to check."
+  },
+  {
+    "finding": "js/polynomial-redos vendor/aquarium/src/fs/backends/idb.ts",
+    "count": 1,
+    "reason": "aquarium (vendor/aquarium, the owner's own harness): the input is the root path the host passes to IdbFsBackend, never the model's, and normalize() has already collapsed repeated slashes before the /\\/+$/ trim runs, so there is no run of slashes to backtrack over."
+  },
+  {
+    "finding": "js/missing-origin-check vendor/aquarium/src/js/workerRuntime.ts",
+    "count": 1,
+    "reason": "aquarium's sandbox worker: a dedicated Worker only receives messages from the page that created it, so there is no origin to check (as for extension/privacy/worker.js). Power Loader also turns aquarium's js sandbox off."
+  },
+  {
+    "finding": "js/remote-property-injection vendor/aquarium/src/js/execute.ts",
+    "count": 1,
+    "reason": "aquarium's sandbox: the property name is a module name from the host's own configuration (extraModules), not user or model input. Power Loader turns aquarium's js sandbox off."
   }
 ]

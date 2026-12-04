@@ -31,7 +31,7 @@ import { saveSettings, settingsUnderPolicy } from '../lib/ai/settings.js';
 import { closeNote, expiryNotice, guardClose, watchExpiry } from './close-warning.js';
 import { NOT_HERE, canBeGranted } from '../lib/build-hosts.js';
 import { fillProfileForCase } from '../lib/fill.js';
-import { arriveInBuild, fixInBuild, flowNotePreview, loadFlowEditing, onFlowDragPick, onFlowPicked, renderFlows, startFromFlow, syncFlowPicking } from './flows.js';
+import { arriveInBuild, fixInBuild, flowNotePreview, flowUi, loadFlowEditing, onFlowDragPick, onFlowPicked, renderFlows, startFromFlow, syncFlowPicking } from './flows.js';
 import { clearNotes, syncNotes } from './annotate.js';
 import { autoClipDelay, refOnArrival } from '../lib/journey.js';
 import { accessLayers, allowed, backgroundReading, blockedHere, originVerdict } from '../lib/access.js';
@@ -143,6 +143,9 @@ async function refreshPageOnce(seq) {
   ui.page = page;
   ui.info = info;
   if (moved) { ui.lastClip = null; ui.lastBlocked = null; if (ui.refDeclined && ui.refDeclined !== page?.url) ui.refDeclined = null; }
+  // Build opens a page of the flow once for each address the tab arrives at (arriveInBuild). The tab moving
+  // outside Build is an arrival Build didn't see, so coming back to Build on a page of the flow opens it again.
+  if (moved && modeOf(data.settings) !== 'build') flowUi.arrivedAt = null;
   // A page opened from the sidebar has arrived: focus goes to its step's main button now.
   if (moved && ui.focusMain === 'page') ui.focusMain = true;
   // A conflict's page being followed: forgotten once the tab has gone somewhere else, and said so when the page

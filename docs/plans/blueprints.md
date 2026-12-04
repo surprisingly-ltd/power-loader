@@ -736,7 +736,15 @@ note. `tools/build-demo-library.mjs` lists them like any file; `pnpm check:demo`
 
 **Evals** (opt-in, not in CI, like the other tools in `tests/tools/`):
 
-- `blueprint-assistant-eval.mjs` runs the assistant against a gateway the developer sets, on the demo pages, with
+- **Which model.** By default both evals call the Claude API directly, over the Messages API (`api:
+  'anthropic-messages'`, `https://api.anthropic.com`), with the key in the environment variable
+  `ANTHROPIC_API_KEY`: on the owner's machine it is already set. The key is read from the environment only:
+  never written to a file, a log, a report or a commit, and never passed on a command line. `EVAL_MODEL` picks
+  the model (default `claude-sonnet-5-5`; `claude-opus-5-5` for a second opinion), and `EVAL_BASE_URL` with
+  `EVAL_API` (`anthropic-messages` or `openai-completions`) and `EVAL_API_KEY` point them at another gateway, such
+  as the organisation's, where the owner runs them there. Only fictional fixtures and demo pages are sent. With
+  no key, an eval says so and exits without failing anything. The report names the model and endpoint used.
+- `blueprint-assistant-eval.mjs` runs the assistant against the model above, on the demo pages, with
   a scripted person (accepts every preview, answers from a fixture), for each demo and fixture blueprint, and
   reports: steps placed, values bound correctly (against reviewed answers), tools refused and why, requests,
   previews shown, tokens. Run it before and after changing `prompts/blueprint-assistant.md` or a tool, and put the
@@ -927,10 +935,6 @@ another checkout; `vendor/aquarium/node_modules` is installed there and ignored 
 **Waiting on the owner**
 
 1. Merging aquarium branches the build sends upstream (*Changing aquarium*); phases 1 to 9 aren't blocked by it.
-2. The evals' model. Every test in CI uses the fake gateway (`tests/tools/firefox-suite.mjs`), scripted with
-   fixed answers and tool calls: no real model, nothing needed from the owner. Only the two opt-in evals
-   (`blueprint-assistant-eval.mjs`, `blueprint-convert-eval.mjs`) call a real model, to measure how well the
-   prompts and tools work. The organisation's gateway has tool calling (chat completions and the Messages API),
-   but may not be reachable from the machine the build runs on. The fixtures are fictional, so any compatible
-   endpoint will do: if none is reachable, the pull request says the evals weren't run, and the owner runs them
-   where the gateway is.
+2. Nothing for the evals: every test in CI uses the fake gateway (`tests/tools/firefox-suite.mjs`, scripted, no
+   real model), and the two opt-in evals use the owner's Claude API key on this machine (*Evals*). The owner may
+   also run them against the organisation's gateway, which has tool calling, with the `EVAL_*` variables.

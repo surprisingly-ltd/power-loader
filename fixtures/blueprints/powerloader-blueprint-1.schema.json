@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://powerloader.surprisingly.ltd/schemas/powerloader-blueprint-1.schema.json",
+  "title": "Power Loader blueprint, powerloader-blueprint/1",
+  "description": "A written procedure in a form Power Loader can read. validateBlueprint() in extension/lib/blueprints.js is the reference: it also checks what a schema can't (unique ids at every depth, references to values and systems, 200 steps counting nested ones, a check's value type, answers that differ only in case or spaces, 100 000 bytes a file). Kinds and keys this version doesn't know are allowed: Power Loader warns and ignores them.",
+  "type": "object",
+  "required": ["schema", "id", "name", "steps"],
+  "properties": {
+    "schema": { "const": "powerloader-blueprint/1" },
+    "id": { "$ref": "#/$defs/id" },
+    "name": { "$ref": "#/$defs/name" },
+    "version": { "type": "string" },
+    "summary": { "type": "string" },
+    "tags": { "type": "array", "items": { "type": "string" } },
+    "source": {
+      "type": "object",
+      "properties": { "url": { "type": "string" }, "updated": { "type": "string" } }
+    },
+    "intro": { "type": "string", "maxLength": 20000 },
+    "systems": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "name": { "$ref": "#/$defs/name" },
+          "hint": { "type": "string" }
+        }
+      }
+    },
+    "values": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "$ref": "#/$defs/valueId" },
+          "name": { "$ref": "#/$defs/name" },
+          "type": { "enum": ["text", "longtext", "date", "money", "number", "nino", "postcode", "phone", "email", "choice", "boolean"] },
+          "note": { "type": "string" }
+        }
+      }
+    },
+    "steps": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/step0" } }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,40}$" },
+    "valueId": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]{0,39}$" },
+    "name": { "type": "string", "pattern": "\\S", "maxLength": 80 },
+    "finite": {
+      "description": "A finite number: 1e400 parses as Infinity, which is above the largest double.",
+      "type": "number", "minimum": -1.7976931348623157e308, "maximum": 1.7976931348623157e308
+    },
+    "valueIds": { "type": "array", "maxItems": 20, "items": { "type": "string" } },
+    "step": {
+      "description": "Any step, without what its depth decides: the steps under a decision's answers are checked by stepN.",
+      "type": "object",
+      "required": ["id", "kind", "text"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "kind": { "type": "string", "pattern": "\\S" },
+        "text": { "type": "string", "pattern": "\\S", "maxLength": 2000 }
+      },
+      "allOf": [
+        {
+          "if": { "required": ["kind"], "properties": { "kind": { "enum": ["visit", "read", "note", "check", "fill", "email", "other"] } } },
+          "then": { "not": { "required": ["answers"] } }
+        },
+        {
+          "if": { "required": ["kind"], "properties": { "kind": { "enum": ["visit", "read", "fill"] } } },
+          "then": { "properties": { "system": { "type": "string" } } }
+        },
+        {
+          "if": { "required": ["kind"], "properties": { "kind": { "const": "read" } } },
+          "then": { "properties": { "reads": { "$ref": "#/$defs/valueIds" } } }
+        },
+        {
+          "if": { "required": ["kind"], "properties": { "kind": { "const": "fill" } } },
+          "then": { "properties": { "fills": { "$ref": "#/$defs/valueIds" } } }
+        },
+        {
+          "if": { "required": ["kind"], "properties": { "kind": { "const": "note" } } },
+          "then": { "properties": { "notes": { "type": "string" } } }
+        },
+        {
+          "if": { "required": ["kind"], "properties": { "kind": { "const": "check" } } },
+          "then": {
+            "properties": {
+              "check": {
+                "type": "object",
+                "required": ["value"],
+                "properties": {
+                  "value": { "type": "string" },
+                  "below": { "$ref": "#/$defs/finite" },
+                  "above": { "$ref": "#/$defs/finite" },
+                  "equals": { "type": "string" }
+                },
+                "oneOf": [{ "required": ["below"] }, { "required": ["above"] }, { "required": ["equals"] }]
+              }
+            }
+          }
+        },
+        {
+          "if": { "required": ["kind"], "properties": { "kind": { "const": "email" } } },
+          "then": {
+            "properties": {
+              "email": {
+                "type": "object",
+                "properties": {
+                  "to": { "type": "string" },
+                  "cc": { "type": "string" },
+                  "subject": { "type": "string" },
+                  "body": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": { "required": ["kind"], "properties": { "kind": { "const": "decide" } } },
+          "then": {
+            "required": ["answers"],
+            "properties": {
+              "answers": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 12,
+                "items": {
+                  "type": "object",
+                  "required": ["answer"],
+                  "properties": { "answer": { "$ref": "#/$defs/name" }, "steps": { "type": "array" } }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "step0": { "allOf": [{ "$ref": "#/$defs/step" }, { "$ref": "#/$defs/under1" }] },
+    "step1": { "allOf": [{ "$ref": "#/$defs/step" }, { "$ref": "#/$defs/under2" }] },
+    "step2": { "allOf": [{ "$ref": "#/$defs/step" }, { "$ref": "#/$defs/under3" }] },
+    "step3": { "allOf": [{ "$ref": "#/$defs/step" }, { "$ref": "#/$defs/under4" }] },
+    "step4": { "allOf": [{ "$ref": "#/$defs/step" }, { "$ref": "#/$defs/under5" }] },
+    "step5": {
+      "description": "A step under five decisions: it can't be a sixth.",
+      "allOf": [{ "$ref": "#/$defs/step" }, { "not": { "required": ["kind"], "properties": { "kind": { "const": "decide" } } } }]
+    },
+    "under1": {
+      "if": { "required": ["kind"], "properties": { "kind": { "const": "decide" } } },
+      "then": { "properties": { "answers": { "items": { "properties": { "steps": { "items": { "$ref": "#/$defs/step1" } } } } } } }
+    },
+    "under2": {
+      "if": { "required": ["kind"], "properties": { "kind": { "const": "decide" } } },
+      "then": { "properties": { "answers": { "items": { "properties": { "steps": { "items": { "$ref": "#/$defs/step2" } } } } } } }
+    },
+    "under3": {
+      "if": { "required": ["kind"], "properties": { "kind": { "const": "decide" } } },
+      "then": { "properties": { "answers": { "items": { "properties": { "steps": { "items": { "$ref": "#/$defs/step3" } } } } } } }
+    },
+    "under4": {
+      "if": { "required": ["kind"], "properties": { "kind": { "const": "decide" } } },
+      "then": { "properties": { "answers": { "items": { "properties": { "steps": { "items": { "$ref": "#/$defs/step4" } } } } } } }
+    },
+    "under5": {
+      "if": { "required": ["kind"], "properties": { "kind": { "const": "decide" } } },
+      "then": { "properties": { "answers": { "items": { "properties": { "steps": { "items": { "$ref": "#/$defs/step5" } } } } } } }
+    }
+  }
+}

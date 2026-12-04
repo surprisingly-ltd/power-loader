@@ -29,6 +29,8 @@ jobs:
       - uses: $/.github/actions/setup
       - name: Demo systems are deterministic and fictional; the demo library manifest is current
         run: pnpm check:demo
+      - name: The blueprint fixtures pass tools/check-blueprints.mjs
+        run: pnpm check:blueprints
       - run: pnpm test
       - run: pnpm test:prototype
 

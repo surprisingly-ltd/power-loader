@@ -812,6 +812,38 @@ depend on it.
    rule's `before`/`after` field is on no form of the flow, so the rule never fires.
 2. **The format**: `lib/blueprints.js` with `KINDS`, `validateBlueprint()`, `flattenSteps()`, search; the
    `valid/` and `invalid/` fixtures; the JSON Schema; `tools/check-blueprints.mjs`. Tests: `blueprints.test.js`.
+
+   **As built (phase 2, 2026-12-04).** `extension/lib/blueprints.js`. `KINDS` entries are `{ label, keys,
+   prompt }`, `keys` mapping each of the kind's own keys to its check; `draft` is added with phase 5. Besides
+   `validateBlueprint(doc)`, `readBlueprint(text)` checks the file's size (100 000 bytes of UTF-8, decimal as
+   `MAX_FILE` in `lib/library-sync.js` is; refused before encoding when its UTF-16 length is already over), then
+   JSON, then validates: the library, import and the tool use it.
+   Lengths are characters (code points), as JSON Schema counts them; `valid/at-limits.json` is exactly 100 000
+   bytes and has an emoji and `€` to pin both. The blueprint's own id follows the step and system id pattern.
+   Errors beyond the table, so nothing is silently misread: optional keys of the wrong type (`version`,
+   `summary`, `intro`, `tags`, `source`, a system's `hint`, a value's `note`, `notes`, a `check` or an answer
+   that isn't an object, an answer's `steps` that isn't a list, `systems` or `values` that isn't a list), a
+   system with no name, a `check` with no value, and an empty `steps` (counted as no steps). A kind this version
+   doesn't know gets only the warning: none of its keys is checked and nothing under its `answers` is walked or
+   counted, since a newer kind may use them. Unused keys are warned at every level (the blueprint, systems,
+   values, steps, answers, `check`, `email`, `source`). Answers are compared trimmed, inner spaces collapsed,
+   case ignored. A decision too deep is one error and its branches aren't walked; a value whose type is refused
+   isn't also refused for a `below` or `above` check. Messages name a step, system or value by its id, or by its
+   JSON path when it has no usable id (`steps[3].answers[1].steps[0] has no id`). A value from the file appears
+   in a message only as text through `show()` (quoted and escaped, then cut to 40 characters) or by its type
+   (`The blueprint's id isn't allowed (it is a list)`), so a hostile file (an id 45 000 lists deep, a kind of
+   50 000 characters or of control characters) gets short messages and never makes validation throw.
+   `flattenSteps()` returns `[{ step, path }]` with the steps themselves. Search is `blueprintMatches(doc,
+   query)`: every word, ignoring case and accents, over `searchText(doc)` (not the intro, system names or email
+   parts). The repository has no JSON Schema validator of its own (ajv is only a dependency of web-ext's), so
+   `blueprints.test.js` has a small evaluator for exactly the keywords the schema uses and fails on any other;
+   depth is expressed with one definition a level (`step0` to `step5`), and `below`/`above` are bounded by the
+   largest double, so `1e400` (parsed as Infinity) is refused; unknown kinds and keys are allowed. The
+   12 invalid fixtures a schema can't express are listed in the test, which requires the schema to accept them,
+   so the list stays honest. `pnpm check:blueprints` runs the tool on `fixtures/blueprints/valid/`, in CI's
+   `test` job and `tools/ci-local.sh`'s; phase 4 adds the demo library's blueprints to it. Tests: 31 in
+   `blueprints.test.js` over 10 valid and 77 invalid fixtures; each rule was broken on purpose to check a test
+   fails (reviewed by an independent subagent, whose findings are applied).
 3. **The conversion skill**: `.claude/skills/blueprint-convert/`, `fixtures/blueprints/procedures/`,
    `blueprint-convert-eval.mjs`. Convert the two demo procedures with it and review them; they become the demo
    blueprints. Tests: `blueprint-skill.test.js`.
@@ -906,9 +938,9 @@ Made in this plan, for the owner to change:
 | # | Phase | Status | Commit |
 |---|---|---|---|
 | 0 | aquarium subtree and its `beforeRequest` hook (*Changing aquarium*) | done; merged upstream | `1bce45c` (the hook, sent upstream), `1dddeae`, `1b07a28` (the subtree at `vendor/aquarium`) |
-| 1 | Conditions on a value, lists of conditions, amount and equals rules | done | (this commit) |
-| 2 | The format | next | |
-| 3 | The conversion skill | queued | |
+| 1 | Conditions on a value, lists of conditions, amount and equals rules | done | `7784b62` |
+| 2 | The format | done | (this commit) |
+| 3 | The conversion skill | next | |
 | 4 | The library and import | queued | |
 | 5 | Drafting by rule | queued | |
 | 6 | The sidebar | queued | |

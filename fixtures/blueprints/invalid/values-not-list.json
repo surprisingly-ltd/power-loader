@@ -1,0 +1,20 @@
+{
+  "schema": "powerloader-blueprint/1",
+  "id": "rent-check",
+  "name": "Rent check",
+  "systems": [
+    {
+      "id": "cm",
+      "name": "Case Manager"
+    }
+  ],
+  "values": "monthlyRent",
+  "steps": [
+    {
+      "id": "s1",
+      "kind": "visit",
+      "system": "cm",
+      "text": "Open the case in Case Manager"
+    }
+  ]
+}

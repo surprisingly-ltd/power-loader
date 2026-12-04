@@ -224,7 +224,7 @@ setup() { # vendor=true|false, in the current dir: .github/actions/setup
   pnpm install --frozen-lockfile && { [ "${1:-true}" = false ] || pnpm vendor; }
 }
 
-job_test()     { setup && pnpm check:demo && pnpm test && pnpm test:prototype; }
+job_test()     { setup && pnpm check:demo && pnpm check:blueprints && pnpm test && pnpm test:prototype; }
 job_lint-ext() { setup && pnpm check:lint; }
 job_build()    { setup && pnpm check:vendor && pnpm build:ext && pnpm bundle:source &&
                  ls dist/power-loader-*.zip && mkdir -p "$run_dir/artifact" && cp dist/power-loader-*.zip "$run_dir/artifact/"; }

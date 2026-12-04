@@ -57,11 +57,15 @@ https://powerloader.surprisingly.ltd/how-it-works.
 Firefox 140 or newer is required for built-in data consent. Required data declarations cover website
 content, personally identifying information, financial/payment information and health information,
 which can occur in approved case text. AI remains separately enabled in Settings and every case-data
-request needs approval of a redaction preview; redaction does not guarantee removal of all sensitive data.
+request needs approval of a redaction preview; redaction does not guarantee removal of all sensitive data. The
+blueprint assistant (below) is the one part of the AI that previews what enters its conversation rather than each
+request, and checks each request against it.
 A picture can be sent to the AI gateway in one place only: the reader's ✦ Enhanced mode, after the user chooses
 "Send the picture itself". A picture can't be redacted, so the preview won't send it until the user ticks that they
 understand it goes as it is (`needsAck` in `lib/ai/boundary.js`), and it is refused outright when policy sets
-`redaction.blockImages`. The gateway test sends only the fixed text “Reply with OK.”
+`redaction.blockImages`. The gateway test sends only the fixed text “Reply with OK.” and, unless the blueprint
+assistant is turned off, one fixed request that asks the model to call a tool (“Call the report tool with the word
+OK.”); the assistant sends that same fixed request once, when it is first opened on a connection never checked.
 
 There are no permanent host permissions. The `alarms` permission (no prompt) runs the hourly library sync and the timer that deletes a case left without use. Access to individual library, gateway and casework origins is
 requested on user action through `optional_host_permissions`; enterprise policy may grant those origins.
@@ -121,6 +125,30 @@ user can change them in Settings unless policy sets `workstation.clearCaseOnClos
 Flows: a flow is data (forms, page profiles, steps), made in the sidebar, imported from a file, or published in the
 forms library under `flows/`. A library's flows are validated when the library is indexed, opened through the same
 code as an imported file (`importFlow()`), and listed read-only; nothing in a flow is code.
+
+Blueprints: a blueprint (`powerloader-blueprint/1`, `lib/blueprints.js`) is a written procedure as plain text, read
+from the forms library under `blueprints/` or imported from a file, checked by `validateBlueprint()` and shown only
+as text. It only ever becomes a draft flow, made on this computer by fixed rules (`draftFromBlueprint()`), which the
+person then makes and tests like any flow. It is not code, names its systems without their addresses, and adds no
+permission, site or approved host: each system's address is given by the person and checked by the site rules. A
+library may also carry plain-text notes under `context/` (`.md` and `.txt`), which only the blueprint assistant
+reads. No new permissions are used.
+
+The blueprint assistant is optional and offered only with the remote AI set up; policy `gateway.assistant: false`
+turns it off. It is an agent on aquarium (`vendor/aquarium.js`, above) with Power Loader's own tools
+(`lib/blueprint-agent/`); aquarium's code sandbox, subagents and to-do list are switched off, so no model-written
+code runs. It sees what the person lets in, each shown first in the redaction preview: the blueprint, the draft and
+the assistant's notes at the start, a look at a tab on one of the flow's systems, the person's messages and answers,
+and a library file on its first read. Besides these, its requests carry only its tools' answers (ids, keys, counts,
+whether a test passed, refusals), listings that name library files and notes, and the model's own output. Each is
+kept in a ledger, and aquarium's `beforeRequest` hook checks every request against it before it is sent
+(`checkRequest()` in `lib/blueprint-agent/ledger.js`): any other text, or any picture, stops the request and nothing
+is sent. Its requests go through their own fetch (`lib/ai/assistant-fetch.js`): only to the gateway's own origin,
+under the policy's `allowed` patterns, with no cookies and no redirects. It changes only the flow being made,
+through tools that refuse what breaks the flow's rules; it never clicks, types, navigates or submits on a page,
+never sets an address or a selector, and does nothing while a case is open. Closing it ends the conversation and
+nothing of it is kept. Its notes on each system stay in extension storage on this computer (`assistantNotes`),
+checked for personal data when written, and the user can read, edit and delete them; nothing uploads them.
 
 ## Try it
 

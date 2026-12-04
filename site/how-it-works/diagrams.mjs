@@ -13,7 +13,7 @@ const list = (a) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a.at(-1)
 
 export const BUILD = {
   id: 'seq-build',
-  title: 'Building a flow: it stays on the author’s computer until it is exported, and reaches caseworkers only through the library maintainer’s review and the library’s hash check',
+  title: 'Building a flow: it stays on the author’s computer until it is exported, and reaches caseworkers through the library maintainer’s review and the library’s hash check, or as an exported file',
   desc: 'A sequence diagram in six phases. The flow author creates a flow in the sidebar, which keeps it in extension storage on this computer. The in-page agent describes the form to fill. Optionally, a redacted request goes to the organisation’s AI gateway after the author approves a preview. The author picks values on each page to clip, optionally with an AI suggestion through the same preview, and the sidebar tests the profile on the page. The author adds steps and exports one flow file. The library maintainer reviews it and commits it to the forms library, and the extension syncs the library and checks every file’s hash and schema. The numbered list after the diagram gives the same steps in words.',
   participants: [
     { id: 'author', label: 'Flow author' },
@@ -180,13 +180,13 @@ export const FLOWS = {
     { id: 'sidebar', title: 'Sidebar and extension pages', sub: 'the case, the fill plan, the redaction preview, Settings', rows: 3 },
     // privacy/worker.js and assist/worker.js, through lib/model-fetch.js verifyingFetch().
     { id: 'models', title: 'On-device models', sub: 'privacy model, profile assistant; OCR is packaged' },
-    { id: 'storage', title: 'Extension storage', sub: 'case, flows, library copies, settings, log' },
+    { id: 'storage', title: 'Extension storage', sub: 'case, flows, library copies, settings, log, the assistant’s notes' },
     // extension/manifest.json update_url: Firefox makes this request, not the extension's code.
     { id: 'firefox', title: 'Firefox’s add-on updater', sub: 'Firefox itself, not Power Loader', firefox: true },
   ],
   rows: [
     { from: 'tabs', to: { title: 'Casework systems', sub: 'your organisation’s servers' }, what: 'Fetch steps: GET, same site, no redirects', who: 'after the caseworker presses Fetch' },
-    { from: 'sidebar', to: { title: 'Your AI gateway (optional)', sub: 'OpenAI-compatible, your choice', optional: true }, what: 'The request exactly as approved, with the gateway key', who: 'only after Send in the preview' },
+    { from: 'sidebar', to: { title: 'Your AI gateway (optional)', sub: 'OpenAI-compatible, your choice', optional: true }, what: 'The request exactly as approved, with the gateway key; the blueprint assistant’s, only what the author let in', who: 'only after Send in the preview; the assistant’s, each checked first' },
     { from: 'sidebar', to: { title: 'Your library host', sub: 'static files at one commit' }, what: 'GET library.json and each file; no case data', who: 'Connect, Sync, or opening the sidebar after an hour' },
     { from: 'sidebar', to: { title: 'Your email app', sub: 'outside Firefox' }, what: 'A mailto: link; Power Loader sends nothing', who: 'the caseworker sends the email' },
     { from: 'models', to: { title: 'Model server', sub: 'Hugging Face by default, or one you set' }, what: 'GET model files at a pinned revision; no case data', who: 'downloading a model; never one switched off' },
@@ -259,14 +259,15 @@ export const RANGE = {
   legend: { lock: 'Sets and locks', sets: 'Sets' },
   rows: [
     { name: 'Remote AI', left: 'None set up', right: 'Your own internal gateway', who: [P, { name: 'Caseworker' }] },
-    { name: 'Building flows', left: 'By hand', right: '✦ actions, each through the preview', who: [{ name: 'Author' }] },
+    { name: 'Building flows', left: 'By hand, or from a blueprint by rule', right: '✦ actions, each through the preview', who: [{ name: 'Author' }] },
+    { name: 'The blueprint assistant', left: 'Off', right: 'On by default with remote AI', who: [P] },
     { name: 'The privacy model', left: 'Off with no AI; locked on with AI', right: 'On by default; checks every request', who: [P, { name: 'Library', lock: true }, { name: 'Caseworker' }] },
     { name: 'Redaction', left: 'Groups locked, no pictures', right: 'Send as written, or a picture after a tick', who: [P, { name: 'Library' }, { name: 'Caseworker' }] },
     { name: 'Where Power Loader works', left: 'Strict lists, every rule locked', right: 'The library’s rules, some delegated', who: [P, { name: 'Library', lock: true }, { name: 'Caseworker' }] },
     { name: 'Fetch steps', left: 'Off', right: 'On by default, within the caps', who: [P, { name: 'Library', lock: true }, { name: 'Caseworker' }] },
     { name: 'The profile assistant', left: 'Off', right: 'On by default', who: [P, { name: 'Author' }] },
   ],
-  always: 'At both ends: every ✦ request is shown in the redaction preview and sent only on Send, and Power Loader never submits a form',
+  always: 'At both ends: every ✦ request is shown in the redaction preview and sent only on Send (the blueprint assistant previews what enters its conversation), and Power Loader never submits a form',
 };
 
 // What a case is, for the home page: friendly, no technical words.

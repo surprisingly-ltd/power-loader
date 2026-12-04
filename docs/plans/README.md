@@ -18,10 +18,10 @@ Every plan here starts with a status line in the same form. Reviewed 2026-11-26.
 - [The film, made again for the new sidebar](film-remake.md). A draft is recorded with voice and waits for the owner to watch and listen. The lab it is made in is private for now.
 - [The how-to film: work a case with a ready-made flow](howto-film.md). Built and recorded with voice (2 minutes 30 seconds; Power Loader 41 seconds, by hand 3 minutes 21 seconds); waits for the owner to watch and listen.
 - [JSON clips: reading JSON responses as clips](json-clips.md). Phase 1 is released (1.1.0). Phases 2 and 3 are not started.
+- [Blueprints: starting a flow from a written procedure](blueprints.md). Decided 2026-12-04, with a demo (`blueprints-demo.html`). Built in phases 0 to 9 on the branch `blueprints`, as one pull request for the owner to review; not merged or released.
 
 ## Ready for development
 
-- [Blueprints: starting a flow from a written procedure](blueprints.md). Decided 2026-12-04, with a demo (`blueprints-demo.html`). One pull request in nine phases; *Resuming this work* says how to run it. Phase 0, a hook in aquarium, waits on the owner.
 - [A list of cases in, and text out](lists-and-text-output.md). The owner has confirmed it is attended and paste-only. Three smaller choices have a planned answer each.
 - [Reading a screenshot as well as a page: review, then improve](reading-screenshots.md). Part 1 (the review) can start now. Part 2 follows from its results; four decisions are open.
 - [Getting through a search page: can Power Loader submit a lookup form?](search-steps.md). Decided: Power Loader will not submit forms. Levels 0 to 2 are the plan and are not built.

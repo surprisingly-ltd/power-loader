@@ -1,7 +1,8 @@
 # Blueprints: starting a flow from a written procedure
 
-**Status: Ready for development.** Decided with the owner; nothing is built. Picking this up? Start at
-*Resuming this work*, at the end. Reviewed 2026-12-04.
+**Status: In progress.** Decided with the owner, and built in phases 0 to 9 on the branch `blueprints` (*Progress*);
+the pull request waits for the owner's review. Picking this up? Start at *Resuming this work*, at the end.
+Reviewed 2026-12-04.
 
 Created: 2026-12-03. Revised 2026-12-04 (values, the blueprint assistant, the conversion skill; checked against
 `main` at 1.3.0, commit `2c11495`). Written to be built by someone who wasn't in the discussion: every decision
@@ -1415,6 +1416,58 @@ depend on it.
    permission or site; the assistant sees only what the person lets in, every request is checked against it, and
    its notes stay on this computer.
 
+   **As built (phase 9, 2026-12-04).** Words only; no code changed. *README*: the code tree has
+   `lib/blueprints.js`, `lib/blueprint-agent/` and `vendor/aquarium/`; the opening says the assistant previews
+   what enters its conversation instead of each request; the demo paragraph has the £885 monthly-rent limit (case
+   1013 over it, the review form's rule), the two demo blueprints and the shared Harbour Homes note; after *Making a
+   flow*, a paragraph on blueprints (the kinds, converting with the skill, which takes personal data out, so a
+   blueprint contains none; `check-blueprints`; the JSON Schema served at its `$id`, which the site build copies to
+   `dist/site/schemas/`; library and file; drafting by rule with no AI; the panel; `context/` and the 2000 files
+   that 1.3.0 and older refuse) and one on the assistant (when it is offered, the two apis, the preview as content
+   enters, the ledger and the check on every request, no pictures, its tools and what it never does, nothing kept
+   but its notes); *AI gateway* and *Checks and builds* (`pnpm check:blueprints`). *`REVIEWERS.md`*: blueprints
+   (text that only ever becomes a draft flow, no permission, site or approved host) and the assistant (what it
+   sees, the ledger and `beforeRequest`, its fetch, no model-written code, notes on this computer); the *Rebuild*
+   section already said how `aquarium.js` is made. *`site/reviewers.html`*: the same, plus `vendor/aquarium.js` as
+   a generated vendored file beside `transformers.min.js` (its row in the table comes from `SOURCES.tsv`) with how
+   to rebuild it byte for byte (`pnpm install --frozen-lockfile`, whose `postinstall` installs aquarium's
+   dependencies, then `pnpm vendor`; `BUNDLE.json`; `pnpm check:vendor`). *How it works*
+   (`site/how-it-works.html`, and in `site/how-it-works/diagrams.mjs` the range diagram's rows and the
+   what-leaves diagram's gateway row and storage box): a section *Starting from a blueprint, and the blueprint
+   assistant*, rows in the choices, parts, other controls, what leaves, what is stored and where-it-is-implemented
+   tables, a limit (the check compares text, not meaning), the Firefox coverage, and two glossary entries.
+   *`site/privacy.html`*: the gateway row and what is kept on the computer say what the assistant sends and keeps
+   (its effective date, 3 December 2026, is left for the owner to change at the release). *Release notes*:
+   `amo-metadata.json`'s `release_notes` (the AMO release notes; the GitHub release's are generated) for this
+   version: blueprints, the assistant, `context/` and 2000 files with 1.3.0 and older refusing them, `equals`
+   conditions and lists, `below`/`above`/`equals` rules and a rule with `before` and `after` now checking both; its
+   `approval_notes` say what is new for the reviewer. No version is named in them, since the version isn't bumped
+   yet. *`open-questions.md`*: the two items this plan answers are out, with a line saying where they went (a
+   step's condition on an amount or a date is still not built). *`decision-steps.md`*: `equals` and lists are
+   built, and a section on blueprints' `decide` (*Decision steps*, above). *Decisions*: the change to *Drafting by
+   rule* made in phase 5, before and after. This plan's status line and its entry in `docs/plans/README.md` say it
+   is built and in review. *Not done here*: the `aquarium.js` row's link in `SOURCES.tsv` points at
+   `tree/v<manifest version>/vendor/aquarium`, which is right once the version is bumped and tagged and 404s
+   until then; `/reviewers` on the live site describes the latest published release, so these words reach it
+   with the release. Checked: `pnpm test` 775 pass, `pnpm check:lint` 0 errors and the 16 known, `pnpm
+   check:demo`, `pnpm check:blueprints` (15 blueprints, no errors), `node tools/build-site.mjs` and `pnpm
+   check:site`, and the site built from this checkout with no releases, so `/reviewers` shows these words.
+   *Review fixes (phase 9).* *Test the connection* is described everywhere it was ("Reply with OK.":
+   `REVIEWERS.md`, `site/reviewers.html`, `site/setup.html`, `site/privacy.html`, how it works) as also sending one
+   fixed tool-calling request unless the assistant is turned off, which the assistant also sends once when first
+   opened on a connection never checked (`sidebar/ai-settings.js`, `ensureToolCalling()` in `session.js`); the
+   privacy policy's *When* adds the assistant's requests, sent during a conversation the person started and each
+   checked. What the assistant's requests carry is said in full: what the person let in, its tools' answers (ids,
+   keys, counts, whether a test passed, refusals), listings naming library files and notes, and the model's own
+   output; anything else stops the request. `previewBeforeSend()` is the way to the gateway for ✦ requests; the
+   assistant's go through `checkRequest()` and `lib/ai/assistant-fetch.js` (README tree, `/reviewers`, how it
+   works). The approval notes point to `REVIEWERS.md` in the source archive for rebuilding `aquarium.js`, and to
+   `/reviewers` once this version is published. Smaller: a draft reaches caseworkers through the library or as an
+   exported file; the release notes say a blueprint must not contain personal data (the conversion takes it out,
+   Power Loader warns about any a pattern can find) and name the button *✦ Ground it with the assistant*; imported
+   blueprints, system addresses and notes go in a settings backup; the choices table's locked-down remote AI is
+   policy `gateway.enabled: false`. Checks re-run after the fixes, with the same results.
+
 ## Decisions
 
 The owner's, 2026-12-03 and 2026-12-04:
@@ -1464,6 +1517,14 @@ The owner's, 2026-12-03 and 2026-12-04:
   may stay) and lists each removal in its report; `validateBlueprint()` warns about what a pattern can see,
   whatever made the file.
 
+- **Drafting by rule, as changed while it was built** (2026-12-04, phase 5; *Drafting by rule* says the rules as
+  they are now). A `decide`'s question: before, on the page of the nearest step before it at its path, else the
+  first page; now on the nearest earlier page at its path or a page of its own at that path, never a later page (its
+  answers' pages come first). A `check`'s rule: before, on every form that fills its value; now only on forms at the
+  check's path or inside it (a form on another branch isn't the one it is for). An `other` step: before, on the page
+  of the nearest step before it at its path (or after it, for a first step); now the same but never across a
+  decision at its path, and with neither, a page of its own.
+
 Made in this plan, for the owner to change:
 
 - Privacy moves from previewing each request to previewing what enters the conversation, with every request
@@ -1507,8 +1568,8 @@ Made in this plan, for the owner to change:
 | 5b | The demo blueprints use every feature (owner, 2026-12-04), with a stated monthly-rent limit | done | `431074f` |
 | 6 | The sidebar | done | `72f688f`; fixes `248cb60`, `08c13ee` |
 | 7 | aquarium in the extension | done | `af2a19c` (aquarium `66afaa4`) |
-| 8 | The assistant | done | (this commit) |
-| 9 | Words | next | |
+| 8 | The assistant | done | `33c96d4` |
+| 9 | Words | done | (this commit) |
 
 ## Resuming this work
 

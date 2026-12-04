@@ -507,7 +507,8 @@ moves the preview to **where content enters the conversation**, and adds a check
 aquarium is the owner's own software (as Power Loader is), so its licence is not a question. It is TypeScript on
 `@earendil-works/pi-agent-core` and `@earendil-works/pi-ai`, written for a bundler.
 
-- It is a git subtree at `third_party/aquarium/` (added in phase 0, squashed). It is not third-party code under
+- It is a git subtree at `vendor/aquarium/` (added in phase 0, squashed), the path the owner's other hosts use.
+  Not to be confused with `extension/vendor/`, where `tools/vendor.mjs` puts what the extension ships. It is not third-party code under
   `CONTRIBUTING.md`'s vendoring rule: it is changed here when Power Loader needs it, and the change is sent back
   upstream from this repository (*Changing aquarium*, below). Phase 7 bundles it
   with esbuild in `tools/vendor.mjs` into `extension/vendor/aquarium.js` (ESM, one file, its pi dependencies and
@@ -518,22 +519,22 @@ aquarium is the owner's own software (as Power Loader is), so its licence is not
   dropping the code), not added to the baseline, unless the owner agrees and it gets a `reason`. With `js` switched off, aquarium's sandbox code is not reached; if esbuild can't drop it, it must
   still pass lint.
 - aquarium's dependencies follow the 7-day release-age rule like everything else.
-- Its own checks run in this repository too: phase 7 adds `pnpm --dir third_party/aquarium typecheck` and `pnpm
-  --dir third_party/aquarium test` to `tools/ci-local.sh` and CI (a change under `third_party/aquarium/` runs
+- Its own checks run in this repository too: phase 7 adds `pnpm --dir vendor/aquarium typecheck` and `pnpm
+  --dir vendor/aquarium test` to `tools/ci-local.sh` and CI (a change under `vendor/aquarium/` runs
   them), and checks that its `pnpm-lock.yaml` passes the same scans (osv, licences) as ours.
 
 ### Changing aquarium
 
 Changes to aquarium are made in the subtree, in this repository, and contributed back:
 
-1. Change `third_party/aquarium/` with its own tests, docs (`README.md`, and `UPGRADING.md` when a host has to act)
-   and conventions (`third_party/aquarium/CLAUDE.md`). Keep the change generic: nothing in it may name Power
+1. Change `vendor/aquarium/` with its own tests, docs (`README.md`, and `UPGRADING.md` when a host has to act)
+   and conventions (`vendor/aquarium/CLAUDE.md`). Keep the change generic: nothing in it may name Power
    Loader or need it. Run `pnpm install --frozen-lockfile`, `pnpm typecheck` and `pnpm test` in that folder.
-2. Commit it on its own, touching nothing outside `third_party/aquarium/`, so it splits cleanly.
-3. Send it upstream: `git subtree push --prefix=third_party/aquarium <aquarium's remote> pl/<topic>`, a branch
+2. Commit it on its own, touching nothing outside `vendor/aquarium/`, so it splits cleanly.
+3. Send it upstream: `git subtree push --prefix=vendor/aquarium <aquarium's remote> pl/<topic>`, a branch
    on aquarium for the owner to merge to its `main`. Other hosts (they take aquarium with `git subtree pull`)
    get it from there.
-4. Later updates come in with `git subtree pull --prefix=third_party/aquarium <aquarium's remote> main --squash`.
+4. Later updates come in with `git subtree pull --prefix=vendor/aquarium <aquarium's remote> main --squash`.
 
 Phase 0 did this for `beforeRequest`.
 
@@ -545,7 +546,10 @@ call's error result rather than ending the turn: Power Loader turns `task` off, 
 and its refusal messages must not quote what they refused. aquarium's checks: typecheck clean, 250 tests (11
 new). Reviewed by an independent subagent: no paths around the hook (the only request builders are the two
 `makeStreamFn` calls; pi's retries resend the same context); two MEDIUMs (abort, subagent refusal) fixed or
-documented. Pushed upstream as aquarium branch `pl/before-request` (one commit, `5ca3a34`, on its `main`).
+documented. Pushed upstream as aquarium branch `pl/before-request` (one commit, `5ca3a34`) and merged by the owner (aquarium
+`main` at `7a11136`). The subtree was first added at `third_party/aquarium`, then moved at the owner's request to
+`vendor/aquarium` by adding it again from aquarium's `main`, so `git subtree pull` and `push` work with the new
+prefix.
 
 ## What flows need
 
@@ -705,7 +709,7 @@ tests, not left to how a real model happens to behave.
   commands it names exist.
 - `flows.test.js`: the new keys survive export and import; `compileFlow()` leaves them out of library files;
   *Blueprint steps for this page* is in a page's `profile` and `flowForm` requests.
-- In aquarium (`third_party/aquarium/src/build.test.ts`, `runtime.test.ts`, done in phase 0): `beforeRequest` is
+- In aquarium (`vendor/aquarium/src/build.test.ts`, `runtime.test.ts`, done in phase 0): `beforeRequest` is
   shown every request with the messages sent, for both apis; an async hook holds the request; a throw or rejection
   sends nothing; a whole turn refused by the hook makes no network request and ends with the hook's error; with no
   hook the stream function is unchanged.
@@ -801,8 +805,9 @@ The owner's, 2026-12-03 and 2026-12-04:
 - Three stages: the conversion structures a raw procedure into a blueprint offline (words only); drafting turns
   the blueprint into a flow on the device, by rule; the assistant and the person ground it. The person starts in
   grounding.
-- aquarium is the owner's own software; its licence is not a concern. It is a subtree at `third_party/aquarium/`,
-  changed here when needed and contributed back from this repository (*Changing aquarium*).
+- aquarium is the owner's own software; its licence is not a concern. It is a subtree at `vendor/aquarium/`,
+  changed here when needed and contributed back from this repository (*Changing aquarium*). The owner accepts
+  that this publishes aquarium's source in Power Loader's public repository.
 - The building agent may commit and push to `blueprints` and open the pull request. The owner reviews the pull
   request; the agent never merges it.
 - What this plan once left for the owner to review during the build (fixture drafts, converted blueprints) is
@@ -845,7 +850,7 @@ Made in this plan, for the owner to change:
 
 | # | Phase | Status | Commit |
 |---|---|---|---|
-| 0 | aquarium subtree and its `beforeRequest` hook (*Changing aquarium*) | done; upstream merge waits on the owner | `95890c3`, `2ca1303`, `1bce45c` |
+| 0 | aquarium subtree and its `beforeRequest` hook (*Changing aquarium*) | done; merged upstream | `1bce45c` (the hook, sent upstream), `1dddeae`, `1b07a28` (the subtree at `vendor/aquarium`) |
 | 1 | Conditions on a value, lists of conditions, amount and equals rules | next | |
 | 2 | The format | queued | |
 | 3 | The conversion skill | queued | |
@@ -912,15 +917,16 @@ commit".
 | `tools/ci-local.sh` | run before the pull request; it skips jobs already passed on the same tree |
 
 **Machine state.** `pnpm demo` serves the demo systems on port 8787, which `pnpm start:firefox` and the Firefox
-suite use; stop only servers you started. aquarium is changed only in `third_party/aquarium/` here, never in
-another checkout; `third_party/aquarium/node_modules` is installed there and ignored by git.
+suite use; stop only servers you started. aquarium is changed only in `vendor/aquarium/` here, never in
+another checkout; `vendor/aquarium/node_modules` is installed there and ignored by git.
 
 **Waiting on the owner**
 
-0. **Publishing aquarium.** Power Loader's repository is public and aquarium's is private, so pushing `blueprints`
-   with the subtree makes aquarium's source public (the AMO source bundle would publish it at release anyway).
-   Until the owner confirms, nothing on `blueprints` is pushed.
-1. Merging aquarium's `pl/before-request` branch to its `main` (phase 0's upstream contribution), once it has
-   been pushed.
-2. A gateway with tool calling for `blueprint-assistant-eval.mjs` and `blueprint-convert-eval.mjs` (opt-in; their
-   numbers go in the pull request).
+1. Merging aquarium branches the build sends upstream (*Changing aquarium*); phases 1 to 9 aren't blocked by it.
+2. The evals' model. Every test in CI uses the fake gateway (`tests/tools/firefox-suite.mjs`), scripted with
+   fixed answers and tool calls: no real model, nothing needed from the owner. Only the two opt-in evals
+   (`blueprint-assistant-eval.mjs`, `blueprint-convert-eval.mjs`) call a real model, to measure how well the
+   prompts and tools work. The organisation's gateway has tool calling (chat completions and the Messages API),
+   but may not be reachable from the machine the build runs on. The fixtures are fictional, so any compatible
+   endpoint will do: if none is reachable, the pull request says the evals weren't run, and the owner runs them
+   where the gateway is.

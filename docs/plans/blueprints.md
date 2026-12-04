@@ -1571,9 +1571,9 @@ Made in this plan, for the owner to change:
 | 5 | Drafting by rule | done | `0e020d9` |
 | 5b | The demo blueprints use every feature (owner, 2026-12-04), with a stated monthly-rent limit | done | `431074f` |
 | 6 | The sidebar | done | `72f688f`; fixes `248cb60`, `08c13ee` |
-| 7 | aquarium in the extension | done | `af2a19c` (aquarium `66afaa4`) |
+| 7 | aquarium in the extension | done | `af2a19c` (aquarium `66afaa4`; its dependencies `e3d4633`, both sent upstream as `pl/host-fetch`, aquarium PR #6); licences `44cecd0` |
 | 8 | The assistant | done | `33c96d4` |
-| 9 | Words | done | (this commit) |
+| 9 | Words | done | `c31ea68`; Firefox check `b9aa379` |
 
 ## Resuming this work
 
@@ -1642,7 +1642,8 @@ another checkout; `vendor/aquarium/node_modules` is installed there and ignored 
 
 **Waiting on the owner**
 
-1. Merging aquarium branches the build sends upstream (*Changing aquarium*); phases 1 to 9 aren't blocked by it.
+1. Merging aquarium branches the build sends upstream (*Changing aquarium*): `pl/host-fetch` (aquarium PR #6, the
+   host's `fetch`, the release age and the dependency updates). Phases 1 to 9 aren't blocked by it.
 2. Nothing for the evals: every test in CI uses the fake gateway (`tests/tools/firefox-suite.mjs`, scripted, no
    real model), and the two opt-in evals use whichever provider the developer has set up (*Evals*): on the
    owner's machine, the Claude API with their key. The organisation's gateway, which has tool calling, works too,

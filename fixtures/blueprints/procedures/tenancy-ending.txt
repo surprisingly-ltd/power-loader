@@ -1,0 +1,39 @@
+NORTHSHIRE COUNCIL - HOUSING SUPPORT TEAM
+WHEN A TENANCY IS ENDING
+Last changed: 3 Aug 2026 (version 1.2)
+(A fictional procedure, for testing. Northshire Council and everyone in it are made up.)
+
+Use this when a client tells us their Harbour Homes tenancy is ending, or Harbour Homes tells us.
+Help with rent stops on the day the tenancy ends, so do this the same week.
+
+1) Open the case in CM. The case ref is on the message from the client or HH.
+
+2) Log in to the HH partner portal (use your council email - if you've never used it ask IT for an
+   account). Search for the tenancy ref from the case.
+
+3) From the tenancy page write down:
+     a. the date the tenancy ends
+     b. the amount owed on the account
+     c. the monthly rent
+
+4) Check the end date on the portal is the same as the date the client gave us. If they differ, ring
+   the client.
+
+5) Ask the client for their new address and write it down.
+
+6) Is the client moving to another Harbour Homes property?
+     YES - get the new tenancy ref from the portal and add it to the case.
+     NO  - go to 7.
+
+7) Are the arrears more than 500 pounds?
+     YES - email the income team (income.team@example.org). Subject: Tenancy ending with arrears.
+           Put in the case ref, the end date and the arrears. If the client is on Universal Credit
+           as well, copy in the UC liaison officer.
+     NO  - nothing to do.
+
+8) Fill in the "Tenancy ending" form in CM with the end date, the arrears and the new address.
+
+9) Set the case to Closing. Do NOT close it until the final rent account comes from HH (usually
+   4-6 weeks). When it comes, go back to step 3 and check the figures again.
+
+Questions about this procedure: ask the team leader.

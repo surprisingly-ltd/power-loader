@@ -429,10 +429,11 @@ and undoable, as AI mappings are today.
 | `mark_typed(value)` | The caseworker types this value | unknown value |
 | `make_template(page)` | Runs the existing `profile` or `flowForm` request for the page, with its own preview, then the page test | the page isn't open in the tab; the person refuses the preview |
 | `set_rule(step)` | Makes a `check` step a rule, from the blueprint's `check` | the step has no `check`; the value's field isn't `money`/`number` (for `below`/`above`) or isn't gathered by the flow |
+| `set_condition(step, when)` | Proposes a step's condition (`missing`, `present`, `equals`, or a list of them), shown to the person as the assistant's change for them to review | unknown step; a condition `whenErrors()` refuses; the step already has a condition the person set |
 | `ask_user(question, options?, field?)` | Asks the person; a `field` answer stays on this computer and the model gets "set" | — |
 | `read_file`, `write_file`, `ls`, `grep` (aquarium's) | The filesystem below | writes outside `/memory/`; a write to `/memory/` that contains a redaction placeholder or that the on-device privacy check finds personal data in |
 
-**Never through a tool**: conditions (always from the blueprint's paths), a page's role being `scan` or `fetch`
+**Never through a tool**: a page's role being `scan` or `fetch`
 (the person chooses those), removing anything the person made, selectors (from the template requests and the page
 test only), and sending email.
 
@@ -679,7 +680,7 @@ tests, not left to how a real model happens to behave.
 - `blueprint-agent-tools.test.js`: each tool in *Its tools* with good arguments, and one test for each *Refused
   when*: unknown step, value or page; a page mixing branches; merging pages of two systems or paths, or a made page; splitting a made page; a label not in the let-in page text; a rule on a text
   field or an ungathered value; a write outside `/memory/`; a memory write with a placeholder or personal data; a
-  `look_at_tab` on a host the site rules forbid. And that no tool can set a condition, a `scan` or `fetch` role,
+  `look_at_tab` on a host the site rules forbid. And that no tool can set a `scan` or `fetch` role,
   a selector, or remove the person's work, whatever its arguments.
 - `blueprint-agent-privacy.test.js`: the ledger and `beforeRequest`. With a scripted model and every tool: each
   request contains only the system prompt, ledger entries, model output and registered tool results; a tool made
@@ -790,7 +791,7 @@ depend on it.
    *has …* / *the case's … is …*, the field, the option), *+ Add a condition* up to 5 and *Remove condition N*;
    choosing *is* with no field that has options is an error (`announce(…, { error: true })`). The AI that writes
    steps (`askSteps()`, from `flow-steps-ux.md` step 8) is unchanged and still proposes only `missing`/`present`;
-   *Decisions* says no ✦ request sets conditions, which that existing request already does: not changed here.
+   (The owner then decided the AI may propose conditions: *Decisions*, 2026-12-04.)
    Import (`importFlow()`, `setStepWhen()`) looks at the first 5 conditions and drops a malformed one quietly
    while `validateSteps()` reports both: the safe direction, as with links. Field names are looked up with
    `Object.hasOwn`, so `constructor` or `__proto__` is never a field, in conditions or rules.
@@ -847,6 +848,40 @@ depend on it.
 3. **The conversion skill**: `.claude/skills/blueprint-convert/`, `fixtures/blueprints/procedures/`,
    `blueprint-convert-eval.mjs`. Convert the two demo procedures with it and review them; they become the demo
    blueprints. Tests: `blueprint-skill.test.js`.
+
+   **As built (phase 3, 2026-12-04).** `.claude/skills/blueprint-convert/SKILL.md`: the nine steps, the kinds
+   table (kind, label, own keys and `prompt` from `KINDS`, which the test compares exactly), re-converting, the
+   report and where things go. Rules the skill adds within the plan: reuse the system id the library's other
+   blueprints give the same system (the assistant's notes and `blueprintSystems` are keyed by it); each
+   instruction the procedure gives separately is its own step, even within one numbered item, while one
+   instruction (or instructions of one kind joined in a sentence) stays one step; when the library splits a
+   person's name, a name is `firstName` and `lastName`; "no more than" and "at least" stay text, since `below`
+   and `above` are strict; the report maps every step number the procedure cites to its step id (`text` keeps the
+   procedure's numbers, which differ from the ids); a report is kept out of the library's commit. `fixtures/blueprints/
+   procedures/`: discretionary housing payment (HTML), housing support referral (Markdown) and a tenancy ending
+   (plain text), each with its blueprint and report. `tests/tools/eval-model.mjs` (the shared helper of *Evals*,
+   made here as this is the first eval; Messages API with `anthropic-version: 2026-10-21`, or chat completions)
+   (keys must be printable ASCII, and no error message carries one; a custom address is https, or http only on
+   localhost; `EVAL_OFFLINE`, set to anything but 0, stops the reading of `.env.eval` and any request, even through
+   `complete()`, and the tests set it)
+   and `tests/tools/blueprint-convert-eval.mjs`: the model runs the skill without tools, answering with the file
+   and the report, and is shown the checker's output up to twice; `--from <folder>` scores blueprints converted
+   another way (a coding agent running the skill) and calls no model. `compareBlueprints()` aligns steps in
+   reading order by the likeness of their words, values by id, name, then use, and systems by id then name, and
+   scores each reviewed step's kind, place, system, values and check constant and each value's id and type. The
+   eval has not been run against a model. **The demo blueprints** are in `fixtures/blueprints/demo/`, not yet in
+   `demo/library/blueprints/`: there they would change the demo library's manifest and index before phase 4
+   takes its before-and-after copy; phase 4 moves the two `.json` files (not the reports or the source). *Rent
+   support review* is converted from the demo intranet's own procedure (`demo/intranet/rent-support-review.html`,
+   from `tools/build-demo-systems.mjs`); its recommendation is written (a `note`) before the form that takes it is
+   filled. That procedure states no limit on the rent, so the blueprint has no
+   check with a constant and won't draft a rule on monthly rent as *Tests*, *The demo*, expects: a stated limit
+   would have to be added to the procedure first (owner's call, phase 4). *Change of circumstances* has no written
+   procedure in the demo, so a rough one was written for it (`change-of-circumstances.txt`, beside the
+   blueprint), naming the same landlord portal (`harbourHomes` in both) and the values the demo's
+   *Change of circumstances* form takes (`forms/coc.json`), all of them library keys. `pnpm check:blueprints` now checks
+   `procedures/` and `demo/` too. Tests: 20 in `blueprint-skill.test.js`. The converted blueprints were written by
+   the implementing agent and reviewed by an independent subagent, whose findings are applied.
 4. **The library and import**: `blueprints/` and `context/` in `indexLibrary()`, `MAX_FILES`, storage of imported
    blueprints and `blueprintSystems` (beside `updateFlows()` in `lib/core.js`), and the demo blueprints and
    context. Tests: `library.test.js` with the before-and-after comparison, `library-sync.test.js`.
@@ -903,6 +938,11 @@ The owner's, 2026-12-03 and 2026-12-04:
 - The organisation's gateway offers chat completions and an Anthropic-compatible Messages API, with tool calling.
 - The tests are as thorough as *Tests* sets out.
 - It is built as one pull request, with a commit or more per phase.
+- **The AI may propose conditions** (2026-12-04, replacing "no ✦ request sets conditions"): the person stays in
+  control and is responsible for reviewing them, as for anything else the AI drafts. So the assistant has
+  `set_condition`, and the existing ✦ *Write the steps from the guidance* (`askSteps()`, `prompts/flow-steps.md`),
+  which already sets `missing`/`present`, may also propose `equals` and lists (with phase 5). Neither replaces a
+  condition the person set; drafting by rule still takes conditions from the blueprint's paths.
 
 Made in this plan, for the owner to change:
 
@@ -916,8 +956,9 @@ Made in this plan, for the owner to change:
 - The AI works while a flow is being made, never while a case runs.
 - Drafting by rule always comes first, so a blueprint is useful with the remote AI off, and phase 6 is a useful
   stopping point.
-- Neither the assistant nor any ✦ request sets conditions, addresses (only the person does), selectors (only the
-  template requests and the page test), or the roles that read by themselves (`scan`, `fetch`).
+- Neither the assistant nor any ✦ request sets addresses (only the person does), selectors (only the template
+  requests and the page test), or the roles that read by themselves (`scan`, `fetch`). Conditions the AI may
+  propose (see *Decisions*, 2026-12-04).
 - Notes are shared only by a maintainer copying them into the library; there is no upload.
 - This plan answers two items in `open-questions.md`: *more than one condition on a step, or a condition on an
   amount* (phase 1), and *a later interactive assistant that chooses its own tools* (the blueprint assistant:
@@ -939,9 +980,9 @@ Made in this plan, for the owner to change:
 |---|---|---|---|
 | 0 | aquarium subtree and its `beforeRequest` hook (*Changing aquarium*) | done; merged upstream | `1bce45c` (the hook, sent upstream), `1dddeae`, `1b07a28` (the subtree at `vendor/aquarium`) |
 | 1 | Conditions on a value, lists of conditions, amount and equals rules | done | `7784b62` |
-| 2 | The format | done | (this commit) |
-| 3 | The conversion skill | next | |
-| 4 | The library and import | queued | |
+| 2 | The format | done | `a9b81e2` |
+| 3 | The conversion skill | done | (this commit) |
+| 4 | The library and import | next | |
 | 5 | Drafting by rule | queued | |
 | 6 | The sidebar | queued | |
 | 7 | aquarium in the extension | queued (needs 0) | |

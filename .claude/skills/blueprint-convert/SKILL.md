@@ -1,0 +1,214 @@
+---
+name: blueprint-convert
+description: Convert written procedures (an organisation's step-by-step instructions, exported from an intranet of procedures or any other source as HTML, Markdown, plain text or a folder of them) into Power Loader blueprints (powerloader-blueprint/1 JSON), with a conversion report for the maintainer to review before publishing them in a forms library. Use when someone wants to turn procedures into blueprints, re-convert a procedure that changed, check a converted blueprint, or improve this conversion. Not for making or editing flows, and not run inside the extension.
+---
+
+# Converting procedures into blueprints
+
+A **blueprint** is a written procedure in a form Power Loader can read: a name, the values the procedure talks
+about, and its steps in plain language, each of a kind. It is where someone starts when they make a flow; it is
+never a flow itself. The format is `docs/plans/blueprints.md` (*A blueprint*, *Validation*); the reader and checker
+is `extension/lib/blueprints.js` (`KINDS`, `validateBlueprint()`); the command-line checker is
+`tools/check-blueprints.mjs`.
+
+**What you can and can't know.** You have the procedure's words and nothing else: not the systems it is done on,
+their addresses, their screens, or which steps happen on the same page. Structure what the words say (steps,
+kinds, decisions, values, which steps use which values) and leave everything else to the person who grounds the
+blueprint in Power Loader. Never guess an address, a page or a screen.
+
+## Before you start
+
+Ask the maintainer for:
+
+- **The procedures**: a file or a folder, wherever the source keeps them. Read them from there. **Never copy a
+  procedure into this repository**: they are an organisation's own documents. Only the fictional fixtures under
+  `fixtures/blueprints/procedures/` are here.
+- **Where to write**: a folder they name, usually `blueprints/` in a checkout of their forms library.
+- **The library's `fields.json`**, if there is one, so values reuse its keys (step 5).
+- **The previous blueprints**, when a procedure is being converted again (*Re-converting*, below). In a library,
+  look in its `blueprints/` for a file with the procedure's id, and for the system ids its other blueprints use.
+
+An organisation's own notes on its source (export formats, quirks) belong in its own copy of this skill or its
+library, not here. Say "the source" and "an intranet of procedures" in anything you write in this repository.
+
+## The kinds
+
+Copied from `KINDS` in `extension/lib/blueprints.js` (`tests/js/blueprint-skill.test.js` checks they match):
+
+| `kind` | Label | Its own keys | What the step is |
+|---|---|---|---|
+| `visit` | Go to | `system` | go somewhere, or click something by its name or description, on a system |
+| `read` | Read | `system`, `reads` | take the values in `reads` from what is on screen, on a system |
+| `note` | Write down | `notes` | the caseworker writes something down or makes a judgement, the value in `notes` |
+| `check` | Check | `check` | confirm something holds; `check` gives a value and a constant it must be below, above or equal to |
+| `decide` | Decide | `answers` | a question with two or more answers, and the steps for each answer |
+| `fill` | Fill in | `system`, `fills` | put the values in `fills` into a form, on a system |
+| `email` | Email | `email` | send an email; `to` and `cc` are who the procedure says, in words |
+| `other` | Other | none | a step the conversion did not place; the person decides what it becomes |
+
+Their keys:
+
+- `system`: the id of one of the blueprint's `systems`. Optional: leave it out when the procedure doesn't say.
+- `reads`, `fills`: lists of value ids, at most 20. `notes`: one value id.
+- `check`: `{ "value": id, "below": n }`, `"above": n` (a number, for a value of type `money` or `number`) or
+  `"equals": "text"`. Exactly one of the three. A check with no constant has no `check` key: its text is for the
+  caseworker to confirm.
+- `answers`: 2 to 12 of `{ "answer": "text", "steps": [ … ] }`; an answer may have no steps.
+- `email`: any of `to`, `cc`, `subject`, `body`, each text. `to` and `cc` are the procedure's words ("the income
+  team"); an email address the procedure gives is kept as it is.
+
+A word like "note" or "write down" in a procedure doesn't make a `note` step: copying a value off the screen is
+`read`; `note` is for what the caseworker writes themselves or decides (their reasons, an answer from the client).
+
+## Converting a procedure
+
+Do these in order, for each procedure.
+
+1. **Read the whole procedure.** Write `intro` from what applies throughout: what it is for, who does it, what
+   they need, rules that hold at every step. Plain text, no HTML or Markdown, at most 20 000 characters. Take
+   `name` from its title, `version` from its own version or last-changed date, `summary` as one line, and
+   `source` (`url`, `updated`) when the source gives them. `id`: the name in lower case with hyphens
+   (`rent-support-review`), or the previous blueprint's id.
+2. **Split it into steps**, in order, keeping the procedure's own words in `text`. Don't invent steps, and don't
+   merge two instructions the procedure gives separately. Each instruction the procedure gives separately is its
+   own step, even within one numbered item ("Log in to the portal. Search for the tenancy ref" is two steps; "get
+   the rent and check the tenancy is still live" is a `read` and a `check`); a numbered item that is one
+   instruction stays one step, and so do instructions of the same kind joined in one sentence ("ask the client
+   for two quotes and award the lower one"). A sentence that only explains (why, where something is) stays with
+   the instruction it explains, and a sentence that leads into a decision's question ("Assess the risk. Which
+   risk level is it?") stays with the decision. Leave out what isn't an instruction (worked examples, training cases, "why we do this", a
+   summary table that repeats the steps) and list it in the report. Ids `s1`, `s2`, … in reading order, unique at
+   every depth.
+3. **Give each step a kind** from the table above. When unsure, `other`: a rough blueprint is fine, and a wrong
+   kind is worse than `other`.
+4. **Find decisions and their branches, and nest them.** A question or an "if … otherwise …" with different steps
+   for each case is a `decide` with an answer for each case and that case's steps under it ("Yes" and "No" for a
+   yes/no question; an answer with nothing to do has no steps). After the decision the procedure carries on with
+   the next step at the outer level. There is no goto: a jump back ("start again from step 3") or to a later step
+   that skips others is written as `other`, with the procedure's words, for the person to decide. A loop ("repeat
+   for each payslip") is `other` too. Decisions nest at most 5 deep.
+5. **Make the value list**: every thing a step reads, notes, checks or fills, matched across steps ("the claim
+   amount" in step 3 and "the amount claimed" in step 9 are one value), named as the procedure most often names
+   it, at most 80 characters. Reuse a key from the library's `fields.json` when it is clearly the same thing
+   ("Monthly rent" is `monthlyRent`); otherwise make an id (`^[a-z][A-Za-z0-9]{0,39}$`, camel case from the name).
+   When the library splits a person's name (`firstName` and `lastName`), a person's name is those two values,
+   and the report says so. `type` is a hint from the words only (`money` for an amount of money, `date` for a date; one of `TYPES` in
+   `extension/lib/fields.js`), and is left out when the words don't say. Use `note` on a value for words the
+   person should see ("Note the figure exactly as shown").
+6. **Fill `reads`, `fills`, `notes` and `check`** with value ids. A check gets a constant only when the procedure
+   states one ("less than £2,000" is `below: 2000`); "no more than" and "at least" are not `below` and `above`
+   (which are strict), so keep those as text and say so in the report.
+7. **Name the systems the procedure names**, as `{ "id", "name", "hint" }`: `name` as the procedure names it,
+   `hint` any words it gives on reaching the system ("open it from the desktop shortcut"). Reuse the id the
+   library's other blueprints give the same system, so what Power Loader learns about it on a computer carries
+   over. Never guess hosts, addresses, pages or which steps share a screen; a blueprint has none of them.
+8. **Check the output** and fix every error; read every warning and fix it or say in the report why it stands:
+
+   ```sh
+   node tools/check-blueprints.mjs <the folder you wrote to>
+   ```
+
+9. **Write the conversion report** beside each file, as `<id>.report.md` (below). It maps every step number the
+   procedure cites ("go to step 11", "continue from step 4", "(step 2)") to the step's id in the blueprint: the
+   procedure's numbers and the blueprint's ids differ, and `text` keeps the procedure's words.
+
+The maintainer reviews the report and the file before publishing. Show them both.
+
+## Re-converting
+
+When the procedure was converted before, read the previous blueprint **before** converting, and keep its ids:
+the blueprint's `id`, each step's id where the step is the same (same instruction, even reworded), each value's id
+where the value is the same, each system's id. Give new steps and values new ids that the old file never used
+(the next unused `s` number), and don't reuse a removed step's id. Flows made from the old version then show a
+short *What changed* by id. Put the new `version`, and list what changed in the report.
+
+## The conversion report
+
+`<id>.report.md`, beside the blueprint, for the maintainer. It is not published: keep it out of the library's
+commit (leave it out of the commit, or ignore `*.report.md` in the library). Short, in plain words:
+
+```markdown
+# Claim review: conversion report
+
+Converted from: Claim review, version 4 (the source's page, updated 2026-11-30), on 2026-12-04.
+Previous blueprint: none.
+
+## Unsure
+- s5 "Who is the case for?": the procedure names only a senior caseworker; "Anyone else" is its "otherwise".
+
+## Values merged
+- claimAmount: "the claim amount" (s2), "the claim" in "the claim is for less than £100,000" (s4).
+
+## Other steps
+- s8 "If more evidence arrives, start again from step 2": a jump back.
+
+## Step numbers
+- "step 2" (s8) is s2.
+
+## Left out
+- The worked example under step 3.
+
+## Checker
+- No errors, no warnings.
+```
+
+Say also anything the person grounding it will need to know (values the library has under a different key,
+answers that are also values, a check whose constant the procedure doesn't state).
+
+## An example
+
+A short procedure, "Claim review", converted. Every `json` example in this skill passes `validateBlueprint()`
+(the test checks it):
+
+```json
+{
+  "schema": "powerloader-blueprint/1",
+  "id": "claim-review",
+  "name": "Claim review",
+  "version": "4",
+  "summary": "Review a new claim and refer it to the right team",
+  "source": { "url": "https://intranet.example/procedures/claim-review", "updated": "2026-11-30" },
+  "systems": [{ "id": "cms", "name": "Case management system", "hint": "Open it from the intranet's Systems menu" }],
+  "intro": "For caseworkers reviewing a new claim. Review claims in the order they arrive.",
+  "values": [
+    { "id": "claimAmount", "name": "Claim amount", "type": "money" },
+    { "id": "claimantName", "name": "Claimant's name" },
+    { "id": "claimBasis", "name": "Basis of the claim", "type": "longtext" }
+  ],
+  "steps": [
+    { "id": "s1", "kind": "visit", "system": "cms", "text": "Open the case from your work queue" },
+    { "id": "s2", "kind": "read", "system": "cms", "text": "Read the claim amount and the claimant's name", "reads": ["claimAmount", "claimantName"] },
+    { "id": "s3", "kind": "note", "text": "Make a note of the basis of this claim", "notes": "claimBasis" },
+    { "id": "s4", "kind": "check", "text": "Check and confirm the claim is for less than £100,000", "check": { "value": "claimAmount", "below": 100000 } },
+    { "id": "s5", "kind": "decide", "text": "Who is the case for?", "answers": [
+      { "answer": "A senior caseworker", "steps": [
+        { "id": "s6", "kind": "email", "text": "Refer it to the senior team", "email": { "to": "the senior team", "subject": "Referral" } }
+      ] },
+      { "answer": "Anyone else", "steps": [
+        { "id": "s7", "kind": "fill", "system": "cms", "text": "Record your decision on the decision form", "fills": ["claimAmount", "claimBasis"] }
+      ] }
+    ] },
+    { "id": "s8", "kind": "other", "text": "If more evidence arrives, start again from step 2" }
+  ]
+}
+```
+
+More, from fictional procedures in HTML, Markdown and plain text: `fixtures/blueprints/procedures/`, each source
+beside its reviewed blueprint.
+
+## Changing this skill
+
+Run the tests, and the conversion eval before and after, with the numbers in the pull request:
+
+```sh
+pnpm test
+pnpm check:blueprints
+node tests/tools/blueprint-convert-eval.mjs
+node tests/tools/blueprint-convert-eval.mjs --from <folder of converted blueprints>
+```
+
+The eval converts each procedure under `fixtures/blueprints/procedures/` with this skill and compares the result
+with the reviewed blueprint, step by step and value by value. It is opt-in and calls the model you have set up
+(`EVAL_PROVIDER` and its key, in the environment or an untracked `.env.eval`; `tests/tools/eval-model.mjs`). With
+`--from`, it scores blueprints you converted yourself (for example by running this skill in a coding agent) and
+calls no model. A new kind in `KINDS` needs its row in the table above, in the same change.

@@ -28,7 +28,7 @@
     "demo:systems": "node tools/build-demo-systems.mjs",
     "check:policy": "node tools/policy.mjs check",
     "check:demo": "node tools/build-demo-systems.mjs --check && node tools/build-demo-library.mjs --check",
-    "check:blueprints": "node tools/check-blueprints.mjs fixtures/blueprints/valid"
+    "check:blueprints": "node tools/check-blueprints.mjs fixtures/blueprints/valid fixtures/blueprints/procedures fixtures/blueprints/demo"
   },
   "devDependencies": {
     "@huggingface/transformers": "4.3.1",

@@ -1,0 +1,184 @@
+{
+  "schema": "powerloader-blueprint/1",
+  "id": "tenancy-ending",
+  "name": "When a tenancy is ending",
+  "version": "1.2",
+  "summary": "Close down help with rent when a client's Harbour Homes tenancy ends",
+  "tags": [
+    "housing",
+    "tenancy"
+  ],
+  "source": {
+    "updated": "2026-08-03"
+  },
+  "systems": [
+    {
+      "id": "cm",
+      "name": "CM"
+    },
+    {
+      "id": "harbourHomes",
+      "name": "HH partner portal",
+      "hint": "Use your council email - if you've never used it ask IT for an account"
+    }
+  ],
+  "intro": "Use this when a client tells us their Harbour Homes tenancy is ending, or Harbour Homes tells us. Help with rent stops on the day the tenancy ends, so do this the same week.\n\nQuestions about this procedure: ask the team leader.",
+  "values": [
+    {
+      "id": "tenancyEndDate",
+      "name": "End date",
+      "type": "date"
+    },
+    {
+      "id": "arrears",
+      "name": "Arrears",
+      "type": "money"
+    },
+    {
+      "id": "monthlyRent",
+      "name": "Monthly rent",
+      "type": "money"
+    },
+    {
+      "id": "newAddress",
+      "name": "New address"
+    },
+    {
+      "id": "newTenancyRef",
+      "name": "New tenancy ref"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "kind": "visit",
+      "system": "cm",
+      "text": "Open the case in CM. The case ref is on the message from the client or HH."
+    },
+    {
+      "id": "s2",
+      "kind": "visit",
+      "system": "harbourHomes",
+      "text": "Log in to the HH partner portal (use your council email - if you've never used it ask IT for an account)."
+    },
+    {
+      "id": "s3",
+      "kind": "visit",
+      "system": "harbourHomes",
+      "text": "Search for the tenancy ref from the case."
+    },
+    {
+      "id": "s4",
+      "kind": "read",
+      "system": "harbourHomes",
+      "text": "From the tenancy page write down: the date the tenancy ends, the amount owed on the account, the monthly rent",
+      "reads": [
+        "tenancyEndDate",
+        "arrears",
+        "monthlyRent"
+      ]
+    },
+    {
+      "id": "s5",
+      "kind": "check",
+      "text": "Check the end date on the portal is the same as the date the client gave us."
+    },
+    {
+      "id": "s6",
+      "kind": "other",
+      "text": "If they differ, ring the client."
+    },
+    {
+      "id": "s7",
+      "kind": "note",
+      "text": "Ask the client for their new address and write it down.",
+      "notes": "newAddress"
+    },
+    {
+      "id": "s8",
+      "kind": "decide",
+      "text": "Is the client moving to another Harbour Homes property?",
+      "answers": [
+        {
+          "answer": "Yes",
+          "steps": [
+            {
+              "id": "s9",
+              "kind": "read",
+              "system": "harbourHomes",
+              "text": "Get the new tenancy ref from the portal",
+              "reads": [
+                "newTenancyRef"
+              ]
+            },
+            {
+              "id": "s10",
+              "kind": "fill",
+              "system": "cm",
+              "text": "Add it to the case.",
+              "fills": [
+                "newTenancyRef"
+              ]
+            }
+          ]
+        },
+        {
+          "answer": "No",
+          "steps": []
+        }
+      ]
+    },
+    {
+      "id": "s11",
+      "kind": "decide",
+      "text": "Are the arrears more than 500 pounds?",
+      "answers": [
+        {
+          "answer": "Yes",
+          "steps": [
+            {
+              "id": "s12",
+              "kind": "email",
+              "text": "Email the income team (income.team@example.org). Subject: Tenancy ending with arrears. Put in the case ref, the end date and the arrears. If the client is on Universal Credit as well, copy in the UC liaison officer.",
+              "email": {
+                "to": "income.team@example.org",
+                "cc": "the UC liaison officer, if the client is on Universal Credit as well",
+                "subject": "Tenancy ending with arrears"
+              }
+            }
+          ]
+        },
+        {
+          "answer": "No",
+          "steps": []
+        }
+      ]
+    },
+    {
+      "id": "s13",
+      "kind": "fill",
+      "system": "cm",
+      "text": "Fill in the \"Tenancy ending\" form in CM with the end date, the arrears and the new address.",
+      "fills": [
+        "tenancyEndDate",
+        "arrears",
+        "newAddress"
+      ]
+    },
+    {
+      "id": "s14",
+      "kind": "other",
+      "text": "Set the case to Closing."
+    },
+    {
+      "id": "s15",
+      "kind": "other",
+      "text": "Do NOT close it until the final rent account comes from HH (usually 4-6 weeks)."
+    },
+    {
+      "id": "s16",
+      "kind": "other",
+      "text": "When it comes, go back to step 3 and check the figures again."
+    }
+  ]
+}

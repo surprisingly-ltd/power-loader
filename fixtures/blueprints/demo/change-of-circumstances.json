@@ -1,0 +1,247 @@
+{
+  "schema": "powerloader-blueprint/1",
+  "id": "change-of-circumstances",
+  "name": "Change of circumstances",
+  "version": "2",
+  "summary": "Record a client's change of circumstances (income or a move) on the Change of circumstances form",
+  "tags": [
+    "housing",
+    "changes"
+  ],
+  "source": {
+    "updated": "2026-10-14"
+  },
+  "systems": [
+    {
+      "id": "cm",
+      "name": "Case Manager",
+      "hint": "Open the case from the work queue"
+    },
+    {
+      "id": "harbourHomes",
+      "name": "Landlord portal (Harbour Homes)",
+      "hint": "Look up the tenancy using the HH- ref on the case"
+    },
+    {
+      "id": "biv",
+      "name": "BIV",
+      "hint": "Find them by surname"
+    }
+  ],
+  "intro": "For anyone in Housing Support picking up a change of circumstances (CoC) from the queue. Rough notes from the team leader: ask them if stuck.",
+  "values": [
+    {
+      "id": "firstName",
+      "name": "First name"
+    },
+    {
+      "id": "lastName",
+      "name": "Surname"
+    },
+    {
+      "id": "dob",
+      "name": "DOB",
+      "type": "date"
+    },
+    {
+      "id": "nino",
+      "name": "NI no",
+      "type": "nino"
+    },
+    {
+      "id": "address",
+      "name": "Address"
+    },
+    {
+      "id": "postcode",
+      "name": "Postcode",
+      "type": "postcode"
+    },
+    {
+      "id": "monthlyRent",
+      "name": "Rent",
+      "type": "money"
+    },
+    {
+      "id": "arrears",
+      "name": "Arrears",
+      "type": "money"
+    },
+    {
+      "id": "currentEmployer",
+      "name": "Employer"
+    },
+    {
+      "id": "weeklyIncome",
+      "name": "Weekly pay",
+      "type": "money"
+    },
+    {
+      "id": "tenancyEndDate",
+      "name": "Date the tenancy ends",
+      "type": "date"
+    },
+    {
+      "id": "reason",
+      "name": "What changed and when",
+      "type": "longtext",
+      "note": "Goes in the reason box"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "kind": "visit",
+      "system": "cm",
+      "text": "open case in Case Manager (work queue)."
+    },
+    {
+      "id": "s2",
+      "kind": "check",
+      "text": "check its a CoC"
+    },
+    {
+      "id": "s3",
+      "kind": "read",
+      "system": "cm",
+      "text": "client details - first name, surname, DOB, NI no, address + postcode",
+      "reads": [
+        "firstName",
+        "lastName",
+        "dob",
+        "nino",
+        "address",
+        "postcode"
+      ]
+    },
+    {
+      "id": "s4",
+      "kind": "visit",
+      "system": "harbourHomes",
+      "text": "go to the landlord portal (Harbour Homes) and look up the tenancy using the HH- ref on the case"
+    },
+    {
+      "id": "s5",
+      "kind": "check",
+      "text": "check tenancy is still live."
+    },
+    {
+      "id": "s6",
+      "kind": "read",
+      "system": "harbourHomes",
+      "text": "get the rent + arrears",
+      "reads": [
+        "monthlyRent",
+        "arrears"
+      ]
+    },
+    {
+      "id": "s7",
+      "kind": "decide",
+      "text": "what has changed?",
+      "answers": [
+        {
+          "answer": "income",
+          "steps": [
+            {
+              "id": "s8",
+              "kind": "visit",
+              "system": "biv",
+              "text": "go to BIV, find them by surname"
+            },
+            {
+              "id": "s9",
+              "kind": "read",
+              "system": "biv",
+              "text": "get current employer and weekly pay.",
+              "reads": [
+                "currentEmployer",
+                "weeklyIncome"
+              ]
+            },
+            {
+              "id": "s10",
+              "kind": "other",
+              "text": "If BIV hasn't caught up yet use what the client told us in their message"
+            }
+          ]
+        },
+        {
+          "answer": "moving",
+          "steps": [
+            {
+              "id": "s11",
+              "kind": "read",
+              "system": "harbourHomes",
+              "text": "get the date the tenancy ends from the portal",
+              "reads": [
+                "tenancyEndDate"
+              ]
+            }
+          ]
+        },
+        {
+          "answer": "anything else",
+          "steps": [
+            {
+              "id": "s12",
+              "kind": "other",
+              "text": "speak to me"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s13",
+      "kind": "other",
+      "text": "employer / weekly pay not on any screen?? - the client will need to tell us"
+    },
+    {
+      "id": "s14",
+      "kind": "note",
+      "text": "jot down a line on what changed + when (goes in the reason box)",
+      "notes": "reason"
+    },
+    {
+      "id": "s15",
+      "kind": "fill",
+      "text": "fill in the Change of circumstances form - name, DOB, NI no, address, postcode, employer, weekly pay, reason",
+      "fills": [
+        "firstName",
+        "lastName",
+        "dob",
+        "nino",
+        "address",
+        "postcode",
+        "currentEmployer",
+        "weeklyIncome",
+        "reason"
+      ]
+    },
+    {
+      "id": "s16",
+      "kind": "decide",
+      "text": "are arrears more than £1000?",
+      "answers": [
+        {
+          "answer": "Yes",
+          "steps": [
+            {
+              "id": "s17",
+              "kind": "email",
+              "text": "email the income team (income.team@example.org) to say a CoC is in, include the case ref",
+              "email": {
+                "to": "income.team@example.org"
+              }
+            }
+          ]
+        },
+        {
+          "answer": "No",
+          "steps": []
+        }
+      ]
+    }
+  ]
+}

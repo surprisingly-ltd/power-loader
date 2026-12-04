@@ -5,19 +5,14 @@
     "reason": "The request goes to the model server the person chose in settings: that is the feature. verifyingFetch refuses any address outside that server (and outside the policy's allowed list), and checks every file against its pinned hash."
   },
   {
-    "finding": "js/client-side-request-forgery lab/shell/shell.js",
-    "count": 1,
-    "reason": "The UX lab is a local tool (lab/README.md): the variant in its own address picks a file under /lab/variants/ on the same local server. Nothing ships from lab/."
-  },
-  {
     "finding": "js/file-access-to-http extension/lib/model-fetch.js",
     "count": 1,
     "reason": "The 'file data' is the demo library a unit test reads from demo/library (tests/js/helpers/library.js); in the extension the test connection asks the model server the person chose for the model's own file names."
   },
   {
-    "finding": "js/http-to-file-access lab/film/voiceover.mjs",
-    "count": 1,
-    "reason": "A local tool that saves the voiceover audio it has just bought from the text-to-speech service: writing that download to a file is its job. Nothing ships from lab/."
+    "finding": "js/file-access-to-http tests/tools/eval-model.mjs",
+    "count": 6,
+    "reason": "An opt-in developer eval, never in CI or the extension: the 'file data' is the developer's own .env.eval (gitignored), whose key and gateway address are sent to the model provider they chose. Keys must be printable ASCII, the address https (http only for localhost), and the key is scrubbed from every error."
   },
   {
     "finding": "js/http-to-file-access tools/amo-signed.mjs",
@@ -45,14 +40,14 @@
     "reason": "A dedicated worker: only the extension page that created it can post to it, and its message events carry no origin to check."
   },
   {
-    "finding": "js/polynomial-redos vendor/aquarium/src/fs/backends/idb.ts",
-    "count": 1,
-    "reason": "aquarium (vendor/aquarium, the owner's own harness): the input is the root path the host passes to IdbFsBackend, never the model's, and normalize() has already collapsed repeated slashes before the /\\/+$/ trim runs, so there is no run of slashes to backtrack over."
-  },
-  {
     "finding": "js/missing-origin-check vendor/aquarium/src/js/workerRuntime.ts",
     "count": 1,
     "reason": "aquarium's sandbox worker: a dedicated Worker only receives messages from the page that created it, so there is no origin to check (as for extension/privacy/worker.js). Power Loader also turns aquarium's js sandbox off."
+  },
+  {
+    "finding": "js/polynomial-redos vendor/aquarium/src/fs/backends/idb.ts",
+    "count": 1,
+    "reason": "aquarium (vendor/aquarium, the owner's own harness): the input is the root path the host passes to IdbFsBackend, never the model's, and normalize() has already collapsed repeated slashes before the /\\/+$/ trim runs, so there is no run of slashes to backtrack over."
   },
   {
     "finding": "js/remote-property-injection vendor/aquarium/src/js/execute.ts",

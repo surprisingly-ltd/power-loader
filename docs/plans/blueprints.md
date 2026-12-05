@@ -771,6 +771,21 @@ note. `tools/build-demo-library.mjs` lists them like any file; `pnpm check:demo`
   numbers in the pull request.
 - `blueprint-convert-eval.mjs` (*Converting procedures*).
 
+**Results, 2026-12-05** (at phase 10, `9c5bfdf`; Claude API, `claude-sonnet-5-5`):
+
+- *Conversion*: steps 53 of 54 found (51 the right kind, 53 in the right place, 52 on the right system, 52 with the
+  right values); values 28 of 28 (26 the same id, 26 the same type); none invalid. Missed: *tenancy-ending*'s "Set
+  the case to Closing"; *housing-support-referral* made two extra steps and one `fill` an `other`. 3 requests,
+  24,947 tokens in, 21,152 out.
+- *Assistant*: all 12 blueprints finished with no error, no request stopped by the check, and no message saying
+  "blueprint". *Rent support review*: 15 values bound, all correct, 1 typed (postcode); 19 requests. *Change of
+  circumstances*: 10 bound, all correct; 16 requests. The fixtures, with no pages, used 8 to 16 requests each.
+  Tools refused were expected ones (no browser to make templates in, a system the person hadn't placed, a rule
+  already there). 149 requests, 1,739,362 tokens in (almost all through the prompt cache), 30,974 out. An
+  earlier run on the same commit bound *Change of circumstances*' `caseType` to the wrong label once: one run
+  each, so a single miss is noise until it repeats. Before this run the eval counted only input outside the cache
+  and counted output twice in part; it now counts every input token, the cached ones apart (`tokens.cached`).
+
 ## How to build it
 
 **One pull request** for all of it (the owner, 2026-12-03). Work through the phases below in this order, one
@@ -1692,7 +1707,7 @@ Made in this plan, for the owner to change:
 | 7 | aquarium in the extension | done | `af2a19c` (aquarium `66afaa4`; its dependencies `e3d4633`, both sent upstream as `pl/host-fetch`, aquarium PR #6); licences `44cecd0` |
 | 8 | The assistant | done | `33c96d4` |
 | 9 | Words | done | `c31ea68`; Firefox check `b9aa379` |
-| 10 | Named after the source (owner, 2026-12-05) | done | this commit |
+| 10 | Named after the source (owner, 2026-12-05) | done | `9c5bfdf`; evals and their token count, the next commit |
 
 ## Resuming this work
 
@@ -1762,7 +1777,7 @@ another checkout; `vendor/aquarium/node_modules` is installed there and ignored 
 **Waiting on the owner**
 
 1. Merging aquarium branches the build sends upstream (*Changing aquarium*): `pl/host-fetch` (aquarium PR #6, the
-   host's `fetch`, the release age and the dependency updates). Phases 1 to 9 aren't blocked by it.
+   host's `fetch`, the release age and the dependency updates). Phases 1 to 10 aren't blocked by it.
 2. Nothing for the evals: every test in CI uses the fake gateway (`tests/tools/firefox-suite.mjs`, scripted, no
    real model), and the two opt-in evals use whichever provider the developer has set up (*Evals*): on the
    owner's machine, the Claude API with their key. The organisation's gateway, which has tool calling, works too,

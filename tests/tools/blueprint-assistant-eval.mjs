@@ -106,14 +106,22 @@ export async function runEval(id, { m, key, fetchFn = globalThis.fetch, turns = 
   const { flow } = draftFromBlueprint(doc, { systems: {}, at: '2026-12-04T00:00:00.000Z' });
   const answers = [];
   let lookFor = null;
-  const usage = { input: 0, output: 0 };
+  const usage = { input: 0, cached: 0, output: 0 };
   let requests = 0;
   const counted = async (input, init) => {
     requests++;
     const res = await fetchFn(input, init);
-    // Tokens, from the answer as each api streams it (best effort: a provider may leave them out).
+    // Tokens, from the answer as each api streams it (best effort: a provider may leave them out). A stream may
+    // give a count more than once (the anthropic api's output at the start and in total at the end), so each
+    // count's largest value in one answer is taken. input is all input, cached includes what was read or written
+    // through the cache, which the anthropic api counts apart from input_tokens.
     res.clone().text().then((t) => {
-      for (const [, k, n] of t.matchAll(/"(input_tokens|prompt_tokens|output_tokens|completion_tokens)":\s*(\d+)/g)) usage[/input|prompt/.test(k) ? 'input' : 'output'] += Number(n);
+      const n = {};
+      for (const [, k, v] of t.matchAll(/"(input_tokens|prompt_tokens|output_tokens|completion_tokens|cache_read_input_tokens|cache_creation_input_tokens)":\s*(\d+)/g)) n[k] = Math.max(n[k] ?? 0, Number(v));
+      const cached = (n.cache_read_input_tokens ?? 0) + (n.cache_creation_input_tokens ?? 0);
+      usage.cached += cached;
+      usage.input += (n.input_tokens ?? n.prompt_tokens ?? 0) + cached;
+      usage.output += n.output_tokens ?? n.completion_tokens ?? 0;
     }).catch(() => {});
     return res;
   };

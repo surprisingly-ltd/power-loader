@@ -23,20 +23,5 @@
     "finding": "js/insufficient-password-hash tests/tools/make-document-fixtures.mjs",
     "count": 1,
     "reason": "Builds a test PDF with the PDF 1.1 Standard Security Handler, which is defined with MD5 and RC4; the 'password' is the published test value test-password. Nothing here protects a real password."
-  },
-  {
-    "finding": "js/missing-origin-check extension/assist/worker.js",
-    "count": 1,
-    "reason": "A dedicated worker: only the extension page that created it can post to it, and its message events carry no origin to check."
-  },
-  {
-    "finding": "js/missing-origin-check extension/privacy/worker.js",
-    "count": 1,
-    "reason": "A dedicated worker: only the extension page that created it can post to it, and its message events carry no origin to check."
-  },
-  {
-    "finding": "js/missing-origin-check extension/tools/calc-worker.js",
-    "count": 1,
-    "reason": "A dedicated worker: only the extension page that created it can post to it, and its message events carry no origin to check."
   }
 ]

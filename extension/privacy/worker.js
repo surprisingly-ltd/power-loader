@@ -96,7 +96,10 @@ async function scan(id, text) {
   return { spans, chunks: chunks.length, ms: Math.round(performance.now() - started) };
 }
 
-self.onmessage = async ({ data: msg }) => {
+self.onmessage = async (ev) => {
+  // A dedicated worker's messages from the page that made it have no origin (""): ignore any other.
+  if (ev.origin !== '' && ev.origin !== self.location.origin) return;
+  const msg = ev.data;
   if (msg.type === 'cancel') { cancelled.add(msg.cancels); return; }
   try {
     let result;

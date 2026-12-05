@@ -8,6 +8,8 @@ Collected on 2026-11-26, when the plans for finished work were taken out of this
 
 All of them except `power-loader-open-source.md` (which was never published) are also in the public repository at the tag `v1.1.0`.
 
+Two ideas once set aside here were taken up by `blueprints.md` (2026-12-04) and are no longer listed: *more than one condition on a step, or a condition on an amount* (built as lists of up to 5 conditions, a condition that a choice has a given answer, and `below`/`above` rules on amounts; a step's condition on an amount or a date is still not built), and *a later interactive assistant that chooses its own tools* (built as the blueprint assistant: Power Loader's own bounded tools only, no model-written code, aquarium's `js` off).
+
 The plans that remain have their own open decisions, listed in each: `decision-steps.md`, `lists-and-text-output.md`, `reading-screenshots.md`, `search-steps.md`, `chrome-version.md`, `fetch-steps.md`, `json-clips.md` and `film-remake.md`. Those aren't repeated here.
 
 ## Decisions waiting for the owner
@@ -80,7 +82,6 @@ From `release-plan.md`, section 6, as written:
 | Idea | From |
 |---|---|
 | **Templates as one shared thing:** a template changed once for every flow that uses it, made and tested on the Templates tab, with flows pointing at templates and not carrying copies. Changes the flow file, export, import and compiling. The Templates tab's index shows whether copies in fact differ. | `flow-steps-ux.md` (D12) |
-| **More than one condition on a step,** or a condition on an amount or a date. (`decision-steps.md` adds "the value is this".) | `flow-steps-ux.md` |
 | **A case that isn't one run of one flow:** two flows in a case, or changing flow part-way. | `flow-steps-ux.md` |
 | **Values travelling into a form** as it is filled, to match the clip. | `flow-steps-ux.md` |
 | **Renaming the code and the library to the four words** (flow, step, case, template). The sidebar's words changed; the files still say "forms" and "profiles", and steps are `input`, `output` and so on. | `flow-steps-ux.md` |
@@ -94,6 +95,5 @@ From `release-plan.md`, section 6, as written:
 | **Covering personal data in a picture before it is sent to the AI:** boxes over what OCR and the privacy model find, a placeholder in or beside each box, the flattened picture sent and never the original, low-confidence regions covered by default, and the caseworker able to draw more. Designed and not built; today a picture goes uncovered or not at all. (`reading-screenshots.md`, part F, raises it again.) | `redact-before-ai.md` |
 | **Letting managed storage narrow an organisation build.** An organisation build ignores managed storage; the file format allows adding this later. | `org-policy-builds.md` |
 | **The open case in `storage.session`,** so nothing is on disk while Firefox is closed. Dropped: session storage holds just under 10 MiB in all, and about forty places read the case. A case is cleared at the next start and after a time without use instead. | `org-policy-builds.md` (step 12, decision 9) |
-| **A later interactive assistant that chooses its own tools.** If wanted, look again at the agent framework examined when the Python backend was removed, with only bounded Power Loader tools exposed, and check CSP, dependencies, request budgets and per-operation state first. Running model-written code was ruled out. | `remove-python-backend.md` |
 | **Keeping corrections made in a clip's preview** (so auto-clip can't overwrite them); **tying in-flight requests to their page and case**; **splitting the sidebar by feature with storage versions and migrations.** Written for the code as it was in October 2026, most of which has since been rewritten; check whether each still applies before picking one up. | `structure-improvements.md` (items 3 to 5) |
 | **Sibling repositories:** rename the bookmarks project to `power-loader-bookmarks`, link it from the homepage, and open-source it the same way if wanted. Also a check that no other add-on is called Power Loader. Neither is known to have been done. | `power-loader-open-source.md` (private) |

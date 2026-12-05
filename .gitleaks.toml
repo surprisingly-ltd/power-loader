@@ -23,3 +23,9 @@ description = "SHA-256 hashes of the pinned on-device model files, keyed by file
 condition = "AND"
 paths = ['''^extension/lib/model-fetch\.js$''']
 regexes = ['''^[0-9a-f]{64}$''']
+
+[[allowlists]]
+description = "aquarium's eviction eval: a made-up answer hidden in a generated log, not a credential (subtree commits hold it at the subtree's root)"
+condition = "AND"
+paths = ['''^(vendor/aquarium/|third_party/aquarium/)?evals/suites/eviction\.eval\.test\.ts$''']
+regexes = ['''ZEPHYR-QUARTZ-4471''']

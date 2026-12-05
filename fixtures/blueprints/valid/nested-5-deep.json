@@ -1,0 +1,133 @@
+{
+  "schema": "powerloader-blueprint/1",
+  "id": "arrears-escalation",
+  "name": "Arrears escalation",
+  "summary": "Decide how far to escalate rent arrears",
+  "steps": [
+    {
+      "id": "start",
+      "kind": "other",
+      "text": "Open the arrears report"
+    },
+    {
+      "id": "q1",
+      "kind": "decide",
+      "text": "Question 1: is the tenant in arrears for more than 1 months?",
+      "answers": [
+        {
+          "answer": "Yes",
+          "steps": [
+            {
+              "id": "q2",
+              "kind": "decide",
+              "text": "Question 2: is the tenant in arrears for more than 2 months?",
+              "answers": [
+                {
+                  "answer": "Yes",
+                  "steps": [
+                    {
+                      "id": "q3",
+                      "kind": "decide",
+                      "text": "Question 3: is the tenant in arrears for more than 3 months?",
+                      "answers": [
+                        {
+                          "answer": "Yes",
+                          "steps": [
+                            {
+                              "id": "q4",
+                              "kind": "decide",
+                              "text": "Question 4: is the tenant in arrears for more than 4 months?",
+                              "answers": [
+                                {
+                                  "answer": "Yes",
+                                  "steps": [
+                                    {
+                                      "id": "q5",
+                                      "kind": "decide",
+                                      "text": "Question 5: is the tenant in arrears for more than 5 months?",
+                                      "answers": [
+                                        {
+                                          "answer": "Yes",
+                                          "steps": [
+                                            {
+                                              "id": "deepest",
+                                              "kind": "other",
+                                              "text": "Refer the case to the Harbour Homes arrears team"
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "answer": "No",
+                                          "steps": [
+                                            {
+                                              "id": "carry-on-5",
+                                              "kind": "other",
+                                              "text": "Carry on with the review"
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "answer": "No",
+                                  "steps": [
+                                    {
+                                      "id": "carry-on-4",
+                                      "kind": "other",
+                                      "text": "Carry on with the review"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "answer": "No",
+                          "steps": [
+                            {
+                              "id": "carry-on-3",
+                              "kind": "other",
+                              "text": "Carry on with the review"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "answer": "No",
+                  "steps": [
+                    {
+                      "id": "carry-on-2",
+                      "kind": "other",
+                      "text": "Carry on with the review"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "answer": "No",
+          "steps": [
+            {
+              "id": "carry-on-1",
+              "kind": "other",
+              "text": "Carry on with the review"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "end",
+      "kind": "other",
+      "text": "Close the review"
+    }
+  ]
+}

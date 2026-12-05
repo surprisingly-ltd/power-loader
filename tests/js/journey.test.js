@@ -376,3 +376,134 @@ test('stepNeeded and stepStatus: a step needed only when a value is missing, or 
   assert.match(check(doc({ field: 'tenancyRef', is: 'empty' }), lib.fields)[0], /"when" must be \{ field, is: "missing" \| "present" \}/);
   assert.match(check(doc({ field: 'nope', is: 'missing' }), lib.fields)[0], /"when" uses nope, which isn’t a field/);
 });
+
+// A condition on a value, and lists of conditions (docs/plans/blueprints.md, What flows need).
+const valueLib = () => {
+  const lib = {
+    fields: { tenancyRef: { label: 'Tenancy reference' }, risk: { label: 'Risk level', options: ['Low', 'Medium', 'High'] }, urgency: { label: 'Urgency', type: 'choice', options: ['Urgent', 'Routine'] } },
+    forms: {}, fill: [], profiles: [{ id: 'case', match: [`${X}/case-*`], fields: {} }, { id: 'other', match: [`${X}/other-*`], fields: {} }], steps: [],
+  };
+  const first = { id: 'a', name: 'Case', role: 'input', profileId: 'case', text: '', links: [] };
+  const tell = { id: 'b', name: 'Tell the lead', role: 'email', text: '', email: { to: 'a@b.cd', subject: 'x' }, links: [], when: { field: 'risk', is: 'equals', value: 'High' } };
+  lib.steps = [first, tell];
+  return { lib, first, tell };
+};
+
+test('is equals: true, false and not judged yet; a field with no value or in conflict is unanswered, so If needed', async () => {
+  const { stepNeeded, notNeededWhy, wantStep } = await import('../../extension/lib/journey.js');
+  const { lib, tell } = valueLib();
+  const c = blank();
+  // Not judged: the step before it isn't done.
+  c.manual.risk = 'High';
+  assert.equal(stepNeeded(c, lib, tell), null);
+  c.clips.push({ id: 'c1', profile: { id: 'case' }, values: {}, records: [] });
+  assert.equal(stepNeeded(c, lib, tell), true, 'the value is the option');
+  assert.equal(stepStatus(c, tell, lib), 'todo');
+  c.manual.risk = 'Low';
+  assert.equal(stepNeeded(c, lib, tell), false, 'another option');
+  assert.equal(stepStatus(c, tell, lib), 'skipped');
+  assert.equal(notNeededWhy(c, lib, tell, (k) => lib.fields[k].label), 'Only when the case’s Risk level is High. This case’s is Low.');
+  assert.equal(currentStep(c, lib, 'https://elsewhere.example/'), null, 'Next passes over it');
+  // Compared as fieldState() normalises a choice: case and spaces don't count.
+  c.manual.risk = '  high ';
+  assert.equal(stepNeeded(c, lib, tell), true);
+  // A value that isn't one of the options is an answer, and not this one.
+  c.manual.risk = 'Severe';
+  assert.equal(stepNeeded(c, lib, tell), false);
+  // Unanswered: judged as a missing condition is, but it can't be called equal or not, so the step is If needed.
+  delete c.manual.risk;
+  assert.equal(stepNeeded(c, lib, tell), null);
+  assert.equal(stepStatus(c, tell, lib), 'todo');
+  // A field in conflict hasn't been answered either, until the caseworker decides it.
+  c.clips.push({ id: 'c2', profile: { id: 'case' }, values: { risk: 'High' }, records: [] }, { id: 'c3', profile: { id: 'other' }, values: { risk: 'Low' }, records: [] });
+  assert.equal(stepNeeded(c, lib, tell), null);
+  const { decide } = await import('../../extension/lib/case.js');
+  decide(c, lib, 'risk', 'Low');
+  assert.equal(stepNeeded(c, lib, tell), false, 'decided');
+  decide(c, lib, 'risk', 'High');
+  assert.equal(stepNeeded(c, lib, tell), true);
+  // A field the library doesn't have is never answered.
+  assert.equal(stepNeeded(c, lib, { ...tell, when: { field: 'gone', is: 'equals', value: 'High' } }), null);
+  // Do it anyway, on a step that isn't needed: a normal step for this case.
+  decide(c, lib, 'risk', 'Low');
+  assert.equal(stepStatus(c, tell, lib), 'skipped');
+  wantStep(c, 'b');
+  assert.equal(stepStatus(c, tell, lib), 'todo');
+});
+
+test('a list of conditions: every one must hold; one that doesn’t makes the step not needed, one unanswered leaves it If needed', async () => {
+  const { stepNeeded, notNeededWhy } = await import('../../extension/lib/journey.js');
+  const { lib, tell } = valueLib();
+  const c = blank();
+  c.clips.push({ id: 'c1', profile: { id: 'case' }, values: {}, records: [] });
+  const when = [{ field: 'tenancyRef', is: 'missing' }, { field: 'risk', is: 'equals', value: 'High' }];
+  const step = { ...tell, when };
+  lib.steps = [lib.steps[0], step];
+  // Every combination of the two: held, not held, and (for the value) not answered.
+  const cases = [
+    [null, 'High', true], [null, 'Low', false], [null, undefined, null],
+    ['HH-1', 'High', false], ['HH-1', 'Low', false], ['HH-1', undefined, false],
+  ];
+  for (const [ref, risk, want] of cases) {
+    c.clips[0].values = ref ? { tenancyRef: ref } : {};
+    if (risk) c.manual.risk = risk; else delete c.manual.risk;
+    assert.equal(stepNeeded(c, lib, step), want, `tenancy reference ${ref}, risk ${risk}`);
+    assert.equal(stepStatus(c, step, lib), want === false ? 'skipped' : 'todo');
+  }
+  // Why: the first condition that doesn't hold.
+  c.clips[0].values = { tenancyRef: 'HH-1' };
+  c.manual.risk = 'Low';
+  assert.equal(notNeededWhy(c, lib, step, (k) => lib.fields[k].label), 'Only when the case has no Tenancy reference. This case has one.');
+  c.clips[0].values = {};
+  assert.equal(notNeededWhy(c, lib, step, (k) => lib.fields[k].label), 'Only when the case’s Risk level is High. This case’s is Low.');
+  // Not judged until every step before it is done or not needed, whatever the conditions.
+  assert.equal(stepNeeded(blank(), lib, step), null);
+  // A list of one is the condition on its own.
+  assert.equal(stepNeeded(c, lib, { ...step, when: [{ field: 'risk', is: 'equals', value: 'Low' }] }), true);
+  // Five conditions, all held.
+  const five = [{ field: 'tenancyRef', is: 'missing' }, { field: 'risk', is: 'present' }, { field: 'risk', is: 'equals', value: 'Low' }, { field: 'ref', is: 'missing' }, { field: 'urgency', is: 'missing' }];
+  assert.equal(stepNeeded(c, lib, { ...step, when: five }), true);
+});
+
+test('whenErrors: the shapes of a condition and of a list, an equals value that isn’t an option, a field without options', async () => {
+  const { whenErrors, validateSteps: check } = await import('../../extension/lib/journey.js');
+  const { lib, tell } = valueLib();
+  const f = lib.fields;
+  const ok = (w) => assert.deepEqual(whenErrors(w, f), [], JSON.stringify(w));
+  const bad = (w, re) => assert.match(whenErrors(w, f).join('; '), re, JSON.stringify(w));
+  ok({ field: 'risk', is: 'equals', value: 'High' });
+  ok({ field: 'urgency', is: 'equals', value: 'Routine' });
+  ok([{ field: 'risk', is: 'equals', value: 'Low' }]);
+  ok([{ field: 'tenancyRef', is: 'missing' }, { field: 'ref', is: 'present' }, { field: 'risk', is: 'equals', value: 'Medium' }, { field: 'urgency', is: 'present' }, { field: 'risk', is: 'present' }]);
+  bad({ field: 'risk', is: 'equals', value: 'Severe' }, /"when": "Severe" isn’t one of risk’s options \(Low, Medium, High\)/);
+  bad({ field: 'risk', is: 'equals', value: 'high' }, /isn’t one of risk’s options/);
+  bad({ field: 'risk', is: 'equals' }, /"when": null isn’t one of risk’s options/);
+  bad({ field: 'risk', is: 'equals', value: 3 }, /isn’t one of risk’s options/);
+  bad({ field: 'tenancyRef', is: 'equals', value: 'HH-1' }, /"when" compares tenancyRef, which has no options to choose from/);
+  bad({ field: 'ref', is: 'equals', value: 'CM-1' }, /"when" compares ref, which has no options/);
+  bad({ field: 'nope', is: 'equals', value: 'High' }, /"when" uses nope, which isn’t a field/);
+  bad({ field: 'risk', is: 'is', value: 'High' }, /"when" must be \{ field, is: "missing" \| "present" \} or \{ field, is: "equals", value \}/);
+  bad({ field: 'risk', is: 'present', value: 'High' }, /"when" must be/);
+  bad({ field: 'risk', is: 'equals', value: 'High', extra: 1 }, /"when" must be/);
+  bad({ field: 5, is: 'missing' }, /"when" must be/);
+  bad('risk', /"when" must be/);
+  bad([], /"when" must be a list of 1 to 5 conditions/);
+  bad(Array.from({ length: 6 }, () => ({ field: 'risk', is: 'present' })), /"when" must be a list of 1 to 5 conditions/);
+  bad([{ field: 'risk', is: 'present' }, { field: 'risk', is: 'equals', value: 'Nope' }], /^"when"\[1\]: "Nope" isn’t one of/);
+  bad([{ field: 'risk', is: 'present' }, null], /^"when"\[1\] must be/);
+  bad([{ field: 'risk', is: 'present' }, [{ field: 'risk', is: 'present' }]], /"when"\[1\] must be/);
+  // Names that every object has aren't fields.
+  bad({ field: 'constructor', is: 'missing' }, /"when" uses constructor, which isn’t a field/);
+  bad({ field: '__proto__', is: 'equals', value: 'x' }, /"when" uses __proto__, which isn’t a field/);
+  const c = blank();
+  c.clips.push({ id: 'c1', profile: { id: 'case' }, values: {}, records: [] });
+  const { stepNeeded } = await import('../../extension/lib/journey.js');
+  assert.equal(stepNeeded(c, lib, { ...tell, when: { field: 'constructor', is: 'equals', value: 'x' } }), null, 'never answered');
+  assert.equal(stepNeeded(c, lib, { ...tell, when: { field: '__proto__', is: 'missing' } }), true, 'missing, as any field the library lacks');
+  // In steps.json, through validateSteps(): both forms.
+  const doc = (when) => ({ schema: 'powerloader-steps/1', steps: [{ ...tell, when }] });
+  assert.deepEqual(check(doc({ field: 'risk', is: 'equals', value: 'High' }), f), []);
+  assert.deepEqual(check(doc([{ field: 'tenancyRef', is: 'missing' }, { field: 'risk', is: 'equals', value: 'High' }]), f), []);
+  assert.match(check(doc([]), f)[0], /^steps\[0\]: "when" must be a list of 1 to 5 conditions/);
+  assert.match(check(doc({ field: 'risk', is: 'equals', value: 'Severe' }), f)[0], /^steps\[0\]: "when": "Severe" isn’t one of/);
+});

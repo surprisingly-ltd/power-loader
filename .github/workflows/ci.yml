@@ -29,6 +29,8 @@ jobs:
       - uses: $/.github/actions/setup
       - name: Demo systems are deterministic and fictional; the demo library manifest is current
         run: pnpm check:demo
+      - name: The blueprint fixtures pass tools/check-blueprints.mjs
+        run: pnpm check:blueprints
       - run: pnpm test
       - run: pnpm test:prototype
 
@@ -57,7 +59,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/setup
-      - name: Vendored files match SOURCES.tsv and their npm releases
+      - name: Vendored files match SOURCES.tsv and their npm releases; aquarium.js a fresh bundle of vendor/aquarium
         run: pnpm check:vendor
       - run: pnpm build:ext
       - run: pnpm bundle:source

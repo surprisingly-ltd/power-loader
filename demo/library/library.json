@@ -1,15 +1,32 @@
 {
   "schema": "powerloader-library/1",
-  "commit": "9b83d8a",
+  "commit": "02767f6",
   "message": "Demo library for the fictional Northshire pages",
   "approvedHosts": [
     "localhost:8787",
     "127.0.0.1:8787"
   ],
+  "sources": {
+    "northshire-handbook": {
+      "name": "Northshire Handbook"
+    }
+  },
   "files": [
     {
       "path": "access.json",
       "sha256": "232243c7bc234465000f61851805644dd856ec4b2a50830b9ab40474e04ad729"
+    },
+    {
+      "path": "blueprints/northshire-handbook/change-of-circumstances.json",
+      "sha256": "562ce922609b2aed96253bdd3716a2d48a24adc2e75862e34dc4d00a49538d35"
+    },
+    {
+      "path": "blueprints/northshire-handbook/rent-support-review.json",
+      "sha256": "dced9eac3c5678cc5357c5b8f50df7f5687549a82aab19f627213a1e018c7e33"
+    },
+    {
+      "path": "context/systems/harbourHomes.md",
+      "sha256": "553af323dd76434feb365f950dd3d7c0a8dbf83e63722ed55c5623b37321e293"
     },
     {
       "path": "fields.json",
@@ -17,27 +34,27 @@
     },
     {
       "path": "flows/change-of-circumstances.flow.json",
-      "sha256": "af92e28d3a6813a5fe3e399ba903fbb9228d67cea5fa14622e32e9ee044c8a34"
+      "sha256": "b59f15851a00dab17b661ad37289346eab6885c1b3f36dd2b6af210cfdab8304"
     },
     {
       "path": "flows/discretionary-housing-payment.flow.json",
-      "sha256": "8ae847ba6c8eed064d4e1b119e73fc66ca661161ee2d16bab05a580f46f44523"
+      "sha256": "f72a77550adb5600d3d0208877cc928c37aaff993760da9a3aaa388112a23aef"
     },
     {
       "path": "flows/housing-support-referral.flow.json",
-      "sha256": "07074b6f6cca7557130055cb7cf925a10b631dca2a549267c6c83892b4a149dd"
+      "sha256": "28b2be913805e95f4975c8fc778d84169639fb2b79fb0c743d770d67e77c9e36"
     },
     {
       "path": "flows/inbox-triage.flow.json",
-      "sha256": "1b2f1adfe1fb6ff65eddfa0ad5678cab6b35f4ae3872eb759411fc38818f7b73"
+      "sha256": "1e7a7f867b2edb6aaa1e2a7def0348d1339744a602f80d6929b6cde0da35d61d"
     },
     {
       "path": "flows/rent-support-review-messages-as-data.flow.json",
-      "sha256": "74dc20b8ba76dba81f206f549044959ce907bf22bed06f38b299ce8ad696ceef"
+      "sha256": "53cfcc77156cf32b249da9cd0c9c8b29d3d15cf066cf9bc74e4e80c602507372"
     },
     {
       "path": "flows/rent-support-review.flow.json",
-      "sha256": "abf92015ff8a45685fbea333ca9521103851e4bbb817ea61c03ff47fe7adcdb2"
+      "sha256": "c6de3443f17a0d385d363d5f35e7fd19fdadcd985397d7ba3c5bcbe162f905b5"
     },
     {
       "path": "forms/coc.json",
@@ -53,7 +70,7 @@
     },
     {
       "path": "forms/rsr.json",
-      "sha256": "f7d5d311c4ad2891ad452ebd95a1997563148599732f81646cf92c082c4bbfa8"
+      "sha256": "99c68ff845e95e613024d7ac01642793c7a00e8ae1ad2c64ecbdb7fd1a98f907"
     },
     {
       "path": "privacy.json",

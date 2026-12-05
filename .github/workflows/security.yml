@@ -46,6 +46,9 @@ jobs:
         with:
           fail-on-severity: high
           allow-licenses: Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, CC0-1.0, BlueOak-1.0.0, Python-2.0, CC-BY-4.0, Unlicense
+          # vendor/aquarium (the owner's own agent harness) brings these in through its test tooling (vite);
+          # MPL-2.0, never bundled into the extension. tools/ci-local-licences.mjs skips aquarium's lockfile.
+          allow-dependencies-licenses: pkg:npm/lightningcss, pkg:npm/lightningcss-android-arm64, pkg:npm/lightningcss-darwin-arm64, pkg:npm/lightningcss-darwin-x64, pkg:npm/lightningcss-freebsd-x64, pkg:npm/lightningcss-linux-arm-gnueabihf, pkg:npm/lightningcss-linux-arm64-gnu, pkg:npm/lightningcss-linux-arm64-musl, pkg:npm/lightningcss-linux-x64-gnu, pkg:npm/lightningcss-linux-x64-musl, pkg:npm/lightningcss-win32-arm64-msvc, pkg:npm/lightningcss-win32-x64-msvc
           comment-summary-in-pr: on-failure
 
   osv:
@@ -61,6 +64,7 @@ jobs:
       runs-on: ubuntu-24.04
       scan-args: |-
         --lockfile=pnpm-lock.yaml
+        --lockfile=vendor/aquarium/pnpm-lock.yaml
 
   secrets:
     # Actions minutes: CI runs on the public repo only (free there); see tools/ci-local.sh.

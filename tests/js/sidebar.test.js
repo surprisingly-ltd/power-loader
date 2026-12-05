@@ -157,7 +157,7 @@ test('two modes, Casework and Build: their own tabs, kept when the sidebar opens
   assert.equal(doc.querySelector('[data-key="mode-casework"]').getAttribute('aria-pressed'), 'true');
   doc.querySelector('[data-key="mode-build"]').click();
   await until(() => doc.querySelector('.sb-head.mode-build'), 'Build');
-  assert.deepEqual([...doc.querySelectorAll('[role=tab]')].map((t) => t.textContent), ['Flows', 'Templates', 'Privacy', 'Settings']);
+  assert.deepEqual([...doc.querySelectorAll('[role=tab]')].map((t) => t.textContent), ['Flows', 'Templates', 'Northshire Handbook', 'Privacy', 'Settings']);
   await until(() => local.settings.mode === 'build', 'kept in the settings');
   // Opened again (the settings read again): still Build.
   await browser.storage.local.set({ settings: { ...local.settings } });
@@ -606,4 +606,24 @@ test('site rules: a blocked page gets one card and no Allow button or auto-clip;
   browser.permissions.request = request;
   delete browser.tabs.update;
   await browser.storage.local.set({ settings: saved });
+});
+
+test('page refreshes that finish out of order leave the newest page current', async () => {
+  const { ui } = await import('../../extension/sidebar/sidebar.js');
+  const query = browser.tabs.query;
+  const left = { ...page, url: 'http://localhost:8787/demo/dhp.html' };
+  const arrived = { ...page, url: 'http://localhost:8787/demo/rent-account-1042.html' };
+  // The refresh started on the page being left answers last, as a slow executeScript into an unloading page does.
+  let release;
+  const slow = new Promise((r) => { release = r; });
+  let calls = 0;
+  browser.tabs.query = async () => (++calls === 1 ? slow.then(() => [left]) : [arrived]);
+  tabsActivated.listeners.forEach((fn) => fn({ windowId: 1, tabId: 1 }));
+  page = arrived;
+  tabsActivated.listeners.forEach((fn) => fn({ windowId: 1, tabId: 1 }));
+  await until(() => ui.page?.url === arrived.url, 'the newer refresh');
+  release();
+  await tick(); await tick();
+  assert.equal(ui.page.url, arrived.url, 'the older refresh, finishing last, does not put its page back');
+  browser.tabs.query = query;
 });

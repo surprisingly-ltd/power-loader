@@ -8,7 +8,7 @@ import { announce, errorNotice, h, plural, time } from '../ui/dom.js';
 import { saveSettings } from '../lib/ai/settings.js';
 import { tallyLine, valueList, valueRows } from './gather-ui.js';
 import { logEvent } from '../lib/activity.js';
-import { caseVars, emailFor, fillTemplate, markStep, nextStepAction, openStep, nextStepAfter, stepAddress, stepForPage, stepNeeded, stepStatus, wantStep } from '../lib/journey.js';
+import { caseVars, emailFor, fillTemplate, markStep, nextStepAction, notNeededWhy, openStep, nextStepAfter, stepAddress, stepForPage, stepNeeded, stepStatus, wantStep } from '../lib/journey.js';
 import { allowed } from '../lib/access.js';
 import { clipTally, clipValueState, markNotInFlow, notInFlow } from '../lib/case.js';
 import { changedFlowFor } from '../lib/core.js';
@@ -242,10 +242,8 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
   let showsPage = false;
   // A step that isn't needed: why, and Do it anyway, which opens it as a normal step for this case.
   if (st === 'skipped') {
-    const w = s.when;
-    const what = varLabel(lib, w.field);
     parts.push(h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'step-not-needed' },
-      h('p', { class: 'small' }, `Only when the case ${w.is === 'missing' ? 'has no' : 'has a'} ${what}. This case ${w.is === 'missing' ? 'has one' : 'has none'}.`),
+      h('p', { class: 'small' }, notNeededWhy(c, lib, s, (k) => varLabel(lib, k))),
       h('button', {
         type: 'button', class: 'sm', 'data-key': 'step-anyway', style: 'align-self:flex-start',
         onclick: () => act.update((cs) => { wantStep(cs, s.id); logEvent(cs, 'reopen_step', { detail: s.name }); }, `${s.name} is open for this case`),

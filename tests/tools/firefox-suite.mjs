@@ -9,6 +9,7 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { buildManifest } from '../../tools/build-demo-library.mjs';
 import { ensureSystems } from '../../tools/build-demo-systems.mjs';
+import { answerBody, answerFor, apiOf } from './fake-gateway.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'power-loader-firefox-suite-'));
@@ -65,6 +66,13 @@ async function serve(req, res) {
       case 'invalid': res.end('not JSON'); return;
       case 'large': res.end('x'.repeat(110_000)); return;
       case 'hang': held.add(res); res.once('close', () => held.delete(res)); return;
+      // The blueprint assistant's checks: each request takes the next answer of a script (tests/tools/fake-gateway.mjs).
+      case 'script': {
+        const step = answerFor(modes.gatewayScript || [], (modes.scriptAt = (modes.scriptAt || 0) + 1));
+        if (!step) { res.writeHead(500).end('no more answers'); return; }
+        if (step.json) { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(step.json)); return; }
+        res.setHeader('Content-Type', 'text/event-stream'); res.end(answerBody(apiOf(url.href), step, modes.scriptAt)); return;
+      }
       default: res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: modes.gatewayReply || 'OK' } }] })); return;
     }
   }
@@ -132,7 +140,7 @@ async function run(phase) {
     await log.close();
     for (const response of held) response.destroy();
     held.clear();
-    modes.library = 'ok'; modes.gateway = 'ok';
+    modes.library = 'ok'; modes.gateway = 'ok'; modes.gatewayScript = null; modes.scriptAt = 0;
   }
 }
 
@@ -202,6 +210,10 @@ addEventListener('unhandledrejection', event => PowerLoaderTestErrors.push(Strin
   process.removeListener('SIGTERM', interrupt);
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));
-  if (process.exitCode || process.env.POWERLOADER_KEEP_TEST_PROFILE === '1') console.error(`Test artifacts retained: ${temp}`);
-  else await fs.rm(temp, { recursive: true, force: true });
+  if (process.env.POWERLOADER_KEEP_TEST_PROFILE === '1') console.error(`Test artifacts retained: ${temp}`);
+  else if (process.exitCode) {
+    // A failed run keeps its Firefox logs; the profile and copies run to over a gigabyte.
+    for (const dir of ['profile', 'extension', 'demo']) await fs.rm(path.join(temp, dir), { recursive: true, force: true });
+    console.error(`Firefox logs retained: ${temp} (POWERLOADER_KEEP_TEST_PROFILE=1 keeps the profile too)`);
+  } else await fs.rm(temp, { recursive: true, force: true });
 }

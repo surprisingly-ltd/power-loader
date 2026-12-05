@@ -109,22 +109,69 @@ export function display(def, v) {
   return String(v);
 }
 
+export const RULE_KINDS = ['before', 'after', 'below', 'above', 'equals'];
+
+// A rule's limit in its default message: money with two decimals and commas, as "100,000.00".
+const limitText = (def, n) => (typeOf(def) === 'money'
+  ? Number(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  : Number(n).toLocaleString('en-GB', { maximumFractionDigits: 10 }));
+
+const own = (obj, k) => obj != null && typeof k === 'string' && Object.hasOwn(obj, k);
+
 /**
- * Library cross-field rules. Each rule: { field, before | after: field key or "today", message }.
- * values: { key: normalised value } for settled, valid fields. A rule with a missing side is skipped.
- * Returns [{ field, keys, message }].
+ * Library rules on a form's values. Each rule: { field, message?, and one or more of: before | after: a field key
+ * or "today" (dates, compared as ISO strings); below | above: a number (money and number fields, compared as
+ * numbers: as strings "99.00" would be more than "100000.00"); equals: a string (compared as norm() compares) }.
+ * Each kind a rule has is checked: a date between two bounds is { field, after, before }. values: { key:
+ * normalised value } for settled, valid fields. A kind with a missing side is skipped. fields: the field
+ * definitions, for their names in a rule's default message, as "Claim amount must be less than 100,000.00";
+ * a message that isn't text is ignored for the default. Returns [{ field, keys, message }].
  */
-export function checkRules(rules, values, today) {
+export function checkRules(rules, values, today, fields = {}) {
   const out = [];
+  const name = (k) => (own(fields, k) && fields[k]?.label) || k;
   for (const r of rules || []) {
-    const a = values[r.field];
-    const otherKey = r.before ?? r.after;
-    const b = otherKey === 'today' ? today : values[otherKey];
-    if (!a || !b) continue;
-    const ok = r.before !== undefined ? a < b : a > b;
-    if (!ok) out.push({ field: r.field, keys: [r.field, otherKey].filter((k) => k !== 'today'), message: r.message || `${r.field} must be ${r.before !== undefined ? 'before' : 'after'} ${otherKey}` });
+    const a = own(values, r?.field) ? values[r.field] : undefined;
+    if (!a) continue;
+    const def = own(fields, r.field) ? fields[r.field] : undefined;
+    const problem = (keys, words) => out.push({ field: r.field, keys, message: typeof r.message === 'string' && r.message ? r.message : `${name(r.field)} must be ${words}` });
+    for (const kind of RULE_KINDS.filter((k) => r[k] !== undefined)) {
+      const v = r[kind];
+      if (kind === 'below' && !(Number(a) < v)) problem([r.field], `less than ${limitText(def, v)}`);
+      if (kind === 'above' && !(Number(a) > v)) problem([r.field], `more than ${limitText(def, v)}`);
+      if (kind === 'equals' && norm(def, a) !== norm(def, v)) problem([r.field], v);
+      if (kind === 'before' || kind === 'after') {
+        const b = v === 'today' ? today : own(values, v) ? values[v] : undefined;
+        if (b && !(kind === 'before' ? a < b : a > b)) problem([r.field, v].filter((k) => k !== 'today'), `${kind} ${v === 'today' ? 'today' : name(v)}`);
+      }
+    }
   }
   return out;
+}
+
+/**
+ * Problems with one rule (checkRules()), against the library's field definitions: a field that isn't one, no
+ * kind, or a kind's value that is wrong. Other keys, and a message that isn't text, are ignored.
+ */
+export function ruleErrors(r, fields) {
+  const SHAPE = 'must be { field, before | after | below | above | equals, message? }';
+  if (r === null || typeof r !== 'object' || Array.isArray(r) || !own(fields, r.field)) return [SHAPE];
+  const kinds = RULE_KINDS.filter((k) => r[k] !== undefined);
+  if (!kinds.length) return [SHAPE];
+  const def = fields[r.field];
+  const type = typeOf(def);
+  const errors = [];
+  for (const kind of kinds) {
+    const v = r[kind];
+    if (kind === 'before' || kind === 'after') {
+      if (v !== 'today' && !own(fields, v)) errors.push(`"${kind}" must be a field or "today"`);
+    } else if (kind === 'equals') {
+      if (typeof v !== 'string') errors.push('"equals" must be a string');
+      else if (Array.isArray(def.options) && def.options.length && !def.options.includes(v)) errors.push(`"equals": ${JSON.stringify(v)} isn’t one of ${r.field}’s options (${def.options.join(', ')})`);
+    } else if (typeof v !== 'number' || !Number.isFinite(v)) errors.push(`"${kind}" must be a number`);
+    else if (!['money', 'number'].includes(type)) errors.push(`"${kind}" is for money and number fields, and ${r.field} is ${type}`);
+  }
+  return errors;
 }
 
 export function validateFieldDefs(fields) {

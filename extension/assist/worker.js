@@ -91,7 +91,10 @@ function load(id, source) {
   return promise;
 }
 
-self.onmessage = async ({ data: msg }) => {
+self.onmessage = async (ev) => {
+  // A dedicated worker's messages from the page that made it have no origin (""): ignore any other.
+  if (ev.origin !== '' && ev.origin !== self.location.origin) return;
+  const msg = ev.data;
   try {
     let result;
     if (msg.type === 'load') result = await load(msg.id, msg.source);

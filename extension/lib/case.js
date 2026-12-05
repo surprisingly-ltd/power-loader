@@ -145,7 +145,7 @@ export function readyValues(c, lib) {
 
 export function ruleProblems(c, lib, formId, today = new Date().toISOString().slice(0, 10)) {
   const f = lib.forms[formId];
-  return f ? checkRules(f.rules, readyValues(c, lib), today) : [];
+  return f ? checkRules(f.rules, readyValues(c, lib), today, lib.fields) : [];
 }
 
 /** Per-form progress. Ready means every required field is settled and valid, rules hold and nothing conflicts. */

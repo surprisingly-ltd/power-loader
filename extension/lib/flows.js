@@ -6,7 +6,7 @@
 // Flow: { schema, id, name, guidance, created, updated, fields: { key: FieldDef }, pages: [Page],
 //         journey?: [pageId] (the order the caseworker takes the pages), timelines?: [Timeline] }
 // Page: { id, role: 'output' | 'input' | 'guide' | 'email' | 'scan' | 'fetch', name, url, required: [key], draft: Draft | null,
-//         match? (guide pages and fetch steps), step?: { text, links: [{ id, label, url, to }] },
+//         match? (guide pages and fetch steps), step?: { text, links: [{ id, label, url, to }], when? (a condition or a list: lib/journey.js) },
 //         choose?: { label, next: pageId } (a guide page where the caseworker chooses the case: the next page's
 //         address, which has {ref} in it, gives the case reference),
 //         fetch? { requests: [{ id, name, pageId, url, required, each? }], then: { to, url, open: 'ask' }, show? } (fetch
@@ -26,11 +26,12 @@
 // Timeline: { id, name, series: [{ id, label, kind: 'bar' | 'point', colour, shape, gaps,
 //             source: { type: 'page', pageId, rows, label, start, end, at } | { type: 'fields', start, end, at } }] }
 import { canonical } from './hash.js';
-import { TYPES, validateFieldDefs } from './fields.js';
+import { TYPES, ruleErrors, validateFieldDefs } from './fields.js';
 import { indexLibrary } from './library.js';
+import { coverage } from './blueprints.js';
 import { allowed, globVerdict, isBackgroundRule } from './access.js';
 import { LIMITS as NOTE_LIMITS, annotationErrors, noteVars } from './annotations.js';
-import { CLIP_DELAYS, COLOURS, MAX_LIST, MAX_REQUESTS, SHAPES, STEPS_SCHEMA, TIMELINES_SCHEMA, chooseTemplateErrors, showErrors, emailErrors, fetchTemplateErrors, scanErrors, templateErrors, templateVars } from './journey.js';
+import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, SHAPES, STEPS_SCHEMA, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, showErrors, emailErrors, fetchTemplateErrors, scanErrors, templateErrors, templateVars, whenErrors } from './journey.js';
 import {
   editDraft, editPicks, exportBody, newFillDraft, newPageDraft, picksOf, randomDraftId, rowPicksOf, SCHEMA as PROFILE_SCHEMA, suggestPatterns,
 } from './drafts.js';
@@ -89,6 +90,11 @@ export function removePage(flow, id) {
   for (const q of flow.pages) if (q.choose?.next === id) delete q.choose;
   for (const q of flow.pages) if (q.fetch?.then?.to === id) q.fetch.then.to = '';
   for (const t of flow.timelines || []) for (const s of t.series) if (s.source?.pageId === id) s.source.pageId = '';
+  // What a blueprint's draft said about the page's steps goes with it: making a step again says it anew.
+  if (Array.isArray(flow.blueprint?.notes) && Array.isArray(p.blueprint)) {
+    flow.blueprint.notes = flow.blueprint.notes.filter((n) => !p.blueprint.includes(n?.step));
+    if (!flow.blueprint.notes.length) delete flow.blueprint.notes;
+  }
   return true;
 }
 
@@ -120,16 +126,55 @@ export function moveStep(flow, id, delta) {
 
 const stepOf = (page) => { page.step = { text: '', links: [], ...(page.step || {}) }; page.step.links = page.step.links || []; return page.step; };
 
-export function setStepText(page, text) { stepOf(page).text = String(text || '').slice(0, 5000); }
+// A page drafted from a blueprint stays marked as drafted until the person changes it: its name, step or profile.
+const changed = (page) => { delete page.drafted; };
+
+export function setStepText(page, text) { stepOf(page).text = String(text || '').slice(0, 5000); changed(page); }
+
+// A condition as a flow keeps it: its shape only. validateFlow() says what's wrong with its field or value.
+const cleanCondition = (w) => (isObj(w) && typeof w.field === 'string' && w.field && WHEN_IS.includes(w.is)
+  ? { field: w.field.slice(0, 40), is: w.is, ...(w.is === 'equals' ? { value: String(w.value ?? '').slice(0, 200) } : {}) }
+  : null);
 
 /**
- * When the step is needed: null (always), or { field, is: 'missing' | 'present' }, field a field key or ref.
- * The caseworker's Next passes over a step that isn't needed for the case (lib/journey.js stepNeeded()).
+ * When the step is needed: null (always), one condition, or a list of them that must all hold, at most 5:
+ * { field, is: 'missing' | 'present' }, field a field key or ref, or { field, is: 'equals', value }, value one of
+ * the field's options. One condition is kept on its own, more as a list. The caseworker's Next passes over a step
+ * that isn't needed for the case (lib/journey.js stepNeeded()).
  */
-export function setStepWhen(page, when) {
+/**
+ * When a step is needed. by: left out, the person's edit (the page is theirs from then on); 'ai', proposed by an AI
+ * request (✦ Write the steps) for the person to check, the page still as drafted; 'person', the person keeping a
+ * proposal as it is (Keep it), the page still as drafted.
+ */
+export function setStepWhen(page, when, { by } = {}) {
   const st = stepOf(page);
-  if (!when || !when.field || !['missing', 'present'].includes(when.is)) delete st.when;
-  else st.when = { field: String(when.field).slice(0, 40), is: when.is };
+  const clean = cleanWhen(when);
+  if (clean) st.when = clean;
+  else delete st.when;
+  if (by === 'ai') { if (clean) st.whenBy = 'ai'; else delete st.whenBy; return; }
+  // On a page drafted from a blueprint, the person's choice now, always needed included: the blueprint assistant
+  // never replaces it (its own proposals are whenBy 'ai', set by lib/blueprint-agent/tools.js setCondition()).
+  if (Array.isArray(page.blueprint) || by === 'person') st.whenBy = 'person';
+  else delete st.whenBy;
+  if (by !== 'person') changed(page);
+}
+
+/** Keep what the assistant set from the person's answer to it (an email's recipient or copy), as it is. */
+export function keepEmailPart(page, part) {
+  if (!isObj(page.emailBy)) return;
+  delete page.emailBy[part];
+  if (!Object.keys(page.emailBy).length) delete page.emailBy;
+}
+
+function cleanWhen(when) {
+  const list = conditionsOf(when).slice(0, MAX_CONDITIONS).map(cleanCondition).filter(Boolean);
+  return !list.length ? null : list.length === 1 ? list[0] : list;
+}
+
+/** Take one condition off a step, by its place in the list; the others stay. */
+export function removeCondition(page, index) {
+  setStepWhen(page, conditionsOf(page.step?.when).filter((_, i) => i !== index));
 }
 
 /** A link the caseworker follows from this step. url is a template: {ref}, or {fieldKey} for a case value. */
@@ -296,12 +341,17 @@ export function recordFetchedTest(draft, test) {
 
 // ------------------------------------------------------------------ email and scan steps
 
-const EMAIL_PARTS = { to: 500, cc: 500, subject: 300, body: 5000 };
+export const EMAIL_PARTS = { to: 500, cc: 500, subject: 300, body: 5000 };
 
 /** Change an email step's templates: { to?, cc?, subject?, body? }, each text with {ref} or {fieldKey} in it. */
 export function setEmail(page, change) {
   page.email = { to: '', cc: '', subject: '', body: '', ...(page.email || {}) };
   for (const [k, max] of Object.entries(EMAIL_PARTS)) if (typeof change[k] === 'string') page.email[k] = change[k].slice(0, max);
+  // A part the person sets is theirs: one set from their answer to the blueprint assistant needs no more checking.
+  if (isObj(page.emailBy)) {
+    for (const k of Object.keys(change)) delete page.emailBy[k];
+    if (!Object.keys(page.emailBy).length) delete page.emailBy;
+  }
 }
 
 /** The values a scan step reads: { key, anchor, pattern }, key a field of the flow or ref. */
@@ -479,9 +529,14 @@ export function guessType(label) {
   return 'text';
 }
 
+// Ids a blueprint gives its steps and values (lib/blueprints.js), as a flow keeps them.
+const BLUEPRINT_ID = /^[A-Za-z0-9_-]{1,40}$/;
+
 // A field definition as fields.json has it. Identity, privacy and placeholder categories come from a library
-// field and are kept, so a case from the flow checks identity and redacts as the library's would.
-const cleanDef = (d) => {
+// field and are kept, so a case from the flow checks identity and redacts as the library's would. A field
+// drafted from a blueprint keeps where it came from (blueprint: a value or step id), whether it is still as
+// drafted, and where it was found (bound: { page, label } or 'typed'); libraryDef() leaves those out.
+export const cleanDef = (d) => {
   const out = { label: String(d.label || '').trim().slice(0, 80) };
   if (d.type && TYPES.includes(d.type) && d.type !== 'text') out.type = d.type;
   if (Array.isArray(d.options) && d.options.length) out.options = d.options.map(String).slice(0, 40);
@@ -491,8 +546,14 @@ const cleanDef = (d) => {
   if (Array.isArray(d.accepts) && d.accepts.every((a) => typeof a === 'string')) out.accepts = [...d.accepts];
   if (typeof d.privacy === 'string') out.privacy = d.privacy;
   if (typeof d.section === 'string' && d.section.trim()) out.section = d.section.trim().slice(0, 60);
+  if (typeof d.blueprint === 'string' && BLUEPRINT_ID.test(d.blueprint)) out.blueprint = d.blueprint;
+  if (d.bound === 'typed') out.bound = 'typed';
+  else if (isObj(d.bound) && typeof d.bound.page === 'string' && typeof d.bound.label === 'string') out.bound = { page: d.bound.page.slice(0, 40), label: d.bound.label.slice(0, 80), ...(d.bound.by === 'ai' ? { by: 'ai' } : {}) };
+  if (d.drafted === true) out.drafted = true;
   return out;
 };
+// A field definition as a library file has it: without what a flow keeps about its blueprint.
+export const libraryDef = (d) => { const { blueprint, bound, drafted, ...out } = cleanDef(d); return out; }; // eslint-disable-line no-unused-vars
 
 /**
  * Add a field to the contract, or find the one with the same key or label. Returns its key.
@@ -509,9 +570,41 @@ export function addField(flow, def) {
   return key;
 }
 
+/** Change a field. It is no longer as drafted from a blueprint. */
 export function setField(flow, key, change) {
   if (!flow.fields[key]) return;
   flow.fields[key] = cleanDef({ ...flow.fields[key], ...change });
+  delete flow.fields[key].drafted;
+  // The person has seen to the field: a binding the blueprint assistant made is theirs now.
+  if (isObj(flow.fields[key].bound)) delete flow.fields[key].bound.by;
+}
+
+/**
+ * A page's test passed for these keys: a binding the blueprint assistant made to this page, for a key the test
+ * found, needs no more checking (its *Check this* goes).
+ */
+/**
+ * A page test's results by field key: a form's are by box, mapped to the field each box fills (picksOf); a page to
+ * clip's are by key already. A key with more than one box is failed when any of them fails.
+ */
+export function testByKey(page, test) {
+  const boxes = page?.role === 'output' && page.draft ? new Map(picksOf(page.draft).filter((x) => x.box).map((x) => [x.box, x.key])) : new Map();
+  const out = {};
+  for (const [k, r] of Object.entries(test?.fields || {})) {
+    const key = boxes.get(k) ?? k;
+    if (!out[key] || out[key].ok) out[key] = r;
+  }
+  return out;
+}
+
+/** The keys a page test failed for, that are fields of the flow. */
+export const failedKeys = (flow, page, test) => Object.entries(testByKey(page, test)).filter(([k, r]) => !r?.ok && Object.hasOwn(flow.fields, k)).map(([k]) => k);
+
+export function boundChecked(flow, pageId, test) {
+  for (const [key, r] of Object.entries(testByKey(pageOf(flow, pageId), test))) {
+    const b = flow.fields[key]?.bound;
+    if (r?.ok && isObj(b) && b.by === 'ai' && b.page === pageId) delete b.by;
+  }
 }
 
 /** Remove a field from the contract and from every page that maps it. */
@@ -573,6 +666,7 @@ const bareUrl = (url) => { const u = new URL(url); return `${u.origin}${u.pathna
 export function bindPage(flow, pageId, { url, title = '', values = [] }) {
   const p = pageOf(flow, pageId);
   if (!p) throw new Error('That page is no longer in the flow');
+  changed(p);
   const name = String(title).split(/ [–|-] /)[0].trim().slice(0, 60);
   const leaks = name && values.some((v) => String(v).trim().length > 3 && name.includes(String(v).trim()));
   if (name && !leaks && /^(Form to fill|Page to clip|Page to visit|Pages to fetch|Page to fetch) \d+$/.test(p.name)) {
@@ -611,6 +705,7 @@ export function bindJsonPage(flow, pageId, { url }) {
   let u;
   try { u = new URL(String(url || '').trim()); } catch { throw new Error('Paste the data’s full address, such as https://cases.example.gov.uk/api/clients/1042'); }
   if (!/^https?:$/.test(u.protocol)) throw new Error('The data’s address must start with https:// or http://');
+  changed(p);
   u.hash = '';
   p.url = suggestPatterns(u.href).urlPattern;
   p.draft = newPageDraft({ url: u.href, title: p.name, from: 'you' });
@@ -655,6 +750,7 @@ export function setRequired(page, key, on) {
 
 export function renamePage(page, name) {
   page.name = String(name).trim().slice(0, 60) || page.name;
+  changed(page);
   if (page.draft) editDraft(page.draft, (pr) => { pr.name = page.name; });
 }
 
@@ -699,6 +795,25 @@ export function applyPageAnswer(page, fields, { only = null } = {}) {
     const taken = new Set(keep.map((p) => p.key));
     ps.splice(0, ps.length, ...keep, ...Object.entries(fields).filter(([k]) => !taken.has(k)).map(([key, selector]) => ({ key, selector, part: 'all', by: 'ai', check: true })));
   });
+}
+
+/**
+ * Apply the AI's steps (✦ Write the steps from the guidance): instructions for steps that have none, its
+ * condition for a step that has none (missing, present, equals, or a list of them, kept only if whenErrors()
+ * accepts it against the flow's fields now), and links not already there. The person's own instructions and
+ * conditions are never replaced. Returns how many steps got instructions.
+ */
+export function applyStepsAnswer(flow, steps) {
+  let wrote = 0;
+  for (const st of steps) {
+    const p = pageOf(flow, st.page);
+    if (!p) continue;
+    if (!p.step?.text?.trim() && st.text) { setStepText(p, st.text); wrote++; }
+    // Guidance that says "only if" becomes a condition rather than a sentence.
+    if (st.when && !conditionsOf(p.step?.when).length && !whenErrors(st.when, flow.fields).length) setStepWhen(p, st.when, { by: 'ai' });
+    for (const l of st.links || []) if (!(p.step?.links || []).some((x) => x.to === l.to && x.url === l.url)) addLink(p, l);
+  }
+  return wrote;
 }
 
 // ------------------------------------------------------------------ validation
@@ -769,6 +884,12 @@ export function validateFlow(flow, { access = null } = {}) {
     if (!row.gathered.length && !row.needed.length && !usedElsewhere(flow).has(row.key)) out.push(issue('warn', 'unused', `${row.label} isn’t used by any page`, { key: row.key }));
   }
   timelineIssues(flow, out);
+  // A flow made from a blueprint: the steps of it the flow has nowhere yet (lib/blueprints.js coverage()). A
+  // warning, so a half-made flow can still be exported for someone else to finish.
+  if (isObj(flow.blueprint?.doc)) {
+    const { missing } = coverage(flow, flow.blueprint.doc);
+    if (missing) out.push(issue('warn', 'blueprint-missing', `${missing} procedure ${missing === 1 ? 'step isn’t' : 'steps aren’t'} in the flow yet`, { count: missing }));
+  }
   // The files the flow becomes must pass the library's own checks.
   if (!out.some((i) => i.level === 'error')) {
     const { files, hosts } = compileFlow(flow);
@@ -883,12 +1004,23 @@ function usedElsewhere(flow) {
 }
 
 function stepIssues(flow, p, out) {
-  const w = p.step?.when;
-  if (w) {
+  const list = conditionsOf(p.step?.when);
+  const bad = [];
+  list.forEach((w, i) => {
+    // The fix takes off this condition only: the others stay.
+    const fix = { pageId: p.id, fix: 'remove-when', when: i };
+    const def = w.field !== 'ref' && Object.hasOwn(flow.fields, w.field) ? flow.fields[w.field] : null;
+    const name = w.field === 'ref' ? 'the case reference' : def?.label;
+    const needed = w.is === 'equals' ? `the case’s ${name || w.field} is ${w.value}` : `the case ${w.is === 'missing' ? 'lacks' : 'has'} ${name || w.field}`;
+    const options = def?.options;
+    if (!name) bad.push(issue('error', 'when-bad', `${p.name}: it is needed only when ${needed}, which isn’t a field of this flow`, fix));
+    else if (w.is === 'equals' && !options?.length) bad.push(issue('error', 'when-bad', `${p.name}: it is needed only when ${needed}, but ${name} has no options to choose from`, fix));
+    else if (w.is === 'equals' && !options.includes(w.value)) bad.push(issue('error', 'when-bad', `${p.name}: it is needed only when ${needed}, which isn’t one of its options (${options.join(', ')})`, fix));
+  });
+  out.push(...bad);
+  if (list.length && !bad.length) {
     const fix = { pageId: p.id, fix: 'remove-when' };
-    const name = w.field === 'ref' ? 'the case reference' : flow.fields[w.field]?.label;
-    if (!name) out.push(issue('error', 'when-bad', `${p.name}: it is needed only when the case ${w.is === 'missing' ? 'lacks' : 'has'} ${w.field}, which isn’t a field of this flow`, fix));
-    else if (journeyOf(flow)[0]?.id === p.id) out.push(issue('error', 'when-bad', `${p.name}: the first step can’t depend on the case: nothing has been looked at yet`, fix));
+    if (journeyOf(flow)[0]?.id === p.id) out.push(issue('error', 'when-bad', `${p.name}: the first step can’t depend on the case: nothing has been looked at yet`, fix));
     else if (choosesFrom(flow, p)) out.push(issue('error', 'when-bad', `${p.name}: the step that chooses the case is always needed`, fix));
   }
   for (const l of p.step?.links || []) {
@@ -927,7 +1059,7 @@ const uniq = (base, used) => { let id = base; for (let n = 2; used.has(id); n++)
 export function compileFlow(flow, { identifierTypes = null } = {}) {
   const files = {};
   const section = String(flow.name || 'Flow').slice(0, 60);
-  const fields = Object.fromEntries(Object.entries(flow.fields).map(([k, f]) => [k, { section, ...cleanDef(f) }]));
+  const fields = Object.fromEntries(Object.entries(flow.fields).map(([k, f]) => [k, { section, ...libraryDef(f) }]));
   files['fields.json'] = { schema: 'powerloader-fields/1', fields, ...(identifierTypes ? { identifierTypes } : {}) };
   const formIds = new Set();
   const pageIds = new Set();
@@ -941,7 +1073,9 @@ export function compileFlow(flow, { identifierTypes = null } = {}) {
       const body = exportBody(p.draft);
       const meta = p.form || {};
       const version = /^v\d+$/.test(meta.version || '') ? meta.version : 'v1';
-      const rules = (meta.rules || []).filter((r) => keys.includes(r.field) && (r.before ?? r.after) !== undefined && ((r.before ?? r.after) === 'today' || keys.includes(r.before ?? r.after)));
+      // Rules on this form's fields, as the library's validateForm() accepts them: a date before or after a field
+      // or today, an amount below or above a number, a value equal to one.
+      const rules = (meta.rules || []).filter((r) => keys.includes(r?.field) && !ruleErrors(r, flow.fields).length).map(({ blueprint, ...r }) => r); // eslint-disable-line no-unused-vars
       files[`forms/${id}.json`] = {
         schema: 'powerloader-form/1', id, name: p.name, ...(meta.short ? { short: meta.short } : {}), category: meta.category || section, version, ...(p.url ? { url: p.url } : {}), fill: `fill/${id}`,
         fields: keys.map((key) => ({ key, ...((p.required || []).includes(key) ? { required: true } : {}) })),
@@ -979,7 +1113,7 @@ function compileSteps(flow, compiled) {
       ...(p.role === 'email' ? { email: emailSpec(p) } : {}), ...(p.role === 'scan' ? { scan: scanSpec(p) } : {}),
       ...(notesOf(p).length ? { annotations: structuredClone(notesOf(p)) } : {}),
       ...(p.role === 'input' && p.autoClipDelay ? { autoClipDelay: p.autoClipDelay } : {}),
-      ...(p.step?.when && (p.step.when.field === 'ref' || flow.fields[p.step.when.field]) ? { when: { field: p.step.when.field, is: p.step.when.is } } : {}),
+      ...(conditionsOf(p.step?.when).length && !whenErrors(p.step.when, flow.fields).length ? { when: structuredClone(p.step.when) } : {}),
     });
   }
   return { schema: STEPS_SCHEMA, steps };
@@ -1041,20 +1175,30 @@ function pageExtras(p) {
   if (p.role === 'email') {
     const e = isObj(p.email) ? p.email : {};
     out.email = Object.fromEntries(Object.entries(EMAIL_PARTS).map(([k, max]) => [k, typeof e[k] === 'string' ? e[k].slice(0, max) : '']));
+    // The parts set from the person's answer to the blueprint assistant, for them to check.
+    const by = isObj(p.emailBy) ? Object.keys(p.emailBy).filter((k) => ['to', 'cc'].includes(k) && p.emailBy[k] === 'ai') : [];
+    if (by.length) out.emailBy = Object.fromEntries(by.map((k) => [k, 'ai']));
   }
   if (p.role === 'scan') {
     const reads = Array.isArray(p.scan?.reads) ? p.scan.reads : [];
     out.scan = { reads: reads.filter((r) => isObj(r) && typeof r.key === 'string' && /^[A-Za-z][A-Za-z0-9_]*$/.test(r.key)).slice(0, 40).map((r) => ({ key: r.key, anchor: String(r.anchor || '').slice(0, 80), pattern: String(r.pattern || '').slice(0, 200) })) };
   }
   if (isObj(p.step)) {
+    const when = cleanWhen(p.step.when);
     out.step = {
-      ...(isObj(p.step.when) && typeof p.step.when.field === 'string' && ['missing', 'present'].includes(p.step.when.is) ? { when: { field: p.step.when.field.slice(0, 40), is: p.step.when.is } } : {}),
+      ...(when ? { when } : {}),
+      // Who chose when the step is needed: the blueprint assistant (a proposal, for the person to review, only with
+      // a condition), or the person (always needed included), which the assistant never replaces.
+      ...(when && p.step.whenBy === 'ai' ? { whenBy: 'ai' } : p.step.whenBy === 'person' ? { whenBy: 'person' } : {}),
       text: typeof p.step.text === 'string' ? p.step.text.slice(0, 5000) : '',
       links: (Array.isArray(p.step.links) ? p.step.links : []).filter(isObj).slice(0, 12).map((l) => ({
         id: typeof l.id === 'string' ? l.id.slice(0, 40) : rid('l'), label: String(l.label || '').slice(0, 80), url: String(l.url || '').slice(0, 2000), to: String(l.to || ''),
       })),
     };
   }
+  // Where a page drafted from a blueprint came from: its steps' ids, and whether the person has changed it.
+  if (Array.isArray(p.blueprint)) out.blueprint = [...new Set(p.blueprint.filter((x) => typeof x === 'string' && BLUEPRINT_ID.test(x)))].slice(0, 200);
+  if (p.drafted === true) out.drafted = true;
   if (typeof p.formId === 'string' && /^[A-Za-z0-9][\w-]*$/.test(p.formId)) out.formId = p.formId;
   if (typeof p.profileId === 'string' && /^[\w.-]+(\/[\w.-]+)*$/.test(p.profileId)) out.profileId = p.profileId;
   if (isObj(p.form)) {
@@ -1069,11 +1213,23 @@ function pageExtras(p) {
   return out;
 }
 
+/**
+ * The blueprint a flow was made from, as a flow file carries it: { id, version, name, from, notNeeded }, without
+ * the copy of the blueprint itself (doc), which the flow keeps on this computer. null when it isn't one.
+ */
+export function blueprintLink(b) {
+  if (!isObj(b) || typeof b.id !== 'string' || !BLUEPRINT_ID.test(b.id)) return null;
+  return {
+    id: b.id, version: typeof b.version === 'string' ? b.version.slice(0, 200) : '', name: typeof b.name === 'string' ? b.name.slice(0, 80) : '', from: b.from === 'file' ? 'file' : 'library',
+    notNeeded: (Array.isArray(b.notNeeded) ? [...new Set(b.notNeeded.filter((x) => typeof x === 'string' && BLUEPRINT_ID.test(x)))] : []).slice(0, 200),
+  };
+}
+
 /** The export file, without its hash (see contentHash in lib/hash.js). */
 export function exportFlow(flow, issues = validateFlow(flow)) {
   const { files, hosts } = compileFlow(flow);
   return {
-    schema: FLOW_SCHEMA, id: flow.id, name: flow.name, guidance: flow.guidance || '', hosts,
+    schema: FLOW_SCHEMA, id: flow.id, name: flow.name, guidance: flow.guidance || '', hosts, ...(flow.blueprint ? { blueprint: blueprintLink(flow.blueprint) } : {}),
     fields: structuredClone(flow.fields), journey: journeyOf(flow).map((p) => p.id), timelines: structuredClone(flow.timelines || []),
     pages: flow.pages.map((p) => ({ id: p.id, role: p.role, name: p.name, url: p.url || '', required: [...(p.required || [])], ...pageExtras(p), ...(p.draft ? { kind: p.draft.kind, profile: structuredClone(p.draft.profile), picks: structuredClone(picksOf(p.draft)) } : {}) })),
     problems: issues.filter((i) => i.level === 'error').map((i) => i.text),
@@ -1094,6 +1250,8 @@ export function importFlow(doc, { keepIds = false } = {}) {
   if (!isObj(doc.fields) || validateFieldDefs(doc.fields).length) throw new Error('The flow’s fields aren’t valid');
   if (!Array.isArray(doc.pages) || !doc.pages.length) throw new Error('The flow has no pages');
   const flow = newFlow({ name: String(doc.name || 'Imported flow').slice(0, 80), guidance: String(doc.guidance || '').slice(0, 5000) });
+  const link = blueprintLink(doc.blueprint);
+  if (link) flow.blueprint = link;
   flow.fields = Object.fromEntries(Object.entries(doc.fields).map(([k, f]) => [k, cleanDef(f)]));
   const ids = new Map();
   flow.pages = doc.pages.filter((p) => isObj(p) && ROLES[p.role]).map((p) => {
@@ -1147,6 +1305,7 @@ export function importFlow(doc, { keepIds = false } = {}) {
 export const flowSnapshot = (flow) => canonical({
   name: flow.name, guidance: flow.guidance, fields: flow.fields, pages: flow.pages.map((p) => ({ ...p, draft: p.draft?.profile || null })),
   ...(flow.journey?.length ? { journey: flow.journey } : {}), ...(flow.timelines?.length ? { timelines: flow.timelines } : {}),
+  ...(flow.blueprint ? { blueprint: blueprintLink(flow.blueprint) } : {}),
 });
 export const exportedNow = (flow) => !!(flow.exported && flow.exported.snapshot === flowSnapshot(flow));
 
@@ -1174,7 +1333,7 @@ export function flowFromLibrary(lib, formIds) {
   flow.pages = [];
   flow.source = { commit: lib.commit, forms: forms.map((f) => `${f.id}@${f.version}`) };
   const keys = new Set(forms.flatMap((f) => f.fields.map((x) => x.key)));
-  for (const k of keys) if (lib.fields[k]) flow.fields[k] = cleanDef(lib.fields[k]);
+  for (const k of keys) if (lib.fields[k]) flow.fields[k] = libraryDef(lib.fields[k]);
   for (const f of forms) {
     const fill = lib.fill.find((p) => p.id === f.fill) || lib.fill.find((p) => p.form?.id === f.id) || null;
     flow.pages.push({
@@ -1291,7 +1450,7 @@ export function flowFromLibraryPage(lib, profileId) {
   const flow = newFlow({ name: p.name });
   flow.pages = [newPage('output')];
   flow.source = { commit: lib.commit, pages: [`${p.id}@${p.version}`] };
-  for (const k of Object.keys(p.fields || {})) if (lib.fields[k]) flow.fields[k] = cleanDef(lib.fields[k]);
+  for (const k of Object.keys(p.fields || {})) if (lib.fields[k]) flow.fields[k] = libraryDef(lib.fields[k]);
   flow.pages.push({ id: rid('p'), role: 'input', name: p.name, url: p.urlPattern || '', profileId: p.id, required: [], draft: publishedDraft(p, lib.commit, 'extract') });
   return flow;
 }

@@ -13,9 +13,9 @@ import { contentHash } from '../lib/hash.js';
 import { TYPES } from '../lib/fields.js';
 import { addRowField, guessKey, judgeFillTest, judgeTest, picksOf, recordTest, removeRowField, rowPicksOf, testedNow } from '../lib/drafts.js';
 import {
-  addField, addLink, addPage, addSeries, addTimeline, applyFormAnswer, applyPageAnswer, bindPage, contract, exportBlocked, exportedNow, exportFlow, flowFileName, flowLib,
+  addField, addLink, addPage, addSeries, addTimeline, applyFormAnswer, applyPageAnswer, applyStepsAnswer, bindPage, contract, exportBlocked, exportedNow, exportFlow, flowFileName, flowLib,
   choosesFrom, setChoose, copyLibraryFlow, libraryFlow, flowFromLibrary, flowReady, flowSnapshot, guessType, importFlow, journeyOf, startable, keysOf, linkUrl, linkVars, mapPick, moveStep, newFlow, pageAddress, pageMatches, pageOf, pagesOf,
-  removeField, removeLink, removePage, removeSeries, removeTimeline, renamePage, ROLES, SERIES_KINDS, seriesSpec, setField, setLink, setRequired, setSeries, setStepText, setStepWhen,
+  boundChecked, failedKeys, keepEmailPart, removeCondition, removeField, removeLink, removePage, removeSeries, removeTimeline, renamePage, ROLES, SERIES_KINDS, seriesSpec, setField, setLink, setRequired, setSeries, setStepText, setStepWhen,
   addRead, readsOf, removeRead, setEmail, setRead, addNote, notable, notesOf, removeNote, setNote, setAutoClipDelay,
   splitRowSelector, testCurrent, timelineOf, unmapKey, validateFlow,
   addRequest, addListRequest, isListRequest, linkLists, setShow, fetchedNow, recordFetchedTest, removeRequest, requestPreview, requestUrl, requestsOf, setRequest, setThen, stepPagesOf, thenUrl,
@@ -24,7 +24,8 @@ import {
 import { FETCH_LIMITS, FORMATS, failureText, formatOf, judgeDocument, judgeFetched, keyIsPersonal, listAddresses, planRequest } from '../lib/fetch-steps.js';
 import { jsonTree } from './json-tree.js';
 import { hostsLayer } from '../lib/access.js';
-import { CLIP_DELAYS, COLOURS, MAX_REQUESTS, SHAPES, colourOf, REF_LABEL, templateVars } from '../lib/journey.js';
+import { blueprintGuidance } from '../lib/blueprints.js';
+import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_REQUESTS, SHAPES, WHEN_IS, colourOf, conditionsOf, REF_LABEL, templateVars } from '../lib/journey.js';
 import { ANNOTATION_TYPES, STYLE_PRESETS } from '../lib/annotations.js';
 import { noteState } from './annotate.js';
 import { parseSnapshot } from '../lib/ai/snapshot.js';
@@ -35,6 +36,9 @@ import { aiReady } from '../lib/ai/settings.js';
 import { runAi } from './privacy.js';
 import { blockedCard } from './caseview.js';
 import { openTemplate } from './templates.js';
+import { blueprintPanel, emailNotes, showMissingSteps } from './blueprints.js';
+import { assistantPane } from './assistant.js';
+import { Refusal } from '../lib/blueprint-agent/tools.js';
 
 const E = globalThis.PowerLoaderExtract;
 const TYPE_LABELS = { text: 'Text', longtext: 'Long text', date: 'Date', money: 'Money', number: 'Number', nino: 'NI number', postcode: 'Postcode', phone: 'Phone', email: 'Email', choice: 'Choice', boolean: 'Yes or no' };
@@ -274,12 +278,16 @@ function aiUnavailable(context) {
     h('button', { type: 'button', class: 'link sm', 'data-key': 'fl-ai-settings', onclick: () => toAiSettings(context) }, 'Turn it on in Settings'), ', or make it by hand.');
 }
 
-/** Ask the remote AI for this page's profile: for a form, the fields it collects; for a page, where they are. */
+/**
+ * Ask the remote AI for this page's profile: for a form, the fields it collects; for a page, where they are.
+ * Resolves how many fields the answer had, or null when nothing was sent or the answer wasn't used.
+ */
 async function askAi(context, keys = flowUi.aiKeys) {
+  let found = null;
   const { ui, data } = context;
   const flow = currentFlow(data);
   const page = currentPage(data);
-  if (!flow || !page?.draft) return;
+  if (!flow || !page?.draft) return null;
   const lib = flowLib(flow, data.lib);
   // With no case there are no known values, so every value on the page is treated as personal: the AI needs
   // the page's layout and labels, never what it says about someone.
@@ -289,26 +297,29 @@ async function askAi(context, keys = flowUi.aiKeys) {
   if (page.role === 'output') {
     const form = flowUi.form || await describeForm(ui.page.id);
     const boxes = [...(form.controls || []), ...(form.groups || []).flatMap((g) => g.controls)];
-    await runAi(ai, 'flowForm', { form, title: ui.page.title, url: ui.page.url, guidance: flow.guidance }, async (out) => {
+    await runAi(ai, 'flowForm', { form, title: ui.page.title, url: ui.page.url, guidance: flow.guidance, blueprint: blueprintGuidance(flow, page) }, async (out) => {
       const r = await updateFlow(flow.id, (f) => {
         const p = pageOf(f, page.id);
         if (out.name && /^Form to fill \d+$/.test(p.name)) renamePage(p, out.name);
         return applyFormAnswer(f, page.id, out, boxes);
       });
       flowUi.manual = true;
+      found = r.mapped;
       announce(`The AI found ${plural(r.mapped, 'field')} on this form${r.added ? `, ${r.added} new to the flow` : ''}${r.dropped.length ? `; ${r.dropped.length} suggestions weren’t boxes on it` : ''}. Check them, then test.`);
     });
-    return;
+    return found;
   }
   const want = (keys?.length ? keys : Object.keys(flow.fields)).filter((k) => flow.fields[k] && !flow.fields[k].manual);
-  if (!want.length) { announce('The flow has no fields to find yet. Make a form to fill first: its fields are what the pages gather.'); return; }
+  if (!want.length) { announce('The flow has no fields to find yet. Make a form to fill first: its fields are what the pages gather.'); return null; }
   const snap = await captureTab(ui.page.id);
   const targets = pagesOf(flow, 'output').map((p) => p.name);
-  await runAi(ai, 'profile', { html: snap.html, url: ui.page.url, title: ui.page.title, document, keys: want, targets, guidance: flow.guidance }, async (out) => {
+  await runAi(ai, 'profile', { html: snap.html, url: ui.page.url, title: ui.page.title, document, keys: want, targets, guidance: flow.guidance, blueprint: blueprintGuidance(flow, page) }, async (out) => {
     await updateFlow(flow.id, (f) => applyPageAnswer(pageOf(f, page.id), out.fields, { only: keys?.length ? keys : null }));
     Object.assign(flowUi, { manual: true, aiKeys: null, probes: {} });
+    found = Object.keys(out.fields).length;
     announce(`The AI found ${plural(Object.keys(out.fields).length, 'field')} on this page${out.dropped.length ? `; ${out.dropped.length} left out` : ''}${out.problems?.length ? `; ${plural(out.problems.length, 'problem')} reading it` : ''}. Check them, then test.`);
   });
+  return found;
 }
 
 // ------------------------------------------------------------------ testing
@@ -329,11 +340,37 @@ async function runTest(context) {
       flowUi.probes = probes;
       test = judgeTest(page.draft, probes, { url: ui.page.url, lib, pageValues: await pageValues(ui.page.id).catch(() => []) });
     }
-    await updateFlow(flow.id, (f) => recordTest(pageOf(f, page.id).draft, test));
+    await updateFlow(flow.id, (f) => { recordTest(pageOf(f, page.id).draft, test); boundChecked(f, page.id, test); });
     const failed = Object.values(test.fields).filter((x) => !x.ok).length;
     announce(test.ok ? 'Test passed on this page.' : `Test failed: ${failed ? plural(failed, 'field') : test.leaks[0]}`);
+    context.act.refresh();
+    return test;
   } catch (e) { announce(`Couldn’t test: ${describeError(e)}`, { error: true }); }
   context.act.refresh();
+  return null;
+}
+
+/**
+ * make_template, for the blueprint assistant (lib/blueprint-agent/session.js): the page's ✦ template request, with
+ * its own preview, then its test, on the page open in the tab. The page must already be made (its form or page in
+ * use, which only the person chooses); the assistant never sets an address. { found, test: { ok, failed: [field keys] } }:
+ * a form's test is by box, so only the fields' keys are said, never a selector.
+ */
+export async function templateForAssistant(context, flowId, pageId) {
+  const flow = (context.data.flows || []).find((f) => f.id === flowId);
+  const page = flow && pageOf(flow, pageId);
+  if (!page) throw new Refusal('That page isn’t in the flow');
+  // The model is told ids only: a page's name may be words the person typed since the start.
+  if (!page.draft) throw new Refusal(`\`${page.id}\` isn’t made yet: ask the person to open it in Build and press Use the current ${page.role === 'output' ? 'form' : 'page'}`);
+  if (!pageMatches(page, context.ui.page?.url, E.matchUrl)) throw new Refusal(`\`${page.id}\` isn’t open in the tab: ask the person to open it`);
+  Object.assign(flowUi, { open: flowId, page: pageId });
+  const found = await askAi(context, null);
+  if (found === null) throw new Refusal('The person didn’t send the template request');
+  const test = await runTest(context);
+  if (!test) throw new Refusal('The page couldn’t be tested');
+  // The flow as the test left it: a form's results are by box, given here by the field each box fills.
+  const now = ((await browser.storage.local.get('flows')).flows || []).find((f) => f.id === flowId) || flow;
+  return { found, test: { ok: !!test.ok, failed: failedKeys(now, pageOf(now, pageId), test) } };
 }
 
 // ------------------------------------------------------------------ problems and their fixes
@@ -357,7 +394,15 @@ function fixButtons(context, flow, i) {
       act.refresh();
     },
   }, label);
-  if (i.code === 'when-bad') out.push(h('button', { type: 'button', class: 'link sm', 'data-key': `fx-when-${i.pageId}`, onclick: () => change(context, (f) => setStepWhen(pageOf(f, i.pageId), null), 'Condition removed: the step is always needed') }, 'Remove the condition'));
+  if (i.code === 'when-bad') {
+    // A condition that is wrong in itself is taken off alone; a step that can't have one loses them all.
+    const one = i.when !== undefined && conditionsOf(pageOf(flow, i.pageId)?.step?.when).length > 1;
+    out.push(h('button', {
+      type: 'button', class: 'link sm', 'data-key': `fx-when-${i.pageId}${i.when !== undefined ? `-${i.when}` : ''}`,
+      onclick: () => change(context, (f) => (one ? removeCondition(pageOf(f, i.pageId), i.when) : setStepWhen(pageOf(f, i.pageId), null)), one ? 'Condition removed' : 'Condition removed: the step is always needed'),
+    }, 'Remove the condition'));
+  }
+  if (i.code === 'blueprint-missing') out.push(h('button', { type: 'button', class: 'link sm', 'data-key': 'fx-blueprint-missing', onclick: () => showMissingSteps(context) }, 'Show them'));
   if (i.code === 'no-name') out.push(h('button', { type: 'button', class: 'link sm', 'data-key': 'fx-name', onclick: () => document.querySelector('[data-key="fl-name"]')?.focus() }, 'Name it'));
   if (i.pageId) {
     if (flowUi.page !== i.pageId) out.push(open(i.pageId, i.keys || null));
@@ -514,6 +559,7 @@ function listView(context) {
       return h('div', { class: 'fcard flow' },
         h('span', { class: 'nm' }, f.name || 'Untitled flow'),
         f.copiedFrom ? h('span', { class: 'meta', 'data-key': `fl-copied-${f.id}` }, `Copied from your library (commit ${f.copiedFrom.commit})`) : null,
+        f.blueprint ? h('span', { class: 'meta', 'data-key': `fl-blueprint-${f.id}` }, `From the procedure ${f.blueprint.name || f.blueprint.id}`) : null,
         h('span', { class: 'meta' }, `${plural(pagesOf(f, 'output').length, 'form')} to fill · ${plural(pagesOf(f, 'input').length, 'page')} to clip${pagesOf(f, 'guide').length ? ` · ${plural(pagesOf(f, 'guide').length, 'page')} to visit` : ''}${pagesOf(f, 'scan').length ? ` · ${plural(pagesOf(f, 'scan').length, 'screenshot')} to read` : ''}${pagesOf(f, 'email').length ? ` · ${plural(pagesOf(f, 'email').length, 'email')}` : ''}${pagesOf(f, 'fetch').length ? ` · ${plural(pagesOf(f, 'fetch').length, 'fetch step')}` : ''} · ${plural(Object.keys(f.fields).length, 'field')}`),
         h('span', { class: 'acts' },
           h('span', { class: `pill ${errors ? 'bad' : 'ok'}` }, errors ? plural(errors, 'problem') : exportedNow(f) ? '✓ Exported' : '✓ Ready'),
@@ -629,6 +675,8 @@ function overview(context, flow, issues) {
       h('label', { class: 'field' }, 'Guidance (optional)',
         h('span', { class: 'hint' }, 'Describe the flow: what it’s for, which form it fills, which pages hold what, and anything the caseworker types themselves. The AI reads this with each page, after the usual redaction preview. Saved as you type.'),
         draftInput('fl-guidance', { rows: 6, value: flow.guidance, oninput: (e) => saveText(context, flow.id, 'guidance', e.target.value), onchange: (e) => saveText(context, flow.id, 'guidance', e.target.value, true) }, 'textarea'))),
+    blueprintPanel(context, flow),
+    assistantPane(context, flow),
     h('div', { class: 'sec-title' }, h('span', {}, '1. Forms to fill'), h('span', { class: 'small' }, 'start here')),
     h('p', { class: 'small muted' }, 'The forms say what the flow has to collect.'),
     pageList(context, flow, 'output', issues),
@@ -862,7 +910,7 @@ function pageEditorBody(context, flow, page, issues) {
           h('button', { type: 'button', class: `sm magic${mapped ? '' : ' primary'}`, 'data-key': 'fl-ai', disabled: busy, onclick: () => (aiReady(context.data.settings) ? askAi(context) : toAiSettings(context)) }, aiLabel),
           !showTool ? h('button', { type: 'button', class: 'sm', 'data-key': 'fl-manual', onclick: () => { flowUi.manual = true; act.render(); } }, 'Make it by hand') : null),
         aiUnavailable(context),
-        aiReady(context.data.settings) ? h('span', { class: 'small muted' }, `Sends ${page.role === 'output' ? 'the form’s boxes (labels and options, not what’s typed in)' : 'the page’s HTML and the flow’s fields, with every value on the page replaced by a placeholder'}${flow.guidance ? ', and your guidance' : ''}. You see exactly what will be sent first.`) : null) : null,
+        aiReady(context.data.settings) ? h('span', { class: 'small muted' }, `Sends ${page.role === 'output' ? 'the form’s boxes (labels and options, not what’s typed in)' : 'the page’s HTML and the flow’s fields, with every value on the page replaced by a placeholder'}${blueprintGuidance(flow, page) ? ', the procedure’s steps for this page' : ''}${flow.guidance ? ', and your guidance' : ''}. You see exactly what will be sent first.`) : null) : null,
       showTool ? [
         typeahead(context, flow, page),
         targetBar(context, flow, page),
@@ -1421,10 +1469,20 @@ const fieldChoices = (flow) => [['ref', REF_LABEL], ...Object.entries(flow.field
 // The email's parts, each a template: {ref} or {fieldKey} is filled in from the case when the step is shown.
 function emailCard(context, flow, page) {
   const e = page.email || {};
-  const part = (k, label, hint, attrs = {}, tag) => h('label', { class: 'field small' }, label,
-    hint ? h('span', { class: 'hint' }, hint) : null,
-    draftInput(`fl-em-${page.id}-${k}`, { value: e[k] || '', ...attrs, onchange: (ev) => changePage(context, (f, p) => setEmail(p, { [k]: ev.target.value }), 'Email saved') }, tag));
+  // Each part: its label for the box, then (outside the label, so the box's name is the part's alone) the mark of a
+  // part set from the person's answer to the assistant, with Keep it, and the hint, which describes the box.
+  const part = (k, label, hint, attrs = {}, tag) => {
+    const id = `fl-em-${page.id}-${k}`;
+    return h('div', { class: 'field small' },
+      h('label', { for: id }, label),
+      page.emailBy?.[k] === 'ai' ? h('div', { class: 'row', style: 'gap:6px' },
+        h('span', { class: 'pill warn', 'data-key': `fl-em-by-ai-${k}` }, 'From your answer to the assistant · check this'),
+        h('button', { type: 'button', class: 'link sm', 'data-key': `fl-em-keep-${k}`, onclick: () => changePage(context, (f, p) => keepEmailPart(p, k), 'Kept as it is').then(() => document.getElementById(id)?.focus()) }, 'Keep it')) : null,
+      hint ? h('span', { class: 'hint', id: `${id}-hint` }, hint) : null,
+      draftInput(id, { id, 'aria-describedby': hint ? `${id}-hint` : undefined, value: e[k] || '', ...attrs, onchange: (ev) => changePage(context, (f, p) => setEmail(p, { [k]: ev.target.value }), 'Email saved') }, tag));
+  };
   return h('div', { class: 'stack', style: 'gap:6px' },
+    emailNotes(flow, page),
     h('p', { class: 'small muted' }, 'Power Loader doesn’t send it. On the Case tab the caseworker sees it written from the case, and opens it in their email app to check and send.'),
     part('to', 'To', 'Addresses, separated by commas, or {field} for an email address the case holds. Leave it empty for the caseworker to choose.', { type: 'text', placeholder: 'e.g. housing.team@council.gov.uk, {landlordEmail}' }),
     part('cc', 'Cc (optional)', '', { type: 'text' }),
@@ -1504,21 +1562,80 @@ function chooseEditor(context, flow, page) {
         options.map((p) => h('option', { value: p.id, selected: next?.id === p.id }, `${p.name}${pageAddress(p) ? ` (${pageAddress(p).replace(/^https?:\/\//, '')})` : ''}`)))) : null);
 }
 
-/** This step is needed: always, or only when the case has no (or has a) value of one field or the case reference. */
+const WHEN_WORDS = { missing: 'the case has no …', present: 'the case has …', equals: 'the case’s … is …' };
+
+/**
+ * This step is needed: always, or only when the case has no (or has a) value of a field or the case reference,
+ * or only when a field with options has one of them; with more than one condition, all of them (at most 5).
+ */
 function whenEditor(context, flow, page) {
-  const w = page.step?.when || null;
-  const how = w ? w.is : 'always';
+  const list = conditionsOf(page.step?.when);
   const choices = fieldChoices(flow);
-  const save = (is, field) => changePage(context, (f, p) => setStepWhen(p, is === 'always' ? null : { is, field }), is === 'always' ? 'The step is always needed' : 'Saved: Next passes over it when it isn’t needed');
-  return h('div', { class: 'row small', style: 'gap:8px', 'data-key': 'fl-when', role: 'group', 'aria-label': 'When the step is needed' },
-    h('label', { for: `fl-when-is-${page.id}` }, 'This step is needed'),
-    h('select', { id: `fl-when-is-${page.id}`, 'data-key': 'fl-when-is', class: 'sm', style: 'width:auto', onchange: (e) => save(e.target.value, w?.field || choices.find(([k]) => k !== 'ref')?.[0] || 'ref') },
-      h('option', { value: 'always', selected: how === 'always' }, 'always'),
-      h('option', { value: 'missing', selected: how === 'missing' }, 'only when the case has no …'),
-      h('option', { value: 'present', selected: how === 'present' }, 'only when the case has …')),
-    w ? [h('label', { class: 'sr', for: `fl-when-field-${page.id}` }, 'Which value'),
-      h('select', { id: `fl-when-field-${page.id}`, 'data-key': 'fl-when-field', class: 'sm', style: 'width:auto', onchange: (e) => save(w.is, e.target.value) },
-        choices.map(([k, lbl]) => h('option', { value: k, selected: w.field === k }, lbl)))] : null);
+  const optioned = choices.filter(([k]) => flow.fields[k]?.options?.length);
+  const firstField = choices.find(([k]) => k !== 'ref')?.[0] || 'ref';
+  // Once the editor is drawn again: focus on what to do next.
+  const focus = (key) => context.act.refresh().then(() => document.querySelector(`[data-key="${key}"]`)?.focus());
+  const save = (next, said, by) => changePage(context, (f, p) => setStepWhen(p, next, { by }), said);
+  const put = (i, w) => save(list.map((x, j) => (j === i ? w : x)), 'Saved: Next passes over it when it isn’t needed');
+  // A condition on a value: the field kept if it has options, else the first that does; its first option.
+  const equalsOn = (field) => {
+    const key = flow.fields[field]?.options?.length ? field : optioned[0]?.[0];
+    return key ? { field: key, is: 'equals', value: flow.fields[key].options[0] } : null;
+  };
+  const setIs = (i, is) => {
+    if (is !== 'equals') { put(i, { field: list[i].field, is }); return; }
+    const w = equalsOn(list[i].field);
+    if (w) put(i, w);
+    else { announce('None of this flow’s values has options to choose from: give one options first, in Values.', { error: true }); context.act.refresh(); }
+  };
+  const row = (w, i) => {
+    const id = `fl-when-${page.id}-${i}`;
+    const n = list.length > 1 ? ` ${i + 1}` : '';
+    const fields = w.is === 'equals' ? optioned : choices;
+    const options = w.is === 'equals' ? flow.fields[w.field]?.options || [] : [];
+    return h('div', { class: 'row small when-row when-cond', role: 'group', 'aria-label': `Condition${n}`, 'data-key': `fl-when-row-${i}` },
+      i ? h('span', {}, 'and') : null,
+      h('label', { class: 'sr', for: `${id}-is` }, `Condition${n}: what the case must have`),
+      h('select', { id: `${id}-is`, 'data-key': `fl-when-is-${i}`, class: 'sm', style: 'width:auto', onchange: (e) => setIs(i, e.target.value) },
+        WHEN_IS.map((is) => h('option', { value: is, selected: w.is === is }, WHEN_WORDS[is]))),
+      h('label', { class: 'sr', for: `${id}-field` }, `Condition${n}: which value`),
+      h('select', { id: `${id}-field`, 'data-key': `fl-when-field-${i}`, class: 'sm', style: 'width:auto', onchange: (e) => put(i, w.is === 'equals' ? equalsOn(e.target.value) : { field: e.target.value, is: w.is }) },
+        fields.some(([k]) => k === w.field) ? null : h('option', { value: w.field, selected: true }, `${w.field} (not a value of this flow)`),
+        fields.map(([k, lbl]) => h('option', { value: k, selected: w.field === k }, lbl))),
+      w.is === 'equals' ? [
+        h('span', {}, 'is'),
+        h('label', { class: 'sr', for: `${id}-value` }, `Condition${n}: which option`),
+        h('select', { id: `${id}-value`, 'data-key': `fl-when-value-${i}`, class: 'sm', style: 'width:auto', onchange: (e) => put(i, { ...w, value: e.target.value }) },
+          options.includes(w.value) ? null : h('option', { value: w.value, selected: true }, `${w.value} (not one of its options)`),
+          options.map((o) => h('option', { value: o, selected: w.value === o }, o))),
+      ] : null,
+      list.length > 1 ? h('button', {
+        type: 'button', class: 'link sm danger', 'data-key': `fl-when-rm-${i}`,
+        onclick: () => save(list.filter((_, j) => j !== i), `Condition${n} removed`).then(() => focus('fl-when-add')),
+      }, `Remove condition${n}`) : null);
+  };
+  return h('div', { class: 'stack when', style: 'gap:6px', 'data-key': 'fl-when', role: 'group', 'aria-label': 'When the step is needed' },
+    h('div', { class: 'row small when-row' },
+      h('label', { for: `fl-when-is-${page.id}` }, 'This step is needed'),
+      h('select', {
+        id: `fl-when-is-${page.id}`, 'data-key': 'fl-when-is', class: 'sm', style: 'width:auto',
+        onchange: (e) => (e.target.value === 'always'
+          ? save(null, 'The step is always needed')
+          : save({ field: firstField, is: 'missing' }, 'Saved: say when it is needed').then(() => focus('fl-when-is-0'))),
+      },
+      h('option', { value: 'always', selected: !list.length }, 'always'),
+      h('option', { value: 'when', selected: !!list.length }, list.length > 1 ? 'only when all of these hold' : 'only when')),
+      // A condition the blueprint assistant proposed: the person's to check. Any change here makes it theirs.
+      list.length && page.step?.whenBy === 'ai' ? [
+        h('span', { class: 'pill warn', 'data-key': 'fl-when-by-ai' }, 'Proposed by the AI · check this'),
+        h('button', { type: 'button', class: 'link sm', 'data-key': 'fl-when-keep', onclick: () => save(page.step.when, 'Kept: the condition is yours now', 'person').then(() => focus('fl-when-is')) }, 'Keep it'),
+      ] : null),
+    list.map(row),
+    list.length && list.length < MAX_CONDITIONS ? h('button', {
+      type: 'button', class: 'link sm when-add', 'data-key': 'fl-when-add', style: 'align-self:flex-start',
+      onclick: () => save([...list, { field: firstField, is: 'missing' }], `Condition ${list.length + 1} added: all of them must hold`).then(() => focus(`fl-when-is-${list.length}`)),
+    }, '+ Add a condition') : null,
+    list.length >= MAX_CONDITIONS ? h('p', { class: 'small muted' }, `A step can have at most ${MAX_CONDITIONS} conditions.`) : null);
 }
 
 function stepEditor(context, flow, page) {
@@ -1719,19 +1836,7 @@ async function askSteps(context, flow) {
   const pages = journeyOf(flow).map((p) => ({ id: p.id, role: ROLES[p.role], name: p.name, url: pageAddress(p) }));
   const ai = { ...context, lib: flowLib(flow, context.data.lib) };
   await runAi(ai, 'flowSteps', { guidance: flow.guidance, pages }, async (out) => {
-    const n = await updateFlow(flow.id, (f) => {
-      let wrote = 0;
-      for (const st of out.steps) {
-        const p = pageOf(f, st.page);
-        if (!p) continue;
-        const had = !!p.step?.text?.trim();
-        if (!had && st.text) { setStepText(p, st.text); wrote++; }
-        // Guidance that says "only if" becomes a condition rather than a sentence.
-        if (st.when && !p.step?.when && (st.when.field === 'ref' || f.fields[st.when.field])) setStepWhen(p, st.when);
-        for (const l of st.links) if (!(p.step?.links || []).some((x) => x.to === l.to && x.url === l.url)) addLink(p, l);
-      }
-      return wrote;
-    });
+    const n = await updateFlow(flow.id, (f) => applyStepsAnswer(f, out.steps));
     announce(`The AI wrote instructions for ${plural(n, 'step')}${n < out.steps.length ? '; your own instructions are kept' : ''}. Check each step and its links.`);
   });
 }
@@ -1891,8 +1996,9 @@ export function renderFlows(context) {
   const issues = validateFlow(flow, { access: context.data.access });
   const page = currentPage(context.data);
   const tl = flowUi.timeline && timelineOf(flow, flowUi.timeline);
-  if (tl && !page) return timelineEditor(context, flow, tl, issues);
-  return page ? pageEditor(context, flow, page, issues) : [addPageCard(context, flow), overview(context, flow, issues)];
+  // The blueprint assistant's pane stays in view when one of its tools (or the tab) opens a page's editor.
+  if (tl && !page) return [assistantPane(context, flow), timelineEditor(context, flow, tl, issues)];
+  return page ? [assistantPane(context, flow), pageEditor(context, flow, page, issues)] : [addPageCard(context, flow), overview(context, flow, issues)];
 }
 
 // ------------------------------------------------------------------ Build: the page in view

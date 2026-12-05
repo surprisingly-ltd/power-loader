@@ -87,7 +87,7 @@ The owner named three things that can happen. A decision's answer can lead to an
 
 **The answer becomes a value in the case**, named by the author (`decision`), with the reason as another. That is how a decision steers the rest of the flow, using what steps already have:
 
-- A step can be **needed only for an answer**. Today a step's condition is "the case has, or lacks, a value" (`when: { field, is }`); it gains "the value is this": `when: { field: 'decision', is: 'equals', value: 'approved' }`. *Next* passes over the steps for the other answer and marks them *Not needed*, exactly as it does now.
+- A step can be **needed only for an answer**. A step's condition was "the case has, or lacks, a value" (`when: { field, is }`); it now also has "the value is this": `when: { field: 'decision', is: 'equals', value: 'approved' }` (built with blueprints, `WHEN_IS` in `lib/journey.js`). *Next* passes over the steps for the other answer and marks them *Not needed*, exactly as it does now.
 - The answer and reason can go into a text step or a form like any value.
 
 **Changing your mind.** The answer can be changed until the case is finished. Changing it brings back the steps for the new answer and marks the old answer's steps not needed. If a step for the old answer was already done (a form filled, text copied), the page says so plainly: "You already filled *Approval form*. Changing the answer won't undo that."
@@ -116,10 +116,14 @@ The decision step states what it needs, and shows which step provides each thing
 
 "A good new UI" is the hard part, and the last time the look of something mattered this much (the steps list) it was tried in the UX lab first and changed for the better. Do the same here: build the decision page as a lab variant on the rent support review ("does the evidence justify the review?"), with real demo values, both layouts and all three kinds of outcome, and put it in front of the owner before any of it goes into the extension.
 
+## Blueprints' decisions
+
+Blueprints (`blueprints.md`, built) have a `decide` kind: a question with two or more answers and the steps for each. Until decision steps exist, drafting turns it into a choice field the caseworker types, on the page its question is asked on, with an `equals` condition on every page drafted from each answer's steps. When decision steps are built, the `decide` entry in `KINDS` (`lib/blueprints.js`) changes to draft a decision step with the blueprint's answers as its answers, and `fixtures/blueprints/drafts/` changes in the same commit; nothing else in blueprints should need to. A blueprint `check` is not a decision step's check: it becomes a rule on a form, or a yes/no the caseworker confirms. Whether a `check` inside a `decide`'s branch should become one of the decision step's checks is left to this plan.
+
 ## Build order
 
 1. **Lab:** the decision page as a variant, for the owner to try. Nothing in the extension changes. The plan is revised from what is learned.
-2. **The step and its value:** `role: 'decide'`, validation, the answer and reason as case values, `when … equals`, changing the answer. Unit tests.
+2. **The step and its value:** `role: 'decide'`, validation, the answer and reason as case values, `when … equals`, changing the answer. Unit tests. (`when: { field, is: 'equals', value }` and lists of up to 5 conditions are built, by phase 1 of `blueprints.md`: this step only uses them.)
 3. **The page:** request, evidence groups, *See it*, lists, "before you decide", the answers bar, the reason. The sidebar's step.
 4. **Checks.**
 5. **Outcomes:** A, then C (with the links back to evidence), then B (notes on the destination page).

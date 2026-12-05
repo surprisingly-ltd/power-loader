@@ -837,6 +837,13 @@ export const ASK_FOR_REFERENCE = {
 };
 
 /**
+ * The procedure's limit on the monthly rent, in pounds: a higher rent is for the team leader to review. One case
+ * in the data is over it, the training example for it. The demo flow's form has the same rule
+ * (demo/library/forms/rsr.json), and so does the demo blueprint (a check).
+ */
+export const RENT_LIMIT = 885;
+
+/**
  * The cases the procedure names as training examples, one per branch, taken from the data so each one really
  * has what it's named for. Exported for the test, which checks every number again from the cases.
  */
@@ -852,6 +859,7 @@ export function trainingExamples(cases) {
     noChange: plain.find((c) => !c.change).no,
     // Every client in the data owes something, so the no-arrears branch has no example; this is the least owed.
     lowestArrears: [...plain].sort((a, b) => a.tenancy.arrears - b.tenancy.arrears)[0].no,
+    highRent: cases.find((c) => c.tenancy.rent >= RENT_LIMIT).no,
     urgent: REFERRALS.urgentOnPage1[0].case,
   };
 }
@@ -874,7 +882,7 @@ function intranetHome() {
   <table>
     <thead><tr><th scope="col">Procedure</th><th scope="col">For</th><th scope="col">Last reviewed</th></tr></thead>
     <tbody>
-      <tr><td><a href="rent-support-review.html">Rent support review</a></td><td>Caseworkers in the Housing Support Team</td><td>${uk('2026-11-02')}</td></tr>
+      <tr><td><a href="rent-support-review.html">Rent support review</a></td><td>Caseworkers in the Housing Support Team</td><td>${uk('2026-12-02')}</td></tr>
     </tbody>
   </table>
   <p>Other procedures (discretionary housing payments, homelessness prevention) are kept by the team leader and aren’t on this site yet.</p>
@@ -891,7 +899,7 @@ function intranetReview(cases) {
   const body = `<nav aria-label="Breadcrumb"><p class="breadcrumbs"><a href="index.html">Procedures</a> › Rent support review</p></nav>
 <section class="panel" id="top">
   <h1>Housing Support Team procedures: Rent support review</h1>
-  <p class="meta">Owner: Housing Support Team leader · Last reviewed ${uk('2026-11-02')} · Next review May 2027</p>
+  <p class="meta">Owner: Housing Support Team leader · Last reviewed ${uk('2026-12-02')} · Next review May 2027</p>
   <h2>Purpose</h2>
   <p>A rent support review decides whether a tenant of Harbour Homes needs help with their rent, and how much. It brings together what four systems hold about the client, so the decision rests on the current facts: their tenancy and arrears, their income, and any change they have told us about.</p>
   <h2>Who this applies to</h2>
@@ -911,6 +919,7 @@ function intranetReview(cases) {
     <tbody>
       <tr><td>${go(1, 'Step 1')}</td><td>The team inbox has an urgent referral that nobody has picked up</td><td>Deal with it first, then come back to the queue</td></tr>
       <tr><td>${go(2, 'Step 2')}</td><td>The case has no Harbour Homes tenancy reference</td><td>${go(3)} and email the client; otherwise ${go(4)}</td></tr>
+      <tr><td>${go(4, 'Step 4')}</td><td>The monthly rent is £${RENT_LIMIT} or more</td><td>Give the case to your team leader, then pick up the next case</td></tr>
       <tr><td>${go(4, 'Step 4')}</td><td>Harbour Homes has a different address from the case</td><td>Check which is current (step 4, <i>A different address</i>), then continue</td></tr>
       <tr><td>${go(5, 'Step 5')}</td><td>The income record’s date of birth or NI number differs from the case</td><td>Stop: ${go(6)}</td></tr>
       <tr><td>${go(5, 'Step 5')}</td><td>Only the spelling of the name differs</td><td>Note it and ${go(7, 'continue to step 7')}</td></tr>
@@ -941,9 +950,12 @@ ${step(3, 'Ask the client for their tenancy reference', `  <p>Without the tenanc
   ${example('When this happens', `<p>Cases created from a phone call sometimes have no tenancy reference, because the client didn’t have it to hand. In the training set, ${QUIRKS.noTenancyRef.map((n) => caseLink(n)).join(', ')} have none.</p>`)}
   ${why('Guessing the rent account from the name and address risks opening someone else’s. Asking the client takes one email.')}`)}
 ${step(4, 'Check the rent account in Harbour Homes', `  <p>Open the <b>Rent account</b> link on the case, or find the tenancy in the <a href="../harbour/index.html">Harbour Homes list of tenancies</a>. Note the monthly rent, the arrears, the tenancy start date and the tenancy type, and compare the tenant’s name and address with the case.</p>
+  <p>Check the monthly rent is less than £${RENT_LIMIT}. A higher rent is for your team leader to review, not you: give them the case, then go back to the work queue and ${go(1, 'pick up the next case')}.</p>
   <p><strong>If</strong> the address differs from the case, see <i>A different address</i> below before you go on. <strong>Otherwise</strong> ${go(5, 'continue to step 5')}.</p>
   ${example('A different address', `<p>Harbour Homes sometimes still holds a tenant’s previous address. Check the client’s messages and the case notes for a move. Use the address the client most recently gave us, and say in your recommendation that Harbour Homes holds a different one so they can update it.</p>
   <p><b>Training example:</b> ${caseLink(T.address)}.</p>`)}
+  ${example('A rent over the limit', `<p>Harbour Homes lets a few larger homes at higher rents. The team leader agrees support for those with Harbour Homes directly.</p>
+  <p><b>Training example:</b> ${caseLink(T.highRent)} (${money(cases.find((c) => c.no === T.highRent).tenancy.rent)} a month).</p>`)}
   ${example('Arrears or none', `<p>Arrears are what the payments received leave owing. Note the figure exactly as shown. A client with no arrears can still need help if a change of income means they will fall behind: see step 8.</p>
   <p><b>Training examples:</b> every client in the training set owes something. ${caseLink(T.lowestArrears)} owes the least (${money(cases.find((c) => c.no === T.lowestArrears).tenancy.arrears)}), and ${caseLink(T.income)} has arrears and a change of income.</p>`)}
   ${why('The rent and arrears are the heart of the decision, and Harbour Homes is the only system that holds them.')}`)}
@@ -993,7 +1005,7 @@ ${step(10, 'Mark the case done', `  <p>Back on the case page, press <b>Mark as d
   <h2>Checklist: a finished review has</h2>
   <ul class="checklist">
     <li>The client’s ID, name, date of birth, NI number, address and postcode, as on the case</li>
-    <li>The landlord reference, monthly rent and arrears, as in Harbour Homes</li>
+    <li>The landlord reference, monthly rent (less than £${RENT_LIMIT}) and arrears, as in Harbour Homes</li>
     <li>The weekly income on record, from an income record whose date of birth and NI number match the case</li>
     <li>Any change the client reported, with its effective date, and the new weekly income or the tenancy end date</li>
     <li>A recommendation in your own words, mentioning any address or spelling another system should correct</li>

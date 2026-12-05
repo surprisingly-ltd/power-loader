@@ -209,3 +209,13 @@ button.step-jump:hover:not(:disabled) { background: var(--accent); border-color:
 .step.skipped .step-title { color: var(--muted); }
 .step.skipped .step-dot { border-style: dashed; }
 .steps-meter i.skipped { background: repeating-linear-gradient(90deg, #e5e6e7 0 3px, transparent 3px 6px); }
+
+/* A step's conditions, in Build: each condition a row that wraps, marked by a border (kept in forced colours),
+   its controls 44 px targets. */
+.when-cond { border-left: 3px solid var(--border); padding-left: 8px; }
+.when-row select, .when-row button, button.when-add { min-height: 44px; }
+
+/* Blueprints: a step under a decision's answer is indented under it, with an edge (a border, so it shows in
+   forced colours too). */
+.bp-branch { margin-left: 4px; padding-left: 10px; border-left: 3px solid var(--border); }
+[data-key=bp-panel] h3, [data-key=bp-detail] h3 { font-size: 16px; overflow-wrap: anywhere; }

@@ -77,3 +77,21 @@ test('the readiness page runs every check and gives a specific fix for each fail
   assert.match(doc.body.textContent, /Checked by a person before rollout/);
   assert.match(doc.body.textContent, /huggingface\.co and its download CDN by default/);
 });
+
+test('diagnostics list the paths of the blueprints and notes the library left out, up to 20', async () => {
+  const none = await collectFacts({ libraryAt, policyKeysSet: async () => [] });
+  assert.deepEqual(none.library.blueprintProblems, []);
+  assert.match(diagnosticsReport(none), /Procedures or notes skipped: none/);
+  const saved = local.library;
+  local.library = { ...saved, sets: { [set.commit]: { ...set, syncedAt: '2026-12-04T10:00:00Z', files: { ...set.files, 'blueprints/bad.json': '{}' } } } };
+  try {
+    const facts = await collectFacts({ libraryAt, policyKeysSet: async () => [] });
+    assert.deepEqual(facts.library.blueprintProblems, ['blueprints/bad.json']);
+    assert.deepEqual(facts.library.problems, []);
+    assert.match(diagnosticsReport(facts), /^Procedures or notes skipped: blueprints\/bad\.json$/m, 'the path only, not the error');
+  } finally { local.library = saved; }
+  const many = (n) => diagnosticsReport({ library: { commit: 'abc1234', problems: [], blueprintProblems: Array.from({ length: n }, (_, i) => `blueprints/b${i}.json`) } });
+  assert.match(many(20), /^Procedures or notes skipped: blueprints\/b0\.json, .*blueprints\/b19\.json$/m);
+  assert.match(many(23), /blueprints\/b19\.json and 3 more$/m);
+  assert.doesNotMatch(many(23), /b20\.json/);
+});

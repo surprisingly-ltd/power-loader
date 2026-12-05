@@ -1,5 +1,6 @@
 // Snapshot actual build inputs, including uncommitted fixes. The explicit list excludes local
-// credentials, caches, dependencies and generated output. Rebuilding the archive needs no git.
+// credentials, caches, dependencies and generated output. Rebuilding the archive needs no git. vendor/aquarium
+// (the agent harness, bundled into extension/vendor/aquarium.js) goes in whole, without its node_modules.
 //   pnpm bundle:source                       dist/power-loader-<version>-src.zip, which rebuilds with pnpm build:ext
 //   pnpm bundle:source --policy <file.json>  an organisation's archive: the policy file goes in as
 //                                            organisation-policy.json, and it rebuilds with
@@ -42,6 +43,8 @@ async function copy(relative) {
   if (stat.isDirectory()) {
     for (const name of (await fs.readdir(from)).sort()) {
       if (name.startsWith('.') || relative === 'extension' && name === 'vendor') continue;
+      // aquarium's dependencies install from its own lockfile, and its eval results are local output.
+      if (relative === 'vendor/aquarium' && name === 'node_modules' || relative === 'vendor/aquarium/evals' && name === 'results') continue;
       await copy(`${relative}/${name}`);
     }
   } else {
@@ -53,7 +56,7 @@ async function copy(relative) {
 }
 try {
   for (const input of ['LICENSE', 'NOTICE', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'README.md', 'REVIEWERS.md',
-    'amo-metadata.json', 'extension', 'tools', 'tests', 'fixtures', 'demo', 'prototype', 'docs', 'site', 'policies']) await copy(input);
+    'amo-metadata.json', 'extension', 'tools', 'tests', 'fixtures', 'demo', 'prototype', 'docs', 'site', 'policies', 'vendor/aquarium']) await copy(input);
   let build = 'pnpm build:ext';
   if (policyFile) {
     const bytes = await fs.readFile(policyFile);

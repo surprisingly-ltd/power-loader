@@ -411,3 +411,31 @@ test('the sidebar has one h1, the standing line is in the header, and the open s
   assert.equal(doc.getElementById('step-body'), byKey('step-body'));
   assert.ok([...doc.querySelectorAll('.step-name:not([aria-current])')].every((b) => !b.hasAttribute('aria-controls')), 'only the open one');
 });
+
+test('a step needed only for one answer: If needed until the risk level is set, Not needed for another, Next goes to it for that one', async () => {
+  const { updateCase } = await import('../../extension/lib/core.js');
+  const hsr = makeDemoFlow(lib, DEMO_FLOWS.find((f) => f.name === 'Housing support referral'));
+  const tell = hsr.pages.find((p) => p.name === 'Tell the safeguarding lead');
+  assert.deepEqual(tell.step.when, { field: 'riskLevel', is: 'equals', value: 'High' });
+  await browser.storage.local.set({ case: null, flows: [...local.flows, hsr] });
+  (await until(() => byKey(`start-flow-${hsr.id}`), 'start screen')).click();
+  await until(() => local.case && local.case.library?.flow?.name === 'Housing support referral', 'a case of the referral');
+  await go('client-1042.html');
+  (await main(/^Clip this page$/, 'clip')).click();
+  await until(() => local.case.clips.length === 1, 'clipped');
+  const row = () => byKey(`step-go-${tell.id}`).closest('li');
+  // The risk level isn't set yet: the step can't be judged, so it is If needed, and Next goes to it.
+  await until(() => /If needed/.test(row().textContent), 'If needed');
+  await main(/^Next: Tell the safeguarding lead/, 'Next, to the step that may be needed');
+  // Another risk level: not needed, and why.
+  await updateCase(local.case.id, (c) => { c.manual.riskLevel = 'Low'; });
+  await until(() => /Not needed/.test(row().textContent), 'Not needed');
+  assert.equal(byKey('steps-count').textContent, '1 of 3 steps done · 1 not needed');
+  await main(/^Next: Housing support referral/, 'Next passes over it');
+  byKey(`step-go-${tell.id}`).click();
+  assert.match((await until(() => byKey('step-not-needed'), 'why')).textContent, /Only when the case’s Risk level is High\. This case’s is Low\./);
+  // High: needed.
+  await updateCase(local.case.id, (c) => { c.manual.riskLevel = 'High'; });
+  await until(() => !/Not needed|If needed/.test(row().textContent), 'needed');
+  assert.equal(byKey('steps-count').textContent, '1 of 3 steps done');
+});

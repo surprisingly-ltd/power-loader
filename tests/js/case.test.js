@@ -171,6 +171,75 @@ test('field validators and rules', () => {
   assert.deepEqual(checkRules([{ field: 'a', before: 'b' }], { a: '2026-02-01' }, '2026-10-19'), []);
 });
 
+test('rules on an amount (below, above) are compared as numbers, equals as values are; the default message names the field', async () => {
+  const { ruleErrors } = await import('../../extension/lib/fields.js');
+  const { validateForm } = await import('../../extension/lib/library.js');
+  const fields = { claim: { label: 'Claim amount', type: 'money' }, people: { label: 'People in the home', type: 'number' }, risk: { label: 'Risk level', options: ['Low', 'High'] }, name: { label: 'Name' }, start: { label: 'Start', type: 'date' }, end: { label: 'End', type: 'date' } };
+  const msgs = (rules, values) => checkRules(rules, values, '2026-10-19', fields).map((r) => r.message);
+  const below = [{ field: 'claim', below: 100000 }];
+  // Either side of the limit and at it: below and above are strict.
+  assert.deepEqual(msgs(below, { claim: '99999.99' }), []);
+  assert.deepEqual(msgs(below, { claim: '100000.00' }), ['Claim amount must be less than 100,000.00']);
+  assert.deepEqual(msgs(below, { claim: '100000.01' }), ['Claim amount must be less than 100,000.00']);
+  // As numbers: as strings, "99.00" would be more than "100000.00".
+  assert.deepEqual(msgs(below, { claim: '99.00' }), []);
+  assert.deepEqual(msgs([{ field: 'claim', above: 100 }], { claim: '99.00' }), ['Claim amount must be more than 100.00']);
+  assert.deepEqual(msgs([{ field: 'claim', above: 100 }], { claim: '100.00' }), ['Claim amount must be more than 100.00']);
+  assert.deepEqual(msgs([{ field: 'claim', above: 100 }], { claim: '1000.00' }), []);
+  assert.deepEqual(msgs([{ field: 'people', above: 1 }, { field: 'people', below: 12 }], { people: '12' }), ['People in the home must be less than 12']);
+  assert.deepEqual(msgs([{ field: 'people', below: 2.5 }], { people: '2.5' }), ['People in the home must be less than 2.5']);
+  assert.deepEqual(msgs([{ field: 'people', above: 9 }], { people: '10' }), [], '"10" is more than 9, though it sorts before it as text');
+  // equals: case and spaces don't count, as values are compared everywhere.
+  assert.deepEqual(msgs([{ field: 'risk', equals: 'High' }], { risk: 'High' }), []);
+  assert.deepEqual(msgs([{ field: 'name', equals: 'Harbour  Homes' }], { name: 'harbour homes' }), []);
+  assert.deepEqual(msgs([{ field: 'risk', equals: 'High' }], { risk: 'Low' }), ['Risk level must be High']);
+  // A rule's own message; the keys it marks; a missing value skipped.
+  assert.deepEqual(checkRules([{ field: 'claim', below: 10, message: 'Ask a manager' }], { claim: '20.00' }, '2026-10-19', fields), [{ field: 'claim', keys: ['claim'], message: 'Ask a manager' }]);
+  assert.deepEqual(msgs([...below, { field: 'risk', equals: 'High' }, { field: 'people', above: 1 }], {}), []);
+  // The dates' default messages name the fields too.
+  assert.deepEqual(msgs([{ field: 'end', after: 'start' }, { field: 'start', before: 'today' }], { start: '2026-11-01', end: '2026-10-01' }), ['End must be after Start', 'Start must be before today']);
+  // Without the definitions, the keys.
+  assert.deepEqual(checkRules(below, { claim: '100000.00' }, '2026-10-19').map((r) => r.message), ['claim must be less than 100,000']);
+
+  // ruleErrors() and validateForm(): each kind's value checked; below and above a number on money or number;
+  // equals a string, one of the options if the field has them. Other keys and a message that isn't text ignored.
+  for (const r of [{ field: 'claim', below: 100000, message: 'm' }, { field: 'people', above: 0 }, { field: 'risk', equals: 'High' }, { field: 'name', equals: 'x' }, { field: 'start', before: 'today' }, { field: 'end', after: 'start' },
+    { field: 'claim', below: 1000, above: 0 }, { field: 'end', after: 'start', before: 'today' }, { field: 'start', before: 'today', id: 'r1' }, { field: 'claim', below: 1, message: 2 }]) assert.deepEqual(ruleErrors(r, fields), [], JSON.stringify(r));
+  const bad = (r, re) => assert.match(ruleErrors(r, fields).join('; '), re, JSON.stringify(r));
+  bad({ field: 'name', below: 5 }, /"below" is for money and number fields, and name is text/);
+  bad({ field: 'start', above: 5 }, /"above" is for money and number fields, and start is date/);
+  bad({ field: 'risk', below: 5 }, /and risk is choice/);
+  bad({ field: 'claim', below: '100000' }, /"below" must be a number/);
+  bad({ field: 'claim', above: Infinity }, /"above" must be a number/);
+  bad({ field: 'claim', below: NaN }, /"below" must be a number/);
+  bad({ field: 'claim', below: 10, above: 'x' }, /^"above" must be a number$/);
+  bad({ field: 'risk', equals: 1 }, /"equals" must be a string/);
+  bad({ field: 'risk', equals: 'Severe' }, /"equals": "Severe" isn’t one of risk’s options \(Low, High\)/);
+  bad({ field: 'risk', equals: 'high' }, /isn’t one of risk’s options/);
+  bad({ field: 'claim' }, /must be \{ field/);
+  bad({ field: 'claim', under: 1 }, /must be \{ field/);
+  bad({ field: 'nope', below: 1 }, /must be \{ field/);
+  bad(null, /must be \{ field/);
+  bad({ field: 'start', before: 'nope' }, /"before" must be a field or "today"/);
+  // Names that every object has aren't fields.
+  bad({ field: 'constructor', below: 1 }, /must be \{ field/);
+  bad({ field: '__proto__', equals: 'x' }, /must be \{ field/);
+  bad({ field: 'start', before: 'constructor' }, /"before" must be a field or "today"/);
+  bad({ field: 'start', after: '__proto__' }, /"after" must be a field or "today"/);
+  assert.deepEqual(checkRules([{ field: 'constructor', below: 1 }, { field: 'start', before: 'constructor' }], { start: '2026-01-01' }, '2026-10-19', fields), []);
+  const form = (rules) => validateForm({ id: 'f', name: 'F', version: 'v1', fields: [{ key: 'claim' }], rules }, fields);
+  assert.deepEqual(form([{ field: 'claim', below: 100000 }, { field: 'risk', equals: 'High' }]), []);
+  // Shapes libraries have today still load: an extra key, and a date between two bounds.
+  assert.deepEqual(form([{ field: 'start', before: 'today', id: 'r1' }, { field: 'start', before: 'today', after: 'end' }]), []);
+  assert.deepEqual(form([{ field: 'claim', below: 100000 }, { field: 'name', above: 1 }, { field: 'claim' }]), ['rules[1]: "above" is for money and number fields, and name is text', 'rules[2] must be { field, before | after | below | above | equals, message? }']);
+  // More than one kind: each checked, each its own problem.
+  assert.deepEqual(msgs([{ field: 'claim', above: 10, below: 100 }], { claim: '5.00' }), ['Claim amount must be more than 10.00']);
+  assert.deepEqual(msgs([{ field: 'claim', above: 10, below: 100 }], { claim: '50.00' }), []);
+  assert.deepEqual(msgs([{ field: 'end', after: 'start', before: 'today' }], { start: '2026-12-01', end: '2026-11-01' }), ['End must be before today', 'End must be after Start']);
+  // A message that isn't text: the default.
+  assert.deepEqual(msgs([{ field: 'claim', below: 10, message: 2 }], { claim: '20.00' }), ['Claim amount must be less than 10.00']);
+});
+
 // ------------------------------------------------------------------ a clip's line, worked out now
 
 test('a clip’s line is worked out from the case now: matched, new, used, overridden and conflicts', async () => {

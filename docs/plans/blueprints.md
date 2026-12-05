@@ -759,8 +759,10 @@ note. `tools/build-demo-library.mjs` lists them like any file; `pnpm check:demo`
 
   With no `EVAL_PROVIDER`, the helper uses the one provider whose key is set; with several keys set, or none, it
   says what to set and exits without failing anything. The settings may also be in an untracked `.env.eval` at
-  the repository's root (`.env*` is ignored by git). The model must support tool calling. Keys are read from the
-  environment or that file only: never written to a file, a log, a report or a commit, never put on a command line.
+  the repository's root (`.env*` is ignored by git), which Node loads under the environment when the evals are run
+  as `pnpm eval:assistant` and `pnpm eval:convert` (`--env-file-if-exists`); the helper reads only the environment
+  (since 2026-12-05: its own reader of the file was code scanning's "file data in an outbound request"). The model
+  must support tool calling. Keys are read from the environment only: never written to a file, a log, a report or a commit, never put on a command line.
   Only fictional fixtures and demo pages are sent. The report names the provider and model, so numbers in the
   pull request say what produced them. On the owner's machine `ANTHROPIC_API_KEY` is set, so the evals there call
   Claude.
@@ -886,7 +888,7 @@ depend on it.
    (plain text), each with its blueprint and report. `tests/tools/eval-model.mjs` (the shared helper of *Evals*,
    made here as this is the first eval; Messages API with `anthropic-version: 2026-10-21`, or chat completions)
    (keys must be printable ASCII, and no error message carries one; a custom address is https, or http only on
-   localhost; `EVAL_OFFLINE`, set to anything but 0, stops the reading of `.env.eval` and any request, even through
+   localhost; `EVAL_OFFLINE`, set to anything but 0, stops any request, even through
    `complete()`, and the tests set it)
    and `tests/tools/blueprint-convert-eval.mjs`: the model runs the skill without tools, answering with the file
    and the report, and is shown the checker's output up to twice; `--from <folder>` scores blueprints converted

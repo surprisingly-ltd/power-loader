@@ -9,7 +9,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { KINDS, readBlueprint, validateBlueprint } from '../../extension/lib/blueprints.js';
 import { compareBlueprints, parseArgs, procedures, report, similarity } from '../tools/blueprint-convert-eval.mjs';
-import { complete, evalEnv, evalModel, offline, parseEnvFile } from '../tools/eval-model.mjs';
+import { complete, evalModel, offline } from '../tools/eval-model.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const skill = readFileSync(`${root}.claude/skills/blueprint-convert/SKILL.md`, 'utf8');
@@ -232,15 +232,10 @@ test('the eval model is the provider the developer set up, and a key is never pa
   for (const env of [{ ANTHROPIC_API_KEY: key }, custom, { OPENAI_API_KEY: key }]) assert.ok(!JSON.stringify(evalModel(env)).includes(key));
 });
 
-test('.env.eval is read as KEY=value lines, an unquoted value ending at " #"', () => {
-  assert.deepEqual(parseEnvFile('# a comment\nEVAL_PROVIDER=openai # mine\nexport EVAL_MODEL="gpt-x # not a comment"\n  OPENAI_API_KEY = \'k\'\nEVAL_API=a#b\nEVAL_BASE_URL="https://x" # quoted, then a comment\nnot a line\n'), { EVAL_PROVIDER: 'openai', EVAL_MODEL: 'gpt-x # not a comment', OPENAI_API_KEY: 'k', EVAL_API: 'a#b', EVAL_BASE_URL: 'https://x' });
-});
-
-test('EVAL_OFFLINE set to anything but 0: no .env.eval, no model whatever keys are set, and no request', async (t) => {
+test('EVAL_OFFLINE set to anything but 0: no model whatever keys are set, and no request', async (t) => {
   for (const v of ['1', 'true', 'yes']) {
     const env = { EVAL_OFFLINE: v, ANTHROPIC_API_KEY: 'made-up-key-0000' };
     assert.ok(offline(env), v);
-    assert.deepEqual(evalEnv(env), env);
     assert.match(evalModel(env).problem, /EVAL_OFFLINE is set/);
   }
   for (const v of [undefined, '', '0']) assert.equal(offline({ EVAL_OFFLINE: v }), false, String(v));

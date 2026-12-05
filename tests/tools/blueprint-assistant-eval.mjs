@@ -16,7 +16,7 @@
 // tests/js/blueprint-agent.test.js, so the harness itself is checked in CI.
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { evalEnv, evalModel } from './eval-model.mjs';
+import { evalModel } from './eval-model.mjs';
 import { createSession, Refusal } from '../../extension/lib/blueprint-agent/session.js';
 import { coverage, draftFromBlueprint, flattenSteps } from '../../extension/lib/blueprints.js';
 import { pageOf } from '../../extension/lib/flows.js';
@@ -173,7 +173,7 @@ export async function runEval(id, { m, key, fetchFn = globalThis.fetch, turns = 
 async function main() {
   const args = process.argv.slice(2);
   const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : null; };
-  const env = evalEnv();
+  const env = process.env;
   const m = evalModel(env);
   if (m.problem) { console.log(`blueprint-assistant-eval: nothing run. ${m.problem}`); return; }
   const only = opt('--only');

@@ -1,12 +1,12 @@
 // The model the opt-in evals call: whichever provider the developer running them has set up, in their
-// environment or an untracked .env.eval at the repository's root, never in the repository
-// (docs/plans/blueprints.md, *Tests*, *Evals*). Keys are read from there only, and are never printed, logged or
-// written anywhere.
+// environment, never in the repository (docs/plans/blueprints.md, *Tests*, *Evals*). An untracked .env.eval at the
+// repository's root is loaded by Node itself (pnpm eval:assistant, pnpm eval:convert: node
+// --env-file-if-exists=.env.eval), under the environment; this file reads only process.env. Keys are never
+// printed, logged or written anywhere.
 //   EVAL_PROVIDER  anthropic | openai | openrouter | custom (or left out: the one provider whose key is set)
 //   EVAL_MODEL     the model; required except for anthropic
 //   EVAL_BASE_URL, EVAL_API (anthropic-messages | openai-completions), EVAL_API_KEY   for custom
-//   EVAL_OFFLINE   set (to anything but 0): no model at all, and .env.eval isn't read (the tests set it)
-import { readFileSync } from 'node:fs';
+//   EVAL_OFFLINE   set (to anything but 0): no model at all (the tests set it)
 
 export const PROVIDERS = {
   anthropic: { api: 'anthropic-messages', baseUrl: 'https://api.anthropic.com', key: 'ANTHROPIC_API_KEY', model: 'claude-sonnet-5-5' },
@@ -15,30 +15,10 @@ export const PROVIDERS = {
   custom: { key: 'EVAL_API_KEY' },
 };
 const APIS = ['anthropic-messages', 'openai-completions'];
-const HOW = 'Set EVAL_PROVIDER (anthropic, openai, openrouter or custom), its key and EVAL_MODEL, in the environment or in .env.eval at the repository root: see tests/tools/eval-model.mjs.';
+const HOW = 'Set EVAL_PROVIDER (anthropic, openai, openrouter or custom), its key and EVAL_MODEL, in the environment (or in .env.eval at the repository root, run with pnpm eval:assistant or pnpm eval:convert): see tests/tools/eval-model.mjs.';
 
-/** KEY=value lines, as in a .env file: # comments, optional quotes. */
-export function parseEnvFile(text) {
-  const out = {};
-  for (const line of text.split(/\r?\n/)) {
-    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
-    if (!m || line.trim().startsWith('#')) continue;
-    const quoted = /^(['"])(.*)\1(\s+#.*)?$/.exec(m[2]);
-    out[m[1]] = quoted ? quoted[2] : m[2].replace(/\s+#.*$/, '');
-  }
-  return out;
-}
-
-/** The settings: .env.eval at the repository root, if there is one, under the environment. */
 /** Whether EVAL_OFFLINE is set: any value but empty or 0. */
 export const offline = (env) => !['', '0', undefined].includes(env.EVAL_OFFLINE?.trim());
-
-export function evalEnv(env = process.env) {
-  if (offline(env)) return { ...env };
-  let file = {};
-  try { file = parseEnvFile(readFileSync(new URL('../../.env.eval', import.meta.url), 'utf8')); } catch { /* none */ }
-  return { ...file, ...env };
-}
 
 /**
  * Which provider, api, address and model to use, from the settings. Returns { provider, api, baseUrl, model,

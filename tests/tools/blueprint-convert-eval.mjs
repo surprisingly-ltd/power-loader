@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { flattenSteps, kindOf, readBlueprint } from '../../extension/lib/blueprints.js';
-import { complete, evalEnv, evalModel } from './eval-model.mjs';
+import { complete, evalModel } from './eval-model.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 export const PROCEDURES = path.join(root, 'fixtures/blueprints/procedures');
@@ -223,7 +223,7 @@ async function main(argv) {
   let out;
   if (from) console.log(`Scoring the blueprints in ${from}; no model is called.`);
   else {
-    env = evalEnv();
+    env = process.env;
     m = evalModel(env);
     if (m.problem) { console.log(`Not run: ${m.problem}`); return 0; }
     out = args.out || await fs.mkdtemp(path.join(os.tmpdir(), 'blueprint-convert-'));

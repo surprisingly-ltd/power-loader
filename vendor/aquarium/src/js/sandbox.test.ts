@@ -119,6 +119,21 @@ describe("sandbox runs", () => {
     expect(res.stdout).toBe("hi world");
   });
 
+  it("takes a module named __proto__ as a module, not as the modules' prototype", async () => {
+    const { vfs } = setup();
+    const res = await runner.execute(
+      `console.log(require('__proto__').n, require('path').join('/a', 'b'));`,
+      {
+        vfs,
+        cwd: "/workspace",
+        // A computed key: in a literal, `__proto__:` would set this object's prototype instead.
+        extraModules: { ["__proto__"]: `module.exports = { n: 1 };` },
+      },
+    );
+    expect(res.error).toBeUndefined();
+    expect(res.stdout).toBe("1 /a/b");
+  });
+
   it("captures thrown errors", async () => {
     const { run } = setup();
     const res = await run(`throw new Error('boom')`);

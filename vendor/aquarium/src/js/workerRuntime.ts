@@ -51,6 +51,9 @@ export function startSandboxWorker(
   };
 
   self.addEventListener("message", (ev: MessageEvent<MainToWorker>) => {
+    // A dedicated worker's messages from the page that made it have no origin (""). Anything carrying
+    // another origin than the worker's own didn't come from that page, so it's ignored.
+    if (ev.origin !== "" && ev.origin !== globalThis.location?.origin) return;
     const msg = ev.data;
     if (msg.type === "response") {
       const p = pending.get(msg.id);

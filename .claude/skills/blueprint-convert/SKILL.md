@@ -239,6 +239,7 @@ node tests/tools/blueprint-convert-eval.mjs --from <folder of converted blueprin
 
 The eval converts each procedure under `fixtures/blueprints/procedures/` with this skill and compares the result
 with the reviewed blueprint, step by step and value by value. It is opt-in and calls the model you have set up
-(`EVAL_PROVIDER` and its key, in the environment or an untracked `.env.eval`; `tests/tools/eval-model.mjs`). With
+(`EVAL_PROVIDER` and its key, in the environment or an untracked `.env.eval` that `pnpm eval:convert` loads;
+`tests/tools/eval-model.mjs`). With
 `--from`, it scores blueprints you converted yourself (for example by running this skill in a coding agent) and
 calls no model. A new kind in `KINDS` needs its row in the table above, in the same change.

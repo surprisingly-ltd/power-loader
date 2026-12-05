@@ -16,6 +16,8 @@
     "site": "node tools/serve-site.mjs",
     "test:live": "node tests/tools/live-smoke.mjs",
     "test:prototype": "node prototype/tests/run-all.mjs",
+    "eval:assistant": "node --env-file-if-exists=.env.eval tests/tools/blueprint-assistant-eval.mjs",
+    "eval:convert": "node --env-file-if-exists=.env.eval tests/tools/blueprint-convert-eval.mjs",
     "fixtures:candidates": "node tests/tools/regen-expected.mjs",
     "vendor": "node tools/vendor.mjs",
     "build:site": "node tools/vendor.mjs && node tools/build-site.mjs",

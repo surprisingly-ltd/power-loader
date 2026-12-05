@@ -178,10 +178,9 @@ export class IdbFsBackend implements FsBackend {
   private readonly root: string;
 
   constructor(rootPath?: string) {
-    this.root =
-      !rootPath || rootPath === "/"
-        ? ""
-        : normalize(rootPath).replace(/\/+$/, "");
+    // normalize() leaves no trailing slash on anything but "/" itself.
+    const root = rootPath ? normalize(rootPath) : "/";
+    this.root = root === "/" ? "" : root;
   }
 
   private absolute(path: string): string {

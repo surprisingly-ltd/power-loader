@@ -20,7 +20,8 @@ export function createShims(
   const fs = createFs(host);
   const console = createConsole(host);
 
-  const modules: Record<string, unknown> = {
+  // A Map, so a module's name is never a property name: a skill file named __proto__.js is just a module.
+  const modules = new Map<string, unknown>(Object.entries({
     fs,
     "fs/promises": fs,
     "node:fs": fs,
@@ -34,12 +35,10 @@ export function createShims(
     console: { default: console, ...console },
     "node:console": { default: console, ...console },
     ...nativeModules,
-  };
+  }));
 
   function require(id: string): unknown {
-    if (Object.prototype.hasOwnProperty.call(modules, id)) {
-      return modules[id];
-    }
+    if (modules.has(id)) return modules.get(id);
     throw new Error(`Cannot find module '${id}'`);
   }
 

@@ -193,13 +193,7 @@ export async function runCode(
       `((function(module, exports, require){\n${src}\n;return module.exports;})({exports:{}}, {}, require))`;
     try {
       const moduleExports = compartment.evaluate(wrapped);
-      // Defined, not assigned: a skill file named __proto__.js must not change the object's prototype.
-      Object.defineProperty(shims.modules, name, {
-        value: moduleExports,
-        enumerable: true,
-        writable: true,
-        configurable: true,
-      });
+      shims.modules.set(name, moduleExports);
     } catch (e) {
       return {
         stdout: stdout.join("\n"),

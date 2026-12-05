@@ -10,6 +10,11 @@
     "reason": "The 'file data' is the demo library a unit test reads from demo/library (tests/js/helpers/library.js); in the extension the test connection asks the model server the person chose for the model's own file names."
   },
   {
+    "finding": "js/file-access-to-http tests/tools/eval-model.mjs",
+    "count": 2,
+    "reason": "An opt-in developer eval, never in CI or the extension: the 'file data' is what the eval exists to send, the repository's fictional procedures, demo pages and the conversion skill, to the model provider the developer chose. The key and address come only from the environment."
+  },
+  {
     "finding": "js/http-to-file-access tools/amo-signed.mjs",
     "count": 2,
     "reason": "A release tool that downloads the signed XPI from Mozilla and saves it: writing that download to a file is its job. The bytes are checked against the hash AMO reports before they are written, and compared file by file with the build before the output file is written."

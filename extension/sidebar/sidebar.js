@@ -15,7 +15,7 @@ import { renderCaseTab } from './caseview.js';
 import { mainControl, valuesWanted } from './steps.js';
 import { clearValues, followSource, gather, gatherUi, outlineFirst, syncValues } from './gather-ui.js';
 import { renderTemplates } from './templates.js';
-import { renderBlueprints } from './blueprints.js';
+import { blueprintsTabName, renderBlueprints } from './blueprints.js';
 import { caseOpened, useContext } from './assistant.js';
 import { renderSettings } from './settings.js';
 import { libraryConfig, libraryOrigin as libraryOriginOf, syncLibrary } from '../lib/library-sync.js';
@@ -464,7 +464,7 @@ function render() {
   const c = data.case;
   const n = c && data.caseLib ? conflictKeys(c, data.caseLib).length : 0;
   const mode = modeOf(data.settings);
-  const labels = { case: 'Case', tools: 'Tools', privacy: 'Privacy', settings: 'Settings', flows: 'Flows', templates: 'Templates', blueprints: 'Blueprints' };
+  const labels = { case: 'Case', tools: 'Tools', privacy: 'Privacy', settings: 'Settings', flows: 'Flows', templates: 'Templates', blueprints: blueprintsTabName(data) };
   const tabs = MODES[mode].map((key) => ({ key, label: labels[key], ...(key === 'case' && n ? { badge: String(n) } : {}) }));
   if (!MODES[mode].includes(ui.tab)) ui.tab = MODES[mode][0];
   errorPlaced(); // the open step puts the last error in itself; anywhere else it goes at the top

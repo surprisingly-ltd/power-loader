@@ -78,6 +78,8 @@ The demo of the assistant, a step-through mock-up on the fictional demo systems,
 
 ## The words
 
+- People never see the word *blueprint* (phase 10): the sidebar says *procedure*, and the Build tab is named after
+  the library's source of procedures. The words below are this plan's and the code's.
 - A **blueprint** is one written procedure: a name, the values it talks about, and its steps, in plain language.
   Each step has a **kind** that says what sort of thing it is: going somewhere, reading a value, deciding.
 - A **value** is something the procedure reads, checks or puts into a form, named as the procedure names it:
@@ -88,7 +90,7 @@ The demo of the assistant, a step-through mock-up on the fictional demo systems,
   instructions, none of it tested. The flow keeps a link to its blueprint, and Build shows the blueprint's steps
   beside it, each with where it went in the flow.
 - **Grounding** is tying a step to a real page and a value to a real label. The **assistant** (shown as *✦
-  Blueprint assistant*) helps with it. Its **notes** are what it remembers about each system, on this computer.
+  Assistant*) helps with it. Its **notes** are what it remembers about each system, on this computer.
 - **Converting** a procedure is making a blueprint from it, outside Power Loader, with the conversion skill.
 
 Not to be confused: `lib/assist.js`, `lib/assist-client.js` and `assist/` are the old on-device assistant for
@@ -96,8 +98,8 @@ making a template, unused since 1.1.0 (`open-questions.md`). The blueprint assis
 its code is `lib/blueprint-agent/`; don't extend or reuse `assist`.
 
 Words not used: *template* is the sidebar's word for a page or form profile (`flow-steps-ux.md`, *The words*);
-*catalogue* (there are no separate collections of blueprints); *outline*, *process*, *procedure* (turned down as
-the name); *enrich* (the conversion structures, the assistant grounds; nothing is "enriched").
+*catalogue* (there are no separate collections of blueprints); *outline*, *process* (turned down as the name;
+*procedure* is what people see, phase 10); *enrich* (the conversion structures, the assistant grounds; nothing is "enriched").
 
 ## A blueprint
 
@@ -450,7 +452,7 @@ The assistant's filesystem is aquarium's virtual filesystem, with:
 
 | Path | What | Writable |
 |---|---|---|
-| `/blueprint/` | The blueprint as JSON, and as numbered text | no |
+| `/procedure/procedure.md` | The blueprint as numbered text (was `/blueprint/` until phase 10) | no |
 | `/flow/` | A view of the draft: pages, fields, rules, where each step is. Rebuilt after every tool call | no |
 | `/library/fields.json`, `/library/flows/` | The connected library's fields and flows, as examples of finished flows | no |
 | `/library/context/` | The library's `context/`, if it has one: shared system notes, a glossary | no |
@@ -1294,15 +1296,16 @@ depend on it.
    read, with the page's own values as known personal data, as a template request treats them); typed messages and
    free-text answers (previewed); a library file on its first `read_file` (previewed; `grep` is refused over
    library files not yet seen); tool results (registered as returned). Text the person redacted at the start is
-   kept out of the later `/flow/` and `/blueprint/` files as the same placeholder. A placeholder in a tool argument
-   is restored only from the payload that issued it; one that can't be is refused. Everything is forgotten on
+   kept out of the later `/flow/` and `/procedure/procedure.md` files as the same placeholder. A placeholder in a
+   tool argument is restored only from the payload that issued it; one that can't be is refused. Everything is forgotten on
    Close. *Decisions made here*: notes live in `storage.local` under `assistantNotes` (in `KEYS`, loaded and watched
    by the sidebar, in the backup), not in aquarium's IndexedDB, so backup and the Blueprints tab read them as any
    setting; a note is checked when written (`noteProblem()`: its path, `/memory/notes.md` or
    `/memory/systems/<id>.md`, 20,000 characters, 200 notes, no placeholder, and the patterns and on-device model
-   finding nothing). `/blueprint/` holds only the numbered text, as the person let it in (not the JSON); `/flow/`
-   leaves out step instructions, email parts and selectors. `ask_user`'s field is `answerTo: { page, part }` (an
-   email's `to` or `cc`): the answer is saved to the flow and the model is told only that it was set.
+   finding nothing). `/procedure/procedure.md` (`/blueprint/` until phase 10) holds only the numbered text, as the
+   person let it in (not the JSON); `/flow/` leaves out step instructions, email parts and selectors. `ask_user`'s
+   field is `answerTo: { page, part }` (an email's `to` or `cc`): the answer is saved to the flow and the model is
+   told only that it was set.
    `set_condition` takes a page id or a blueprint step id; its condition is marked `step.whenBy: 'ai'` (kept by
    `cleanDef`, never in `steps.json`) and shown *Proposed by the AI · check this* (so is one ✦ Write the steps found) until the person edits
    it, which `setStepWhen()` makes theirs; it never replaces a condition the person set (`personsCondition()`).
@@ -1472,11 +1475,126 @@ depend on it.
    blueprints, system addresses and notes go in a settings backup; the choices table's locked-down remote AI is
    policy `gateway.enabled: false`. Checks re-run after the fixes, with the same results.
 
+
+10. **Named after the source** (the owner, 2026-12-05). People never see the word *blueprint*: a new named thing
+   is one more thing to learn. What they see is the written procedure and where it came from, named by the
+   library: an organisation whose procedures come from an intranet of procedures called, say, *Policies Hub* adds
+   them to its library, and the Build tab says **Policies Hub**. *Blueprint* stays the internal name: the
+   `powerloader-blueprint/1` format and its JSON Schema (already given to people writing converters), the
+   library's `blueprints/` folder, `lib/blueprints.js`, `lib/blueprint-agent/`, the conversion skill, storage
+   keys, ids in the code and tests, and the maintainer-facing words that describe the format (the README's format
+   paragraph, `REVIEWERS.md`, the skill). Nothing about the format changes.
+   - **Sources.** A library groups its blueprints by source in folders: `blueprints/<source>/<file>.json`.
+     `library.json` may name them: `"sources": { "<source>": { "name": "Policies Hub" } }` (optional; checked in
+     `lib/library-sync.js`'s manifest check: an object of objects each with a non-empty string `name`, the key a
+     safe folder name). A source folder that isn't named there is shown by its folder name. A blueprint directly
+     under `blueprints/` has no source, as does one imported from a file. `indexLibrary()` gives each library
+     blueprint its `source` (`{ id, name }` or `null`); a library with no `sources` and flat `blueprints/` is
+     indexed as before.
+   - **The tab.** The Build tab (internally still `blueprints`) is named after the source when every library
+     blueprint comes from one source and none is imported; otherwise it is **Procedures**. In the tab, library
+     blueprints are grouped under their source's name (those with no source under *Procedures*, or ungrouped when
+     they are the only kind), and imported ones under *On this computer* as now. Search covers all of them.
+   - **Words in the extension.** Every word a person sees says *procedure* (or the source's name) where it said
+     *blueprint*: *Import a procedure…*, *Search procedures*, *Make a flow from this procedure*, the empty states,
+     the panel beside a flow, the warnings `validateBlueprint()` and drafting write (*The procedure has no step
+     that…*), notifications, diagnostics a person reads, settings and backups. The assistant is **✦ Assistant**
+     (its button stays *✦ Ground it with the assistant*), and the AI settings say *the assistant*. Its prompt
+     (`prompts/blueprint-assistant.md`, and anything else of the AI's that a person may see echoed, such as tool
+     descriptions and what the session shows it starts from) calls it *the procedure*, or by its source's name when
+     it has one, never *blueprint*; tool names the model uses may stay as they are only if the person never sees
+     them, else they say *procedure*. Accessible names and `data-key`s follow the visible words where they are
+     words; `data-key`s that are ids may stay.
+   - **Words outside it.** The user-facing pages (`site/how-it-works.html` and its diagrams, `site/setup.html`,
+     `site/privacy.html`, `site/reviewers.html`'s plain-language parts) and the release notes say *procedure* and
+     explain that the tab is named after the library's source; where a page describes the file format for
+     maintainers it may say *blueprint file*. The README keeps *blueprint* for the format and says what people
+     see. The conversion skill says where converted files go (`blueprints/<source>/`) and how to name the source in
+     `library.json`.
+   - **The demo.** The demo library's blueprints move to `demo/library/blueprints/<source>/` with a fictional
+     source name in its `library.json` (Northshire Council's procedures, for example *Northshire Handbook*), so
+     the demo's tab shows that name. No real system's name goes in the repository.
+   - **Tests.** Unit tests for the manifest's `sources`, `indexLibrary()`'s `source`, the tab's name in each case
+     (one source; two; none; imports present), and the words; the Firefox checks find the tab and controls by
+     their new names; the assistant eval's expectations follow the prompt.
+
+   **As built (phase 10, 2026-12-05).** *Sources*: `validateManifest()` in `lib/library-sync.js` checks an
+   optional `sources`: an object whose keys are a folder (`SOURCE_FOLDER`, 1 to 40 letters, digits, `-` or `_`,
+   starting with a letter or digit) and whose values are objects with a non-empty `name` of at most 40 characters
+   (`MAX_SOURCE_NAME`, as it is a tab's label); anything else refuses the manifest, as any bad entry does.
+   `sourceOf(path, manifest)` in `lib/library.js` gives a library blueprint's `source`: the first folder under
+   `blueprints/` (deeper folders are only the source's own organisation), named by `sources` (trimmed) or else by
+   the folder itself; `null` directly under `blueprints/`. *The tab*: `tabName(library, imported)` and
+   `bySource()` in `lib/blueprints.js`, `PROCEDURES`; `blueprintsTabName()` in `sidebar/blueprints.js` names the
+   Build tab (`sidebar.js`) and the tab's heading. The source's name when every library blueprint has the same
+   source and none is imported; *Procedures* with two sources, with some or all without a source (a flat
+   `blueprints/`), with none at all, and whenever one is imported. In the tab the library's are listed under
+   *From your library* as before when none has a source; when any has one, each source is a group under its name
+   (sources in order of their names, those with none last under *Procedures*), each heading with the commit, and a
+   search that empties a group says *None of these match*. A procedure's own view says *From Northshire Handbook,
+   in your library, commit …*. *Words*: every string a person reads says *procedure* (*Import a procedure…*,
+   *Search procedures*, *Make a flow from this procedure*, *← All procedures*, the *Procedure* pill, *From the
+   procedure …* in the panel and the flows list, the empty states, the skipped notice, the library page and
+   diagnostics, *Settings*' backup line, `validateBlueprint()`'s errors and warnings, drafting's notes, import's
+   and removal's messages, `validateFlow()`'s *n procedure steps aren't in the flow yet*, the ✦ requests' part
+   *Procedure steps for this page* and the words of `prompts/profile.md` and `prompts/flow-form.md` about it). The
+   pane is *✦ Assistant*; the AI settings, the policy-off text and *Test the connection* say *the assistant*.
+   *The assistant's words*: its prompt calls it the procedure, or by its source's name when it has one, and says
+   the person knows it by no other name; its read-only file is `/procedure/procedure.md` (was
+   `/blueprint/blueprint.md`, which a refusal quotes and the model could repeat); `blueprintText()` heads it `#
+   <name> (procedure <id>, version …, from <source>)`, the source looked up in the library by id for a flow made
+   from the library's copy; the start preview's title and part, `flowView()`'s *Where each procedure step is*, the
+   tool descriptions and refusals say procedure. *Tool names* stay as they are: none of them says blueprint
+   (`place_step`, `merge_pages`, `split_page`, `set_system`, `look_at_tab`, `bind_value`, `mark_typed`,
+   `make_template`, `set_rule`, `set_condition`, `ask_user`, and aquarium's file tools), and the only place one
+   is shown is the pane's *… didn't work* line after a failure. What stays *blueprint*, as ids, never as words:
+   storage keys (`blueprints`, `blueprintSystems`), the tab's key, `data-key`s (`bp-*`, `fl-blueprint-*`,
+   `fx-blueprint-missing`), the issue code `blueprint-missing`, the ✦ part's id, the session's thread id, the
+   `powerloader-blueprint/1` schema (a file that isn't one is refused with *schema must be
+   "powerloader-blueprint/1"*) and library paths under `blueprints/` in the skipped lists. *Outside the
+   extension*: the demo's procedures are in `demo/library/blueprints/northshire-handbook/`, named *Northshire
+   Handbook* in `library.json` (`tools/build-demo-library.mjs` writes `sources`, also for the site's copy), and
+   its Harbour Homes note says *the assistant* and *procedure*. `site/how-it-works.html` (its section is now
+   `#procedures`, *Starting from a written procedure, and the assistant*, and says how the tab is named),
+   `site/how-it-works/diagrams.mjs`, the policy-key rows in `tools/how-it-works.mjs`, `site/privacy.html`,
+   `site/setup.html`, `site/reviewers.html` and the release and approval notes say procedure and *the
+   assistant*, keeping *blueprint* only for the file format and code paths; the release notes tell maintainers
+   about `blueprints/<source>/` and `sources`. The README says *blueprint* is the format's and the code's name,
+   what people see instead, and how sources name the tab; `REVIEWERS.md` and `docs/organisation-builds.md` say
+   *the assistant*; `tools/policy.mjs explain` says *the assistant* and *Procedures*. The conversion skill has a
+   *Publishing* section: `blueprints/<source>/<id>.json` and `sources` in `library.json`. Fixtures' expected
+   messages (`fixtures/blueprints/invalid/expected.json`, the notes in `fixtures/blueprints/drafts/`) change only
+   in that word. *Tests*: manifest `sources` (`library-sync.test.js`), `source` from `indexLibrary()` and
+   `sourceOf()` (`library.test.js`), `tabName()` in each case and `bySource()`, and no validation or drafting
+   message saying blueprint (`blueprints.test.js`); in jsdom, the tab and heading named *Northshire Handbook* with
+   the demo library, *Procedures* once one is imported and with no library, the group headings, nothing in the
+   tab saying blueprint; the pane's title, the start preview naming the source, and no request body or pane text
+   saying blueprint (`assistant-sidebar.test.js`); the skill's `sources` example is a valid manifest's. The
+   Firefox checks find the tab as *Northshire Handbook*, then *Procedures* while a file is imported, and check
+   the assistant's title and its preview. The assistant eval reports `saidBlueprint`, how many of the model's
+   messages say blueprint (0 expected). Checked: `pnpm test` 781 pass, `pnpm check:lint` 0 errors and the 16
+   known, `pnpm check:demo`, `pnpm check:blueprints` (15 blueprints, no errors), `node tools/build-site.mjs` and
+   `pnpm check:site`; the Firefox suite run directly on the working tree, headless (`tools/ci-local.sh` tests
+   only a commit), 45 of 45 on Firefox 153.8.0esr and 161.0.1. *Review fixes (phase 10).* `SOURCE_FOLDER`,
+   `MAX_SOURCE_NAME` and `sourceName()` are in `lib/library.js`, and `sourceOf()` applies the manifest check's
+   rules to a held set too (one synced by an older version): a folder that isn't a source's folder is no source,
+   and a name it can't use falls back to the folder's; `sourcesErrors()` also refuses two sources with one name
+   (trimmed, any case), and the skill says to name every source folder in `sources`. Tests: those rules on a held
+   set, a sync refusing bad `sources` and keeping the held set, the flat library (one *From your library* list,
+   tab *Procedures*) and the mixed one (the source's group, then `bp-ungrouped` under *Procedures*); the
+   no-*blueprint* checks also read `aria-label`, `placeholder` and `title` and what is announced. `renderBlueprints`
+   passes its list to `blueprintsTabName()`. The plan's mount table and *As built (phase 8)* name
+   `/procedure/procedure.md`. Checked again: `pnpm test` 785 pass, lint, demo, blueprints, and the Firefox suite 45 of
+   45 on both.
+
 ## Decisions
 
 The owner's, 2026-12-03 and 2026-12-04:
 
-- The name is **blueprint**.
+- The name is **blueprint**, inside Power Loader's code and for the file format. **People see the procedure and
+  its source's name, never *blueprint*** (2026-12-05, replacing "the name is blueprint" for what people see):
+  the Build tab is named after the library's source (or *Procedures*), and the assistant is *✦ Assistant*
+  (phase 10).
 - The kinds are `visit`, `read`, `note`, `check`, `decide`, `fill`, `email` and `other`, with room to add more as
   real procedures are converted (*Adding kinds later*).
 - A decision has two or more answers, not only yes and no.
@@ -1574,6 +1692,7 @@ Made in this plan, for the owner to change:
 | 7 | aquarium in the extension | done | `af2a19c` (aquarium `66afaa4`; its dependencies `e3d4633`, both sent upstream as `pl/host-fetch`, aquarium PR #6); licences `44cecd0` |
 | 8 | The assistant | done | `33c96d4` |
 | 9 | Words | done | `c31ea68`; Firefox check `b9aa379` |
+| 10 | Named after the source (owner, 2026-12-05) | done | this commit |
 
 ## Resuming this work
 

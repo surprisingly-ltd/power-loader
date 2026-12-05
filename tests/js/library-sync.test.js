@@ -173,6 +173,39 @@ test('a manifest may list up to 2000 files', () => {
   assert.deepEqual(validateManifest(list(0)), ['library.json lists no files']);
 });
 
+test('a manifest may name the sources its procedures come from: folders under blueprints/, each with a name', () => {
+  const sources = (s) => validateManifest({ ...manifest, sources: s });
+  assert.deepEqual(sources({ 'policies-hub': { name: 'Policies Hub' }, Old_2: { name: 'Old handbook', more: 1 } }), []);
+  assert.deepEqual(sources({}), []);
+  assert.deepEqual(validateManifest({ ...manifest, sources: undefined }), [], 'optional');
+  assert.deepEqual(validateManifest(JSON.parse(JSON.stringify(manifest))).length, 0, 'the demo’s');
+  for (const bad of [[], 'Policies Hub', null, 3]) assert.deepEqual(sources(bad), ['library.json sources must map a folder under blueprints/ to { name }'], JSON.stringify(bad));
+  for (const folder of ['', '-hub', 'a/b', 'a.b', '..', 'x'.repeat(41)]) assert.match(sources({ [folder]: { name: 'Hub' } })[0], /a source's folder is 1 to 40 letters, digits, - or _/, folder);
+  for (const s of [{}, { name: '' }, { name: '  ' }, { name: 3 }, 'Hub', null, ['Hub']]) assert.deepEqual(sources({ hub: s }), ['library.json sources.hub must have a name'], JSON.stringify(s));
+  assert.deepEqual(sources({ hub: { name: 'x'.repeat(40) } }), []);
+  assert.deepEqual(sources({ hub: { name: 'x'.repeat(41) } }), ['library.json sources.hub\'s name is over 40 characters']);
+  assert.deepEqual(sources({ a: {}, b: { name: 'B' }, 'c.d': { name: 'C' } }).length, 2, 'each bad source is said');
+  // Two sources can't share a name, whatever its case and spaces: it names the tab and the groups.
+  assert.deepEqual(sources({ hub: { name: 'Policies Hub' }, old: { name: ' policies hub ' } }), ['library.json sources.old has the same name as sources.hub, "policies hub": each source needs its own']);
+  assert.deepEqual(sources({ hub: { name: 'Policies Hub' }, old: { name: 'Policies Hub (old)' } }), []);
+});
+
+test('a manifest with bad sources is refused by a sync, and the library held is kept', async () => {
+  const have = await fetchLibrary(cfg(), { fetchFn: server() });
+  state = { settings: { library: { baseUrl: BASE, branch: 'main' } }, library: { current: have.commit, sets: { [have.commit]: have } } };
+  globalThis.browser = {
+    storage: { local: { get: async (k) => structuredClone(Object.fromEntries([k].flat().filter((x) => x in state).map((x) => [x, state[x]]))), set: async (p) => Object.assign(state, structuredClone(p)) } },
+    runtime: { id: 'x', onMessage: { addListener() {} } },
+  };
+  registerStorageWriter();
+  const bad = { ...manifest, commit: 'b0b0b0b', sources: { 'northshire-handbook': { name: 'x'.repeat(41) } } };
+  const out = await syncLibrary({ fetchFn: server({ manifestOverride: bad }) });
+  assert.equal(out.ok, false);
+  assert.match(state.library.lastSync.error, /sources\.northshire-handbook's name is over 40 characters/);
+  assert.equal(state.library.current, have.commit);
+  assert.deepEqual(Object.keys(state.library.sets), [have.commit]);
+});
+
 test('only context/ may have Markdown or text files', () => {
   const paths = (...p) => validateManifest({ ...manifest, files: p.map((path) => ({ path, sha256: 'a'.repeat(64) })) });
   assert.deepEqual(paths('context/systems/cm.md', 'context/glossary.txt', 'context/notes.json', 'blueprints/a.json'), []);
@@ -183,7 +216,7 @@ test('only context/ may have Markdown or text files', () => {
 
 test('a sync keeps blueprints and context notes as text, and they are indexed', async () => {
   const set = await fetchLibrary(cfg(), { fetchFn: server() });
-  assert.equal(set.files['blueprints/rent-support-review.json'], demo('blueprints/rent-support-review.json').toString('utf8'));
+  assert.equal(set.files['blueprints/northshire-handbook/rent-support-review.json'], demo('blueprints/northshire-handbook/rent-support-review.json').toString('utf8'));
   assert.equal(typeof set.files['context/systems/harbourHomes.md'], 'string');
   assert.equal(typeof set.files['forms/hsr.json'], 'object');
   const lib = indexLibrary(set);
@@ -196,9 +229,9 @@ test('a bad blueprint, duplicate ids, or a context file that isn’t UTF-8 or is
   const form = Buffer.from(JSON.stringify({ ...JSON.parse(demo('forms/hsr.json')), name: 'Housing support request (changed)' }));
   const access = demo('access.json');
   const cases = {
-    'blueprints/rent-support-review.json': [Buffer.from('{"schema":"powerloader-blueprint/1"}'), /The blueprint has no id/],
-    'blueprints/copy.json': [demo('blueprints/rent-support-review.json'), /has the same id, rent-support-review/],
-    'blueprints/future.json': [Buffer.from(JSON.stringify({ ...JSON.parse(demo('blueprints/change-of-circumstances.json')), id: 'future', values: [{ id: 'when', name: 'When', type: 'duration' }] })), /type/],
+    'blueprints/northshire-handbook/rent-support-review.json': [Buffer.from('{"schema":"powerloader-blueprint/1"}'), /The procedure has no id/],
+    'blueprints/copy.json': [demo('blueprints/northshire-handbook/rent-support-review.json'), /has the same id, rent-support-review/],
+    'blueprints/future.json': [Buffer.from(JSON.stringify({ ...JSON.parse(demo('blueprints/northshire-handbook/change-of-circumstances.json')), id: 'future', values: [{ id: 'when', name: 'When', type: 'duration' }] })), /type/],
     'context/systems/harbourHomes.md': [Buffer.from([0x23, 0x20, 0xff, 0xfe]), /isn’t UTF-8 text/],
     'context/big.md': [Buffer.from('x'.repeat(100_001)), /over 100000 bytes/],
   };
@@ -230,7 +263,7 @@ test('syncLibrary takes a commit with a bad blueprint as the current library', a
 
 test('a held copy is reused only as this version keeps it: a blueprint held parsed is fetched again as text', async () => {
   const have = await fetchLibrary(cfg(), { fetchFn: server() });
-  have.files['blueprints/rent-support-review.json'] = JSON.parse(have.files['blueprints/rent-support-review.json']);
+  have.files['blueprints/northshire-handbook/rent-support-review.json'] = JSON.parse(have.files['blueprints/northshire-handbook/rent-support-review.json']);
   const next = { ...manifest, commit: 'feedc0de' };
   requests = [];
   const fetchFn = async (url) => {
@@ -240,8 +273,8 @@ test('a held copy is reused only as this version keeps it: a blueprint held pars
     return { ok: true, status: 200, url, arrayBuffer: async () => body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength) };
   };
   const set = await fetchLibrary(cfg(), { fetchFn, have });
-  assert.deepEqual(requests, ['blueprints/rent-support-review.json']);
-  assert.equal(typeof set.files['blueprints/rent-support-review.json'], 'string');
+  assert.deepEqual(requests, ['blueprints/northshire-handbook/rent-support-review.json']);
+  assert.equal(typeof set.files['blueprints/northshire-handbook/rent-support-review.json'], 'string');
 });
 
 test('on the same commit, a set whose text files another version kept parsed is fetched again, not called unchanged', async () => {
@@ -252,12 +285,12 @@ test('on the same commit, a set whose text files another version kept parsed is 
   // A context note that isn't UTF-8 is held as null: that is how this version keeps it, so still unchanged.
   const nulled = { ...have, files: { ...have.files, 'context/systems/harbourHomes.md': null } };
   assert.equal((await fetchLibrary(cfg(), { fetchFn: server(), have: nulled })).unchanged, true);
-  const parsed = { ...have, files: { ...have.files, 'blueprints/rent-support-review.json': JSON.parse(have.files['blueprints/rent-support-review.json']) } };
+  const parsed = { ...have, files: { ...have.files, 'blueprints/northshire-handbook/rent-support-review.json': JSON.parse(have.files['blueprints/northshire-handbook/rent-support-review.json']) } };
   requests = [];
   const set = await fetchLibrary(cfg(), { fetchFn: server(), have: parsed });
   assert.equal(set.unchanged, undefined);
-  assert.equal(typeof set.files['blueprints/rent-support-review.json'], 'string');
-  assert.deepEqual(requests.map((r) => new URL(r.url).pathname.split(`/${manifest.commit}/`)[1]).filter(Boolean), ['blueprints/rent-support-review.json'], 'only that file is fetched');
+  assert.equal(typeof set.files['blueprints/northshire-handbook/rent-support-review.json'], 'string');
+  assert.deepEqual(requests.map((r) => new URL(r.url).pathname.split(`/${manifest.commit}/`)[1]).filter(Boolean), ['blueprints/northshire-handbook/rent-support-review.json'], 'only that file is fetched');
 });
 
 test('a held JSON file is reused whatever it parsed to, even text', async () => {
@@ -292,7 +325,7 @@ test('a blueprint or note too large to fetch is left out with its reason; any ot
   // A library with nothing left out has no skipped at all.
   assert.equal('skipped' in await fetchLibrary(cfg(), { fetchFn: server() }), false);
   await assert.rejects(fetchLibrary(cfg(), { fetchFn: await changed({ 'forms/huge.json': huge }) }), /A library file is too large/);
-  const missing = async (url, init) => (url.endsWith('/blueprints/rent-support-review.json') ? { ok: false, status: 404, url } : server()(url, init));
+  const missing = async (url, init) => (url.endsWith('/blueprints/northshire-handbook/rent-support-review.json') ? { ok: false, status: 404, url } : server()(url, init));
   await assert.rejects(fetchLibrary(cfg(), { fetchFn: missing }), /HTTP 404 for rent-support-review\.json/);
 });
 
@@ -302,7 +335,7 @@ test('the index of a stored set is cached by its commit and when it was synced, 
   const first = libraryAt({ sets: { [set.commit]: set } }, set.commit);
   assert.equal(libraryAt({ sets: { [set.commit]: structuredClone(set) } }, set.commit), first, 'the same sync: indexed once');
   // Held parsed by another version, then fetched again on the same commit: the new copy is indexed.
-  const old = { ...set, syncedAt: '2026-12-01T09:00:00.000Z', files: { ...set.files, 'blueprints/rent-support-review.json': JSON.parse(set.files['blueprints/rent-support-review.json']) } };
+  const old = { ...set, syncedAt: '2026-12-01T09:00:00.000Z', files: { ...set.files, 'blueprints/northshire-handbook/rent-support-review.json': JSON.parse(set.files['blueprints/northshire-handbook/rent-support-review.json']) } };
   assert.match(libraryAt({ sets: { [set.commit]: old } }, set.commit).blueprintProblems[0].errors[0], /sync the library again/);
   assert.deepEqual(libraryAt({ sets: { [set.commit]: set } }, set.commit).blueprintProblems, []);
   assert.equal(indexedCount(set.commit), 1, 'only the latest copy of a commit is kept');

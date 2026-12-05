@@ -518,18 +518,18 @@ test('✦ for a drafted page sends its blueprint steps as a part of their own, b
   const lib = flowLib(flow);
   const text = blueprintGuidance(flow, pageOf(flow, 'p-s3'));
   const profile = buildRequest('profile', { html: '<p>x</p>', url: `${base}rent-account-1042.html`, title: 'Rent', document: new JSDOM('').window.document, keys: ['claimAmount'], guidance: flow.guidance, blueprint: text }, { lib, system: '' });
-  assert.deepEqual(profile.parts.slice(0, 2).map((p) => [p.id, p.label]), [['blueprint', 'Blueprint steps for this page'], ['guidance', 'Flow guidance']]);
+  assert.deepEqual(profile.parts.slice(0, 2).map((p) => [p.id, p.label]), [['blueprint', 'Procedure steps for this page'], ['guidance', 'Flow guidance']]);
   assert.equal(profile.parts[0].text, text);
   const sent = profile.compose({ blueprint: 'STEPS', guidance: 'GUIDE', meta: 'M', html: 'H' })[1].content;
-  assert.match(sent, /^Blueprint steps for this page:\nSTEPS\n\nGuidance from the flow's author:\nGUIDE\n\n/);
+  assert.match(sent, /^Procedure steps for this page:\nSTEPS\n\nGuidance from the flow's author:\nGUIDE\n\n/);
   const form = buildRequest('flowForm', { form: { controls: boxes, groups: [] }, title: 'Form', url: `${base}dhp.html`, blueprint: blueprintGuidance(flow, pageOf(flow, 'p-s9')) }, { lib, system: '' });
   assert.equal(form.parts[0].id, 'blueprint');
   assert.match(form.parts[0].text, /- Claim amount: key claimAmount, money/);
-  assert.match(form.compose({ blueprint: 'STEPS', meta: 'M', form: 'F' })[1].content, /^Blueprint steps for this page:\nSTEPS\n\nFields the flow already has/);
+  assert.match(form.compose({ blueprint: 'STEPS', meta: 'M', form: 'F' })[1].content, /^Procedure steps for this page:\nSTEPS\n\nFields the flow already has/);
   // No blueprint, no part, and the request is as before.
   assert.equal(buildRequest('flowForm', { form: { controls: boxes, groups: [] }, title: 'Form', url: `${base}dhp.html`, blueprint: '' }, { lib, system: '' }).parts[0].id, 'meta');
   // The prompts say what the part is.
-  for (const p of ['flow-form', 'profile']) assert.match(read(`extension/prompts/${p}.md`), /blueprint steps for this page/, p);
+  for (const p of ['flow-form', 'profile']) assert.match(read(`extension/prompts/${p}.md`), /procedure steps for this page/, p);
 });
 
 test('✦ Write the steps from the guidance may propose equals conditions and lists, checked as whenErrors() checks them, never replacing one', async () => {

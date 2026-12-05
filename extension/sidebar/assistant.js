@@ -261,9 +261,9 @@ export function assistantPane(context, flow) {
   const undoWhy = s?.changes.length ? s.undoBlocked(flow) : null;
   return h('section', { class: 'card stack', 'aria-labelledby': 'as-title', 'data-key': 'as-pane' },
     h('div', { class: 'row between' },
-      h('h3', { id: 'as-title', 'data-key': 'as-title', tabindex: '-1', style: 'margin:0' }, '✦ Blueprint assistant'),
+      h('h3', { id: 'as-title', 'data-key': 'as-title', tabindex: '-1', style: 'margin:0' }, '✦ Assistant'),
       h('button', { type: 'button', class: 'link sm', 'data-key': 'as-close', onclick: () => { closeAssistant(); announce('The assistant is closed. Nothing of the conversation is kept; its notes are.'); context.act.render(); focusKey('bp-assistant') || focusKey('fl-back'); } }, 'Close the assistant')),
-    h('p', { class: 'small muted' }, 'It works through the blueprint with you: where each step is, which label holds each value, and what the procedure leaves out. You see everything before it does; it never clicks or types on a page.'),
+    h('p', { class: 'small muted' }, 'It works through the procedure with you: where each step is, which label holds each value, and what the procedure leaves out. You see everything before it does; it never clicks or types on a page.'),
     h('h4', { id: 'as-log-title', class: 'sr' }, 'Conversation with the assistant'),
     h('ol', { class: 'plain stack as-log', 'aria-labelledby': 'as-log-title', 'data-key': 'as-log', style: 'gap:6px' },
       asUi.log.map((x) => h('li', { class: x.who === 'refused' || x.who === 'error' ? 'notice bad small' : x.who === 'tool' || x.who === 'couldnt' ? 'small muted' : 'small', 'data-key': `as-log-${x.n}` },
@@ -289,7 +289,7 @@ export function assistantButton(context, flow) {
   if (!assistantHere(context) || asUi.flowId === flow.id) return null;
   return h('div', { class: 'stack', style: 'gap:4px' },
     h('button', { type: 'button', class: 'sm magic', 'data-key': 'bp-assistant', style: 'align-self:flex-start', onclick: () => openAssistant(context, flow) }, '✦ Ground it with the assistant'),
-    h('span', { class: 'small muted' }, 'You see what it starts from before anything is sent: the blueprint, this draft and its notes on these systems.'));
+    h('span', { class: 'small muted' }, 'You see what it starts from before anything is sent: the procedure, this draft and its notes on these systems.'));
 }
 
 // ------------------------------------------------------------------ Assistant's notes, on the Blueprints tab
@@ -308,7 +308,7 @@ export function assistantNotes(context) {
   const paths = Object.keys(notes).sort();
   return h('section', { class: 'card stack', 'aria-labelledby': 'as-notes-title', 'data-key': 'as-notes' },
     h('h3', { id: 'as-notes-title', style: 'margin:0' }, `Assistant’s notes · ${paths.length}`),
-    h('p', { class: 'small muted' }, 'What the blueprint assistant noted about your systems for next time: where pages are and what things are called, never a case’s values. They stay on this computer and go in a backup. To share one, a maintainer copies it into the library’s context/systems/.'),
+    h('p', { class: 'small muted' }, 'What the assistant noted about your systems for next time: where pages are and what things are called, never a case’s values. They stay on this computer and go in a backup. To share one, a maintainer copies it into the library’s context/systems/.'),
     paths.length ? h('ul', { class: 'plain stack', style: 'gap:8px' }, paths.map((path) => {
       const editing = asUi.noteEdit?.path === path;
       return h('li', { class: 'stack', style: 'gap:4px', 'data-key': `as-note-${path}` },
@@ -333,6 +333,6 @@ export function assistantNotes(context) {
               },
             }, 'Delete')),
         ]);
-    })) : h('p', { class: 'small muted' }, 'None yet. The assistant writes them as it grounds a blueprint with you.'));
+    })) : h('p', { class: 'small muted' }, 'None yet. The assistant writes them as it grounds a procedure with you.'));
 }
 

@@ -1,7 +1,7 @@
 // Drafting a flow from a blueprint by rule (docs/plans/blueprints.md, *Drafting by rule*): draftFromBlueprint()
 // against the reviewed drafts in fixtures/blueprints/drafts/, the rules checked on every valid fixture and on 500
 // generated blueprints (a seeded generator: a failure prints its seed to replay), coverage() and the
-// *Blueprint steps for this page* guidance.
+// *Procedure steps for this page* guidance.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
@@ -411,10 +411,10 @@ test('library field keys are reused, with their definitions, and a clash of type
   assert.deepEqual(bare.flow.fields.x, { label: 'X', type: 'date', blueprint: 'x', drafted: true });
 });
 
-// The demo blueprints (demo/library/blueprints/) use every feature of the format and of drafting between them
+// The demo blueprints (demo/library/blueprints/northshire-handbook/) use every feature of the format and of drafting between them
 // (the owner, 2026-12-04; the coverage table is the plan's phase 5b *As built*). Each row: what, how to get it,
 // what it must be.
-const demoDoc = (id) => readJson(`demo/library/blueprints/${id}.json`);
+const demoDoc = (id) => readJson(`demo/library/blueprints/northshire-handbook/${id}.json`);
 // A step's own field (a decision's choice, a check's yes/no): never keyed by a value's id.
 const fieldKeyOf = (flow, sid) => Object.keys(flow.fields).find((k) => flow.fields[k].blueprint === sid && !flow.blueprint.doc.values.some((v) => v.id === k));
 const fieldFrom = (flow, sid) => flow.fields[fieldKeyOf(flow, sid)];
@@ -746,8 +746,8 @@ test('making a step refuses one already in the flow, one it can’t be, an unkno
   assert.throws(() => makeStep(flow, 's1', 'guide'), /Step 1 is already in the flow/);
   drop(flow, 'p-s8');
   assert.throws(() => makeStep(flow, 's8', 'email'), /can’t be made into that/);
-  assert.throws(() => makeStep(flow, 'zz', 'guide'), /isn’t in the blueprint/);
-  assert.throws(() => makeStep({ ...flow, blueprint: { id: 'x' } }, 's8', 'guide'), /no copy of its blueprint/);
+  assert.throws(() => makeStep(flow, 'zz', 'guide'), /isn’t in the procedure/);
+  assert.throws(() => makeStep({ ...flow, blueprint: { id: 'x' } }, 's8', 'guide'), /no copy of its procedure/);
   // Marked not needed, then made after all: no longer marked.
   setNotNeeded(flow, 's8', true);
   makeStep(flow, 's8', 'guide');
@@ -824,13 +824,13 @@ test('validateFlow() warns, once, while blueprint steps aren’t in the flow; no
   const warning = () => validateFlow(flow).filter((i) => i.code === 'blueprint-missing');
   assert.deepEqual(warning(), []);
   drop(flow, 'p-s8');
-  assert.deepEqual(warning(), [{ level: 'warn', code: 'blueprint-missing', text: '1 blueprint step isn’t in the flow yet', count: 1 }]);
+  assert.deepEqual(warning(), [{ level: 'warn', code: 'blueprint-missing', text: '1 procedure step isn’t in the flow yet', count: 1 }]);
   drop(flow, 'p-s10');
-  assert.equal(warning()[0].text, '2 blueprint steps aren’t in the flow yet');
+  assert.equal(warning()[0].text, '2 procedure steps aren’t in the flow yet');
   setNotNeeded(flow, 's8', true);
   setNotNeeded(flow, 's10', true);
   assert.deepEqual(warning(), []);
-  // A flow from a file keeps no copy of its blueprint: nothing to say.
+  // A flow from a file keeps no copy of its procedure: nothing to say.
   drop(flow, 'p-s1');
   assert.deepEqual(validateFlow({ ...flow, blueprint: { id: 'claim-review', name: 'Claim review' } }).filter((i) => i.code === 'blueprint-missing'), []);
 });

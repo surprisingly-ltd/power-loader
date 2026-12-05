@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { KINDS, LIMITS, SCHEMA, blueprintMatches, flattenSteps, kindOf, readBlueprint, searchText, validateBlueprint } from '../../extension/lib/blueprints.js';
+import { KINDS, LIMITS, PROCEDURES, SCHEMA, blueprintMatches, bySource, draftFromBlueprint, flattenSteps, kindOf, readBlueprint, searchText, tabName, validateBlueprint } from '../../extension/lib/blueprints.js';
 import { TYPES } from '../../extension/lib/fields.js';
 
 const dir = new URL('../../fixtures/blueprints/', import.meta.url);
@@ -50,8 +50,8 @@ const VALID_WARNINGS = {
   'nested-5-deep.json': [],
   'no-fill.json': ['Value landlordContact isn\'t used by any step'],
   // Kept for the redaction tests: a blueprint must not have personal data, so each is a warning.
-  'personal-data.json': ['s1', 's2'].map((s) => `Step ${s} may have personal data in it, a National Insurance number: a blueprint must not have any, so replace it with a description or a team’s address`)
-    .concat('Step s3 may have personal data in it, an email address that looks like a person’s: a blueprint must not have any, so replace it with a description or a team’s address'),
+  'personal-data.json': ['s1', 's2'].map((s) => `Step ${s} may have personal data in it, a National Insurance number: a procedure must not have any, so replace it with a description or a team’s address`)
+    .concat('Step s3 may have personal data in it, an email address that looks like a person’s: a procedure must not have any, so replace it with a description or a team’s address'),
   'rough.json': [
     'Step 3 is a read step that reads no values',
     'Step 5 is a decision whose answers all have no steps',
@@ -59,8 +59,8 @@ const VALID_WARNINGS = {
   ],
   'twelve-answers.json': [],
   'unknown-kind.json': [
-    'The blueprint\'s source has a key this version doesn\'t use, "owner": it is ignored',
-    'The blueprint has a key this version doesn\'t use, "converter": it is ignored',
+    'The procedure\'s source has a key this version doesn\'t use, "owner": it is ignored',
+    'The procedure has a key this version doesn\'t use, "converter": it is ignored',
     'System cm has a key this version doesn\'t use, "colour": it is ignored',
     'Value evidenceDate has a key this version doesn\'t use, "synonyms": it is ignored',
     'Step s1 has a key its kind doesn\'t use, "confidence": it is ignored',
@@ -143,11 +143,11 @@ test('a message quotes text from the file cut short, and names anything else by 
   const { errors, warnings } = validateBlueprint(doc);
   assert.deepEqual(errors, [
     'Value claimAmount has a type that isn\'t one of text, longtext, date, money, number, nino, postcode, phone, email, choice, boolean (it is a number)',
-    'Step s1 names a system that isn\'t one of the blueprint\'s systems (it is a number)',
-    'Step s2 names a system that isn\'t one of the blueprint\'s systems (it is true or false)',
-    'Step s3 names a system that isn\'t one of the blueprint\'s systems (it is null)',
+    'Step s1 names a system that isn\'t one of the procedure\'s systems (it is a number)',
+    'Step s2 names a system that isn\'t one of the procedure\'s systems (it is true or false)',
+    'Step s3 names a system that isn\'t one of the procedure\'s systems (it is null)',
     'steps[5].answers[0].steps[0] has an id that isn\'t allowed (it is a list): 1 to 40 letters, digits, - or _',
-    'Step s9 names a system that isn\'t one of the blueprint\'s systems (it is an object)',
+    'Step s9 names a system that isn\'t one of the procedure\'s systems (it is an object)',
   ]);
   assert.deepEqual(warnings, [`Step s11 is of a kind this version doesn't know, "wait 🏠${'k'.repeat(34)}…": it is treated as other`]);
 });
@@ -187,7 +187,7 @@ test('a blueprint of plain-text steps with no values is valid', () => {
 });
 
 test('personal data a pattern can see is a warning naming its step; a team’s address is not', () => {
-  const warn = (at, what) => `${at} may have personal data in it, ${what}: a blueprint must not have any, so replace it with a description or a team’s address`;
+  const warn = (at, what) => `${at} may have personal data in it, ${what}: a procedure must not have any, so replace it with a description or a team’s address`;
   const steps = [
     { id: 'a', kind: 'other', text: 'Send it to income.team@example.org or housing_office@example.org, or to duty.desk@example.org or dhp.payments@example.org' },
     { id: 'b', kind: 'email', text: 'Tell them', email: { to: 'sam.patel@example.org', subject: 'S' } },
@@ -199,7 +199,7 @@ test('personal data a pattern can see is a warning naming its step; a team’s a
     warn('Step b', 'an email address that looks like a person’s'),
     warn('Step c', 'a National Insurance number'),
     warn('Step d', 'a National Insurance number and an email address that looks like a person’s'),
-    warn('The blueprint’s name, summary, intro, tags, values or systems', 'an email address that looks like a person’s'),
+    warn('The procedure’s name, summary, intro, tags, values or systems', 'an email address that looks like a person’s'),
   ] });
 });
 
@@ -418,11 +418,48 @@ test('check-blueprints fails on any error, printing it', () => {
   const r = run(fileURLToPath(new URL('valid/claim-review.json', dir)), fileURLToPath(new URL('invalid/no-name.json', dir)));
   assert.equal(r.code, 1);
   assert.match(r.out, /claim-review\.json: ok\n/);
-  assert.match(r.out, /no-name\.json: 1 error\n {2}error: The blueprint has no name\n/);
+  assert.match(r.out, /no-name\.json: 1 error\n {2}error: The procedure has no name\n/);
   assert.match(r.err, /1 of 2 blueprints with errors/);
 });
 
 test('check-blueprints with nothing to check says so and exits 2', () => {
   assert.equal(run().code, 2);
   assert.equal(run(fileURLToPath(new URL('no-such-folder', dir))).code, 2);
+});
+
+test('the tab is named after the library’s one source of procedures, else Procedures', () => {
+  const hub = { id: 'hub', name: 'Policies Hub' };
+  const old = { id: 'old', name: 'Old handbook' };
+  const from = (...sources) => sources.map((source, i) => ({ id: `b${i}`, source }));
+  assert.equal(PROCEDURES, 'Procedures');
+  assert.equal(tabName(from(hub, hub), 0), 'Policies Hub', 'one source');
+  assert.equal(tabName(from(hub), 0), 'Policies Hub');
+  assert.equal(tabName(from(hub, old), 0), 'Procedures', 'two sources');
+  assert.equal(tabName(from(null, null), 0), 'Procedures', 'no source: flat blueprints/');
+  assert.equal(tabName(from(hub, null), 0), 'Procedures', 'some with a source and some without');
+  assert.equal(tabName(from(hub, hub), 1), 'Procedures', 'an imported one too');
+  assert.equal(tabName([], 0), 'Procedures', 'none at all');
+  assert.equal(tabName([], 2), 'Procedures', 'only imported ones');
+});
+
+test('library procedures are grouped by source, sources in order of their names, those with none last', () => {
+  const hub = { id: 'hub', name: 'Policies Hub' };
+  const aa = { id: 'zz', name: 'Archive' };
+  const list = [{ id: 'a', source: hub }, { id: 'b', source: null }, { id: 'c', source: aa }, { id: 'd', source: hub }];
+  assert.deepEqual(bySource(list).map((g) => [g.source?.name ?? null, g.items.map((x) => x.id)]), [['Archive', ['c']], ['Policies Hub', ['a', 'd']], [null, ['b']]]);
+  assert.deepEqual(bySource([{ id: 'x', source: null }]).map((g) => g.source), [null]);
+  assert.deepEqual(bySource([]), []);
+});
+
+test('nothing a person reads from validation or drafting says blueprint', () => {
+  for (const f of invalidFiles) {
+    const { errors, warnings } = readBlueprint(text('invalid', f));
+    for (const m of [...errors, ...warnings]) assert.doesNotMatch(m.replace(/powerloader-blueprint\/1/g, ''), /blueprint/i, `${f}: ${m}`);
+  }
+  for (const f of validFiles) {
+    const { doc, warnings } = readBlueprint(text('valid', f));
+    for (const m of warnings) assert.doesNotMatch(m, /blueprint/i, `${f}: ${m}`);
+    for (const n of draftFromBlueprint(doc).notes) assert.doesNotMatch(n.text, /blueprint/i, `${f}: ${n.text}`);
+  }
+  assert.deepEqual(validateBlueprint([]).errors, ['A procedure must be a JSON object']);
 });

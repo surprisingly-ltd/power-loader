@@ -403,11 +403,11 @@
   "notes": [
     {
       "code": "no-read",
-      "text": "The blueprint has no step that reads values from a page, so the draft has an empty page to clip, “Page to clip”: a flow needs one"
+      "text": "The procedure has no step that reads values from a page, so the draft has an empty page to clip, “Page to clip”: a flow needs one"
     },
     {
       "code": "no-fill",
-      "text": "The blueprint has no step that fills in a form, so the draft has an empty form to fill, “Form to fill”: a flow needs one"
+      "text": "The procedure has no step that fills in a form, so the draft has an empty form to fill, “Form to fill”: a flow needs one"
     },
     {
       "code": "start",

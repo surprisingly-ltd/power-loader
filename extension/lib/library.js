@@ -19,7 +19,8 @@
 //                        on the Flows tab, read-only, started or copied as an imported flow is
 //   blueprints/…         written procedures (lib/blueprints.js), kept as text and read with readBlueprint(): a
 //                        bad one is skipped and reported in blueprintProblems, and two with one id are both
-//                        left out. Never a problem for the library: the rest of it is used as usual
+//                        left out. Never a problem for the library: the rest of it is used as usual.
+//                        blueprints/<source>/… come from a source, named in library.json's sources (sourceOf())
 //   context/…            plain-text notes the blueprint assistant reads (system notes, a glossary), at most
 //                        MAX_CONTEXT bytes each; nothing else reads them. Skipped and reported as blueprints are
 import { ruleErrors, validateFieldDefs } from './fields.js';
@@ -110,6 +111,26 @@ const kindOfPath = (p) => (p === 'fields.json' ? 'fields' : p === 'privacy.json'
   : p.startsWith('flows/') ? 'flow' : p.startsWith('profiles/pages/') ? 'page' : p.startsWith('profiles/fill/') ? 'fill' : p.startsWith('profiles/documents/') ? 'document'
     : p.startsWith('blueprints/') ? 'blueprint' : p.startsWith('context/') ? 'context' : 'other');
 
+// A source of procedures: a folder under blueprints/ and, in library.json's sources, its name, which is what the
+// Build tab and its groups are called. The sync refuses a manifest that breaks these (lib/library-sync.js); a set
+// held from an older version is read by the same rules here.
+export const SOURCE_FOLDER = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
+export const MAX_SOURCE_NAME = 40;
+/** A source's name as library.json gives it, trimmed, or null when it has none it may use. */
+export const sourceName = (s) => (isObj(s) && typeof s.name === 'string' && s.name.trim() && [...s.name.trim()].length <= MAX_SOURCE_NAME ? s.name.trim() : null);
+
+/**
+ * The source a library blueprint comes from: the first folder under blueprints/, named by the manifest's
+ * `sources` or else by the folder's own name. null directly under blueprints/, or in a folder that isn't a
+ * source's (SOURCE_FOLDER).
+ */
+export function sourceOf(path, manifest = {}) {
+  const m = /^blueprints\/([^/]+)\//.exec(path);
+  if (!m || !SOURCE_FOLDER.test(m[1])) return null;
+  const named = isObj(manifest.sources) && Object.hasOwn(manifest.sources, m[1]) ? sourceName(manifest.sources[m[1]]) : null;
+  return { id: m[1], name: named ?? m[1] };
+}
+
 /** Files a set keeps as text, not parsed: blueprints (read with their own size check) and context notes. */
 export const isTextPath = (p) => ['blueprint', 'context'].includes(kindOfPath(p));
 
@@ -170,7 +191,7 @@ export function indexLibrary(set, manifest = set.manifest || {}) {
       if (read.errors.length) lib.blueprintProblems.push({ path, errors: read.errors });
       else {
         const bp = read.doc;
-        lib.blueprints.push({ path, id: bp.id, name: bp.name, version: bp.version ?? '', summary: bp.summary ?? '', tags: bp.tags ?? [], doc: bp, warnings: read.warnings });
+        lib.blueprints.push({ path, id: bp.id, name: bp.name, version: bp.version ?? '', summary: bp.summary ?? '', tags: bp.tags ?? [], source: sourceOf(path, manifest), doc: bp, warnings: read.warnings });
       }
     } else if (kind === 'context') {
       if (typeof doc !== 'string') lib.blueprintProblems.push({ path, errors: [notText(doc, path)] });
@@ -185,7 +206,7 @@ export function indexLibrary(set, manifest = set.manifest || {}) {
     for (const b of same) {
       const others = same.filter((x) => x !== b).map((x) => x.path);
       const named = others.length > 3 ? `${others.slice(0, 3).join(', ')} and ${others.length - 3} more` : others.join(', ');
-      lib.blueprintProblems.push({ path: b.path, errors: [`${named} ${others.length === 1 ? 'has' : 'have'} the same id, ${b.id}: blueprints that share an id aren’t used`] });
+      lib.blueprintProblems.push({ path: b.path, errors: [`${named} ${others.length === 1 ? 'has' : 'have'} the same id, ${b.id}: procedures that share an id aren’t used`] });
     }
   }
   lib.blueprints = lib.blueprints.filter((b) => byId.get(b.id).length === 1);

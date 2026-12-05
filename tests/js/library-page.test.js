@@ -69,7 +69,7 @@ test('blueprints and notes the library left out are listed beside its problems, 
   const bad = { ...set, syncedAt: '2026-12-04T10:00:00Z', files: { ...set.files, 'blueprints/bad.json': '{ "schema": ', 'context/big.md': null }, skipped: { 'context/big.md': 'The file is over 2000000 bytes' } };
   await browser.storage.local.set({ library: { ...local.library, sets: { [set.commit]: bad } } });
   const box = await until(() => doc.querySelector('[data-key="lib-blueprint-problems"]'), 'the notice');
-  assert.match(box.textContent, /^2 blueprints or notes skipped; the rest of the library is used/);
+  assert.match(box.textContent, /^2 procedures or notes skipped; the rest of the library is used/);
   const items = [...box.querySelectorAll('li')].map((li) => li.textContent);
   assert.equal(items.length, 2);
   assert.equal(items[1], 'context/big.md (The file is over 2000000 bytes)');

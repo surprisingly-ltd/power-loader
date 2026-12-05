@@ -33,6 +33,8 @@ export async function buildManifest({ dir = root, approvedHosts = ['localhost:87
     commit,
     message: 'Demo library for the fictional Northshire pages',
     approvedHosts,
+    // The source the demo's procedures come from (blueprints/northshire-handbook/): the Build tab is named after it.
+    sources: { 'northshire-handbook': { name: 'Northshire Handbook' } },
     files,
     // A real library's CI writes this from git log; the demo has a short made-up history.
     history: {

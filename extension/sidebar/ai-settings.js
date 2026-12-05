@@ -81,12 +81,12 @@ export function aiSettingsCard({ data, act }) {
   // What the tool-calling check says, for the status line; a check that can't tell isn't kept.
   const testToolCalling = async () => {
     let config;
-    try { config = await assistantConfig(); } catch (e) { return `The blueprint assistant can’t use it: ${describeError(e)}`; }
+    try { config = await assistantConfig(); } catch (e) { return `The assistant can’t use it: ${describeError(e)}`; }
     let result;
     try { result = await checkToolCalling(synthetic('Call the report tool with the word OK.'), config); } catch (e) { return `Tool calling couldn’t be checked: ${describeError(e)}`; }
     await saveSettings({ toolCalling: { baseUrl: config.baseUrl, model: config.model, api: config.api, ok: result.ok, ...(result.ok ? {} : { why: result.why }), at: new Date().toISOString() } });
-    return result.ok ? `Tool calling works (${AI_APIS[config.api]}), so the blueprint assistant is offered.`
-      : `No tool calling: ${result.why}. The blueprint assistant isn’t offered with this connection.`;
+    return result.ok ? `Tool calling works (${AI_APIS[config.api]}), so the assistant is offered.`
+      : `No tool calling: ${result.why}. The assistant isn’t offered with this connection.`;
   };
   const check = assistant ? toolCallingCheck(settings, data.policy) : null;
   const on = aiAcknowledged(settings) && settings.ai?.baseUrl;
@@ -98,10 +98,10 @@ export function aiSettingsCard({ data, act }) {
     field('Model name', 'model', { type: 'text', disabled: locked.model }),
     locked.model ? null : allowedNote(allowedFor(data.policy, 'gateway.model'), { 'data-key': 'ai-allowed-model' }),
     assistant ? h('label', { class: 'field' }, 'How this AI is called',
-      h('span', { class: 'hint' }, 'For the blueprint assistant, which needs tool calling. The ✦ buttons always use chat completions. The Anthropic Messages API is at the same /v1 address, at /v1/messages.'),
+      h('span', { class: 'hint' }, 'For the assistant, which needs tool calling. The ✦ buttons always use chat completions. The Anthropic Messages API is at the same /v1 address, at /v1/messages.'),
       h('select', { 'data-key': 'ai-api', disabled: locked.api, onchange: (e) => { form.api = e.target.value; } },
         Object.entries(AI_APIS).map(([value, label]) => h('option', { value, selected: form.api === value }, label)))) : null,
-    check ? h('p', { class: 'small', 'data-key': 'ai-tool-calling' }, check.ok ? 'Tool calling works with this connection: the blueprint assistant is offered.' : `No tool calling with this connection (${check.why}): the blueprint assistant isn’t offered. Test the connection again after changing it.`) : null,
+    check ? h('p', { class: 'small', 'data-key': 'ai-tool-calling' }, check.ok ? 'Tool calling works with this connection: the assistant is offered.' : `No tool calling with this connection (${check.why}): the assistant isn’t offered. Test the connection again after changing it.`) : null,
     h('label', { class: 'field' }, 'API key', h('span', { class: 'hint' }, 'This extension’s own key, such as a virtual key from IT. Never a personal or provider account key.'),
       h('input', { type: 'password', autocomplete: 'new-password', 'data-key': 'ai-key', value: form.key, oninput: (e) => { form.key = e.target.value; } })),
     h('label', { class: 'check small' }, h('input', { type: 'checkbox', 'data-key': 'ai-remember', checked: form.remember, onchange: (e) => { form.remember = e.target.checked; } }),

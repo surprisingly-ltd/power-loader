@@ -23,10 +23,12 @@ Ask the maintainer for:
 - **The procedures**: a file or a folder, wherever the source keeps them. Read them from there. **Never copy a
   procedure into this repository**: they are an organisation's own documents. Only the fictional fixtures under
   `fixtures/blueprints/procedures/` are here.
-- **Where to write**: a folder they name, usually `blueprints/` in a checkout of their forms library.
+- **Where to write**: a folder they name, usually `blueprints/<source>/` in a checkout of their forms library,
+  one folder for each source of procedures (*Publishing*, below).
 - **The library's `fields.json`**, if there is one, so values reuse its keys (step 6).
 - **The previous blueprints**, when a procedure is being converted again (*Re-converting*, below). In a library,
-  look in its `blueprints/` for a file with the procedure's id, and for the system ids its other blueprints use.
+  look in its `blueprints/` (and the folders under it) for a file with the procedure's id, and for the system ids
+  its other blueprints use.
 
 An organisation's own notes on its source (export formats, quirks) belong in its own copy of this skill or its
 library, not here. Say "the source" and "an intranet of procedures" in anything you write in this repository.
@@ -121,6 +123,23 @@ Do these in order, for each procedure.
    procedure's numbers and the blueprint's ids differ, and `text` keeps the procedure's words.
 
 The maintainer reviews the report and the file before publishing. Show them both.
+
+## Publishing
+
+People using Power Loader never see the word *blueprint*: they see procedures, and the Build tab is named after
+where the procedures come from. So a library keeps each source's blueprints in a folder of its own,
+`blueprints/<source>/<id>.json` (the folder 1 to 40 letters, digits, `-` or `_`), and names it in `library.json`,
+as `"sources": { "policies-hub": { "name": "Policies Hub" } }`.
+
+The name (at most 40 characters) is what people see: when every procedure in the library comes from one source
+and none is imported, the tab is called by it; otherwise the tab is *Procedures*, with each source's procedures
+under its name. Name every source folder in `sources`, each with a name of its own (two sources may not share a
+name, whatever its case): a folder not named there is shown by its folder name, which may even match another
+source's name, and a blueprint directly under `blueprints/` has no source. A source folder's name is 1 to 40
+letters, digits, `-` and `_`, starting with a letter or digit (`policies-hub`, not `policies.hub`): procedures in
+any other folder have no source. Tell the maintainer to add the source
+to `sources` the first time they publish from it. Use the source's own name for it, as people know it; in this
+repository, say "the source" or a made-up name.
 
 ## Re-converting
 

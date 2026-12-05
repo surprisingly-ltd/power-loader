@@ -186,7 +186,7 @@ export const FLOWS = {
   ],
   rows: [
     { from: 'tabs', to: { title: 'Casework systems', sub: 'your organisation’s servers' }, what: 'Fetch steps: GET, same site, no redirects', who: 'after the caseworker presses Fetch' },
-    { from: 'sidebar', to: { title: 'Your AI gateway (optional)', sub: 'OpenAI-compatible, your choice', optional: true }, what: 'The request exactly as approved, with the gateway key; the blueprint assistant’s, only what the author let in', who: 'only after Send in the preview; the assistant’s, each checked first' },
+    { from: 'sidebar', to: { title: 'Your AI gateway (optional)', sub: 'OpenAI-compatible, your choice', optional: true }, what: 'The request exactly as approved, with the gateway key; the assistant’s, only what the author let in', who: 'only after Send in the preview; the assistant’s, each checked first' },
     { from: 'sidebar', to: { title: 'Your library host', sub: 'static files at one commit' }, what: 'GET library.json and each file; no case data', who: 'Connect, Sync, or opening the sidebar after an hour' },
     { from: 'sidebar', to: { title: 'Your email app', sub: 'outside Firefox' }, what: 'A mailto: link; Power Loader sends nothing', who: 'the caseworker sends the email' },
     { from: 'models', to: { title: 'Model server', sub: 'Hugging Face by default, or one you set' }, what: 'GET model files at a pinned revision; no case data', who: 'downloading a model; never one switched off' },
@@ -259,15 +259,15 @@ export const RANGE = {
   legend: { lock: 'Sets and locks', sets: 'Sets' },
   rows: [
     { name: 'Remote AI', left: 'None set up', right: 'Your own internal gateway', who: [P, { name: 'Caseworker' }] },
-    { name: 'Building flows', left: 'By hand, or from a blueprint by rule', right: '✦ actions, each through the preview', who: [{ name: 'Author' }] },
-    { name: 'The blueprint assistant', left: 'Off', right: 'On by default with remote AI', who: [P] },
+    { name: 'Building flows', left: 'By hand, or from a procedure by rule', right: '✦ actions, each through the preview', who: [{ name: 'Author' }] },
+    { name: 'The assistant', left: 'Off', right: 'On by default with remote AI', who: [P] },
     { name: 'The privacy model', left: 'Off with no AI; locked on with AI', right: 'On by default; checks every request', who: [P, { name: 'Library', lock: true }, { name: 'Caseworker' }] },
     { name: 'Redaction', left: 'Groups locked, no pictures', right: 'Send as written, or a picture after a tick', who: [P, { name: 'Library' }, { name: 'Caseworker' }] },
     { name: 'Where Power Loader works', left: 'Strict lists, every rule locked', right: 'The library’s rules, some delegated', who: [P, { name: 'Library', lock: true }, { name: 'Caseworker' }] },
     { name: 'Fetch steps', left: 'Off', right: 'On by default, within the caps', who: [P, { name: 'Library', lock: true }, { name: 'Caseworker' }] },
     { name: 'The profile assistant', left: 'Off', right: 'On by default', who: [P, { name: 'Author' }] },
   ],
-  always: 'At both ends: every ✦ request is shown in the redaction preview and sent only on Send (the blueprint assistant previews what enters its conversation), and Power Loader never submits a form',
+  always: 'At both ends: every ✦ request is shown in the redaction preview and sent only on Send (the assistant previews what enters its conversation), and Power Loader never submits a form',
 };
 
 // What a case is, for the home page: friendly, no technical words.

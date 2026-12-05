@@ -1,27 +1,32 @@
 {
   "schema": "powerloader-library/1",
-  "commit": "e4cba96",
+  "commit": "02767f6",
   "message": "Demo library for the fictional Northshire pages",
   "approvedHosts": [
     "localhost:8787",
     "127.0.0.1:8787"
   ],
+  "sources": {
+    "northshire-handbook": {
+      "name": "Northshire Handbook"
+    }
+  },
   "files": [
     {
       "path": "access.json",
       "sha256": "232243c7bc234465000f61851805644dd856ec4b2a50830b9ab40474e04ad729"
     },
     {
-      "path": "blueprints/change-of-circumstances.json",
+      "path": "blueprints/northshire-handbook/change-of-circumstances.json",
       "sha256": "562ce922609b2aed96253bdd3716a2d48a24adc2e75862e34dc4d00a49538d35"
     },
     {
-      "path": "blueprints/rent-support-review.json",
+      "path": "blueprints/northshire-handbook/rent-support-review.json",
       "sha256": "dced9eac3c5678cc5357c5b8f50df7f5687549a82aab19f627213a1e018c7e33"
     },
     {
       "path": "context/systems/harbourHomes.md",
-      "sha256": "6bd199f0a78f8b65952f3a3a5696ca7b58b7b9bbe5ddaa72dd8457bf31690c74"
+      "sha256": "553af323dd76434feb365f950dd3d7c0a8dbf83e63722ed55c5623b37321e293"
     },
     {
       "path": "fields.json",

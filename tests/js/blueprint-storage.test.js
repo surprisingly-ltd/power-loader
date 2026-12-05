@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { MAX_IMPORTED, addImported, removeImported, setSystemAddress, systemAddress } from '../../extension/lib/blueprints.js';
 import { registerStorageWriter, KEYS } from '../../extension/lib/storage.js';
 
-const text = (name) => readFileSync(new URL(`../../demo/library/blueprints/${name}.json`, import.meta.url), 'utf8');
+const text = (name) => readFileSync(new URL(`../../demo/library/blueprints/northshire-handbook/${name}.json`, import.meta.url), 'utf8');
 const rsr = text('rent-support-review');
 const coc = text('change-of-circumstances');
 const withVersion = (t, version) => JSON.stringify({ ...JSON.parse(t), version });
@@ -41,7 +41,7 @@ test('importing several files keeps each good one as { id, doc, file, importedAt
   assert.deepEqual(results.map((r) => [r.file, r.ok, r.id]), [['rent-support-review.json', true, 'rent-support-review'], ['broken.json', false, undefined], ['no-steps.json', false, undefined], ['coc.json', true, 'change-of-circumstances']]);
   assert.deepEqual(results.map((r) => r.text).toSpliced(1, 1), [
     'Imported Rent support review version 2026-12-02',
-    "no-steps.json isn't kept: The blueprint has no steps",
+    "no-steps.json isn't kept: The procedure has no steps",
     'Imported Change of circumstances version 3',
   ]);
   assert.match(results[1].text, /^broken\.json isn't kept: The file isn't JSON: /);
@@ -102,7 +102,7 @@ test('at most 200 blueprints are imported; one more is refused, saying why, whil
   const more = addImported(list, [{ name: 'rsr.json', text: rsr }, { name: 'b7-again.json', text: withVersion(JSON.stringify({ ...JSON.parse(coc), id: 'b7' }), '3') }], AT);
   assert.equal(more.list.length, 200);
   assert.deepEqual(more.results.map((r) => r.ok), [false, true]);
-  assert.equal(more.results[0].text, "rsr.json isn't kept: this computer already has 200 imported blueprints, the most it keeps. Remove one first, or ask for it to be put in the library.");
+  assert.equal(more.results[0].text, "rsr.json isn't kept: this computer already has 200 imported procedures, the most it keeps. Remove one first, or ask for it to be put in the library.");
   assert.equal(more.list[7].doc.version, '3');
 });
 

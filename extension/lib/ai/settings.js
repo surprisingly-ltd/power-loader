@@ -178,7 +178,7 @@ export const settingsUnderPolicy = (settings, policy) => (aiAllowed(policy) || !
 // The organisation can turn the blueprint assistant off (policy gateway.assistant false); the rest of blueprints works.
 // It fails closed: on only when the key is true or unset, so a mistaken value ("false", 0) turns it off.
 export const assistantAllowed = (policy) => aiAllowed(policy) && [true, null, undefined].includes(policy?.values?.gateway?.assistant);
-export const ASSISTANT_OFF_TEXT = 'Your organisation has turned off the blueprint assistant';
+export const ASSISTANT_OFF_TEXT = 'Your organisation has turned off the assistant';
 // The tool-calling check (Test the connection) is saved with the connection it was made on, so it applies until
 // the address, model or api changes.
 // Compared as validateAI() normalises them (the check was saved from a validated connection), so a policy address

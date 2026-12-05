@@ -27,13 +27,13 @@ const pathKey = (path) => JSON.stringify(path.map((p) => [p.step, p.answer]));
 const canon = (v) => JSON.stringify(v ?? null);
 
 function docOf(flow) {
-  if (!isObj(flow.blueprint?.doc)) refuse('This flow keeps no copy of its blueprint, so the assistant can’t work on it');
+  if (!isObj(flow.blueprint?.doc)) refuse('This flow keeps no copy of its procedure, so the assistant can’t work on it');
   return flow.blueprint.doc;
 }
 function stepInfo(flow, stepId) {
   const flat = flattenSteps(docOf(flow));
   const i = flat.findIndex((x) => x.step.id === stepId);
-  if (i < 0) refuse('There is no step with that id in the blueprint: the steps are in /blueprint/blueprint.md');
+  if (i < 0) refuse('There is no step with that id in the procedure: the steps are in /procedure/procedure.md');
   return { flat, i, ...flat[i], kind: kindOf(flat[i].step), number: i + 1 };
 }
 function pageNamed(flow, id) {
@@ -43,7 +43,7 @@ function pageNamed(flow, id) {
 }
 const valueOf = (flow, id) => {
   const v = (docOf(flow).values || []).find((x) => x.id === id);
-  if (!v) refuse('There is no value with that id in the blueprint');
+  if (!v) refuse('There is no value with that id in the procedure');
   return v;
 };
 // The flow's field for a value: keyed by its id, from it.

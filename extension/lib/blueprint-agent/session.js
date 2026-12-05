@@ -178,16 +178,16 @@ export function createSession({ bundle, host, flowId, systemPrompt }) {
   const condition = Type.Object({ field: Type.String(), is: Type.String({ description: 'missing, present or equals' }), value: Type.Optional(Type.String()) }, { additionalProperties: false });
   const flowTool = (name, description, parameters) => tool(name, description, parameters, (args) => change(name, args));
   const tools = () => [
-    flowTool('place_step', 'Put a blueprint step on a page: an existing page, by its id, or "new" for a page of its own as its kind makes it.', Type.Object({ step: Type.String({ description: 'The blueprint step’s id' }), page: Type.String({ description: 'A page id from /flow/flow.md, or "new"' }) })),
+    flowTool('place_step', 'Put a procedure step on a page: an existing page, by its id, or "new" for a page of its own as its kind makes it.', Type.Object({ step: Type.String({ description: 'The procedure step’s id' }), page: Type.String({ description: 'A page id from /flow/flow.md, or "new"' }) })),
     flowTool('merge_pages', 'Make drafted pages one page, keeping the first’s id: for steps the draft put on separate pages that are one page on the real system.', Type.Object({ pages: Type.Array(Type.String(), { description: 'Page ids, the one to keep first' }) })),
-    flowTool('split_page', 'Move steps from a drafted page to a new page after it: for one drafted page that is really two.', Type.Object({ page: Type.String(), steps: Type.Array(Type.String(), { description: 'Blueprint step ids on that page' }) })),
-    tool('set_system', 'Ask the person where a system of the blueprint is: the page in their tab, or an address they type. You get the address’s shape only, after the person sees it.', Type.Object({ system: Type.String({ description: 'The system’s id' }) }), setSystem),
+    flowTool('split_page', 'Move steps from a drafted page to a new page after it: for one drafted page that is really two.', Type.Object({ page: Type.String(), steps: Type.Array(Type.String(), { description: 'Procedure step ids on that page' }) })),
+    tool('set_system', 'Ask the person where a system of the procedure is: the page in their tab, or an address they type. You get the address’s shape only, after the person sees it.', Type.Object({ system: Type.String({ description: 'The system’s id' }) }), setSystem),
     tool('look_at_tab', 'Read the page in the person’s tab, after they see what you will see and let it in. Name the drafted page you think it is, so you can bind values on it.', Type.Object({ page: Type.Optional(Type.String({ description: 'The drafted page’s id' })) }), lookAtTab),
-    flowTool('bind_value', 'Say which label on a page holds a blueprint value: the page’s own words next to it, exactly as you saw them in look_at_tab.', Type.Object({ value: Type.String({ description: 'The value’s id' }), page: Type.String(), label: Type.String() })),
+    flowTool('bind_value', 'Say which label on a page holds a procedure value: the page’s own words next to it, exactly as you saw them in look_at_tab.', Type.Object({ value: Type.String({ description: 'The value’s id' }), page: Type.String(), label: Type.String() })),
     flowTool('mark_typed', 'The caseworker types this value: it isn’t on a page.', Type.Object({ value: Type.String() })),
     tool('make_template', 'Make the template of a page that is open in the tab: the person checks the request, and the page is tested. You are told how many fields were found and whether the test passed.', Type.Object({ page: Type.String() }), makeTemplate),
-    flowTool('set_rule', 'Make a check step a rule on the form that fills its value, from the blueprint’s check.', Type.Object({ step: Type.String() })),
-    flowTool('set_condition', 'Propose when a step is needed, for the person to review: step is a page id, or a blueprint step with a page of its own. when is one condition, or a list of up to 5 that must all hold: { field, is: "missing" | "present" } or { field, is: "equals", value: one of the field’s options }.', Type.Object({ step: Type.String(), when: Type.Union([condition, Type.Array(condition)]) })),
+    flowTool('set_rule', 'Make a check step a rule on the form that fills its value, from the procedure’s check.', Type.Object({ step: Type.String() })),
+    flowTool('set_condition', 'Propose when a step is needed, for the person to review: step is a page id, or a procedure step with a page of its own. when is one condition, or a list of up to 5 that must all hold: { field, is: "missing" | "present" } or { field, is: "equals", value: one of the field’s options }.', Type.Object({ step: Type.String(), when: Type.Union([condition, Type.Array(condition)]) })),
     tool('ask_user', 'Ask the person something the procedure leaves out. options: answers to choose from. answerTo: where an email’s recipient goes, { page: an email page’s id, part: "to" or "cc" }, for a part the draft left empty: the person types the address, it stays on this computer and you are told only that it was set (no options with answerTo).',
       Type.Object({ question: Type.String(), options: Type.Optional(Type.Array(Type.String())), answerTo: Type.Optional(Type.Object({ page: Type.String(), part: Type.String() }, { additionalProperties: false })) }, { additionalProperties: false }), askUser),
   ];
@@ -195,7 +195,7 @@ export function createSession({ bundle, host, flowId, systemPrompt }) {
   async function setSystem({ system }) {
     const flow = await host.flow();
     const s = (doc(flow)?.systems || []).find((x) => x.id === system);
-    if (!s) throw new Refusal('There is no system with that id in the blueprint');
+    if (!s) throw new Refusal('There is no system with that id in the procedure');
     const address = await host.askSystem(s);
     if (!address) throw new Refusal(`The person didn’t say where ${tag(s.id)} is`);
     // The shape, shown before it is sent: the person may redact more of it.
@@ -321,7 +321,7 @@ export function createSession({ bundle, host, flowId, systemPrompt }) {
     if ((replaces || !(await host.modelReady?.())) && !(await host.confirmNote(path, t, { replaces }))) throw new Error('The person didn’t keep the note');
   };
   const mounts = () => [
-    { path: '/blueprint', backend: filesBackend('/blueprint', async () => ({ '/blueprint/blueprint.md': blueprintSent })) },
+    { path: '/procedure', backend: filesBackend('/procedure', async () => ({ '/procedure/procedure.md': blueprintSent })) },
     { path: '/flow', backend: filesBackend('/flow', async () => ({ '/flow/flow.md': flowSent })) },
     { path: '/library', backend: filesBackend('/library', libFiles, (p) => previewed.has(p)) },
     { path: '/memory', backend: notesBackend(notesView, checkNote, (p) => notesSeen.has(p)) },
@@ -525,10 +525,10 @@ export function createSession({ bundle, host, flowId, systemPrompt }) {
   async function begin() {
     const config = await host.config();
     const calling = await ensureToolCalling(host, config);
-    if (!calling.ok) return { ok: false, why: `No tool calling with this connection: ${calling.why}. The blueprint assistant isn’t offered.`, noTools: true };
+    if (!calling.ok) return { ok: false, why: `No tool calling with this connection: ${calling.why}. The assistant isn’t offered.`, noTools: true };
     const flow = await host.flow();
     const bp = doc(flow);
-    if (!bp) return { ok: false, why: 'This flow keeps no copy of its blueprint, so the assistant can’t work on it' };
+    if (!bp) return { ok: false, why: 'This flow keeps no copy of its procedure, so the assistant can’t work on it' };
     const notes = await host.notes.all();
     const l = host.library();
     const systemNotes = (bp.systems || []).flatMap((s) => {
@@ -536,19 +536,21 @@ export function createSession({ bundle, host, flowId, systemPrompt }) {
       const shared = (l?.lib?.context || []).find((c) => c.path === `context/systems/${s.id}.md`);
       return [mine ? { path: systemNotePath(s.id), text: mine } : null, shared ? { path: `/library/${shared.path}`, text: shared.text, library: true } : null].filter(Boolean);
     });
+    // Named by the library's source it comes from, when it has one.
+    const source = flow.blueprint.from === 'library' ? (l?.lib?.blueprints || []).find((b) => b.id === bp.id)?.source?.name || '' : '';
     const parts = [
-      { id: 'blueprint', label: 'The blueprint', kind: 'text', text: blueprintText(bp) },
+      { id: 'blueprint', label: 'The procedure', kind: 'text', text: blueprintText(bp, { source }) },
       { id: 'draft', label: 'The draft flow', kind: 'text', text: flowView(flow) },
       ...systemNotes.map((n, i) => ({ id: `note${i}`, label: `Notes: ${n.path}`, kind: 'text', text: n.text })),
     ];
     let sent = null;
     const payload = await host.preview({
-      purpose: 'assistant-start', title: 'What the blueprint assistant starts from', parts,
+      purpose: 'assistant-start', title: 'What the assistant starts from', parts,
       compose: (s) => {
         sent = s;
         return [{ role: 'user', content: [
           'Help me ground this draft flow. Here is what I let you see.',
-          `## /blueprint/blueprint.md\n\n${s.blueprint}`,
+          `## /procedure/procedure.md\n\n${s.blueprint}`,
           `## /flow/flow.md\n\n${s.draft}`,
           ...systemNotes.map((n, i) => `## ${n.path}\n\n${s[`note${i}`]}`),
         ].join('\n\n') }];

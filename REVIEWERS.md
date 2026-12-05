@@ -58,13 +58,13 @@ Firefox 140 or newer is required for built-in data consent. Required data declar
 content, personally identifying information, financial/payment information and health information,
 which can occur in approved case text. AI remains separately enabled in Settings and every case-data
 request needs approval of a redaction preview; redaction does not guarantee removal of all sensitive data. The
-blueprint assistant (below) is the one part of the AI that previews what enters its conversation rather than each
-request, and checks each request against it.
+assistant (below) is the one part of the AI that previews what enters its conversation rather than each request,
+and checks each request against it.
 A picture can be sent to the AI gateway in one place only: the reader's ✦ Enhanced mode, after the user chooses
 "Send the picture itself". A picture can't be redacted, so the preview won't send it until the user ticks that they
 understand it goes as it is (`needsAck` in `lib/ai/boundary.js`), and it is refused outright when policy sets
-`redaction.blockImages`. The gateway test sends only the fixed text “Reply with OK.” and, unless the blueprint
-assistant is turned off, one fixed request that asks the model to call a tool (“Call the report tool with the word
+`redaction.blockImages`. The gateway test sends only the fixed text “Reply with OK.” and, unless the assistant is
+turned off, one fixed request that asks the model to call a tool (“Call the report tool with the word
 OK.”); the assistant sends that same fixed request once, when it is first opened on a connection never checked.
 
 There are no permanent host permissions. The `alarms` permission (no prompt) runs the hourly library sync and the timer that deletes a case left without use. Access to individual library, gateway and casework origins is
@@ -127,17 +127,18 @@ forms library under `flows/`. A library's flows are validated when the library i
 code as an imported file (`importFlow()`), and listed read-only; nothing in a flow is code.
 
 Blueprints: a blueprint (`powerloader-blueprint/1`, `lib/blueprints.js`) is a written procedure as plain text, read
-from the forms library under `blueprints/` or imported from a file, checked by `validateBlueprint()` and shown only
-as text. It only ever becomes a draft flow, made on this computer by fixed rules (`draftFromBlueprint()`), which the
-person then makes and tests like any flow. It is not code, names its systems without their addresses, and adds no
-permission, site or approved host: each system's address is given by the person and checked by the site rules. A
-library may also carry plain-text notes under `context/` (`.md` and `.txt`), which only the blueprint assistant
-reads. No new permissions are used.
+from the forms library under `blueprints/` (a folder for each source, named in `library.json`'s `sources`) or
+imported from a file. People see it as a *procedure*, on a Build tab named after the library's source of them. It
+is checked by `validateBlueprint()` and shown only as text. It only ever becomes a draft flow, made on this computer
+by fixed rules (`draftFromBlueprint()`), which the person then makes and tests like any flow. It is not code, names
+its systems without their addresses, and adds no permission, site or approved host: each system's address is given
+by the person and checked by the site rules. A library may also carry plain-text notes under `context/` (`.md` and
+`.txt`), which only the assistant reads. No new permissions are used.
 
-The blueprint assistant is optional and offered only with the remote AI set up; policy `gateway.assistant: false`
+The assistant (*✦ Assistant*) is optional and offered only with the remote AI set up; policy `gateway.assistant: false`
 turns it off. It is an agent on aquarium (`vendor/aquarium.js`, above) with Power Loader's own tools
 (`lib/blueprint-agent/`); aquarium's code sandbox, subagents and to-do list are switched off, so no model-written
-code runs. It sees what the person lets in, each shown first in the redaction preview: the blueprint, the draft and
+code runs. It sees what the person lets in, each shown first in the redaction preview: the procedure, the draft and
 the assistant's notes at the start, a look at a tab on one of the flow's systems, the person's messages and answers,
 and a library file on its first read. Besides these, its requests carry only its tools' answers (ids, keys, counts,
 whether a test passed, refusals), listings that name library files and notes, and the model's own output. Each is

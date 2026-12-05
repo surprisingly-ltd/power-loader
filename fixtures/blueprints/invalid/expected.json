@@ -21,7 +21,7 @@
   },
   "bad-id.json": {
     "errors": [
-      "The blueprint's id \"rent check\" isn't allowed: 1 to 40 letters, digits, - or _"
+      "The procedure's id \"rent check\" isn't allowed: 1 to 40 letters, digits, - or _"
     ]
   },
   "check-above-on-text-value.json": {
@@ -116,7 +116,7 @@
   },
   "empty-steps.json": {
     "errors": [
-      "The blueprint has no steps"
+      "The procedure has no steps"
     ]
   },
   "file-too-big.json": {
@@ -131,47 +131,47 @@
   },
   "id-deeply-nested.json": {
     "errors": [
-      "The blueprint's id isn't allowed (it is a list): 1 to 40 letters, digits, - or _"
+      "The procedure's id isn't allowed (it is a list): 1 to 40 letters, digits, - or _"
     ]
   },
   "id-too-long.json": {
     "errors": [
-      "The blueprint's id \"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr…\" isn't allowed: 1 to 40 letters, digits, - or _"
+      "The procedure's id \"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr…\" isn't allowed: 1 to 40 letters, digits, - or _"
     ]
   },
   "intro-not-text.json": {
     "errors": [
-      "The blueprint's intro must be text"
+      "The procedure's intro must be text"
     ]
   },
   "intro-too-long.json": {
     "errors": [
-      "The blueprint's intro is over 20000 characters"
+      "The procedure's intro is over 20000 characters"
     ]
   },
   "name-too-long.json": {
     "errors": [
-      "The blueprint's name is over 80 characters"
+      "The procedure's name is over 80 characters"
     ]
   },
   "no-id.json": {
     "errors": [
-      "The blueprint has no id"
+      "The procedure has no id"
     ]
   },
   "no-name.json": {
     "errors": [
-      "The blueprint has no name"
+      "The procedure has no name"
     ]
   },
   "no-steps.json": {
     "errors": [
-      "The blueprint has no steps"
+      "The procedure has no steps"
     ]
   },
   "not-an-object.json": {
     "errors": [
-      "A blueprint must be a JSON object"
+      "A procedure must be a JSON object"
     ]
   },
   "notes-not-text.json": {
@@ -186,7 +186,7 @@
   },
   "source-not-text.json": {
     "errors": [
-      "The blueprint's source must be an object of text (url, updated)"
+      "The procedure's source must be an object of text (url, updated)"
     ]
   },
   "step-bad-id.json": {
@@ -226,7 +226,7 @@
   },
   "summary-not-text.json": {
     "errors": [
-      "The blueprint's summary must be text"
+      "The procedure's summary must be text"
     ]
   },
   "system-bad-id.json": {
@@ -266,15 +266,15 @@
   },
   "systems-not-list.json": {
     "errors": [
-      "The blueprint's systems must be a list",
-      "Step s1 names the system \"cm\", which isn't one of the blueprint's systems",
-      "Step s2 names the system \"cm\", which isn't one of the blueprint's systems",
-      "Step s5 names the system \"cm\", which isn't one of the blueprint's systems"
+      "The procedure's systems must be a list",
+      "Step s1 names the system \"cm\", which isn't one of the procedure's systems",
+      "Step s2 names the system \"cm\", which isn't one of the procedure's systems",
+      "Step s5 names the system \"cm\", which isn't one of the procedure's systems"
     ]
   },
   "tags-not-text.json": {
     "errors": [
-      "The blueprint's tags must be a list of text"
+      "The procedure's tags must be a list of text"
     ]
   },
   "too-deep.json": {
@@ -294,42 +294,42 @@
   },
   "too-many-steps.json": {
     "errors": [
-      "The blueprint has 201 steps counting nested ones: at most 200"
+      "The procedure has 201 steps counting nested ones: at most 200"
     ]
   },
   "too-many-systems.json": {
     "errors": [
-      "The blueprint has 21 systems: at most 20"
+      "The procedure has 21 systems: at most 20"
     ]
   },
   "too-many-values.json": {
     "errors": [
-      "The blueprint has 201 values: at most 200"
+      "The procedure has 201 values: at most 200"
     ]
   },
   "unknown-check-value.json": {
     "errors": [
-      "Step s3 checks \"rent\", which isn't one of the blueprint's values"
+      "Step s3 checks \"rent\", which isn't one of the procedure's values"
     ]
   },
   "unknown-fill-value.json": {
     "errors": [
-      "Step s5 fills \"arrears\", which isn't one of the blueprint's values"
+      "Step s5 fills \"arrears\", which isn't one of the procedure's values"
     ]
   },
   "unknown-notes-value.json": {
     "errors": [
-      "Step s7 notes \"reason\", which isn't one of the blueprint's values"
+      "Step s7 notes \"reason\", which isn't one of the procedure's values"
     ]
   },
   "unknown-read-value.json": {
     "errors": [
-      "Step s2 reads \"arrears\", which isn't one of the blueprint's values"
+      "Step s2 reads \"arrears\", which isn't one of the procedure's values"
     ]
   },
   "unknown-system.json": {
     "errors": [
-      "Step s1 names the system \"harbour\", which isn't one of the blueprint's systems"
+      "Step s1 names the system \"harbour\", which isn't one of the procedure's systems"
     ]
   },
   "value-bad-id.json": {
@@ -345,7 +345,7 @@
   "value-id-too-long.json": {
     "errors": [
       "values[2] has an id that isn't allowed, \"vxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\": a lower-case letter, then up to 39 letters or digits",
-      "Step s2 reads \"vxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\", which isn't one of the blueprint's values"
+      "Step s2 reads \"vxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\", which isn't one of the procedure's values"
     ]
   },
   "value-name-too-long.json": {
@@ -375,12 +375,12 @@
   },
   "values-not-list.json": {
     "errors": [
-      "The blueprint's values must be a list"
+      "The procedure's values must be a list"
     ]
   },
   "version-not-text.json": {
     "errors": [
-      "The blueprint's version must be text"
+      "The procedure's version must be text"
     ]
   },
   "wrong-schema.json": {

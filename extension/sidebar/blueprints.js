@@ -6,8 +6,8 @@ import { h, plural, announce, describeError } from '../ui/dom.js';
 import { confirmDialog } from '../ui/dialog.js';
 import { allowed } from '../lib/access.js';
 import {
-  KINDS, LIMITS, blueprintChanges, blueprintMatches, coverage, dismissNote, draftFromBlueprint, flattenSteps, kindOf, makeOptions, makeStep, setNotNeeded,
-  setSystemAddress, systemAddress, useSystemAddress, validateBlueprint,
+  KINDS, LIMITS, PROCEDURES, blueprintChanges, blueprintMatches, bySource, coverage, dismissNote, draftFromBlueprint, flattenSteps, kindOf, makeOptions,
+  makeStep, setNotNeeded, setSystemAddress, systemAddress, tabName, useSystemAddress, validateBlueprint,
 } from '../lib/blueprints.js';
 import { ROLES, keysOf, pageOf, readsOf } from '../lib/flows.js';
 import { importBlueprints, removeBlueprint, setBlueprintSystem, updateFlow, updateFlows } from '../lib/core.js';
@@ -45,12 +45,17 @@ const versionOf = (doc) => (doc.version ? `version ${doc.version}` : 'no version
 const warned = new WeakMap();
 const warningsOf = (doc) => { if (!warned.has(doc)) warned.set(doc, validateBlueprint(doc).warnings); return warned.get(doc); };
 
-/** Every blueprint on this computer: the library's, then the imported ones. [{ from, id, doc, warnings, file?, importedAt? }] */
+/** Every blueprint on this computer: the library's, then the imported ones. [{ from, id, doc, warnings, source?, file?, importedAt? }] */
 export function blueprintsHere({ data }) {
   return [
-    ...(data.lib?.blueprints || []).map((e) => ({ from: 'library', id: e.id, doc: e.doc, warnings: e.warnings || [], path: e.path })),
+    ...(data.lib?.blueprints || []).map((e) => ({ from: 'library', id: e.id, doc: e.doc, warnings: e.warnings || [], path: e.path, source: e.source || null })),
     ...(data.blueprints || []).filter((e) => isObj(e?.doc)).map((e) => ({ from: 'file', id: e.id, doc: e.doc, warnings: warningsOf(e.doc), file: e.file, importedAt: e.importedAt })),
   ];
+}
+
+/** The tab's name, which people know it by (tabName() in lib/blueprints.js): the library's source, or Procedures. */
+export function blueprintsTabName(data, all = blueprintsHere({ data })) {
+  return tabName(all.filter((b) => b.from === 'library'), all.filter((b) => b.from === 'file').length);
 }
 
 // The flows made from each blueprint, on this computer and the library's, worked out once a drawing: blueprint id →
@@ -186,7 +191,7 @@ export async function makeFlowFrom(context, item) {
     await updateFlows((list) => { list.push(flow); });
     Object.assign(bpUi, { open: null, imported: null }, PANEL_STATE);
     const check = notes.filter((n) => n.code.startsWith('email-')).length;
-    announce(`Made the flow ${flow.name} from the blueprint: ${plural(flow.pages.length, 'page')} and ${plural(Object.keys(flow.fields).length, 'field')}, none of it tested yet.${check ? ` Check ${check === 1 ? 'its email' : 'its emails'}: the panel says what.` : ''}`);
+    announce(`Made the flow ${flow.name} from the procedure: ${plural(flow.pages.length, 'page')} and ${plural(Object.keys(flow.fields).length, 'field')}, none of it tested yet.${check ? ` Check ${check === 1 ? 'its email' : 'its emails'}: the panel says what.` : ''}`);
     await openFlowAt(context, { flowId: flow.id });
     await context.act.refresh();
     document.querySelector('[data-key="bp-panel-title"]')?.focus();
@@ -210,7 +215,7 @@ function skippedNotice(context) {
   const problems = context.data.lib?.blueprintProblems || [];
   if (!problems.length) return null;
   return h('div', { class: 'notice warn stack', style: 'gap:4px', 'data-key': 'bp-skipped' },
-    h('p', {}, h('b', {}, `${plural(problems.length, 'blueprint or note', 'blueprints or notes')} in your library ${problems.length === 1 ? 'was' : 'were'} skipped. `), 'The rest of the library is used. Ask its maintainer to fix:'),
+    h('p', {}, h('b', {}, `${plural(problems.length, 'procedure or note', 'procedures or notes')} in your library ${problems.length === 1 ? 'was' : 'were'} skipped. `), 'The rest of the library is used. Ask its maintainer to fix:'),
     h('ul', { class: 'plain small' }, problems.slice(0, 20).map((p) => h('li', {}, h('code', {}, p.path), `: ${p.errors?.[0] || 'it couldn’t be read'}`))),
     problems.length > 20 ? h('p', { class: 'small' }, `and ${problems.length - 20} more`) : null);
 }
@@ -241,24 +246,39 @@ export function renderBlueprints(context) {
   const library = shown.filter((b) => b.from === 'library');
   const here = shown.filter((b) => b.from === 'file');
   const made = flowsByBlueprint(context);
-  const found = q ? (shown.length ? `${plural(shown.length, 'blueprint')} found` : `No blueprint matches “${cut(q, 60)}”`) : '';
+  const name = blueprintsTabName(data, all);
+  // Grouped by source when any has one, each under its source's name (those with none under Procedures).
+  const groups = bySource(all.filter((b) => b.from === 'library'));
+  const grouped = groups.some((g) => g.source);
+  const libraryTitle = (title, n) => h('div', { class: 'sec-title' }, h('span', {}, `${title} · ${n}`), data.lib ? h('span', { class: 'small' }, `commit ${data.lib.commit} · read-only`) : null);
+  const found = q ? (shown.length ? `${plural(shown.length, 'procedure')} found` : `No procedure matches “${cut(q, 60)}”`) : '';
   const none = (text) => h('p', { class: 'small muted' }, text);
   return [
     h('div', { class: 'stack' },
-      h('h2', { class: 'start-title' }, 'Blueprints'),
-      h('p', { class: 'muted' }, 'A blueprint is a written procedure in a form Power Loader can read: its steps in plain language and the values it talks about. Make a flow from one, then make its pages on the real systems. Blueprints come from your forms library or a file, and are read-only here.')),
+      h('h2', { class: 'start-title', 'data-key': 'bp-title' }, name),
+      h('p', { class: 'muted' }, `${name === PROCEDURES ? 'Written procedures' : `Written procedures from ${name}`}, in a form Power Loader can read: their steps in plain language and the values they talk about. Make a flow from one, then make its pages on the real systems. They come from your forms library or a file, and are read-only here.`)),
     h('div', { class: 'row' },
-      h('button', { type: 'button', class: 'sm', 'data-key': 'bp-import-btn', onclick: () => document.getElementById('bp-import')?.click() }, 'Import a blueprint…'),
-      h('input', { type: 'file', id: 'bp-import', accept: '.json,application/json', multiple: true, hidden: true, 'aria-label': 'Blueprint files to import', onchange: (e) => { const files = e.target.files; if (files?.length) importFiles(context, files); e.target.value = ''; } })),
+      h('button', { type: 'button', class: 'sm', 'data-key': 'bp-import-btn', onclick: () => document.getElementById('bp-import')?.click() }, 'Import a procedure…'),
+      h('input', { type: 'file', id: 'bp-import', accept: '.json,application/json', multiple: true, hidden: true, 'aria-label': 'Procedure files to import', onchange: (e) => { const files = e.target.files; if (files?.length) importFiles(context, files); e.target.value = ''; } })),
     importedNotice(),
     h('div', { class: 'row', style: 'flex-wrap:nowrap' },
-      h('label', { class: 'sr', for: 'bp-search' }, 'Search blueprints'),
+      h('label', { class: 'sr', for: 'bp-search' }, 'Search procedures'),
       h('input', { type: 'search', id: 'bp-search', 'data-key': 'bp-search', placeholder: 'Search by name, step, answer or value', value: bpUi.search, oninput: (e) => { bpUi.search = e.target.value; context.act.render(); sayFound(); } })),
     q ? h('p', { class: 'small muted', 'data-key': 'bp-found' }, found) : null,
-    h('div', { class: 'sec-title' }, h('span', {}, `From your library · ${library.length}`), data.lib ? h('span', { class: 'small' }, `commit ${data.lib.commit} · read-only`) : null),
-    skippedNotice(context),
-    library.length ? h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'bp-library' }, library.map((b) => row(context, b, made)))
-      : none(!data.lib ? 'No library connected. Connect one in Settings, or import a blueprint from a file.' : q ? 'None of your library’s match.' : 'Your library has no blueprints.'),
+    grouped ? [
+      skippedNotice(context),
+      h('div', { class: 'stack', 'data-key': 'bp-library' }, groups.map((g) => {
+        const items = g.items.filter((b) => library.includes(b));
+        return h('div', { class: 'stack', style: 'gap:6px', 'data-key': g.source ? `bp-group-${g.source.id}` : 'bp-ungrouped' },
+          libraryTitle(g.source?.name ?? PROCEDURES, items.length),
+          items.length ? items.map((b) => row(context, b, made)) : none('None of these match.'));
+      })),
+    ] : [
+      libraryTitle('From your library', library.length),
+      skippedNotice(context),
+      library.length ? h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'bp-library' }, library.map((b) => row(context, b, made)))
+        : none(!data.lib ? 'No library connected. Connect one in Settings, or import a procedure from a file.' : q ? 'None of your library’s match.' : 'Your library has no procedures.'),
+    ],
     h('div', { class: 'sec-title' }, h('span', {}, `On this computer · ${here.length}`), h('span', { class: 'small' }, 'imported from files')),
     here.length ? h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'bp-here' }, here.map((b) => row(context, b, made)))
       : none(q ? 'None imported on this computer match.' : 'None imported. Import one to try it before it is in the library.'),
@@ -309,16 +329,16 @@ function detail(context, item) {
   const src = isObj(doc.source) ? doc.source : null;
   const url = typeof src?.url === 'string' && isWeb(src.url) ? src.url : '';
   return [
-    h('button', { type: 'button', class: 'link sm', 'data-key': 'bp-back', style: 'align-self:flex-start', onclick: () => { bpUi.open = null; act.render(); document.querySelector(`[data-key="bp-open-${item.from}-${item.id}"]`)?.focus(); } }, '← All blueprints'),
+    h('button', { type: 'button', class: 'link sm', 'data-key': 'bp-back', style: 'align-self:flex-start', onclick: () => { bpUi.open = null; act.render(); document.querySelector(`[data-key="bp-open-${item.from}-${item.id}"]`)?.focus(); } }, '← All procedures'),
     h('div', { class: 'card stack', style: 'gap:8px', 'data-key': 'bp-detail' },
-      h('div', { class: 'ctx-head' }, h('span', { class: 'pill' }, 'Blueprint'), h('h3', { style: 'margin:0' }, doc.name)),
+      h('div', { class: 'ctx-head' }, h('span', { class: 'pill' }, 'Procedure'), h('h3', { style: 'margin:0' }, doc.name)),
       typeof doc.summary === 'string' && doc.summary ? h('p', {}, doc.summary) : null,
-      h('p', { class: 'small muted' }, `${item.from === 'library' ? `From your library, commit ${context.data.lib?.commit}` : `Imported from ${item.file}${item.importedAt ? `, ${new Date(item.importedAt).toLocaleDateString('en-GB', { dateStyle: 'medium' })}` : ''}`} · ${versionOf(doc)} · ${plural(flattenSteps(doc).length, 'step')}`),
+      h('p', { class: 'small muted' }, `${item.from === 'library' ? `From ${item.source ? `${item.source.name}, in ` : ''}your library, commit ${context.data.lib?.commit}` : `Imported from ${item.file}${item.importedAt ? `, ${new Date(item.importedAt).toLocaleDateString('en-GB', { dateStyle: 'medium' })}` : ''}`} · ${versionOf(doc)} · ${plural(flattenSteps(doc).length, 'step')}`),
       item.warnings.length ? h('div', { class: 'notice warn stack', style: 'gap:4px', 'data-key': 'bp-warnings' },
         h('p', {}, h('b', {}, `${plural(item.warnings.length, 'warning')}. `), 'It can still be used.'),
         h('ul', { class: 'plain small' }, item.warnings.map((w) => h('li', {}, w)))) : null,
       alreadyLine(context, item.id, flowsByBlueprint(context).get(item.id)),
-      h('button', { type: 'button', class: 'primary', 'data-key': 'bp-make', style: 'align-self:flex-start', onclick: () => makeFlowFrom(context, item) }, 'Make a flow from this blueprint'),
+      h('button', { type: 'button', class: 'primary', 'data-key': 'bp-make', style: 'align-self:flex-start', onclick: () => makeFlowFrom(context, item) }, 'Make a flow from this procedure'),
       h('p', { class: 'small muted' }, 'Drafted at once on this computer, by rule, with no AI: a page for each place the steps go, a field for each value, conditions from its questions and rules from its checks. None of it is tested: you make each page on the real system.'),
       src ? h('p', { class: 'small', 'data-key': 'bp-source' }, 'Written procedure: ', url ? h('code', { style: 'overflow-wrap:anywhere' }, url) : null,
         typeof src.updated === 'string' && src.updated ? `${url ? ', ' : ''}updated ${src.updated}` : '',
@@ -400,7 +420,7 @@ function versionNotice(context, flow) {
     try {
       await updateFlow(flow.id, (f) => { f.blueprint = { ...f.blueprint, doc: structuredClone(copy.doc), version: copy.doc.version || '', name: copy.doc.name, from: copy.from }; });
       bpUi.changes = null;
-      announce(`This flow now keeps ${versionOf(copy.doc)} of the blueprint${copy.from === b.from ? '' : `, ${copy.from === 'library' ? 'from your library' : 'imported on this computer'}`}. Its new steps are listed as not in the flow yet.`);
+      announce(`This flow now keeps ${versionOf(copy.doc)} of the procedure${copy.from === b.from ? '' : `, ${copy.from === 'library' ? 'from your library' : 'imported on this computer'}`}. Its new steps are listed as not in the flow yet.`);
     } catch (e) { announce(describeError(e), { error: true }); }
     await context.act.refresh();
     focusKey('bp-panel-title');
@@ -410,8 +430,8 @@ function versionNotice(context, flow) {
     const sfx = first ? '' : `-${k}`;
     return [
       h('p', { 'data-key': `bp-newer-text${sfx}` }, first
-        ? `${SOURCE[copy.from]} has ${versionOf(copy.doc)} of this blueprint; this flow keeps ${keeps}.`
-        : `${own ? 'Also: ' : ''}${SOURCE[copy.from]} has ${versionOf(copy.doc)} of a blueprint with this id. The flow’s blueprint came from ${b.from === 'file' ? 'a file' : 'your library'}${own ? '' : `, which ${b.from === 'file' ? 'isn’t imported on this computer' : 'doesn’t have it'}`}: use this one only if it is the same procedure.`),
+        ? `${SOURCE[copy.from]} has ${versionOf(copy.doc)} of this procedure; this flow keeps ${keeps}.`
+        : `${own ? 'Also: ' : ''}${SOURCE[copy.from]} has ${versionOf(copy.doc)} of a procedure with this id. The flow’s procedure came from ${b.from === 'file' ? 'a file' : 'your library'}${own ? '' : `, which ${b.from === 'file' ? 'isn’t imported on this computer' : 'doesn’t have it'}`}: use this one only if it is the same procedure.`),
       isObj(b.doc) ? h('button', { type: 'button', class: 'link sm', 'data-key': `bp-changes${sfx}`, 'aria-expanded': String(bpUi.changes === k), style: 'align-self:flex-start', onclick: () => { bpUi.changes = bpUi.changes === k ? null : k; context.act.render(); } }, 'What changed') : null,
       isObj(b.doc) && bpUi.changes === k ? changesList(b.doc, copy.doc) : null,
       h('button', { type: 'button', class: 'sm', 'data-key': `bp-use-version${sfx}`, style: 'align-self:flex-start', onclick: use(copy) }, first ? 'Use this version' : `Use ${copy.from === 'library' ? 'the library’s' : 'the imported one'}`),
@@ -457,7 +477,7 @@ function placeLine(context, flow, stepId, place) {
   const page = (id) => pageOf(flow, id);
   const open = (p) => h('button', { type: 'button', class: 'link sm', 'data-key': `bp-go-${stepId}-${p.id}`, onclick: () => openFlowAt(context, { flowId: flow.id, pageId: p.id }) }, p.name);
   const label = (key) => flow.fields[key]?.label || key;
-  if (place.type === 'page') return [`${ROLES[page(place.pageId).role]}: `, open(page(place.pageId)), place.condition ? h('span', { class: 'pill warn', 'data-key': `bp-condition-${stepId}` }, place.condition === 'lost' ? 'Always needed: its question’s field is gone' : 'Its condition isn’t the blueprint’s answer') : null];
+  if (place.type === 'page') return [`${ROLES[page(place.pageId).role]}: `, open(page(place.pageId)), place.condition ? h('span', { class: 'pill warn', 'data-key': `bp-condition-${stepId}` }, place.condition === 'lost' ? 'Always needed: its question’s field is gone' : 'Its condition isn’t the procedure’s answer') : null];
   if (place.type === 'instructions') return ['In the instructions of ', open(page(place.pageId))];
   if (place.type === 'field') return `Field: ${label(place.key)}`;
   if (place.type === 'rule') return `Rule on ${label(place.key)}, on ${place.pageIds.map((id) => page(id)?.name).filter(Boolean).join(', ')}`;
@@ -540,14 +560,14 @@ export function blueprintPanel(context, flow) {
   if (bpUi.flowId !== flow.id) Object.assign(bpUi, PANEL_STATE, { flowId: flow.id });
   const doc = isObj(b.doc) ? b.doc : null;
   const head = [
-    h('h3', { id: 'bp-panel-title', 'data-key': 'bp-panel-title', tabindex: '-1', style: 'margin:0' }, `From the blueprint ${b.name || b.id}`),
+    h('h3', { id: 'bp-panel-title', 'data-key': 'bp-panel-title', tabindex: '-1', style: 'margin:0' }, `From the procedure ${b.name || b.id}`),
     h('p', { class: 'small muted' }, `${b.version ? `Version ${b.version}, ` : ''}${b.from === 'file' ? 'imported from a file' : 'from your library'}. Drafted by rule: make each page on its real system and test it.`),
     versionNotice(context, flow),
     assistantButton(context, flow),
   ];
   if (!doc) {
     return h('section', { class: 'card stack', 'aria-labelledby': 'bp-panel-title', 'data-key': 'bp-panel' }, head,
-      h('p', { class: 'small', 'data-key': 'bp-no-copy' }, 'This flow keeps no copy of its blueprint (a flow file doesn’t carry one), so where its steps are can’t be shown. Import the blueprint, or use the library’s, to see them.'));
+      h('p', { class: 'small', 'data-key': 'bp-no-copy' }, 'This flow keeps no copy of its procedure (a flow file doesn’t carry one), so where its steps are can’t be shown. Import the procedure, or use the library’s, to see them.'));
   }
   const cov = coverage(flow, doc);
   const flat = flattenSteps(doc);
@@ -569,7 +589,7 @@ export function blueprintPanel(context, flow) {
         return h('li', { class: 'row between small', 'data-key': `bp-value-${v.id}` },
           h('span', { style: 'overflow-wrap:anywhere' }, h('b', {}, v.name), v.key ? ` · field ${flow.fields[v.key].label}` : ''),
           h('span', { class: `pill ${tone}`, style: 'white-space:normal' }, state));
-      })) : h('p', { class: 'small muted' }, 'The blueprint names no values.')));
+      })) : h('p', { class: 'small muted' }, 'The procedure names no values.')));
 }
 
 /** What the blueprint said to check about an email step, for its editor. */
@@ -579,6 +599,6 @@ export function emailNotes(flow, page) {
   const mine = notes.filter((n) => isObj(n) && ORDER.includes(n.code) && ids.includes(n.step) && typeof n.text === 'string');
   if (!mine.length) return null;
   return h('div', { class: 'notice warn stack', style: 'gap:4px', 'data-key': 'fl-em-blueprint' },
-    h('b', {}, 'From the blueprint: check before you use it'),
+    h('b', {}, 'From the procedure: check before you use it'),
     mine.map((n) => h('span', { class: 'small' }, n.text)));
 }

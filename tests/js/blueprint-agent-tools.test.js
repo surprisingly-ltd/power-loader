@@ -195,7 +195,7 @@ test('whatever the arguments, no tool sets a scan or fetch role, a selector or a
   for (let n = 0; n < 2000; n++) {
     const name = pick(Object.keys(OPERATIONS));
     const args = { step: anything(), page: pick([anything(), 'new']), pages: anything(), steps: anything(), value: pick(values), label: pick(['Monthly rent', 'x', '']), when: pick([{ field: 'tenancyRef', is: 'present' }, { field: 'x', is: 'scan' }, anything()]), role: 'scan', selector: '#x', url: 'https://evil.example/' };
-    try { OPERATIONS[name](flow, args, { lookedAt: new Map([['p-s15', 'Monthly rent 850']]), systems: { cm: 'http://localhost:8787/demo/cm/' } }); } catch (e) { assert.ok(e instanceof Refusal || e instanceof TypeError || /can’t be made|already in the flow|isn’t in the blueprint/.test(e.message), `${name}: ${e.message}`); }
+    try { OPERATIONS[name](flow, args, { lookedAt: new Map([['p-s15', 'Monthly rent 850']]), systems: { cm: 'http://localhost:8787/demo/cm/' } }); } catch (e) { assert.ok(e instanceof Refusal || e instanceof TypeError || /can’t be made|already in the flow|isn’t in the procedure/.test(e.message), `${name}: ${e.message}`); }
     assert.ok(flow.pages.every((p) => !['scan', 'fetch'].includes(p.role)), `${name} set a role that reads by itself`);
     for (const p of flow.pages) if (urls.has(p.id) && urls.get(p.id)) assert.equal(p.url, urls.get(p.id), `${name} changed an address`);
   }
@@ -243,7 +243,7 @@ test('the assistant’s marks stay in the flow and out of what is compiled for a
   assert.ok(!/whenBy|"by":"ai"/.test(text));
 });
 
-test('bind_value reaches the template request: the page’s Blueprint steps for this page say the label next to each bound value', () => {
+test('bind_value reaches the template request: the page’s Procedure steps for this page say the label next to each bound value', () => {
   const flow = draftOf();
   const lookedAt = new Map([['p-s15', 'Monthly rent (£) 850.00\nArrears (£) 120.00']]);
   bindValue(flow, { value: 'monthlyRent', page: 'p-s15', label: 'Monthly rent (£)' }, { lookedAt });

@@ -1,5 +1,5 @@
 // The blueprint assistant's filesystem (docs/plans/blueprints.md, *Context*), as aquarium FsBackends: read-only files
-// worked out afresh on every read (/blueprint/, /flow/, /library/), its notes (/memory/, kept on this computer in
+// worked out afresh on every read (/procedure/, /flow/, /library/), its notes (/memory/, kept on this computer in
 // storage, every write checked), and below them a store that refuses every write, so nothing can be written
 // anywhere else. Plain objects with aquarium's FsBackend methods; no import from the bundle.
 

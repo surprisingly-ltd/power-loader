@@ -37,6 +37,14 @@ test('every json example in the skill passes validateBlueprint() with no warning
   for (const e of examples) assert.deepEqual(validateBlueprint(JSON.parse(e)), { errors: [], warnings: [] });
 });
 
+test('the skill says where a library keeps each source’s blueprints, and how library.json names the source', async () => {
+  const { validateManifest } = await import('../../extension/lib/library-sync.js');
+  assert.match(skill, /`blueprints\/<source>\/<id>\.json`/);
+  const sources = JSON.parse(`{${/`("sources": \{[^`]*\})`/.exec(skill)[1]}}`).sources;
+  const manifest = JSON.parse(readFileSync(`${root}demo/library/library.json`, 'utf8'));
+  assert.deepEqual(validateManifest({ ...manifest, sources }), [], 'the example is a valid manifest’s sources');
+});
+
 test('the commands the skill gives exist: node scripts as files, pnpm scripts in package.json', () => {
   const scripts = JSON.parse(readFileSync(`${root}package.json`, 'utf8')).scripts;
   const lines = blocks('sh').flatMap((b) => b.split('\n')).map((l) => l.trim()).filter(Boolean);
@@ -66,7 +74,7 @@ test('the three fictional procedures, in HTML, Markdown and plain text, each bes
 
 test('the demo blueprints are valid, each with its report kept out of the library, and use the same system ids for the same systems', () => {
   // The blueprints are in the demo library; their reports and the rough procedure stay under fixtures/.
-  const dir = `${root}demo/library/blueprints/`;
+  const dir = `${root}demo/library/blueprints/northshire-handbook/`;
   const reports = `${root}fixtures/blueprints/demo/`;
   const files = readdirSync(dir).sort();
   assert.deepEqual(files, ['change-of-circumstances.json', 'rent-support-review.json']);

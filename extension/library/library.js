@@ -171,7 +171,7 @@ function render() {
     data.cfg.pinCommit ? h('div', { class: 'notice' }, `🔒 Pinned to commit ${data.cfg.pinCommit} by your organisation.`) : null,
     lib.problems.length ? h('div', { class: 'notice bad' }, `${plural(lib.problems.length, 'file')} skipped: `, lib.problems.map((p) => `${p.path} (${p.errors[0]})`).join('; ')) : null,
     // Blueprints and context notes left out: the rest of the library is used as usual.
-    lib.blueprintProblems.length ? h('div', { class: 'notice warn', 'data-key': 'lib-blueprint-problems' }, `${plural(lib.blueprintProblems.length, 'blueprint or note', 'blueprints or notes')} skipped; the rest of the library is used: `,
+    lib.blueprintProblems.length ? h('div', { class: 'notice warn', 'data-key': 'lib-blueprint-problems' }, `${plural(lib.blueprintProblems.length, 'procedure or note', 'procedures or notes')} skipped; the rest of the library is used: `,
       h('ul', { class: 'small' }, lib.blueprintProblems.map((p) => h('li', {}, `${p.path} (${p.errors[0]})`)))) : null,
     siteRuleNotice(lib),
     ui.open || ui.tab === 'forms' || ui.tab === 'fill' ? null : roles,

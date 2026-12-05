@@ -28,7 +28,7 @@ export function diagnosticsReport(f) {
     `Policy keys set: ${f.policyKeys?.length ? f.policyKeys.join(', ') : 'none'}`,
     `Library: ${f.library?.commit ? `commit ${f.library.commit}, synced ${f.library.syncedAt || 'unknown'}` : 'not connected'}${f.library?.lastSync && !f.library.lastSync.ok ? `; last sync failed at ${f.library.lastSync.at}` : ''}`,
     `Library files failing validation: ${f.library?.problems?.length ? f.library.problems.join(', ') : 'none'}`,
-    `Blueprints or notes skipped: ${skippedList(f.library?.blueprintProblems)}`,
+    `Procedures or notes skipped: ${skippedList(f.library?.blueprintProblems)}`,
     `Privacy model: ${f.model?.state || 'not loaded'}${f.model?.reason ? ` (${f.model.reason})` : ''}${f.model?.revision ? `, revision ${f.model.revision}` : ''}${f.model?.ms ? `, test scan ${f.model.ms} ms` : ''}`,
     `Gateway: ${f.gateway ? `${f.gateway.ok ? 'reachable' : 'failed'}${f.gateway.status ? `, HTTP ${f.gateway.status}` : ''} at ${f.gateway.at}` : 'not tested'}`,
     `WebGPU: ${f.webgpu ? `${f.webgpu.available ? 'adapter found' : 'no adapter'}${f.webgpu.vendor ? `, ${f.webgpu.vendor}` : ''}${f.webgpu.architecture ? ` ${f.webgpu.architecture}` : ''}` : 'not checked'}`,

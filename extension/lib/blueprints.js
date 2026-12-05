@@ -38,7 +38,7 @@ const squash = (s) => s.trim().replace(/\s+/g, ' ').toLowerCase();
 
 // Checks for a step's own keys. Each gets the key's value, the step's place (`at`) and the walk's context.
 const system = (v, at, c) => {
-  if (!c.systems.has(v)) c.errors.push(typeof v === 'string' ? `${at} names the system ${show(v)}, which isn't one of the blueprint's systems` : `${at} names a system that isn't one of the blueprint's systems (it is ${typeName(v)})`);
+  if (!c.systems.has(v)) c.errors.push(typeof v === 'string' ? `${at} names the system ${show(v)}, which isn't one of the procedure's systems` : `${at} names a system that isn't one of the procedure's systems (it is ${typeName(v)})`);
 };
 const valueList = (key, verb) => (v, at, c) => {
   if (!Array.isArray(v) || !v.every((x) => typeof x === 'string')) { c.errors.push(`${at}: ${key} must be a list of value ids`); return; }
@@ -220,7 +220,7 @@ const personalIn = (texts) => {
   if (all.some((t) => [...t.matchAll(PERSON_EMAIL)].some((m) => !m[1].split(/[._]/).some((w) => ROLE_WORD.test(w))))) found.push('an email address that looks like a person’s');
   return found;
 };
-const personalWarning = (at, found) => `${at} may have personal data in it, ${found.join(' and ')}: a blueprint must not have any, so replace it with a description or a team’s address`;
+const personalWarning = (at, found) => `${at} may have personal data in it, ${found.join(' and ')}: a procedure must not have any, so replace it with a description or a team’s address`;
 
 /**
  * Check a parsed blueprint. Returns { errors, warnings }, each a list of sentences; a blueprint with errors is
@@ -230,29 +230,29 @@ const personalWarning = (at, found) => `${at} may have personal data in it, ${fo
 export function validateBlueprint(doc) {
   const errors = [];
   const warnings = [];
-  if (!isObj(doc)) return { errors: ['A blueprint must be a JSON object'], warnings };
+  if (!isObj(doc)) return { errors: ['A procedure must be a JSON object'], warnings };
   const unused = (obj, keys, at, who = 'this version') => {
     for (const k of Object.keys(obj)) if (!keys.includes(k)) warnings.push(`${at} has a key ${who} doesn't use, ${show(k)}: it is ignored`);
   };
   if (doc.schema !== SCHEMA) errors.push(`schema must be ${show(SCHEMA)}`);
-  if (doc.id === undefined) errors.push('The blueprint has no id');
-  else if (typeof doc.id !== 'string' || !ID.test(doc.id)) errors.push(`The blueprint's id ${typeof doc.id === 'string' ? `${show(doc.id)} isn't allowed` : `isn't allowed (it is ${typeName(doc.id)})`}: ${ID_RULE}`);
-  if (!isText(doc.name)) errors.push('The blueprint has no name');
-  else if (chars(doc.name) > LIMITS.name) errors.push(`The blueprint's name is over ${LIMITS.name} characters`);
-  for (const k of ['version', 'summary', 'intro']) if (doc[k] !== undefined && typeof doc[k] !== 'string') errors.push(`The blueprint's ${k} must be text`);
-  if (typeof doc.intro === 'string' && chars(doc.intro) > LIMITS.intro) errors.push(`The blueprint's intro is over ${LIMITS.intro} characters`);
-  if (doc.tags !== undefined && !(Array.isArray(doc.tags) && doc.tags.every((t) => typeof t === 'string'))) errors.push("The blueprint's tags must be a list of text");
+  if (doc.id === undefined) errors.push('The procedure has no id');
+  else if (typeof doc.id !== 'string' || !ID.test(doc.id)) errors.push(`The procedure's id ${typeof doc.id === 'string' ? `${show(doc.id)} isn't allowed` : `isn't allowed (it is ${typeName(doc.id)})`}: ${ID_RULE}`);
+  if (!isText(doc.name)) errors.push('The procedure has no name');
+  else if (chars(doc.name) > LIMITS.name) errors.push(`The procedure's name is over ${LIMITS.name} characters`);
+  for (const k of ['version', 'summary', 'intro']) if (doc[k] !== undefined && typeof doc[k] !== 'string') errors.push(`The procedure's ${k} must be text`);
+  if (typeof doc.intro === 'string' && chars(doc.intro) > LIMITS.intro) errors.push(`The procedure's intro is over ${LIMITS.intro} characters`);
+  if (doc.tags !== undefined && !(Array.isArray(doc.tags) && doc.tags.every((t) => typeof t === 'string'))) errors.push("The procedure's tags must be a list of text");
   if (doc.source !== undefined) {
-    if (!isObj(doc.source) || ['url', 'updated'].some((k) => k in doc.source && typeof doc.source[k] !== 'string')) errors.push("The blueprint's source must be an object of text (url, updated)");
-    else unused(doc.source, ['url', 'updated'], "The blueprint's source");
+    if (!isObj(doc.source) || ['url', 'updated'].some((k) => k in doc.source && typeof doc.source[k] !== 'string')) errors.push("The procedure's source must be an object of text (url, updated)");
+    else unused(doc.source, ['url', 'updated'], "The procedure's source");
   }
-  unused(doc, TOP_KEYS, 'The blueprint');
+  unused(doc, TOP_KEYS, 'The procedure');
 
   const systems = new Set();
   if (doc.systems !== undefined) {
-    if (!Array.isArray(doc.systems)) errors.push("The blueprint's systems must be a list");
+    if (!Array.isArray(doc.systems)) errors.push("The procedure's systems must be a list");
     else {
-      if (doc.systems.length > LIMITS.systems) errors.push(`The blueprint has ${doc.systems.length} systems: at most ${LIMITS.systems}`);
+      if (doc.systems.length > LIMITS.systems) errors.push(`The procedure has ${doc.systems.length} systems: at most ${LIMITS.systems}`);
       doc.systems.forEach((s, i) => {
         if (!isObj(s)) { errors.push(`systems[${i}] isn't an object`); return; }
         let at = `systems[${i}]`;
@@ -273,9 +273,9 @@ export function validateBlueprint(doc) {
 
   const values = new Map();
   if (doc.values !== undefined) {
-    if (!Array.isArray(doc.values)) errors.push("The blueprint's values must be a list");
+    if (!Array.isArray(doc.values)) errors.push("The procedure's values must be a list");
     else {
-      if (doc.values.length > LIMITS.values) errors.push(`The blueprint has ${doc.values.length} values: at most ${LIMITS.values}`);
+      if (doc.values.length > LIMITS.values) errors.push(`The procedure has ${doc.values.length} values: at most ${LIMITS.values}`);
       doc.values.forEach((v, i) => {
         if (!isObj(v)) { errors.push(`values[${i}] isn't an object`); return; }
         let at = `values[${i}]`;
@@ -302,7 +302,7 @@ export function validateBlueprint(doc) {
     errors, warnings, systems, values, unused,
     use(id, at, verb) {
       used.add(id);
-      if (!values.has(id)) errors.push(`${at} ${verb} ${show(id)}, which isn't one of the blueprint's values`);
+      if (!values.has(id)) errors.push(`${at} ${verb} ${show(id)}, which isn't one of the procedure's values`);
     },
     walk(list, path, jsonPath) {
       list.forEach((step, i) => {
@@ -342,15 +342,15 @@ export function validateBlueprint(doc) {
       });
     },
   };
-  if (!Array.isArray(doc.steps) || !doc.steps.length) errors.push('The blueprint has no steps');
+  if (!Array.isArray(doc.steps) || !doc.steps.length) errors.push('The procedure has no steps');
   else {
     c.walk(doc.steps, [], 'steps');
-    if (count > LIMITS.steps) errors.push(`The blueprint has ${count} steps counting nested ones: at most ${LIMITS.steps}`);
+    if (count > LIMITS.steps) errors.push(`The procedure has ${count} steps counting nested ones: at most ${LIMITS.steps}`);
   }
   for (const id of values.keys()) if (!used.has(id)) warnings.push(`Value ${id} isn't used by any step`);
   const about = personalIn([doc.name, doc.summary, doc.intro, ...(Array.isArray(doc.tags) ? doc.tags : []),
     ...[...values.values()].flatMap((v) => [v.name, v.note]), ...(Array.isArray(doc.systems) ? doc.systems.flatMap((x) => (isObj(x) ? [x.name, x.hint] : [])) : [])]);
-  if (about.length) warnings.push(personalWarning('The blueprint’s name, summary, intro, tags, values or systems', about));
+  if (about.length) warnings.push(personalWarning('The procedure’s name, summary, intro, tags, values or systems', about));
   return { errors, warnings };
 }
 
@@ -430,7 +430,7 @@ const valueField = (v, how = new Set(), library = {}) => {
   let def = { label: nameFrom(v.name, LABEL), type, ...(typed ? { manual: true } : {}) };
   let clash = null;
   if (Object.hasOwn(library, v.id) && isObj(library[v.id])) {
-    if (typeOf(library[v.id]) !== type) clash = `${v.name} (${v.id}) is ${type} in the blueprint but ${typeOf(library[v.id])} in the library’s fields: the library’s field is used`;
+    if (typeOf(library[v.id]) !== type) clash = `${v.name} (${v.id}) is ${type} in the procedure but ${typeOf(library[v.id])} in the library’s fields: the library’s field is used`;
     def = { ...libraryDef(library[v.id]), ...(typed ? { manual: true } : {}) };
   }
   return { def: cleanDef({ ...def, blueprint: v.id, drafted: true }), clash };
@@ -461,7 +461,7 @@ export function draftFromBlueprint(blueprint, { fields: library = {}, systems = 
   const { uses, fillers } = usesOf(flat);
   const notes = [];
   const intro = typeof blueprint.intro === 'string' ? blueprint.intro : '';
-  if (intro.length > TEXT) notes.push({ code: 'intro-cut', text: `The blueprint’s intro is over ${TEXT} characters, so the flow’s guidance has only its first ${TEXT}` });
+  if (intro.length > TEXT) notes.push({ code: 'intro-cut', text: `The procedure’s intro is over ${TEXT} characters, so the flow’s guidance has only its first ${TEXT}` });
   const flow = {
     schema: FLOW_SCHEMA, id, name: nameFrom(blueprint.name, 80), guidance: cutTo(intro, TEXT), created: at, updated: at, fields: {}, pages: [], journey: [], timelines: [],
     blueprint: { id: blueprint.id, version: blueprint.version || '', name: blueprint.name, from, doc: structuredClone(blueprint), notNeeded: [] },
@@ -562,11 +562,11 @@ export function draftFromBlueprint(blueprint, { fields: library = {}, systems = 
   // A flow needs a form to fill and a page to clip.
   if (!entries.some((e) => e.page.role === 'input')) {
     page('input', 'Page to clip', 'p-clip', Infinity, []);
-    notes.push({ code: 'no-read', text: 'The blueprint has no step that reads values from a page, so the draft has an empty page to clip, “Page to clip”: a flow needs one' });
+    notes.push({ code: 'no-read', text: 'The procedure has no step that reads values from a page, so the draft has an empty page to clip, “Page to clip”: a flow needs one' });
   }
   if (!entries.some((e) => e.page.role === 'output')) {
     page('output', 'Form to fill', 'p-form', Infinity, []);
-    notes.push({ code: 'no-fill', text: 'The blueprint has no step that fills in a form, so the draft has an empty form to fill, “Form to fill”: a flow needs one' });
+    notes.push({ code: 'no-fill', text: 'The procedure has no step that fills in a form, so the draft has an empty form to fill, “Form to fill”: a flow needs one' });
   }
   for (const fn of pending.lines) fn();
   firstPage();
@@ -661,10 +661,10 @@ const FIELD_LABELS = { note: 'A field the caseworker fills in', check: 'A yes or
 
 const stepAt = (flow, stepId) => {
   const doc = flow.blueprint?.doc;
-  if (!isObj(doc)) throw new Error('This flow has no copy of its blueprint');
+  if (!isObj(doc)) throw new Error('This flow has no copy of its procedure');
   const flat = flattenSteps(doc);
   const i = flat.findIndex((x) => x.step.id === stepId);
-  if (i < 0) throw new Error('That step isn’t in the blueprint');
+  if (i < 0) throw new Error('That step isn’t in the procedure');
   return { doc, flat, i, ...flat[i] };
 };
 
@@ -948,6 +948,29 @@ export function blueprintMatches(blueprint, query) {
   return fold(query).split(/\s+/).filter(Boolean).every((w) => text.includes(w));
 }
 
+// ------------------------------------------------------------------ sources: what people call them
+
+// People never see the word blueprint: they see procedures, named after the library's source of them.
+export const PROCEDURES = 'Procedures';
+
+/**
+ * The Build tab's name: the source's name when every library blueprint comes from one source (indexLibrary()'s
+ * `source`) and none is imported, else *Procedures*. library: lib.blueprints; imported: how many are imported.
+ */
+export function tabName(library, imported) {
+  const ids = new Set(library.map((b) => b.source?.id ?? null));
+  return !imported && ids.size === 1 && !ids.has(null) ? library[0].source.name : PROCEDURES;
+}
+
+/**
+ * Library blueprints grouped by source, in order of the sources' names, then those with no source:
+ * [{ source: { id, name } | null, items }]. items: the list's own entries, each with its `source`.
+ */
+export function bySource(list) {
+  const groups = [...Map.groupBy(list, (b) => b.source?.id ?? null)].map(([id, items]) => ({ source: id === null ? null : items[0].source, items }));
+  return groups.sort((a, b) => (!a.source) - (!b.source) || (a.source && b.source ? a.source.name.localeCompare(b.source.name) : 0));
+}
+
 // ------------------------------------------------------------------ on this computer
 
 // How many blueprints may be imported on this computer: the library is the place for more.
@@ -957,7 +980,7 @@ const fileName = (name) => [...String(name ?? '')].slice(0, 80).join('') || 'The
 const named = (doc) => `${doc.name}${doc.version ? ` version ${doc.version}` : ''}`;
 
 /**
- * Blueprint files opened on this computer (Build → Blueprints → Import a blueprint…), added to the imported
+ * Blueprint files opened on this computer (Build, the procedures’ tab, Import a procedure…), added to the imported
  * list, storage's `blueprints: [{ id, doc, file, importedAt }]`. files: [{ name, text }]. Each is read with
  * readBlueprint(); one with errors says why and isn't kept. One id is kept once: a file whose id is already
  * there replaces it, in its place, and says so. At most MAX_IMPORTED are kept. Pure: returns the new list and, for each file in order,
@@ -976,7 +999,7 @@ export function addImported(list, files, at) {
     const { doc, warnings } = read;
     const i = next.findIndex((b) => b.id === doc.id);
     if (i < 0 && next.length >= MAX_IMPORTED) {
-      results.push({ file, ok: false, text: `${file} isn't kept: this computer already has ${MAX_IMPORTED} imported blueprints, the most it keeps. Remove one first, or ask for it to be put in the library.` });
+      results.push({ file, ok: false, text: `${file} isn't kept: this computer already has ${MAX_IMPORTED} imported procedures, the most it keeps. Remove one first, or ask for it to be put in the library.` });
       continue;
     }
     const said = i < 0 ? `Imported ${named(doc)}` : `Replaced ${named(next[i].doc)} with ${doc.version ? `version ${doc.version}` : `the copy in ${file}`}`;
@@ -989,7 +1012,7 @@ export function addImported(list, files, at) {
 
 /** The imported list without this blueprint. Throws when it isn't there. */
 export function removeImported(list, id) {
-  if (!list.some((b) => b.id === id)) throw new Error('That blueprint is no longer on this computer');
+  if (!list.some((b) => b.id === id)) throw new Error('That procedure is no longer on this computer');
   return list.filter((b) => b.id !== id);
 }
 

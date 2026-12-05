@@ -128,17 +128,17 @@
     {
       "code": "clash",
       "value": "monthlyRent",
-      "text": "Rent per month (monthlyRent) is text in the blueprint but money in the library’s fields: the library’s field is used"
+      "text": "Rent per month (monthlyRent) is text in the procedure but money in the library’s fields: the library’s field is used"
     },
     {
       "code": "clash",
       "value": "dob",
-      "text": "Date of birth (dob) is text in the blueprint but date in the library’s fields: the library’s field is used"
+      "text": "Date of birth (dob) is text in the procedure but date in the library’s fields: the library’s field is used"
     },
     {
       "code": "clash",
       "value": "consent",
-      "text": "Consent to share (consent) is boolean in the blueprint but choice in the library’s fields: the library’s field is used"
+      "text": "Consent to share (consent) is boolean in the procedure but choice in the library’s fields: the library’s field is used"
     }
   ]
 }

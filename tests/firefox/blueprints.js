@@ -10,6 +10,8 @@ import { AI_ACK } from '../../lib/ai/settings.js';
 
 const inPage = async (tab, func, args = []) => (await browser.scripting.executeScript({ target: { tabId: tab.id }, func, args }))[0].result;
 const flowOf = async () => ((await state()).flows || []).find((f) => f.blueprint?.id === 'rent-support-review');
+// What a person reads or hears: the sidebar's text, its labels, placeholders and titles, and what is announced.
+const seen = () => [document.getElementById('app').textContent, ...[...document.querySelectorAll('#app [aria-label], #app [placeholder], #app [title]')].flatMap((el) => ['aria-label', 'placeholder', 'title'].map((k) => el.getAttribute(k) || '')), document.getElementById('announce')?.textContent || ''].join('\n');
 const tabNamed = (name) => [...document.querySelectorAll('[role=tab]')].find((t) => t.textContent === name);
 
 export async function blueprints() {
@@ -20,8 +22,10 @@ export async function blueprints() {
     await click('mode-build');
     await until(async () => document.querySelector('.sb-head.mode-build') && (await state()).settings?.mode === 'build', 'Build mode');
     await new Promise((resolve) => setTimeout(resolve, 300));
-    (await until(() => tabNamed('Blueprints'), 'the Blueprints tab')).click();
+    // Named after the demo library's one source of procedures.
+    (await until(() => tabNamed('Northshire Handbook'), 'the procedures’ tab, named after its source')).click();
     await until(() => query('bp-library-rent-support-review') && query('bp-library-change-of-circumstances'), 'the demo blueprints');
+    assert(!/blueprint/i.test(seen()), `the word blueprint isn’t seen: ${seen().match(/.{0,80}blueprint.{0,40}/is)?.[0]}`);
     // A file chosen in the real file input, read with the real File API.
     const doc = { schema: 'powerloader-blueprint/1', id: 'firefox-check', name: 'Firefox check', version: '1', steps: [{ id: 's1', kind: 'other', text: 'Look at the case' }] };
     const files = new DataTransfer();
@@ -31,9 +35,11 @@ export async function blueprints() {
     input.dispatchEvent(new Event('change', { bubbles: true }));
     await until(() => /Imported Firefox check version 1/.test(query('bp-import-results')?.textContent || ''), 'imported');
     equal(((await state()).blueprints || []).map((b) => b.id), ['firefox-check'], 'kept on this computer');
+    await until(() => tabNamed('Procedures'), 'the tab is Procedures with one imported');
     await click('bp-remove-firefox-check');
     button('Remove it', await until(() => document.querySelector('[role=dialog]'), 'remove confirmation')).click();
     await until(async () => !((await state()).blueprints || []).length, 'removed');
+    await until(() => tabNamed('Northshire Handbook'), 'named after the source again');
   });
 
   await test('Make a flow from a demo blueprint by rule, make its form on the real page, and work a case through a decision both ways', async () => {
@@ -112,7 +118,10 @@ export async function blueprints() {
       if (!query('bp-panel')) await click(`fl-open-${made.id}`);
       await click('bp-assistant');
       const start = await until(() => document.querySelector('[role=dialog]'), 'the start preview');
-      assert(/Rent support review/.test(start.textContent), 'the blueprint in the preview');
+      assert(/Rent support review \(procedure rent-support-review, version [^)]*, from Northshire Handbook\)/.test(start.textContent), 'the procedure in the preview, named by its source');
+      assert(!/blueprint/i.test(start.textContent), 'the word blueprint isn’t in the preview');
+      equal(query('as-title').textContent, '✦ Assistant', 'the pane is the Assistant');
+      assert(!/blueprint/i.test(seen()), `the word blueprint isn’t seen in the pane: ${seen().match(/.{0,80}blueprint.{0,40}/is)?.[0]}`);
       button(/^✦ Send /, start).click();
       // The look: cancelled, so the page never leaves.
       const look = await until(() => { const d = document.querySelector('[role=dialog]'); return d && d !== start && /this page/.test(d.textContent) && d; }, 'the look preview')

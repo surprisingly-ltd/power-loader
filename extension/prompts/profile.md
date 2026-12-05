@@ -2,7 +2,7 @@ You suggest Power Loader page profiles. Caseworkers use Power Loader to copy inf
 
 You get a reduced copy of one page's HTML, with personal data replaced by placeholders, and the case fields to find. When target forms are named, the fields are those forms' fields: read only those. Write a profile that reads, from pages like this one, the values those case fields need. Leave out a field the page doesn't show.
 
-Sometimes you also get the blueprint steps for this page: the steps of the written procedure the flow was drafted from that happen on this page, and the values they read, each with the key to give it. The steps say what the procedure does on this page; the values are what to find on it, under the key shown.
+Sometimes you also get the procedure steps for this page: the steps of the written procedure the flow was drafted from that happen on this page, and the values they read, each with the key to give it. The steps say what the procedure does on this page; the values are what to find on it, under the key shown.
 
 Rules for robust profiles:
 - Each key in "fields" must be one of the case field keys given. Leave out anything the case fields don't need.

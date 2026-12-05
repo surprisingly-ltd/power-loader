@@ -126,7 +126,7 @@ test('the policy checker: gateway.api’s values, its /v1 address and its Messag
   assert.ok(errors({ ...narrow, gateway: { api: 'anthropic-messages', baseUrl: BASE } }).some((e) => /Messages API address .* is refused by allowed\.gateway\.baseUrl/.test(e)));
   assert.deepEqual(errors({ ...narrow, gateway: { api: 'openai-completions', baseUrl: BASE } }), []);
   assert.deepEqual(errors({ ...narrow, gateway: { api: 'anthropic-messages', baseUrl: BASE, assistant: false } }), [], 'with the assistant off, nothing calls the Messages API');
-  assert.match(explainPolicy(org({ gateway: { assistant: false } })), /The blueprint assistant is off/);
+  assert.match(explainPolicy(org({ gateway: { assistant: false } })), /The assistant is off/);
   assert.match(explainPolicy(org({ gateway: { api: 'anthropic-messages' } })), /calls it through the Anthropic Messages API \(…\/v1\/messages\), fixed\. It is hidden once Test the connection finds/);
   assert.match(explainPolicy(org({})), /through chat completions or the Anthropic Messages API \(…\/v1\/messages\), as the caseworker chooses\./);
 });
@@ -206,7 +206,7 @@ test('Settings: the choice of api beside the model, locked by policy, gone with 
   assert.equal(off.querySelector('[data-key=ai-api]'), null);
   const check = { baseUrl: BASE, model: 'fast', api: 'openai-completions', ok: false, why: 'The model answered without calling the tool' };
   const said = aiSettingsCard({ data: { policy: resolvePolicy(org({})), settings: saved({}, { toolCalling: check }) }, act: {} });
-  assert.match(said.querySelector('[data-key=ai-tool-calling]').textContent, /No tool calling with this connection \(The model answered without calling the tool\): the blueprint assistant isn’t offered/);
+  assert.match(said.querySelector('[data-key=ai-tool-calling]').textContent, /No tool calling with this connection \(The model answered without calling the tool\): the assistant isn’t offered/);
 });
 
 // Test the connection, in the card, against the fake gateway: the status it shows and the check it keeps.
@@ -226,7 +226,7 @@ async function testConnection(policyDoc, settings, gateway) {
 
 test('Test the connection: with tool calling, the assistant is offered', async () => {
   const { status, kept, requests } = await testConnection({}, saved(), fakeGateway());
-  assert.match(status, /^Gateway reachable\. Model: fast\. Tool calling works \(Chat completions \(OpenAI-compatible\)\), so the blueprint assistant is offered\.$/);
+  assert.match(status, /^Gateway reachable\. Model: fast\. Tool calling works \(Chat completions \(OpenAI-compatible\)\), so the assistant is offered\.$/);
   assert.deepEqual([kept.baseUrl, kept.model, kept.api, kept.ok], [BASE, 'fast', 'openai-completions', true]);
   assert.deepEqual(requests.map((r) => [r.url, !!r.body.tools]), [[`${BASE}/chat/completions`, false], [`${BASE}/chat/completions`, true]]);
   assert.equal(assistantOffered(saved({}, { toolCalling: kept }), resolvePolicy(org({}))), true);
@@ -234,7 +234,7 @@ test('Test the connection: with tool calling, the assistant is offered', async (
 
 test('Test the connection: a gateway without tool calling says so, and the assistant isn’t offered', async () => {
   const { status, kept } = await testConnection({}, saved({ api: 'anthropic-messages' }), fakeGateway({ messages: false }));
-  assert.match(status, /Gateway reachable\. Model: fast\. No tool calling: This gateway has no Anthropic Messages API at this address\. The blueprint assistant isn’t offered with this connection\./);
+  assert.match(status, /Gateway reachable\. Model: fast\. No tool calling: This gateway has no Anthropic Messages API at this address\. The assistant isn’t offered with this connection\./);
   assert.deepEqual([kept.api, kept.ok], ['anthropic-messages', false]);
   assert.equal(assistantOffered(saved({ api: 'anthropic-messages' }, { toolCalling: kept }), resolvePolicy(org({}))), false);
 
@@ -249,7 +249,7 @@ test('Test the connection: with the assistant off, or its address refused, no to
   assert.equal(off.requests.length, 1);
   assert.equal(off.kept, undefined);
   const refused = await testConnection({ allowed: { 'gateway.baseUrl': ['https://ai.example.gov.uk/v1/chat/*'] } }, saved({ api: 'anthropic-messages' }), fakeGateway());
-  assert.match(refused.status, /The blueprint assistant can’t use it: Your organisation doesn’t allow this address for the remote AI/);
+  assert.match(refused.status, /The assistant can’t use it: Your organisation doesn’t allow this address for the remote AI/);
   assert.equal(refused.requests.length, 1);
   assert.equal(refused.kept, undefined);
 });
@@ -321,7 +321,7 @@ test('an allowed pattern for …/messages without the query is refused by every 
   await assert.rejects(assistantConfig(), /doesn’t allow this address/);
   // Test the connection: the ✦ request passes, the tool-calling check isn't sent
   const tested = await testConnection(exact, saved({ api: 'anthropic-messages' }), fakeGateway());
-  assert.match(tested.status, /^Gateway reachable\. Model: fast\. The blueprint assistant can’t use it: Your organisation doesn’t allow this address/);
+  assert.match(tested.status, /^Gateway reachable\. Model: fast\. The assistant can’t use it: Your organisation doesn’t allow this address/);
   assert.equal(tested.requests.length, 1);
   // The policy checker
   assert.ok(checkPolicy(org({ ...exact, gateway: { api: 'anthropic-messages', baseUrl: BASE } })).errors.some((e) => e.includes(`(${BASE}/messages?beta=true)`)));

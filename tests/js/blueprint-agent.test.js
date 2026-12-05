@@ -160,6 +160,7 @@ test('the opt-in eval (tests/tools/blueprint-assistant-eval.mjs) runs a whole gr
   assert.match(r.refused.join('\n'), /make_template: This run has no browser/);
   assert.deepEqual(r.previews, ['assistant-start', 'assistant-system', 'assistant-look', 'assistant-message']);
   assert.equal(r.requests, 5);
+  assert.equal(r.saidBlueprint, 0, 'the procedure is never called a blueprint');
   // The page the person "opened": the demo's Harbour Homes tenancy, its NI-free text let in through the preview.
   const looked = JSON.stringify(gw.requests[2].body.messages.at(-1));
   assert.ok(/Monthly rent/.test(looked) && looked.includes('804.23'), 'Sophie Harrison’s tenancy page, as let in');
@@ -168,13 +169,14 @@ test('the opt-in eval (tests/tools/blueprint-assistant-eval.mjs) runs a whole gr
 test('the opt-in eval runs the fixture blueprints too, with no pages: steps and coverage only', async () => {
   const { runEval, fixtureBlueprints } = await import('../tools/blueprint-assistant-eval.mjs');
   assert.ok(fixtureBlueprints().includes('fixtures/blueprints/valid/claim-review.json'));
-  const gw = scriptedGateway([{ calls: [call('look_at_tab', {})] }, { text: 'Nothing to look at.' }]);
+  const gw = scriptedGateway([{ calls: [call('look_at_tab', {})] }, { text: 'Nothing to look at in this blueprint.' }]);
   const r = await runEval('fixtures/blueprints/valid/claim-review.json', { m: { api: 'openai-completions', baseUrl: 'https://ai.example.test/v1', model: 'test-model' }, key: 'k', fetchFn: gw.fetch, turns: 0 });
   assert.equal(r.fixture, true);
   assert.equal(r.ok, true, r.error);
   assert.ok(r.steps.total > 0 && Number.isInteger(r.steps.missingAfter));
   assert.match(r.refused.join('\n'), /look_at_tab: The tab isn’t showing a web page/);
   assert.equal(r.values, undefined);
+  assert.equal(r.saidBlueprint, 1, 'a message that says blueprint is counted');
 });
 
 test('the eval’s scoring: a binding is right only with the reviewed label on that system; pages by the step looked for', async () => {

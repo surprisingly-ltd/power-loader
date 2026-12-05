@@ -29,12 +29,15 @@ export function addressShape(url) {
   } catch { return ''; }
 }
 
-/** The blueprint as numbered text, with each step's id, kind, system and values, and the values with their types. */
-export function blueprintText(doc) {
+/**
+ * The blueprint as numbered text, with each step's id, kind, system and values, and the values with their types.
+ * source: the name of the library's source it comes from (indexLibrary()), if it has one.
+ */
+export function blueprintText(doc, { source = '' } = {}) {
   const names = new Map((doc.values || []).map((v) => [v.id, v.name]));
   const systems = new Map((doc.systems || []).map((s) => [s.id, s]));
   const val = (id) => `${names.get(id) ?? id} (${id})`;
-  const lines = [`# ${doc.name} (blueprint ${doc.id}${doc.version ? `, version ${doc.version}` : ''})`, ''];
+  const lines = [`# ${doc.name} (procedure ${doc.id}${doc.version ? `, version ${doc.version}` : ''}${source ? `, from ${source}` : ''})`, ''];
   if (doc.summary) lines.push(doc.summary, '');
   if (systems.size) {
     lines.push('## Systems', '');
@@ -94,7 +97,7 @@ export function flowView(flow) {
   }
   if (doc) {
     const cov = coverage(flow, doc);
-    lines.push('', '## Where each blueprint step is', '');
+    lines.push('', '## Where each procedure step is', '');
     for (const s of cov.steps) {
       const pl = s.place;
       const where = !pl ? 'not in the flow yet' : pl.type === 'page' ? `its own page ${pl.pageId}${pl.condition ? ` (condition ${pl.condition})` : ''}`

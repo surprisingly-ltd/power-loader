@@ -158,7 +158,7 @@
   "notes": [
     {
       "code": "no-fill",
-      "text": "The blueprint has no step that fills in a form, so the draft has an empty form to fill, “Form to fill”: a flow needs one"
+      "text": "The procedure has no step that fills in a form, so the draft has an empty form to fill, “Form to fill”: a flow needs one"
     }
   ]
 }

@@ -157,7 +157,7 @@ test('two modes, Casework and Build: their own tabs, kept when the sidebar opens
   assert.equal(doc.querySelector('[data-key="mode-casework"]').getAttribute('aria-pressed'), 'true');
   doc.querySelector('[data-key="mode-build"]').click();
   await until(() => doc.querySelector('.sb-head.mode-build'), 'Build');
-  assert.deepEqual([...doc.querySelectorAll('[role=tab]')].map((t) => t.textContent), ['Flows', 'Templates', 'Blueprints', 'Privacy', 'Settings']);
+  assert.deepEqual([...doc.querySelectorAll('[role=tab]')].map((t) => t.textContent), ['Flows', 'Templates', 'Northshire Handbook', 'Privacy', 'Settings']);
   await until(() => local.settings.mode === 'build', 'kept in the settings');
   // Opened again (the settings read again): still Build.
   await browser.storage.local.set({ settings: { ...local.settings } });

@@ -185,7 +185,7 @@ export function checkPolicy(doc) {
   const gw = isObj(policy.gateway) ? policy.gateway : {};
   if (gw.api !== undefined && gw.api !== null && !Object.hasOwn(AI_APIS, gw.api)) errors.push(`gateway.api must be ${Object.keys(AI_APIS).join(' or ')}`);
   else if (gw.api === 'anthropic-messages' && assistantOn(gw) && typeof gw.baseUrl === 'string' && !/\/v1\/*$/.test(gw.baseUrl)) errors.push('gateway.baseUrl must end in /v1 for gateway.api anthropic-messages: the Messages API is at …/v1/messages');
-  if (gw.api === 'anthropic-messages' && !assistantOn(gw)) warnings.push('gateway.api only says how the blueprint assistant calls the AI, and gateway.assistant is false: it does nothing');
+  if (gw.api === 'anthropic-messages' && !assistantOn(gw)) warnings.push('gateway.api only says how the assistant calls the AI, and gateway.assistant is false: it does nothing');
   if (lib.syncMinutes !== undefined && lib.syncMinutes !== null && (!Number.isInteger(lib.syncMinutes) || lib.syncMinutes < 0)) errors.push('library.syncMinutes must be a whole number of minutes, 0 for off');
   else if (lib.syncMinutes > 0 && lib.syncMinutes < 15) warnings.push('library.syncMinutes is under 15: Power Loader syncs every 15 minutes at most');
   for (const setting of ALLOWED_ADDRESSES) {
@@ -226,7 +226,7 @@ export function checkPolicy(doc) {
         errors.push(`${setting} is fixed to a value its own allowed patterns refuse`);
       }
       const messages = setting === 'gateway.baseUrl' && fixed && assistantMessages(policy);
-      if (messages && !matchesAllowed(setting, list, messages)) errors.push(`gateway.baseUrl's Messages API address (${messages}), which the blueprint assistant calls with gateway.api anthropic-messages, is refused by allowed.gateway.baseUrl`);
+      if (messages && !matchesAllowed(setting, list, messages)) errors.push(`gateway.baseUrl's Messages API address (${messages}), which the assistant calls with gateway.api anthropic-messages, is refused by allowed.gateway.baseUrl`);
     }
   }
 
@@ -315,10 +315,10 @@ export function explainPolicy(doc) {
     const models = v.allowed?.['gateway.model'];
     out.push(`  - ${locked.has('gateway.model') ? `The model is fixed to ${v.gateway.model}.` : models ? `The model may be ${models.join(' or ')}.` : 'The caseworker chooses the model.'}`);
     out.push('  - Each caseworker still enters a key and agrees to what is sent. Nothing is sent until they check a preview with personal data replaced.');
-    if (!assistantOn(v.gateway)) out.push('  - The blueprint assistant is off. Blueprints still draft flows by rule.');
+    if (!assistantOn(v.gateway)) out.push('  - The assistant is off. Procedures still draft flows by rule.');
     else {
       const api = { 'openai-completions': 'chat completions', 'anthropic-messages': 'the Anthropic Messages API (…/v1/messages)' }[v.gateway.api];
-      out.push(`  - The blueprint assistant calls it through ${locked.has('gateway.api') && api ? `${api}, fixed` : 'chat completions or the Anthropic Messages API (…/v1/messages), as the caseworker chooses'}. It is hidden once Test the connection finds the model doesn’t call tools that way; a connection never tested is offered.`);
+      out.push(`  - The assistant calls it through ${locked.has('gateway.api') && api ? `${api}, fixed` : 'chat completions or the Anthropic Messages API (…/v1/messages), as the caseworker chooses'}. It is hidden once Test the connection finds the model doesn’t call tools that way; a connection never tested is offered.`);
     }
   }
   out.push('');

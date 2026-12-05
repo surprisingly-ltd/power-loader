@@ -67,8 +67,8 @@ const guidancePart = (input) => (String(input.guidance || '').trim() ? [{ id: 'g
 const guidanceLine = (sent) => (sent.guidance ? `Guidance from the flow's author:\n${sent.guidance}\n\n` : '');
 // A page drafted from a blueprint: the procedure's steps for it and the values to find, with their keys
 // (blueprintGuidance() in lib/blueprints.js). A part of its own, before the guidance, previewed like the rest.
-const blueprintPart = (input) => (String(input.blueprint || '').trim() ? [{ id: 'blueprint', label: 'Blueprint steps for this page', kind: 'text', text: String(input.blueprint).trim().slice(0, GUIDANCE_CHARS) }] : []);
-const blueprintLine = (sent) => (sent.blueprint ? `Blueprint steps for this page:\n${sent.blueprint}\n\n` : '');
+const blueprintPart = (input) => (String(input.blueprint || '').trim() ? [{ id: 'blueprint', label: 'Procedure steps for this page', kind: 'text', text: String(input.blueprint).trim().slice(0, GUIDANCE_CHARS) }] : []);
+const blueprintLine = (sent) => (sent.blueprint ? `Procedure steps for this page:\n${sent.blueprint}\n\n` : '');
 // The fields a condition can compare with "is": "equals", with their options.
 const optionsLine = (lib) => {
   const withOptions = Object.entries(lib.fields).filter(([, f]) => Array.isArray(f.options) && f.options.length);

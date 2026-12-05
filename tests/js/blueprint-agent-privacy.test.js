@@ -352,7 +352,7 @@ test('no tool calling: the check runs before the first turn, through the assista
 test('the policy, on every turn and every request: the assistant turned off, an address outside the allowed list', async () => {
   const { gw, host, session } = await run([{ text: 'Hello' }, { text: 'never' }]);
   host.policyNow = { values: { gateway: { assistant: false } }, locked: new Set(['gateway.assistant']) };
-  await assert.rejects(session.send('Next'), /turned off the blueprint assistant/);
+  await assert.rejects(session.send('Next'), /turned off the assistant/);
   assert.equal(gw.requests.length, 1);
   // Turned off part-way through a turn: the next request is refused.
   const mid = scriptedGateway([{ calls: [{ name: 'mark_typed', args: { value: 'tenancyType' } }] }, { text: 'never' }]);
@@ -362,7 +362,7 @@ test('the policy, on every turn and every request: the assistant turned off, an 
   const r = await createSession({ bundle, host: h, flowId: 'f', systemPrompt: PROMPT }).start();
   assert.equal(r.ok, false);
   assert.equal(mid.requests.length, 1);
-  assert.ok(h.events.some((e) => e.type === 'refused' && /turned off the blueprint assistant/.test(e.why)));
+  assert.ok(h.events.some((e) => e.type === 'refused' && /turned off the assistant/.test(e.why)));
   // The organisation allows only another address: the assistant's fetch sends nothing.
   const elsewhere = await run([{ text: 'never' }], { policy: { values: { allowed: { 'gateway.baseUrl': ['https://gateway.example.gov.uk/*'] } }, locked: new Set() } });
   assert.equal(elsewhere.gw.requests.length, 0);

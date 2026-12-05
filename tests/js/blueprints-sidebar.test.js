@@ -15,7 +15,7 @@ import { exportFlow, importFlow } from '../../extension/lib/flows.js';
 import { newPageDraft, togglePick } from '../../extension/lib/drafts.js';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
-const RSR = JSON.parse(read('demo/library/blueprints/rent-support-review.json'));
+const RSR = JSON.parse(read('demo/library/blueprints/northshire-handbook/rent-support-review.json'));
 const set = demoSet();
 // A library flow made from the Change of circumstances blueprint, and a blueprint the library can't use.
 set.files['flows/change-of-circumstances.flow.json'] = { ...set.files['flows/change-of-circumstances.flow.json'], blueprint: { id: 'change-of-circumstances', version: '3', name: 'Change of circumstances', from: 'library', notNeeded: [] } };
@@ -82,17 +82,25 @@ const choose = async (files) => {
   input.dispatchEvent(new window.Event('change', { bubbles: true }));
 };
 const flowOf = () => local.flows.find((f) => f.blueprint?.id === 'rent-support-review');
+// Everything a person reads or hears: the sidebar's text, its labels, placeholders and titles, and what is announced.
+// A library file's path (blueprints/…) is a path, not a word.
+const seen = () => [doc.querySelector('#app').textContent, ...all('#app [aria-label], #app [placeholder], #app [title]').flatMap((el) => ['aria-label', 'placeholder', 'title'].map((k) => el.getAttribute(k) || '')), doc.getElementById('announce')?.textContent || ''].join('\n');
+const neverBlueprint = () => assert.doesNotMatch(seen(), /blueprint(?!s\/)/i, seen().match(/.{0,80}blueprint(?!s\/).{0,40}/is)?.[0]);
 const stepCount = flattenSteps(RSR).length;
 
 test('the Blueprints tab lists the library’s blueprints, says which were skipped and which are already a flow', async () => {
-  (await until(() => tabNamed('Blueprints'), 'Build tabs')).click();
-  assert.deepEqual(all('[role=tab]').map((t) => t.textContent), ['Flows', 'Templates', 'Blueprints', 'Privacy', 'Settings']);
+  (await until(() => tabNamed('Northshire Handbook'), 'Build tabs')).click();
+  assert.deepEqual(all('[role=tab]').map((t) => t.textContent), ['Flows', 'Templates', 'Northshire Handbook', 'Privacy', 'Settings']);
   await until(() => byKey('bp-library'), 'the library’s blueprints');
-  assert.deepEqual(all('[data-key="bp-library"] > .fcard').map((r) => r.dataset.key), ['bp-library-change-of-circumstances', 'bp-library-rent-support-review']);
+  assert.deepEqual(all('[data-key="bp-library"] .fcard').map((r) => r.dataset.key), ['bp-library-change-of-circumstances', 'bp-library-rent-support-review']);
   assert.match(text('bp-library-rent-support-review'), new RegExp(`version 2026-12-02 · ${stepCount} steps`));
-  assert.match(doc.querySelector('main').textContent, new RegExp(`From your library · 2commit ${set.commit} · read-only`));
+  assert.match(doc.querySelector('main').textContent, new RegExp(`Northshire Handbook · 2commit ${set.commit} · read-only`));
+  // Named after the one source the library's procedures come from, with nothing imported; never "blueprint".
+  assert.equal(text('bp-title'), 'Northshire Handbook');
+  assert.match(doc.querySelector('main').textContent, /Written procedures from Northshire Handbook, in a form Power Loader can read/);
+  neverBlueprint();
   // A blueprint the library can't use is skipped and said; the rest of the library is used.
-  assert.match(text('bp-skipped'), /1 blueprint or note in your library was skipped\. The rest of the library is used/);
+  assert.match(text('bp-skipped'), /1 procedure or note in your library was skipped\. The rest of the library is used/);
   assert.match(text('bp-skipped'), /blueprints\/broken\.json: The file isn't JSON/);
   // Already a flow: the library's flow made from it, with a link.
   assert.match(text('bp-already-change-of-circumstances'), /Already a flow: Change of circumstances \(library\)/);
@@ -105,17 +113,17 @@ test('search: every word, over steps, answers and values, ignoring case; nothing
   type(byKey('bp-search'), 'CAUGHT up');
   await until(() => !byKey('bp-library-rent-support-review'), 'filtered');
   assert.ok(byKey('bp-library-change-of-circumstances'), 'a nested question’s words');
-  assert.equal(text('bp-found'), '1 blueprint found');
+  assert.equal(text('bp-found'), '1 procedure found');
   assert.equal(byKey('bp-found').getAttribute('role'), null, 'said through announce(), not a status of its own');
-  await until(() => doc.getElementById('announce')?.textContent === '1 blueprint found', 'the count said once typing pauses');
+  await until(() => doc.getElementById('announce')?.textContent === '1 procedure found', 'the count said once typing pauses');
   type(byKey('bp-search'), 'monthly rent');
   await until(() => byKey('bp-library-rent-support-review'), 'a value’s name');
   type(byKey('bp-search'), 'SPELLING');
   await until(() => !byKey('bp-library-change-of-circumstances'), 'an answer');
   assert.ok(byKey('bp-library-rent-support-review'));
   type(byKey('bp-search'), 'zzz nothing');
-  await until(() => /No blueprint matches “zzz nothing”/.test(text('bp-found')), 'none');
-  assert.match(doc.querySelector('main').textContent, /None of your library’s match/);
+  await until(() => /No procedure matches “zzz nothing”/.test(text('bp-found')), 'none');
+  assert.match(text('bp-group-northshire-handbook'), /Northshire Handbook · 0.*None of these match\./);
   type(byKey('bp-search'), '');
   await until(() => byKey('bp-library-rent-support-review') && byKey('bp-library-change-of-circumstances'), 'all again');
 });
@@ -126,7 +134,7 @@ test('there is no control that makes or edits a blueprint, on the tab or in a bl
     for (const el of controls()) {
       assert.ok(!['TEXTAREA', 'SELECT'].includes(el.tagName) && !el.hasAttribute('contenteditable'), `nothing to write a blueprint in: ${el.outerHTML.slice(0, 80)}`);
       if (el.tagName === 'INPUT') assert.ok(['search', 'file', 'url'].includes(el.type), `only search, import and a system's address: ${el.outerHTML.slice(0, 80)}`);
-      assert.doesNotMatch(el.textContent, /edit|new blueprint|write|change (the|this) blueprint/i, el.textContent);
+      assert.doesNotMatch(el.textContent, /edit|new (blueprint|procedure)|write|change (the|this) (blueprint|procedure)/i, el.textContent);
     }
   };
   check();
@@ -153,6 +161,10 @@ test('import: several files, one bad and one too big; each says why, and the bad
   assert.match(text('error-notice'), /wrong\.json isn't kept/, 'a file that isn’t kept is an error, which stays on screen');
   assert.deepEqual(local.blueprints.map((b) => b.id), ['evidence-wait', 'claim-review']);
   await until(() => byKey('bp-here'), 'listed on this computer');
+  // With imported ones too, the tab is Procedures, and the library's are under their source's name.
+  assert.deepEqual(all('[role=tab]').map((t) => t.textContent), ['Flows', 'Templates', 'Procedures', 'Privacy', 'Settings']);
+  assert.equal(text('bp-title'), 'Procedures');
+  assert.match(text('bp-group-northshire-handbook'), /^Northshire Handbook · 2commit/);
   assert.match(text('bp-file-claim-review'), /<img src=x onerror/);
   assert.equal(doc.querySelector('#app img, #app b b'), null, 'no element made from a blueprint’s text');
   assert.equal(globalThis.pwned, undefined);
@@ -180,6 +192,8 @@ test('a blueprint reads as its numbered steps, kinds and branches, values and wa
   // The library's: numbered in reading order, branches under their answers, the values, the written procedure.
   byKey('bp-open-library-rent-support-review').click();
   await until(() => byKey('bp-detail'), 'the library’s blueprint');
+  assert.match(byKey('bp-detail').textContent, /^ProcedureRent support review.*From Northshire Handbook, in your library, commit /s);
+  neverBlueprint();
   const steps = all('[data-key^="bp-s-"]');
   assert.equal(steps.length, stepCount);
   assert.deepEqual(steps.slice(0, 4).map((li) => li.textContent.match(/^\d+\./)[0]), ['1.', '2.', '3.', '4.']);
@@ -270,7 +284,7 @@ test('Make a flow from this blueprint drafts it by rule, keeps its notes, and op
   assert.equal(flow.pages.find((p) => p.id === 'p-s9').url, 'http://localhost:8787/demo/cm/queue.html');
   assert.equal(flow.pages.find((p) => p.id === 'p-s15').url, 'https://partners.harbourhomes.example/tenancy');
   assert.equal(flow.pages.find((p) => p.id === 'p-s1').url, '', 'Customer Messages isn’t known');
-  tabNamed('Blueprints').click();
+  tabNamed('Procedures').click();
   await until(() => byKey('bp-already-rent-support-review'), 'already a flow');
   assert.match(text('bp-already-rent-support-review'), /Already a flow: Rent support review$/);
   // A second flow from it gets an id of its own (then goes, so the rest is about the first).
@@ -278,7 +292,7 @@ test('Make a flow from this blueprint drafts it by rule, keeps its notes, and op
   (await until(() => byKey('bp-make'), 'the blueprint')).click();
   await until(() => local.flows.some((f) => f.id === 'f-rent-support-review-2'), 'a second flow');
   await browser.storage.local.set({ flows: local.flows.filter((f) => f.id !== 'f-rent-support-review-2') });
-  tabNamed('Blueprints').click();
+  tabNamed('Procedures').click();
   await until(() => byKey('bp-already-rent-support-review'), 'the list');
 });
 
@@ -314,7 +328,7 @@ test('the panel: every step’s place, every value’s state, the draft’s note
   assert.match(first.textContent, /income\.team@example\.org.*check it is who it should go to/);
   byKey('bp-note-0-open').click();
   await until(() => byKey('fl-em-blueprint'), 'the email’s editor');
-  assert.match(text('fl-em-blueprint'), /From the blueprint: check before you use it.*income\.team@example\.org/);
+  assert.match(text('fl-em-blueprint'), /From the procedure: check before you use it.*income\.team@example\.org/);
   // A part set from the person's answer to the assistant: its mark and Keep it sit outside the box's label, so the
   // box is named by its part alone.
   const email = flowOf().pages.find((p) => p.role === 'email' && /income\.team/.test(p.email?.to || ''));
@@ -362,7 +376,7 @@ test('a removed page puts its steps back; the warning shows them; Not needed and
   assert.match(text('bp-step-s28'), /Not in the flow yet/);
   assert.match(text('bp-step-s29'), /Not in the flow yet/);
   // The warning, and Show them: only those steps, with focus on them.
-  const warn = all('li.notice').find((li) => /2 blueprint steps aren’t in the flow yet/.test(li.textContent));
+  const warn = all('li.notice').find((li) => /2 procedure steps aren’t in the flow yet/.test(li.textContent));
   assert.ok(warn, 'the validateFlow() warning');
   assert.ok(warn.classList.contains('warn'), 'a warning, not a problem');
   byKey('fx-blueprint-missing').click();
@@ -372,7 +386,7 @@ test('a removed page puts its steps back; the warning shows them; Not needed and
   // Not needed: no longer listed among those not in the flow, so focus is on the list; then needed after all.
   byKey('bp-not-needed-s29').click();
   await until(() => flowOf().blueprint.notNeeded.includes('s29'), 'not needed');
-  await until(() => /1 blueprint step isn’t in the flow yet/.test(doc.querySelector('main').textContent) && !byKey('bp-step-s29'), 'one left');
+  await until(() => /1 procedure step isn’t in the flow yet/.test(doc.querySelector('main').textContent) && !byKey('bp-step-s29'), 'one left');
   assert.equal(doc.activeElement, byKey('bp-steps-title'));
   byKey('bp-missing-only').click();
   await until(() => byKey('bp-needed-s29'), 'all listed');
@@ -406,7 +420,7 @@ test('a removed page puts its steps back; the warning shows them; Not needed and
   await until(() => flowOf().pages.some((p) => p.id === 'p-s29'), 'a page of its own');
   await until(() => doc.activeElement === byKey('bp-step-s29'), 'focus on its step');
   await until(() => /all in the flow/.test(text('bp-steps-title')), 'all placed');
-  assert.ok(!all('li.notice').some((li) => /blueprint steps? (aren’t|isn’t) in the flow/.test(li.textContent)), 'no warning');
+  assert.ok(!all('li.notice').some((li) => /procedure steps? (aren’t|isn’t) in the flow/.test(li.textContent)), 'no warning');
   assert.equal(all('[data-key^="bp-step-"]').length, stepCount);
 });
 
@@ -443,7 +457,7 @@ test('a step made under a question whose field is gone: always needed, said once
   assert.match(doc.activeElement.dataset.key, /^bp-note-\d+-dismiss$/);
   // The field back, with a condition that isn't the blueprint's answer: said so; then the blueprint's.
   await updateFlow(flow.id, (f) => { f.fields[key] = def; f.pages.find((p) => p.id === 'p-s11').step.when = { field: key, is: 'equals', value: 'Yes' }; });
-  await until(() => text('bp-condition-s11') === 'Its condition isn’t the blueprint’s answer', 'a changed condition');
+  await until(() => text('bp-condition-s11') === 'Its condition isn’t the procedure’s answer', 'a changed condition');
   await updateFlow(flow.id, (f) => { f.pages.find((p) => p.id === 'p-s11').step.when = { field: key, is: 'equals', value: 'No' }; });
   await until(() => !byKey('bp-condition-s11'), 'conditioned again');
 });
@@ -467,10 +481,10 @@ test('What changed, between the copy the flow keeps and the library’s; Use thi
     for (const p of f.pages) if (Array.isArray(p.blueprint)) p.blueprint = p.blueprint.filter((x) => x !== 's46');
   });
   await until(() => byKey('bp-newer'), 'a newer version');
-  assert.match(text('bp-newer'), /Your library has version 2026-12-02 of this blueprint; this flow keeps version 2026-11-02\./);
+  assert.match(text('bp-newer'), /Your library has version 2026-12-02 of this procedure; this flow keeps version 2026-11-02\./);
   assert.match(text('bp-newer'), /Nothing in the flow changes by itself/);
   // The imported copy, from another source, is a choice of its own.
-  assert.match(text('bp-newer-text-file'), /^Also: This computer, imported from a file, has version 2027-01-05 of a blueprint with this id\. The flow’s blueprint came from your library: use this one only if it is the same procedure\.$/);
+  assert.match(text('bp-newer-text-file'), /^Also: This computer, imported from a file, has version 2027-01-05 of a procedure with this id\. The flow’s procedure came from your library: use this one only if it is the same procedure\.$/);
   assert.equal(text('bp-use-version-file'), 'Use the imported one');
   byKey('bp-changes').click();
   await until(() => byKey('bp-changes-list'), 'what changed');
@@ -500,10 +514,10 @@ test('a flow from a file keeps no copy: the panel says so, and the library’s c
   await browser.storage.local.set({ flows: [...local.flows, fromFile] });
   byKey('fl-back-list').click();
   await until(() => byKey(`fl-open-${fromFile.id}`), 'the list');
-  assert.match(text(`fl-blueprint-${fromFile.id}`), /From the blueprint Rent support review/);
+  assert.match(text(`fl-blueprint-${fromFile.id}`), /From the procedure Rent support review/);
   byKey(`fl-open-${fromFile.id}`).click();
   await until(() => byKey('bp-no-copy'), 'no copy');
-  assert.match(text('bp-newer'), /Your library has version 2026-12-02 of this blueprint; this flow keeps no copy of it/);
+  assert.match(text('bp-newer'), /Your library has version 2026-12-02 of this procedure; this flow keeps no copy of it/);
   assert.equal(byKey('bp-changes'), null, 'nothing to compare');
   byKey('bp-use-version').click();
   await until(() => local.flows.find((f) => f.id === fromFile.id).blueprint.doc, 'the copy kept');
@@ -514,7 +528,7 @@ test('a flow from a file keeps no copy: the panel says so, and the library’s c
 });
 
 test('the tab redraws when imported blueprints or system addresses change elsewhere', async () => {
-  tabNamed('Blueprints').click();
+  tabNamed('Procedures').click();
   await until(() => byKey('bp-library'), 'the tab');
   await browser.storage.local.set({ blueprints: [...local.blueprints, { id: 'rough', doc: JSON.parse(read('fixtures/blueprints/valid/rough.json')), file: 'rough.json', importedAt: '2026-12-04T10:00:00.000Z' }] });
   await until(() => byKey('bp-file-rough'), 'drawn');
@@ -531,7 +545,7 @@ test('the tab redraws when imported blueprints or system addresses change elsewh
     await until(() => byKey('bp-sys-biv-known'), 'saved');
     for (let i = 0; i < 5; i++) await tick();
     assert.equal(asked, 0, 'the tab wasn’t asked for: no act.refresh()');
-    assert.equal(doc.querySelector('[role=tab][aria-selected=true]').textContent, 'Blueprints');
+    assert.equal(doc.querySelector('[role=tab][aria-selected=true]').textContent, 'Procedures');
   } finally { browser.tabs.query = query; }
   await browser.storage.local.set({ blueprintSystems: Object.fromEntries(Object.entries(local.blueprintSystems).filter(([k]) => k !== 'biv')) });
   await until(() => !byKey('bp-sys-biv-known'), 'forgotten elsewhere');
@@ -548,5 +562,45 @@ test('the backup has the imported blueprints and where their systems are', async
   assert.deepEqual(backup.blueprints.map((b) => b.id), ['claim-review', 'rough']);
   assert.deepEqual(backup.blueprintSystems, local.blueprintSystems);
   assert.equal(backup.flows.length, local.flows.length);
-  assert.match(doc.querySelector('main').textContent, /Backups include settings, starred flows, your flows, the blueprints you imported and where their systems are/);
+  assert.match(doc.querySelector('main').textContent, /Backups include settings, starred flows, your flows, the procedures you imported and where their systems are/);
+});
+
+// A library set like the demo's, with its procedures moved: { path in the demo: new path }.
+function librarySet(commit, moves, sources) {
+  const base = demoSet();
+  const files = Object.fromEntries(Object.entries(base.files).map(([p, v]) => [moves[p] ?? p, v]));
+  return { ...base, commit, files, manifest: { ...base.manifest, commit, sources, files: base.manifest.files.map((f) => ({ ...f, path: moves[f.path] ?? f.path })) } };
+}
+const RSR_PATH = 'blueprints/northshire-handbook/rent-support-review.json';
+const COC_PATH = 'blueprints/northshire-handbook/change-of-circumstances.json';
+
+test('a flat library: one From your library list, and the tab is Procedures', async () => {
+  const was = structuredClone(local.library);
+  const flat = librarySet('f1a7000', { [RSR_PATH]: 'blueprints/rent-support-review.json', [COC_PATH]: 'blueprints/change-of-circumstances.json' }, undefined);
+  const imported = local.blueprints;
+  await browser.storage.local.set({ library: { current: flat.commit, sets: { [flat.commit]: flat } }, blueprints: [] });
+  (await until(() => tabNamed('Procedures'), 'the tab with no source')).click();
+  await until(() => byKey('bp-library') && /From your library · 2/.test(doc.querySelector('main').textContent), 'one list');
+  assert.deepEqual(all('[data-key="bp-library"] > .fcard').map((r) => r.dataset.key), ['bp-library-change-of-circumstances', 'bp-library-rent-support-review']);
+  assert.equal(byKey('bp-ungrouped'), null);
+  assert.equal(text('bp-title'), 'Procedures');
+  assert.match(doc.querySelector('main').textContent, /Written procedures, in a form Power Loader can read/);
+  neverBlueprint();
+  await browser.storage.local.set({ library: was, blueprints: imported });
+  await until(() => tabNamed('Procedures') && byKey('bp-group-northshire-handbook'), 'as it was');
+});
+
+test('a mixed library: a named source’s group, then those with no source under Procedures', async () => {
+  const was = structuredClone(local.library);
+  const mixed = librarySet('m1c0000', { [COC_PATH]: 'blueprints/change-of-circumstances.json' }, { 'northshire-handbook': { name: 'Northshire Handbook' } });
+  const imported = local.blueprints;
+  await browser.storage.local.set({ library: { current: mixed.commit, sets: { [mixed.commit]: mixed } }, blueprints: [] });
+  (await until(() => tabNamed('Procedures'), 'Procedures: some have no source')).click();
+  await until(() => byKey('bp-ungrouped') && byKey('bp-group-northshire-handbook'), 'two groups');
+  assert.match(text('bp-group-northshire-handbook'), /^Northshire Handbook · 1commit m1c0000 · read-only.*Rent support review/);
+  assert.match(text('bp-ungrouped'), /^Procedures · 1commit m1c0000 · read-only.*Change of circumstances/);
+  assert.ok(byKey('bp-group-northshire-handbook').compareDocumentPosition(byKey('bp-ungrouped')) & window.Node.DOCUMENT_POSITION_FOLLOWING, 'those with no source last');
+  neverBlueprint();
+  await browser.storage.local.set({ library: was, blueprints: imported });
+  await until(() => tabNamed('Procedures') && byKey('bp-group-northshire-handbook') && !byKey('bp-ungrouped'), 'as it was');
 });

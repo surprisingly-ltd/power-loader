@@ -11,8 +11,8 @@ import { draftFromBlueprint } from '../../../extension/lib/blueprints.js';
 import { noteProblem } from '../../../extension/lib/blueprint-agent/notes.js';
 
 const read = (p) => readFileSync(new URL(`../../../${p}`, import.meta.url), 'utf8');
-export const RSR = JSON.parse(read('demo/library/blueprints/rent-support-review.json'));
-export const COC = JSON.parse(read('demo/library/blueprints/change-of-circumstances.json'));
+export const RSR = JSON.parse(read('demo/library/blueprints/northshire-handbook/rent-support-review.json'));
+export const COC = JSON.parse(read('demo/library/blueprints/northshire-handbook/change-of-circumstances.json'));
 export const PROMPT = read('extension/prompts/blueprint-assistant.md');
 export const bundle = await import('../../../extension/vendor/aquarium.js');
 
@@ -37,7 +37,7 @@ export function makeHost({ flow = draftOf(), api = 'openai-completions', gateway
     caseOpen: async () => host.caseOpenNow,
     get flowNow() { return current; },
     async config() {
-      if (host.policyNow.values?.gateway?.assistant === false) throw new Error('Your organisation has turned off the blueprint assistant');
+      if (host.policyNow.values?.gateway?.assistant === false) throw new Error('Your organisation has turned off the assistant');
       const ai = { baseUrl, model: 'test-model', api, auth: 'bearer', requestTimeoutMs: 5000 };
       const endpoint = apiEndpoint(baseUrl, api);
       return { ...ai, apiKey: 'gateway-key', endpoint, apiBase: assistantBase(ai), fetch: assistantFetch(endpoint, host.policyNow, gateway) };

@@ -7,7 +7,8 @@
 // the person skips where each is and the tab shows nothing of theirs; they report steps and coverage only.
 //   node tests/tools/blueprint-assistant-eval.mjs [--only <blueprint id>] [--turns <n>] [--demo-only]
 // Reports, for each blueprint: steps placed, values bound (and how many match the reviewed labels below), tools
-// refused and why, requests, previews shown, tokens. Tokens are what the provider reports: the anthropic api always
+// refused and why, requests, previews shown, how many of its messages say "blueprint" (saidBlueprint: people know
+// it only as the procedure, so it should be 0), tokens. Tokens are what the provider reports: the anthropic api always
 // does; for chat completions aquarium asks for them (stream_options.include_usage), and a provider may still
 // leave them out. Run it before and after changing prompts/blueprint-assistant.md
 // or a tool, and put the numbers in the pull request. With no model set up (tests/tools/eval-model.mjs), it says
@@ -101,7 +102,7 @@ export function scoreValues(flow) {
 export async function runEval(id, { m, key, fetchFn = globalThis.fetch, turns = 3, bundle = realBundle } = {}) {
   // A demo blueprint by its id, or a fixture by its path (steps and coverage only: no pages of its systems).
   const fixture = id.includes('/');
-  const doc = JSON.parse(read(fixture ? id : `demo/library/blueprints/${id}.json`));
+  const doc = JSON.parse(read(fixture ? id : `demo/library/blueprints/northshire-handbook/${id}.json`));
   const { flow } = draftFromBlueprint(doc, { systems: {}, at: '2026-12-04T00:00:00.000Z' });
   const answers = [];
   let lookFor = null;
@@ -140,11 +141,12 @@ export async function runEval(id, { m, key, fetchFn = globalThis.fetch, turns = 
   for (let i = 0; i < turns && session.started && runs.at(-1).ok; i++) runs.push(await session.send('Carry on, please.'));
   const after = host.flowNow;
   const refused = host.events.filter((e) => e.type === 'tool' && e.refused).map((e) => `${e.name}: ${e.said}`);
+  const saidBlueprint = host.events.filter((e) => e.type === 'message' && /blueprint/i.test(e.text)).length;
   if (fixture) {
     const out = {
       blueprint: id, fixture: true, turns: runs.length, ok: runs.every((r) => r.ok !== false), error: runs.find((r) => r.error)?.error || runs.find((r) => r.why)?.why || null,
       steps: { missingBefore: before, missingAfter: coverage(after, doc).missing, total: flattenSteps(doc).length },
-      changes: session.changes.map((c) => c.tool), refused, requestsRefused: host.events.filter((e) => e.type === 'refused').map((e) => e.why), requests, tokens: usage,
+      changes: session.changes.map((c) => c.tool), refused, requestsRefused: host.events.filter((e) => e.type === 'refused').map((e) => e.why), saidBlueprint, requests, tokens: usage,
     };
     session.close();
     return out;
@@ -153,7 +155,7 @@ export async function runEval(id, { m, key, fetchFn = globalThis.fetch, turns = 
     blueprint: id, turns: runs.length, ok: runs.every((r) => r.ok !== false), error: runs.find((r) => r.error)?.error || runs.find((r) => r.why)?.why || null,
     steps: { missingBefore: before, missingAfter: coverage(after, doc).missing, total: flattenSteps(doc).length },
     values: scoreValues(after),
-    changes: session.changes.map((c) => c.tool), refused, requestsRefused: host.events.filter((e) => e.type === 'refused').map((e) => e.why),
+    changes: session.changes.map((c) => c.tool), refused, requestsRefused: host.events.filter((e) => e.type === 'refused').map((e) => e.why), saidBlueprint,
     requests, previews: host.previews.map((p) => p.purpose), notes: Object.keys(host.notesData), tokens: usage,
   };
   session.close();

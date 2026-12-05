@@ -16,7 +16,7 @@ import { newPageDraft } from '../../extension/lib/drafts.js';
 import { scriptedGateway } from '../tools/fake-gateway.mjs';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
-const RSR = JSON.parse(read('demo/library/blueprints/rent-support-review.json'));
+const RSR = JSON.parse(read('demo/library/blueprints/northshire-handbook/rent-support-review.json'));
 const set = demoSet();
 const { flow: drafted } = draftFromBlueprint(RSR, { fields: set.files['fields.json'] || {}, systems: { cm: 'http://localhost:8787/demo/cm/' }, at: '2026-12-04T09:00:00.000Z' });
 
@@ -125,8 +125,13 @@ test('a conversation: the check, the start preview, a question about a system, a
   ear.observe(doc.body, { subtree: true, childList: true, characterData: true });
   byKey('bp-assistant').click();
   await until(() => byKey('as-pane'), 'the pane');
+  assert.equal(byKey('as-title').textContent, '✦ Assistant');
   const start = await sendPreview('the start');
   assert.match(start.textContent, /Rent support review/);
+  // The procedure, named by the library's source it comes from; the word blueprint is never seen or sent.
+  assert.match(start.textContent, /What the assistant starts from/);
+  assert.match(start.textContent, /# Rent support review \(procedure rent-support-review, version 2026-12-02, from Northshire Handbook\)/);
+  assert.doesNotMatch(start.textContent, /blueprint/i, start.textContent.match(/.{0,120}blueprint.{0,60}/is)?.[0]);
   assert.match(start.textContent, /Case management/, 'the system note, in the one preview at the start');
   // Where is Harbour Homes: the person answers with the tab.
   await until(() => byKey('as-pending'), 'the question');
@@ -139,6 +144,10 @@ test('a conversation: the check, the start preview, a question about a system, a
   assert.equal(local.blueprintSystems.harbourHomes, 'http://localhost:8787/demo/harbour/tenancy-HH-10234.html');
   await until(() => /Tenancy type is typed by the caseworker/.test(byKey('as-log').textContent), 'the answer');
   assert.equal(gateway.requests.length, 4);
+  assert.doesNotMatch(JSON.stringify(gateway.requests.slice(1).map((r) => r.body)), /blueprint/i, 'the prompt, the tools and what they answer');
+  // Nor what the person reads or hears: the pane's text, labels, placeholders and titles, and what is announced.
+  const seen = [doc.querySelector('#app').textContent, ...[...doc.querySelectorAll('#app [aria-label], #app [placeholder], #app [title]')].flatMap((el) => ['aria-label', 'placeholder', 'title'].map((k) => el.getAttribute(k) || '')), ...heard].join('\n');
+  assert.doesNotMatch(seen, /blueprint/i, seen.match(/.{0,80}blueprint.{0,40}/is)?.[0]);
   assert.equal(local.settings.toolCalling.ok, true, 'the check kept with its connection');
   assert.ok(!JSON.stringify(gateway.requests.slice(1).map((r) => r.body)).includes('tenancy-HH-10234'), 'the address’s shape only');
   assert.equal(flowNow().fields.tenancyType.bound, 'typed');
@@ -229,7 +238,7 @@ test('a refused start: nothing is sent, and the pane closes', async () => {
 });
 
 test('Assistant’s notes on the Blueprints tab: read, edited (checked for personal data), deleted', async () => {
-  tabNamed('Blueprints').click();
+  tabNamed('Northshire Handbook').click();
   await until(() => byKey('as-notes'), 'the notes');
   assert.match(byKey('as-notes').textContent, /Assistant’s notes · 1/);
   assert.match(byKey('as-notes').textContent, /A case is at \/demo\/cm\/case-\{id\}\.html/);

@@ -1,7 +1,7 @@
 # Harbour Homes partner portal (system `harbourHomes`)
 
-A shared note on the landlord portal, for the blueprint assistant and for anyone grounding a blueprint that uses
-this system. It is the fictional demo's: Harbour Homes, Northshire Council and every page here are made up. It
+A shared note on the landlord portal, for the assistant and for anyone grounding a procedure that uses this
+system. It is the fictional demo's: Harbour Homes, Northshire Council and every page here are made up. It
 holds where things are and what they are called, never a case's values.
 
 ## Pages

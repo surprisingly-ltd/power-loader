@@ -42,13 +42,13 @@ key is listed, with its default, on [How it works](https://powerloader.surprisin
   and the `filesUrl` and `baseUrl` of `privacyModel` and `assistModel`. Patterns are the site-rule patterns.
   Each request is checked against them when it is sent, so a value saved before the build is never used.
 - **`policy.gateway.enabled: false`** turns the remote AI off and locks it off.
-- **`policy.gateway.api`** fixes how the blueprint assistant calls the gateway: `openai-completions` (chat
+- **`policy.gateway.api`** fixes how the assistant (✦ Assistant) calls the gateway: `openai-completions` (chat
   completions) or `anthropic-messages` (the Anthropic Messages API, at the same `/v1` address: `…/v1/messages`).
   Unset, the caseworker chooses it in Settings. The ✦ requests always use chat completions, so the gateway needs
   them either way. Patterns in `allowed.gateway.baseUrl` are checked against the real address of each request,
   query included (the Anthropic SDK sends `…/v1/messages?beta=true`), so write them for the whole `/v1` folder,
   such as `https://ai.example.gov.uk/v1/*`, rather than for one endpoint.
-- **`policy.gateway.assistant: false`** turns the blueprint assistant off (any value but `true` does). Blueprints
+- **`policy.gateway.assistant: false`** turns the assistant off (any value but `true` does). Procedures
   still draft flows by rule. On, it is hidden once **Test the connection** in Settings finds the gateway has no
   tool calling for the chosen api; a connection never tested is offered, and the assistant checks before its
   first request.

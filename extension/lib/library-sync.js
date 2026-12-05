@@ -3,7 +3,7 @@
 // every file is checked against the manifest and validated before the set replaces the last known good one.
 /* global browser */
 import { mutateStorage } from './storage.js';
-import { indexLibrary, isTextPath } from './library.js';
+import { MAX_SOURCE_NAME, SOURCE_FOLDER, indexLibrary, isTextPath, sourceName } from './library.js';
 import { allowedFor, checkAllowed, getPolicy } from './policy.js';
 import { sha256Hex } from './hash.js';
 import { recordFailure } from './diagnostics.js';
@@ -53,6 +53,26 @@ const safePath = (p) => typeof p === 'string' && (/^[A-Za-z0-9][A-Za-z0-9._/-]*\
 // that isn't UTF-8); any other file as parsed JSON.
 const heldAsKept = (path, copy) => (isTextPath(path) ? typeof copy === 'string' || copy === null : copy !== undefined);
 
+// sources: the names of the folders under blueprints/ that procedures come from, { [folder]: { name } }
+// (lib/library.js sourceOf()). The name is what the Build tab and its groups are called, so two sources can't share one.
+function sourcesErrors(sources) {
+  if (!sources || typeof sources !== 'object' || Array.isArray(sources)) return ['library.json sources must map a folder under blueprints/ to { name }'];
+  const errors = [];
+  const seen = new Map();
+  for (const [folder, s] of Object.entries(sources)) {
+    const at = `library.json sources.${folder.slice(0, 40)}`;
+    if (!SOURCE_FOLDER.test(folder)) errors.push(`${at}: a source's folder is 1 to 40 letters, digits, - or _, starting with a letter or digit`);
+    else if (!s || typeof s !== 'object' || Array.isArray(s) || typeof s.name !== 'string' || !s.name.trim()) errors.push(`${at} must have a name`);
+    else if (!sourceName(s)) errors.push(`${at}'s name is over ${MAX_SOURCE_NAME} characters`);
+    else {
+      const key = s.name.trim().toLowerCase();
+      if (seen.has(key)) errors.push(`${at} has the same name as sources.${seen.get(key)}, ${JSON.stringify(s.name.trim())}: each source needs its own`);
+      else seen.set(key, folder);
+    }
+  }
+  return errors;
+}
+
 export function validateManifest(m) {
   const errors = [];
   if (!m || typeof m !== 'object') return ['library.json is not a JSON object'];
@@ -63,6 +83,7 @@ export function validateManifest(m) {
   else for (const f of m.files) if (!safePath(f?.path) || !/^[0-9a-f]{64}$/.test(f?.sha256 || '')) errors.push(`library.json has a bad entry: ${String(f?.path).slice(0, 80)}`);
   if (m.history !== undefined && (typeof m.history !== 'object' || Array.isArray(m.history))) errors.push('library.json history must map paths to versions');
   if (m.approvedHosts !== undefined && !(Array.isArray(m.approvedHosts) && m.approvedHosts.every((h) => typeof h === 'string'))) errors.push('library.json approvedHosts must be a list of hosts');
+  if (m.sources !== undefined) errors.push(...sourcesErrors(m.sources));
   return errors;
 }
 

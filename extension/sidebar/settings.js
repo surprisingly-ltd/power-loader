@@ -277,7 +277,7 @@ function supportCard({ data, act }) {
           await saveFile(`power-loader-backup-${backup.made.slice(0, 10)}.json`, JSON.stringify(backup, null, 2)).then(() => announce('Backup saved'), (e) => announce(describeError(e)));
         },
       }, 'Back up settings and flows')),
-    h('p', { class: 'small muted' }, 'Diagnostics list versions, policy keys set, the library commit, how many site rules are set, the model and gateway status and failure counts. They never include page links, case values, notes or keys. Backups include settings, starred flows, your flows, the blueprints you imported and where their systems are, and the assistant’s notes, never the case, logs or keys.'));
+    h('p', { class: 'small muted' }, 'Diagnostics list versions, policy keys set, the library commit, how many site rules are set, the model and gateway status and failure counts. They never include page links, case values, notes or keys. Backups include settings, starred flows, your flows, the procedures you imported and where their systems are, and the assistant’s notes, never the case, logs or keys.'));
 }
 
 // The first time the sidebar opens it starts here: what to set up, in order, all on this page.

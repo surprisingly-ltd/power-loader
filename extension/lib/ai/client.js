@@ -126,7 +126,9 @@ export async function checkToolCalling(payload, config, { signal, fetchFn = glob
   const ai = checked(payload, config);
   const messagesApi = ai.api === 'anthropic-messages';
   const headers = messagesApi
-    ? { 'anthropic-version': '2023-06-01', ...(ai.auth === 'bearer' ? { 'x-api-key': config.apiKey } : {}) }
+    // As the Anthropic SDK sends from a browser (dangerouslyAllowBrowser): an extension page's request carries an
+    // Origin, and api.anthropic.com refuses one without this header as a 401.
+    ? { 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true', ...(ai.auth === 'bearer' ? { 'x-api-key': config.apiKey } : {}) }
     : (ai.auth === 'bearer' ? { Authorization: `Bearer ${config.apiKey}` } : {});
   const body = messagesApi
     ? { model: ai.model, max_tokens: 256, messages: payload.messages, tools: [{ name: CHECK_TOOL.name, description: CHECK_TOOL.description, input_schema: CHECK_TOOL.parameters }], tool_choice: { type: 'tool', name: CHECK_TOOL.name } }

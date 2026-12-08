@@ -161,6 +161,7 @@ test('the tool-calling check, through the Messages API: x-api-key, tool_use, and
   assert.equal(request.url, `${BASE}/messages?beta=true`);
   assert.equal(request.headers['x-api-key'], 'gateway-key');
   assert.equal(request.headers['anthropic-version'], '2023-06-01');
+  assert.equal(request.headers['anthropic-dangerous-direct-browser-access'], 'true');
   assert.equal(request.headers.Authorization, undefined);
   assert.deepEqual(request.body.tools, [{ name: 'report', description: CHECK_TOOL.description, input_schema: CHECK_TOOL.parameters }]);
   assert.deepEqual(request.body.tool_choice, { type: 'tool', name: 'report' });

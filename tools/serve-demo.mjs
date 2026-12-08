@@ -21,7 +21,7 @@ export async function serveDemo(req, res) {
       if (!(await handle.stat()).isFile()) throw new Error('Not found');
       content = await handle.readFile();
     } finally { await handle.close(); }
-    const type = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json' }[path.extname(file)] || 'application/octet-stream';
+    const type = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.md': 'text/markdown; charset=utf-8' }[path.extname(file)] || 'application/octet-stream';
     res.writeHead(200, { 'Content-Type': type }); res.end(req.method === 'HEAD' ? undefined : content);
   } catch { res.writeHead(404); res.end('Not found'); }
 }

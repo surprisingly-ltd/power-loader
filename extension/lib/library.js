@@ -2,7 +2,8 @@
 // library repo. Library files are untrusted input: everything is validated here before use.
 // Pure functions, no browser APIs (syncing lives in lib/library-sync.js).
 //
-// A stored set: { commit, message, syncedAt, files: { path: parsed JSON } }
+// A stored set: { commit, message, syncedAt, files: { path: parsed JSON, or text for blueprints/ and context/ },
+//   skipped?: { path: why } } (a blueprint or note the sync left out, held as null)
 //   fields.json          { schema: 'powerloader-fields/1', fields: { key: FieldDef }, identifierTypes: { category: { shape, pattern } } }
 //   forms/{id}.json      { schema: 'powerloader-form/1', id, name, short, category, version, fields: [{ key, required }],
 //                          rules?, fill?, confirmation?: { match, refPattern }, sideEffects?: [string] }
@@ -16,12 +17,19 @@
 //   access.json          site rules, locked or delegated to the caseworker (lib/access.js)
 //   flows/…              flows the library offers, in the format Flows → Export writes (lib/flows.js): listed
 //                        on the Flows tab, read-only, started or copied as an imported flow is
-import { validateFieldDefs } from './fields.js';
+//   blueprints/…         written procedures (lib/blueprints.js), kept as text and read with readBlueprint(): a
+//                        bad one is skipped and reported in blueprintProblems, and two with one id are both
+//                        left out. Never a problem for the library: the rest of it is used as usual.
+//                        blueprints/<source>/… come from a source, named in library.json's sources (sourceOf())
+//   context/…            plain-text notes the blueprint assistant reads (system notes, a glossary), at most
+//                        MAX_CONTEXT bytes each; nothing else reads them. Skipped and reported as blueprints are
+import { ruleErrors, validateFieldDefs } from './fields.js';
 import { validatePrivacy } from './privacy-detect.js';
 import { validateDocumentProfile } from './reader/match.js';
 import { validateSteps, validateTimelines } from './journey.js';
 import { accessOf, globVerdict, validateAccess } from './access.js';
 import { isFlowCommit, libraryFlowErrors } from './flows.js';
+import { readBlueprint } from './blueprints.js';
 
 const E = () => globalThis.PowerLoaderExtract;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -62,10 +70,7 @@ export function validateForm(form, fields) {
       else if (!fields[f.key]) errors.push(`fields[${i}]: "${f.key}" isn’t defined in fields.json`);
     });
   }
-  for (const [i, r] of (form.rules || []).entries()) {
-    const other = r?.before ?? r?.after;
-    if (!isObj(r) || !fields[r.field] || (other !== 'today' && !fields[other])) errors.push(`rules[${i}] must be { field, before | after: field or "today", message }`);
-  }
+  for (const [i, r] of (form.rules || []).entries()) for (const e of ruleErrors(r, fields)) errors.push(`rules[${i}]${e.startsWith('must') ? ' ' : ': '}${e}`);
   if (form.confirmation !== undefined) {
     const cf = form.confirmation;
     if (!isObj(cf) || !patterns(cf.match).length || typeof cf.refPattern !== 'string') errors.push('"confirmation" must be { match, refPattern }');
@@ -103,7 +108,34 @@ export function validateLibraryProfile(profile, { approvedHosts = [], fields = {
 }
 
 const kindOfPath = (p) => (p === 'fields.json' ? 'fields' : p === 'privacy.json' ? 'privacy' : p === 'access.json' ? 'access' : p === 'steps.json' ? 'steps' : p === 'timelines.json' ? 'timelines' : p.startsWith('forms/') ? 'form'
-  : p.startsWith('flows/') ? 'flow' : p.startsWith('profiles/pages/') ? 'page' : p.startsWith('profiles/fill/') ? 'fill' : p.startsWith('profiles/documents/') ? 'document' : 'other');
+  : p.startsWith('flows/') ? 'flow' : p.startsWith('profiles/pages/') ? 'page' : p.startsWith('profiles/fill/') ? 'fill' : p.startsWith('profiles/documents/') ? 'document'
+    : p.startsWith('blueprints/') ? 'blueprint' : p.startsWith('context/') ? 'context' : 'other');
+
+// A source of procedures: a folder under blueprints/ and, in library.json's sources, its name, which is what the
+// Build tab and its groups are called. The sync refuses a manifest that breaks these (lib/library-sync.js); a set
+// held from an older version is read by the same rules here.
+export const SOURCE_FOLDER = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
+export const MAX_SOURCE_NAME = 40;
+/** A source's name as library.json gives it, trimmed, or null when it has none it may use. */
+export const sourceName = (s) => (isObj(s) && typeof s.name === 'string' && s.name.trim() && [...s.name.trim()].length <= MAX_SOURCE_NAME ? s.name.trim() : null);
+
+/**
+ * The source a library blueprint comes from: the first folder under blueprints/, named by the manifest's
+ * `sources` or else by the folder's own name. null directly under blueprints/, or in a folder that isn't a
+ * source's (SOURCE_FOLDER).
+ */
+export function sourceOf(path, manifest = {}) {
+  const m = /^blueprints\/([^/]+)\//.exec(path);
+  if (!m || !SOURCE_FOLDER.test(m[1])) return null;
+  const named = isObj(manifest.sources) && Object.hasOwn(manifest.sources, m[1]) ? sourceName(manifest.sources[m[1]]) : null;
+  return { id: m[1], name: named ?? m[1] };
+}
+
+/** Files a set keeps as text, not parsed: blueprints (read with their own size check) and context notes. */
+export const isTextPath = (p) => ['blueprint', 'context'].includes(kindOfPath(p));
+
+// A context note's size in UTF-8, as a blueprint's is limited (LIMITS.bytes in lib/blueprints.js).
+export const MAX_CONTEXT = 100_000;
 
 /**
  * Index a stored set. Invalid forms and profiles are skipped and reported in `problems`, so a bad file
@@ -111,6 +143,9 @@ const kindOfPath = (p) => (p === 'fields.json' ? 'fields' : p === 'privacy.json'
  */
 export function indexLibrary(set, manifest = set.manifest || {}) {
   const problems = [];
+  // A text file the set can't use: the sync holds null for one it left out, saying why in set.skipped.
+  const notText = (doc, path) => (doc !== null ? 'The file must be kept as text: sync the library again'
+    : set.skipped && Object.hasOwn(set.skipped, path) ? String(set.skipped[path]) : 'The file was left out by the sync');
   const fieldsDoc = set.files['fields.json'];
   const fieldErrors = validateFieldDefs(fieldsDoc?.fields);
   if (fieldErrors.length) problems.push({ path: 'fields.json', errors: fieldErrors });
@@ -121,7 +156,9 @@ export function indexLibrary(set, manifest = set.manifest || {}) {
   const lib = {
     commit: set.commit, message: set.message || '', syncedAt: set.syncedAt || null, approvedHosts,
     fields, identifierTypes: fieldsDoc?.identifierTypes || {}, privacy: privacyErrors.length ? null : set.files['privacy.json'] || null,
-    forms: {}, profiles: [], fill: [], documents: [], steps: [], timelines: [], flows: [], problems, access: null,
+    forms: {}, profiles: [], fill: [], documents: [], steps: [], timelines: [], flows: [], blueprints: [], context: [], problems, access: null,
+    // Blueprints and context files left out. Not problems: a bad one never stops the library being used.
+    blueprintProblems: [],
   };
   // Site rules. A bad access.json is a problem like any other, so a sync keeps the last good library.
   if (set.files['access.json'] !== undefined) {
@@ -148,8 +185,31 @@ export function indexLibrary(set, manifest = set.manifest || {}) {
       if ((kind === 'fill') !== (doc?.kind === 'fill')) errors.push(`A profile under profiles/${kind === 'fill' ? 'fill' : 'pages'}/ must have kind "${kind === 'fill' ? 'fill' : 'extract'}"`);
       if (errors.length) problems.push({ path, errors });
       else (kind === 'fill' ? lib.fill : lib.profiles).push({ ...doc, path });
+    } else if (kind === 'blueprint') {
+      // Untrusted text: readBlueprint() checks the size before parsing, and never throws.
+      const read = typeof doc === 'string' ? readBlueprint(doc) : { errors: [notText(doc, path)] };
+      if (read.errors.length) lib.blueprintProblems.push({ path, errors: read.errors });
+      else {
+        const bp = read.doc;
+        lib.blueprints.push({ path, id: bp.id, name: bp.name, version: bp.version ?? '', summary: bp.summary ?? '', tags: bp.tags ?? [], source: sourceOf(path, manifest), doc: bp, warnings: read.warnings });
+      }
+    } else if (kind === 'context') {
+      if (typeof doc !== 'string') lib.blueprintProblems.push({ path, errors: [notText(doc, path)] });
+      else if (doc.length > MAX_CONTEXT || new TextEncoder().encode(doc).length > MAX_CONTEXT) lib.blueprintProblems.push({ path, errors: [`The file is over ${MAX_CONTEXT} bytes`] });
+      else lib.context.push({ path, text: doc });
     }
   }
+  // One id is one blueprint: two with the same id are both left out, each reported.
+  const byId = Map.groupBy(lib.blueprints, (b) => b.id);
+  for (const same of byId.values()) {
+    if (same.length < 2) continue;
+    for (const b of same) {
+      const others = same.filter((x) => x !== b).map((x) => x.path);
+      const named = others.length > 3 ? `${others.slice(0, 3).join(', ')} and ${others.length - 3} more` : others.join(', ');
+      lib.blueprintProblems.push({ path: b.path, errors: [`${named} ${others.length === 1 ? 'has' : 'have'} the same id, ${b.id}: procedures that share an id aren’t used`] });
+    }
+  }
+  lib.blueprints = lib.blueprints.filter((b) => byId.get(b.id).length === 1);
   // Steps belong to a flow. A team's library (a set with a commit that isn't a flow's) has no steps of its own:
   // its steps.json is reported and not read. A flow's compiled files, checked with or without a commit, are.
   const teamLibrary = !!set.commit && !isFlowCommit(set.commit) && !set.flow;

@@ -21,7 +21,7 @@
 # test, and AMO signing (they need GitHub or AMO). The runners are Ubuntu 24.04; this machine may differ.
 set -uo pipefail
 
-ALL_JOBS=(test lint-ext build reproducible policy site firefox-esr firefox-latest codeql osv gitleaks zizmor actionlint licences)
+ALL_JOBS=(test lint-ext build reproducible policy site firefox-esr firefox-latest aquarium codeql osv gitleaks zizmor actionlint licences)
 PUBLIC_REPO=surprisingly-ltd/power-loader
 
 # Tool versions: keep in step with .github/workflows (CI pins them by action SHA; these are what those run).
@@ -68,6 +68,8 @@ affected() { # file -> jobs
     policies/*)                                     echo test policy ;;
     demo/*)                                         echo test site build firefox-esr firefox-latest codeql ;;
     tests/*|prototype/*|fixtures/*)                 echo test firefox-esr firefox-latest codeql ;;
+    # aquarium (the agent harness, a subtree) is bundled into the extension: everything, its own checks too.
+    vendor/aquarium/*)                              echo ALL ;;
     # The UX lab is a local tool: nothing ships from it and no CI job builds it (lab/README.md says so).
     lab/*)                                          echo ;;
     site/*.js|site/*.mjs)                           echo test site build codeql ;;
@@ -215,16 +217,23 @@ tool_firefox() { # esr|latest: the version setup-firefox would install today
 # Only the commit's own history, as a runner checks out: no other branches (gitleaks scans all it sees).
 target_ref="refs/ci-local/$$"
 git update-ref "$target_ref" "$sha"
-trap 'git -C "$repo" update-ref -d "$target_ref"' EXIT
+# On any exit (pass, fail or interrupt) the clones and builds go; only a failed run's logs stay.
+cleanup() {
+  git -C "$repo" update-ref -d "$target_ref"
+  [ $keep = 1 ] || find "$run_dir" -mindepth 1 -maxdepth 1 ! -name logs -exec rm -rf {} +
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 checkout() { # name -> prints work dir
   local w="$run_dir/$1"
   git init -q "$w" && git -C "$w" fetch -q "$repo" "$target_ref" && git -C "$w" checkout -q --detach FETCH_HEAD && echo "$w"
 }
-setup() { # vendor=true|false, in the current dir: .github/actions/setup
+setup() { # vendor=true|false, in the current dir: .github/actions/setup (the install's postinstall installs vendor/aquarium's)
   pnpm install --frozen-lockfile && { [ "${1:-true}" = false ] || pnpm vendor; }
 }
 
-job_test()     { setup && pnpm check:demo && pnpm test && pnpm test:prototype; }
+job_test()     { setup && pnpm check:demo && pnpm check:blueprints && pnpm test && pnpm test:prototype; }
 job_lint-ext() { setup && pnpm check:lint; }
 job_build()    { setup && pnpm check:vendor && pnpm build:ext && pnpm bundle:source &&
                  ls dist/power-loader-*.zip && mkdir -p "$run_dir/artifact" && cp dist/power-loader-*.zip "$run_dir/artifact/"; }
@@ -312,7 +321,7 @@ console.log(`${bad} new CodeQL alert(s), ${known} in tools/codeql-baseline.json;
 process.exit(bad ? 1 : 0);
 EOF
 }
-job_osv() { local o; o=$(tool_osv) || return 1; "$o" scan --lockfile=pnpm-lock.yaml; }
+job_osv() { local o; o=$(tool_osv) || return 1; "$o" scan --lockfile=pnpm-lock.yaml --lockfile=vendor/aquarium/pnpm-lock.yaml; }
 job_gitleaks() {
   local g; g=$(tool_gitleaks) || return 1
   "$g" git --config .gitleaks.toml --redact --no-banner --verbose .
@@ -330,6 +339,8 @@ job_actionlint() {
   "$a" -ignore 'specifying action "\$/[^"]*" in invalid format' \
     -ignore 'reusable workflow call "\$/[^"]*" at "uses" is not following the format'
 }
+# aquarium's own checks (.github/workflows/aquarium.yml): typecheck and its offline tests, in its own folder.
+job_aquarium() { setup false && pnpm check:aquarium; }
 job_licences() { setup false && node tools/ci-local-licences.mjs "$PUBLIC_REPO"; }
 
 # --- run -----------------------------------------------------------------------------------------------
@@ -342,7 +353,8 @@ for j in "${jobs[@]}"; do
   start=$SECONDS
   printf '%-16s ' "$j"
   w=$(checkout "$j") || { echo "clone failed"; exit 2; }
-  ( cd "$w" && "job_$j" ) > "$logs/$j.log" 2>&1
+  mkdir -p "$run_dir/tmp"
+  ( cd "$w" && TMPDIR="$run_dir/tmp" "job_$j" ) > "$logs/$j.log" 2>&1
   rc=$?
   secs[$j]=$((SECONDS - start))
   if [ $rc = 0 ]; then result[$j]=pass; printf '\033[32mpass\033[0m %4ss\n' "${secs[$j]}"

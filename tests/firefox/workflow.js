@@ -1,5 +1,5 @@
 import { config, test, assert, equal, until, state, query, click, button, go, pageValue } from './harness.js';
-import { saveSettings, getCase } from '../../lib/core.js';
+import { saveSettings, getCase, updateCase } from '../../lib/core.js';
 import { syncLibrary } from '../../lib/library-sync.js';
 
 const DHP = 'start-flow-f-lib-discretionary-housing-payment';
@@ -113,5 +113,28 @@ export async function workflow() {
     await until(async () => (await state()).case === null && (await state()).receipt?.outcome === 'finished', 'case deleted');
     const stored = await state();
     assert(!/Kowalska|07700|QQ123|client-1042/.test(JSON.stringify({ receipt: stored.receipt, logs: stored.processLog })), 'Receipts and retained logs contain no case values or real links');
+  });
+  await test('A step needed only for one answer: If needed until the risk level is set, not needed for Low, needed for High', async () => {
+    // The housing support referral emails the safeguarding lead only when the risk level is High.
+    await go('client-1042.html');
+    (await until(() => query('start-flow-f-lib-housing-support-referral'), 'referral start button')).click();
+    button('Start case', await until(() => document.querySelector('[role=dialog]'), 'start confirmation')).click();
+    (await until(() => button('Clip this page'), 'case ready to clip')).click();
+    await until(async () => (await getCase())?.clips.length === 1, 'client record clipped');
+    // The step's own row: its name, and the tag beside it (not the open step's body, whose Next names it too).
+    const row = () => [...document.querySelectorAll('[data-key="steps-rail"] .step-row')].find((r) => r.querySelector('.step-name')?.textContent.includes('Tell the safeguarding lead'));
+    await until(() => /If needed/.test(row()?.textContent), 'If needed while the risk level isn’t set');
+    const id = (await getCase()).id;
+    await updateCase(id, (c) => { c.manual.riskLevel = 'Low'; });
+    await until(() => /Not needed/.test(row().textContent), 'not needed for Low');
+    await until(() => /^Next: Housing support referral/.test(query('step-next')?.textContent.trim()), 'Next passes over it');
+    await updateCase(id, (c) => { c.manual.riskLevel = 'High'; });
+    await until(() => !/Not needed|If needed/.test(row().textContent), 'needed for High');
+    await until(() => /^Next: Tell the safeguarding lead/.test(query('step-next')?.textContent.trim()), 'Next goes to it');
+    button('Finish case').click();
+    const dialog = await until(() => document.querySelector('[role=dialog]'), 'finish confirmation');
+    dialog.querySelector('input[type=checkbox]').click();
+    button('Finish and delete data', document.querySelector('[role=dialog]')).click();
+    await until(async () => (await state()).case === null, 'case deleted');
   });
 }

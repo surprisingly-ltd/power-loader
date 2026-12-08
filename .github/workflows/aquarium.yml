@@ -1,0 +1,43 @@
+name: aquarium
+
+# aquarium's own checks (vendor/aquarium, the agent harness bundled into the extension), run when it changes.
+# The bundle itself is checked by CI's build job (pnpm check:vendor) and linted by lint-ext.
+on:
+  pull_request:
+    paths:
+      - "vendor/aquarium/**"
+      - ".github/workflows/aquarium.yml"
+      - ".github/actions/setup/**"
+      - "package.json"
+  push:
+    branches: [main]
+    paths:
+      - "vendor/aquarium/**"
+      - ".github/workflows/aquarium.yml"
+      - ".github/actions/setup/**"
+      - "package.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aquarium-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  aquarium:
+    # Actions minutes: CI runs on the public repo only (free there); see tools/ci-local.sh.
+    if: github.repository == 'surprisingly-ltd/power-loader'
+    name: aquarium
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+        with:
+          vendor: "false"
+      - name: aquarium typechecks and passes its offline tests (pnpm --dir vendor/aquarium typecheck, test)
+        run: pnpm check:aquarium

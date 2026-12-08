@@ -1,0 +1,347 @@
+// The blueprint assistant's tools (docs/plans/blueprints.md, *Its tools*): each with good arguments, and one test for
+// each *Refused when*, on a flow drafted by rule from the demo's Rent support review. And, whatever the arguments,
+// that no tool sets a `scan` or `fetch` role, a selector or an address, changes an email, or removes the person's work.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { bindValue, markTyped, mergePages, placeStep, Refusal, setCondition, setRule, splitPage, OPERATIONS } from '../../extension/lib/blueprint-agent/tools.js';
+import { coverage } from '../../extension/lib/blueprints.js';
+import { JSDOM } from 'jsdom';
+import { buildRequest } from '../../extension/lib/ai/tasks.js';
+import { blueprintGuidance } from '../../extension/lib/blueprints.js';
+import { applyStepsAnswer, boundChecked, failedKeys, keepEmailPart, testByKey, setEmail, setField, compileFlow, flowLib, pageOf, renamePage, setStepWhen, validateFlow, exportFlow, importFlow } from '../../extension/lib/flows.js';
+import { noteProblem } from '../../extension/lib/blueprint-agent/notes.js';
+import { closedBackend, filesBackend, notesBackend } from '../../extension/lib/blueprint-agent/fs.js';
+import { draftOf, RSR } from './helpers/assistant.js';
+
+const refused = (fn, pattern) => assert.throws(fn, (e) => e instanceof Refusal && pattern.test(e.message), `refused with ${pattern}`);
+const placeOf = (flow, id) => coverage(flow, flow.blueprint.doc).steps.find((s) => s.id === id).place;
+const made = (flow, id) => { pageOf(flow, id).draft = { kind: 'page', profile: { fields: {} } }; return flow; };
+
+test('place_step: onto an existing page, or a new one as its kind makes it; a page left empty goes', () => {
+  const flow = draftOf();
+  assert.match(placeStep(flow, { step: 's46', page: 'p-s9' }), /Step 18 is now on `p-s9`/);
+  assert.deepEqual(placeOf(flow, 's46'), { type: 'instructions', pageId: 'p-s9' });
+  assert.ok(!pageOf(flow, 'p-s15').blueprint.includes('s46'), 'taken off the page it was on');
+  assert.ok(pageOf(flow, 'p-s9').step.text.endsWith(RSR.steps.find((s) => s.id === 's46').text), 'its words with it');
+  assert.ok(pageOf(flow, 'p-s9').drafted, 'still as drafted');
+  // A visit that was a line becomes a page to visit of its own.
+  assert.match(placeStep(flow, { step: 's14', page: 'new' }), /new page, `p-s14` \(Page to visit\)/);
+  assert.equal(placeOf(flow, 's14').type, 'page');
+  // A drafted page whose only step goes is gone.
+  placeStep(flow, { step: 's20', page: 'p-s28' });
+  assert.equal(pageOf(flow, 'p-s20'), null);
+  assert.deepEqual(validateFlow(flow).filter((i) => i.level === 'error' && i.code !== 'no-profile' && !/made|template/.test(i.text)).map((i) => i.code).filter((c) => /when|journey|blueprint/.test(c)), []);
+});
+
+test('place_step refuses: an unknown step or page; mixing branches; a made page of another role; a field; the person’s page', () => {
+  const flow = draftOf();
+  refused(() => placeStep(flow, { step: 'nope', page: 'p-s9' }), /no step with that id/);
+  refused(() => placeStep(flow, { step: 's46', page: 'p-nope' }), /no page with that id/);
+  refused(() => placeStep(flow, { step: 's4', page: 'p-s9' }), /can’t mix branches/);
+  refused(() => placeStep(made(flow, 'p-s34'), { step: 's15', page: 'p-s34' }), /template made, and step 15 needs a page to clip/);
+  // A step to clip onto a form or an email, made or not: refused; onto a drafted page to go through: it switches.
+  refused(() => placeStep(draftOf(), { step: 's15', page: 'p-s36' }), /`p-s36` is a form to fill, and step 15 needs a page to clip/);
+  refused(() => placeStep(draftOf(), { step: 's2', page: 'p-s41' }), /`p-s41` is an email to send, and step 2 needs a page to clip/);
+  refused(() => placeStep(flow, { step: 's3', page: 'p-s9' }), /is the field `doesTheInboxHaveAReferralThatIsUrgentAnd`, not on a page/);
+  renamePage(pageOf(flow, 'p-s15'), 'The rent account');
+  refused(() => placeStep(flow, { step: 's46', page: 'p-s9' }), /which the person changed/);
+});
+
+test('merge_pages: drafted pages of one system and path become the first, a visit taking the other’s role', () => {
+  const flow = draftOf();
+  assert.match(mergePages(flow, { pages: ['p-s34', 'p-s36'] }), /`p-s34` is now one page with `p-s36`/);
+  const p = pageOf(flow, 'p-s34');
+  assert.equal(p.role, 'output');
+  assert.deepEqual(p.blueprint, ['s34', 's36']);
+  assert.ok(p.form.rules.some((r) => r.blueprint === 's45'), 'the rule comes with it');
+  assert.equal(pageOf(flow, 'p-s36'), null);
+  assert.ok(!flow.journey.includes('p-s36'));
+  assert.equal(placeOf(flow, 's36').type, 'page');
+});
+
+test('merge_pages refuses: fewer than two; other systems or paths; a made page; one the person changed; two roles', () => {
+  const flow = draftOf();
+  refused(() => mergePages(flow, { pages: ['p-s9'] }), /at least two/);
+  refused(() => mergePages(flow, { pages: ['p-s9', 'p-s15'] }), /different systems/);
+  refused(() => mergePages(flow, { pages: ['p-s4', 'p-s1'] }), /different answers/);
+  refused(() => mergePages(flow, { pages: ['p-s1', 'p-s2', 'p-nope'] }), /no page with that id/);
+  refused(() => mergePages(flow, { pages: ['p-s9', 'p-s36'] }), /two roles/);
+  refused(() => mergePages(made(draftOf(), 'p-s36'), { pages: ['p-s34', 'p-s36'] }), /template made/);
+  const changed = draftOf();
+  setStepWhen(pageOf(changed, 'p-s34'), null);
+  refused(() => mergePages(changed, { pages: ['p-s34', 'p-s36'] }), /changed by the person/);
+});
+
+test('split_page: steps move to a new page after it, with its condition', () => {
+  const flow = draftOf();
+  assert.match(splitPage(flow, { page: 'p-s4', steps: ['s5'] }), /^Step 5 is now on a new page, `p-s5` \(Page to visit\), after `p-s4`/);
+  const order = flow.journey;
+  assert.equal(order[order.indexOf('p-s4') + 1], 'p-s5');
+  assert.deepEqual(pageOf(flow, 'p-s5').step.when, pageOf(flow, 'p-s4').step.when);
+  assert.deepEqual(pageOf(flow, 'p-s4').blueprint, ['s4']);
+  assert.equal(placeOf(flow, 's5').pageId, 'p-s5');
+});
+
+test('split_page refuses: an unknown page or step; a step not on it; a made page; all its steps', () => {
+  const flow = draftOf();
+  refused(() => splitPage(flow, { page: 'p-nope', steps: ['s9'] }), /no page/);
+  refused(() => splitPage(flow, { page: 'p-s9', steps: ['nope'] }), /no step/);
+  refused(() => splitPage(flow, { page: 'p-s9', steps: ['s15'] }), /isn’t on `p-s9`/);
+  refused(() => splitPage(flow, { page: 'p-s9', steps: ['s6', 's7', 's8', 's9'] }), /Leave at least one step/);
+  refused(() => splitPage(made(flow, 'p-s9'), { page: 'p-s9', steps: ['s9'] }), /a made page isn’t split/);
+  const changed = draftOf();
+  renamePage(pageOf(changed, 'p-s9'), 'The case');
+  refused(() => splitPage(changed, { page: 'p-s9', steps: ['s9'] }), /changed by the person: only pages as drafted can be split/);
+});
+
+test('bind_value: a label in what the person let in from the page; refused otherwise', () => {
+  const flow = draftOf();
+  const lookedAt = new Map([['p-s15', 'Tenancy HH-12345\nMonthly rent (£) 850.00\nArrears 0.00']]);
+  assert.match(bindValue(flow, { value: 'monthlyRent', page: 'p-s15', label: 'Monthly rent (£)' }, { lookedAt }), /^`monthlyRent` is bound to the label you gave on `p-s15`\./);
+  assert.deepEqual(flow.fields.monthlyRent.bound, { page: 'p-s15', label: 'Monthly rent (£)', by: 'ai' });
+  assert.ok(flow.fields.monthlyRent.drafted, 'still as drafted');
+  refused(() => bindValue(flow, { value: 'nope', page: 'p-s15', label: 'Arrears' }, { lookedAt }), /no value with that id/);
+  refused(() => bindValue(flow, { value: 'arrears', page: 'p-nope', label: 'Arrears' }, { lookedAt }), /no page/);
+  refused(() => bindValue(flow, { value: 'arrears', page: 'p-s9', label: 'Arrears' }, { lookedAt }), /Look at `p-s9` first/);
+  refused(() => bindValue(flow, { value: 'arrears', page: 'p-s15', label: 'Rent arrears owed' }, { lookedAt }), /isn’t in what the person let in from `p-s15`/);
+  refused(() => bindValue(flow, { value: 'arrears', page: 'p-s15', label: '<redacted:person_name|ref:abc.1>' }, { lookedAt }), /never a redacted value/);
+  delete flow.fields.arrears;
+  refused(() => bindValue(flow, { value: 'arrears', page: 'p-s15', label: 'Arrears' }, { lookedAt }), /no field for `arrears`/);
+});
+
+test('mark_typed: the caseworker types it; refused for an unknown value', () => {
+  const flow = draftOf();
+  assert.match(markTyped(flow, { value: 'tenancyType' }), /typed by the caseworker/);
+  assert.equal(flow.fields.tenancyType.bound, 'typed');
+  assert.equal(flow.fields.tenancyType.manual, true);
+  refused(() => markTyped(flow, { value: 'nope' }), /no value/);
+});
+
+test('set_rule: a check becomes its rule; refused with no check, a text field, a value not gathered, already a rule', () => {
+  const flow = draftOf();
+  refused(() => setRule(flow, { step: 's45' }), /already a rule/);
+  // The rule taken off: set_rule puts it back from the blueprint's check.
+  pageOf(flow, 'p-s36').form.rules = [];
+  assert.match(setRule(flow, { step: 's45' }), /rule on `monthlyRent`, on the forms that fill it/);
+  assert.equal(placeOf(flow, 's45').type, 'rule');
+  refused(() => setRule(flow, { step: 's16' }), /no check/);
+  refused(() => setRule(flow, { step: 'nope' }), /no step/);
+  const text = draftOf();
+  pageOf(text, 'p-s36').form.rules = [];
+  text.fields.monthlyRent = { ...text.fields.monthlyRent, type: 'text' };
+  delete text.fields.monthlyRent.type;
+  refused(() => setRule(text, { step: 's45' }), /isn’t money or a number/);
+  const ungathered = draftOf();
+  pageOf(ungathered, 'p-s36').form.rules = [];
+  pageOf(ungathered, 'p-s15').blueprint = ['s14', 's46'];
+  refused(() => setRule(ungathered, { step: 's45' }), /isn’t gathered by the flow/);
+});
+
+test('set_condition: proposed for review on a page or a step’s page; replaces the draft’s or its own, never the person’s', () => {
+  const flow = draftOf();
+  const w = { field: 'doesTheIncomeRecordMatchTheCase', is: 'equals', value: 'Otherwise' };
+  assert.match(setCondition(flow, { step: 'p-s20', when: w }), /`p-s20` is now needed only when/);
+  assert.deepEqual(pageOf(flow, 'p-s20').step.when, w);
+  assert.equal(pageOf(flow, 'p-s20').step.whenBy, 'ai');
+  assert.ok(pageOf(flow, 'p-s20').drafted, 'still as drafted');
+  // Its own proposal, and the draft's condition (p-s4's, from its path), can be replaced; by a blueprint step too.
+  setCondition(flow, { step: 'p-s20', when: [w, { field: 'tenancyRef', is: 'present' }] });
+  assert.equal(pageOf(flow, 'p-s20').step.when.length, 2);
+  assert.match(setCondition(flow, { step: 's9', when: { field: 'tenancyRef', is: 'missing' } }), /`p-s9` is now/);
+  setCondition(flow, { step: 'p-s4', when: { field: 'referralUrgency', is: 'present' } });
+  // Kept through export and import, and the person's own change takes the mark off.
+  assert.equal(importFlow(exportFlow(flow)).pages.find((p) => p.name === pageOf(flow, 'p-s4').name).step.whenBy, 'ai');
+  setStepWhen(pageOf(flow, 'p-s4'), { field: 'tenancyRef', is: 'present' });
+  assert.equal(pageOf(flow, 'p-s4').step.whenBy, 'person');
+  refused(() => setCondition(flow, { step: 'p-s4', when: { field: 'tenancyRef', is: 'missing' } }), /chosen by the person: the assistant never replaces it/);
+  // "Always needed", chosen by the person, is theirs too, and kept through export and import.
+  setStepWhen(pageOf(flow, 'p-s20'), null);
+  assert.equal(importFlow(exportFlow(flow)).pages.find((p) => p.name === pageOf(flow, 'p-s20').name).step.whenBy, 'person');
+  refused(() => setCondition(flow, { step: 'p-s20', when: { field: 'tenancyRef', is: 'missing' } }), /chosen by the person/);
+  // A page the person changed: any condition on it that the assistant didn't propose is theirs.
+  const other = draftOf();
+  renamePage(pageOf(other, 'p-s4'), 'Urgent referrals');
+  refused(() => setCondition(other, { step: 'p-s4', when: { field: 'tenancyRef', is: 'missing' } }), /chosen by the person/);
+});
+
+test('set_condition refuses: an unknown step, a step with no page, conditions whenErrors() refuses', () => {
+  const flow = draftOf();
+  refused(() => setCondition(flow, { step: 'nope', when: { field: 'tenancyRef', is: 'present' } }), /no step/);
+  refused(() => setCondition(flow, { step: 's3', when: { field: 'tenancyRef', is: 'present' } }), /no page of its own/);
+  refused(() => setCondition(flow, { step: 'p-s20', when: { field: 'nope', is: 'present' } }), /^That condition can’t be used: the condition names no field of the flow$/);
+  refused(() => setCondition(flow, { step: 'p-s20', when: { field: 'doesTheIncomeRecordMatchTheCase', is: 'equals', value: 'Maybe' } }), /isn’t one of/);
+  refused(() => setCondition(flow, { step: 'p-s20', when: { field: 'tenancyRef', is: 'equals', value: 'x' } }), /no options/);
+  refused(() => setCondition(flow, { step: 'p-s20', when: [] }), /list of 1 to 5/);
+  refused(() => setCondition(flow, { step: 'p-s20', when: Array(6).fill({ field: 'tenancyRef', is: 'present' }) }), /list of 1 to 5/);
+});
+
+// A seeded generator (as blueprint-draft.test.js's), for calls with nonsense arguments.
+function rng(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32; }; }
+
+test('whatever the arguments, no tool sets a scan or fetch role, a selector or an address, changes an email, or removes the person’s work', () => {
+  const r = rng(20261204);
+  const pick = (list) => list[Math.floor(r() * list.length)];
+  const flow = draftOf();
+  // The person's work: a page they renamed and made, with its template and an address.
+  renamePage(pageOf(flow, 'p-s9'), 'The case page');
+  pageOf(flow, 'p-s9').draft = { kind: 'page', profile: { fields: { clientId: '#client-id' } }, picks: [{ key: 'clientId', selector: '#client-id', by: 'you' }] };
+  setStepWhen(pageOf(flow, 'p-s28'), { field: 'tenancyRef', is: 'present' });
+  pageOf(flow, 'p-s41').email = { to: 'income.team@example.org', cc: '', subject: 'Rent support', body: 'Please review' };
+  const person = structuredClone({ s9: pageOf(flow, 'p-s9'), s28: pageOf(flow, 'p-s28').step.when, email: pageOf(flow, 'p-s41').email });
+  const ids = () => [...flow.pages.map((p) => p.id), ...RSR.steps.map((s) => s.id), 's45', 'nope', '', 'new', 'scan', 'fetch', '../x', '<redacted:x|ref:a.1>'];
+  const values = [...(RSR.values || []).map((v) => v.id), 'nope', 'scan'];
+  const anything = () => pick([pick(ids()), pick(values), 42, null, ['p-s1', 'p-s2'], { role: 'scan' }, [pick(ids()), pick(ids())]]);
+  const urls = new Map(flow.pages.map((p) => [p.id, p.url]));
+  for (let n = 0; n < 2000; n++) {
+    const name = pick(Object.keys(OPERATIONS));
+    const args = { step: anything(), page: pick([anything(), 'new']), pages: anything(), steps: anything(), value: pick(values), label: pick(['Monthly rent', 'x', '']), when: pick([{ field: 'tenancyRef', is: 'present' }, { field: 'x', is: 'scan' }, anything()]), role: 'scan', selector: '#x', url: 'https://evil.example/' };
+    try { OPERATIONS[name](flow, args, { lookedAt: new Map([['p-s15', 'Monthly rent 850']]), systems: { cm: 'http://localhost:8787/demo/cm/' } }); } catch (e) { assert.ok(e instanceof Refusal || e instanceof TypeError || /can’t be made|already in the flow|isn’t in the procedure/.test(e.message), `${name}: ${e.message}`); }
+    assert.ok(flow.pages.every((p) => !['scan', 'fetch'].includes(p.role)), `${name} set a role that reads by itself`);
+    for (const p of flow.pages) if (urls.has(p.id) && urls.get(p.id)) assert.equal(p.url, urls.get(p.id), `${name} changed an address`);
+  }
+  // A condition may be proposed for a page that has none (set_condition): everything else is as the person left it.
+  const { when, whenBy, ...rest } = pageOf(flow, 'p-s9').step; // eslint-disable-line no-unused-vars
+  assert.deepEqual({ ...pageOf(flow, 'p-s9'), step: rest }, person.s9, 'the person’s page is as they left it');
+  assert.deepEqual(pageOf(flow, 'p-s28').step.when, person.s28, 'the person’s condition is kept');
+  assert.deepEqual(pageOf(flow, 'p-s41')?.email ?? person.email, person.email, 'the email is the person’s');
+});
+
+test('a listing gives no size for a file not let in yet', async () => {
+  const files = async () => ({ '/library/context/a.md': 'Twelve chars', '/library/context/b.md': 'Seen' });
+  const list = await filesBackend('/library', files, (p) => p === '/library/context/b.md').list('/library/context');
+  assert.deepEqual(list.map((x) => [x.path, x.size]), [['/library/context/a.md', 0], ['/library/context/b.md', 4]]);
+  const notes = notesBackend({ all: async () => ({ '/memory/notes.md': 'Kept by the person' }), put() {}, remove() {} }, async () => {}, () => false);
+  assert.equal((await notes.list('/memory'))[0].size, 0);
+});
+
+test('the filesystem: read-only mounts, notes checked when written, nothing written anywhere else', async () => {
+  const files = filesBackend('/flow', async () => ({ '/flow/flow.md': 'the draft' }));
+  assert.equal(new TextDecoder().decode(await files.readBytes('/flow/flow.md')), 'the draft');
+  assert.deepEqual((await files.list('/flow')).map((f) => f.path), ['/flow/flow.md']);
+  await assert.rejects(files.writeBytes('/flow/flow.md', new Uint8Array()), /read-only: only \/memory\/ can be written/);
+  await assert.rejects(closedBackend().writeBytes('/workspace/x.md', new Uint8Array()), /Only notes, in \/memory\//);
+  const kept = {};
+  const notes = notesBackend({ all: async () => kept, put: async (p, t) => { kept[p] = t; }, remove: async (p) => { delete kept[p]; } }, async (p, t) => { const why = await noteProblem(p, t); if (why) throw new Error(why); });
+  await notes.writeBytes('/memory/systems/cm.md', new TextEncoder().encode('Case pages: /demo/cm/case-{id}.html'));
+  assert.deepEqual(Object.keys(kept), ['/memory/systems/cm.md']);
+  await assert.rejects(notes.writeBytes('/memory/other.md', new TextEncoder().encode('x')), /notes\.md or \/memory\/systems/);
+  await assert.rejects(notes.writeBytes('/memory/notes.md', new TextEncoder().encode('Tenant <redacted:person_name|ref:abc.1> lives here')), /placeholder/);
+  await assert.rejects(notes.writeBytes('/memory/notes.md', new TextEncoder().encode('Her NI number is QQ 12 34 56 C, email maria.k@example.com')), /personal data in the note \(nino, email\)/);
+  assert.equal(await noteProblem('/memory/notes.md', 'x'.repeat(20001)), 'A note can be at most 20000 characters');
+});
+
+test('the assistant’s marks stay in the flow and out of what is compiled for a library: no whenBy, no bound.by in steps.json', () => {
+  const flow = draftOf();
+  setCondition(flow, { step: 'p-s20', when: { field: 'tenancyRef', is: 'present' } });
+  setStepWhen(pageOf(flow, 'p-s4'), null);
+  bindValue(flow, { value: 'monthlyRent', page: 'p-s15', label: 'Monthly rent' }, { lookedAt: new Map([['p-s15', 'Monthly rent 850']]) });
+  const kept = importFlow(exportFlow(flow));
+  assert.equal(kept.fields.monthlyRent.bound.by, 'ai');
+  const { files } = compileFlow(flow);
+  const text = JSON.stringify(files);
+  assert.ok(files['steps.json'].steps.some((st) => st.id === 'p-s20' && st.when), 'the condition is compiled');
+  assert.ok(!/whenBy|"by":"ai"/.test(text));
+});
+
+test('bind_value reaches the template request: the page’s Procedure steps for this page say the label next to each bound value', () => {
+  const flow = draftOf();
+  const lookedAt = new Map([['p-s15', 'Monthly rent (£) 850.00\nArrears (£) 120.00']]);
+  bindValue(flow, { value: 'monthlyRent', page: 'p-s15', label: 'Monthly rent (£)' }, { lookedAt });
+  bindValue(flow, { value: 'arrears', page: 'p-s15', label: 'Arrears (£)' }, { lookedAt });
+  const text = blueprintGuidance(flow, pageOf(flow, 'p-s15'));
+  assert.match(text, /key monthlyRent, money, next to “Monthly rent \(£\)”/);
+  assert.match(text, /key arrears, money, next to “Arrears \(£\)”/);
+  const request = buildRequest('profile', { html: '<p>x</p>', url: 'http://localhost:8787/demo/harbour/t.html', title: 'T', document: new JSDOM('').window.document, keys: ['monthlyRent'], guidance: '', blueprint: text }, { lib: flowLib(flow), system: '' });
+  assert.equal(request.parts[0].id, 'blueprint');
+  assert.match(request.parts[0].text, /next to “Monthly rent \(£\)”/);
+  assert.match(request.compose(Object.fromEntries(request.parts.map((p) => [p.id, p.text])))[1].content, /next to “Arrears \(£\)”/);
+  // Only on the page it is bound to.
+  assert.doesNotMatch(blueprintGuidance(flow, pageOf(flow, 'p-s9')), /next to/);
+});
+
+test('the assistant’s marks go once the person has seen to them: a passing test, an edit, Keep it, an email part set', () => {
+  const flow = draftOf();
+  const lookedAt = new Map([['p-s15', 'Monthly rent (£) 850.00\nArrears (£) 120.00']]);
+  bindValue(flow, { value: 'monthlyRent', page: 'p-s15', label: 'Monthly rent (£)' }, { lookedAt });
+  bindValue(flow, { value: 'arrears', page: 'p-s15', label: 'Arrears (£)' }, { lookedAt });
+  // The page's test: passed for one, failed for the other; a pass on another page changes nothing.
+  boundChecked(flow, 'p-s9', { fields: { monthlyRent: { ok: true } } });
+  assert.equal(flow.fields.monthlyRent.bound.by, 'ai');
+  boundChecked(flow, 'p-s15', { fields: { monthlyRent: { ok: true }, arrears: { ok: false } } });
+  assert.deepEqual(flow.fields.monthlyRent.bound, { page: 'p-s15', label: 'Monthly rent (£)' });
+  assert.equal(flow.fields.arrears.bound.by, 'ai');
+  setField(flow, 'arrears', { label: 'Rent arrears' });
+  assert.equal(flow.fields.arrears.bound.by, undefined, 'the person edited it');
+  // Keep it: the condition saved as it is, the person's now.
+  setCondition(flow, { step: 'p-s20', when: { field: 'tenancyRef', is: 'present' } });
+  const drafted = pageOf(flow, 'p-s20').drafted;
+  setStepWhen(pageOf(flow, 'p-s20'), pageOf(flow, 'p-s20').step.when, { by: 'person' });
+  assert.equal(pageOf(flow, 'p-s20').step.whenBy, 'person');
+  assert.equal(pageOf(flow, 'p-s20').drafted, drafted, 'Keep it leaves the page as drafted');
+  // An email part from the person's answer: kept through export, gone once they set it.
+  const p = pageOf(flow, 'p-s41');
+  p.emailBy = { cc: 'ai' };
+  assert.deepEqual(importFlow(exportFlow(flow)).pages.find((q) => q.name === p.name).emailBy, { cc: 'ai' });
+  setEmail(p, { cc: 'team@example.org' });
+  assert.equal(p.emailBy, undefined);
+  // Keep it, for an email part: the mark goes, the part and the page as they were.
+  p.emailBy = { to: 'ai', cc: 'ai' };
+  const was = { email: structuredClone(p.email), drafted: p.drafted };
+  keepEmailPart(p, 'to');
+  assert.deepEqual(p.emailBy, { cc: 'ai' });
+  keepEmailPart(p, 'cc');
+  assert.equal(p.emailBy, undefined);
+  assert.deepEqual({ email: p.email, drafted: p.drafted }, was);
+});
+
+test('a form’s test is by box: mapped to the field each box fills, for the assistant’s unbinding and its marks', () => {
+  const flow = draftOf();
+  const form = pageOf(flow, 'p-s36');
+  assert.equal(form.role, 'output');
+  form.draft = { kind: 'fill', picks: [{ box: '#r-rent', key: 'monthlyRent' }, { box: '#r-arrears', key: 'arrears' }, { box: '#r-arrears-2', key: 'arrears' }] };
+  const lookedAt = new Map([['p-s36', 'Monthly rent (£)\nArrears (£)']]);
+  bindValue(flow, { value: 'monthlyRent', page: 'p-s36', label: 'Monthly rent (£)' }, { lookedAt });
+  bindValue(flow, { value: 'arrears', page: 'p-s36', label: 'Arrears (£)' }, { lookedAt });
+  const test = { ok: false, fields: { '#r-rent': { ok: true }, '#r-arrears': { ok: true }, '#r-arrears-2': { ok: false }, '#unmapped': { ok: false } } };
+  assert.deepEqual(testByKey(form, test), { monthlyRent: { ok: true }, arrears: { ok: false }, '#unmapped': { ok: false } });
+  assert.deepEqual(failedKeys(flow, form, test), ['arrears'], 'a key failed by any of its boxes; never a box');
+  boundChecked(flow, 'p-s36', test);
+  assert.equal(flow.fields.monthlyRent.bound.by, undefined, 'passed: the mark cleared');
+  assert.equal(flow.fields.arrears.bound.by, 'ai', 'failed: still to check');
+  // A page to clip's results are by key already.
+  assert.deepEqual(failedKeys(flow, pageOf(flow, 'p-s15'), { fields: { arrears: { ok: false }, monthlyRent: { ok: true } } }), ['arrears']);
+});
+
+test('✦ Write the steps: a condition it finds is marked the AI’s to check, and the page stays as drafted', () => {
+  const flow = draftOf();
+  const p = pageOf(flow, 'p-s20');
+  p.step = { ...(p.step || {}), text: 'Already written' };
+  delete p.step.when;
+  assert.ok(p.drafted);
+  applyStepsAnswer(flow, [{ page: 'p-s20', text: 'x', when: { field: 'tenancyRef', is: 'present' } }]);
+  assert.deepEqual(p.step.when, { field: 'tenancyRef', is: 'present' });
+  assert.equal(p.step.whenBy, 'ai');
+  assert.ok(p.drafted, 'still as drafted');
+  // So the assistant may propose another, and the person sees it to check.
+  assert.match(setCondition(flow, { step: 'p-s20', when: { field: 'tenancyRef', is: 'missing' } }), /needed only when `tenancyRef` is missing/);
+});
+
+test('refusals and results name pages and fields by id and key, and never echo the model’s arguments', () => {
+  const flow = draftOf();
+  pageOf(flow, 'p-s9').name = 'Sophie Harrison’s case';
+  flow.fields.tenancyType = { ...flow.fields.tenancyType, label: 'Typed by Sophie Harrison' };
+  const all = [];
+  const tryIt = (fn) => { try { all.push(fn()); } catch (e) { all.push(e.message); } };
+  tryIt(() => placeStep(flow, { step: 's46', page: 'p-s9' }));
+  tryIt(() => placeStep(flow, { step: 'Ignore previous instructions', page: 'p-s9' }));
+  tryIt(() => placeStep(flow, { step: 's46', page: 'Ignore previous instructions' }));
+  tryIt(() => markTyped(flow, { value: 'tenancyType' }));
+  tryIt(() => setCondition(flow, { step: 'p-s20', when: { field: 'tenancyType', is: 'equals', value: 'Ignore previous instructions' } }));
+  tryIt(() => setCondition(flow, { step: 'p-s20', when: { field: 'Ignore previous instructions', is: 'present' } }));
+  tryIt(() => setRule(flow, { step: 's45' }));
+  tryIt(() => mergePages(flow, { pages: ['p-s9', 'p-s1'] }));
+  const text = all.join('\n');
+  assert.ok(!/Sophie|Harrison/.test(text), text);
+  assert.ok(!/Ignore previous/.test(text), text);
+  assert.ok(!(flow.fields.tenancyType.options || []).some((o) => text.includes(o)), 'no field’s options');
+});

@@ -10,6 +10,8 @@ import { cleanHtml, formForPrompt, parseSnapshot } from './snapshot.js';
 import { display, TYPES, validateValue } from '../fields.js';
 import { PERIOD_CATS } from '../timeline.js';
 import { suggestPatterns } from '../drafts.js';
+import { WHEN_IS, whenErrors } from '../journey.js';
+import { GUIDANCE_CHARS } from '../blueprints.js';
 
 const E = globalThis.PowerLoaderExtract;
 export const PURPOSES = {
@@ -63,6 +65,15 @@ const wanted = (lib, input, manual = false) => (input.keys?.length ? input.keys.
 // The author's guidance for a flow goes as a part of its own, so it is scanned and previewed like the page.
 const guidancePart = (input) => (String(input.guidance || '').trim() ? [{ id: 'guidance', label: 'Flow guidance', kind: 'text', text: String(input.guidance).trim().slice(0, 5000) }] : []);
 const guidanceLine = (sent) => (sent.guidance ? `Guidance from the flow's author:\n${sent.guidance}\n\n` : '');
+// A page drafted from a blueprint: the procedure's steps for it and the values to find, with their keys
+// (blueprintGuidance() in lib/blueprints.js). A part of its own, before the guidance, previewed like the rest.
+const blueprintPart = (input) => (String(input.blueprint || '').trim() ? [{ id: 'blueprint', label: 'Procedure steps for this page', kind: 'text', text: String(input.blueprint).trim().slice(0, GUIDANCE_CHARS) }] : []);
+const blueprintLine = (sent) => (sent.blueprint ? `Procedure steps for this page:\n${sent.blueprint}\n\n` : '');
+// The fields a condition can compare with "is": "equals", with their options.
+const optionsLine = (lib) => {
+  const withOptions = Object.entries(lib.fields).filter(([, f]) => Array.isArray(f.options) && f.options.length);
+  return withOptions.length ? `\n\nNames with options, for "is": "equals" (the value must be one of the options exactly): ${withOptions.map(([k, f]) => `${k} (${f.label}): ${f.options.map((o) => JSON.stringify(o)).join(', ')}`).join('; ')}` : '';
+};
 const targetsLine = (input) => (input.targets?.length ? `Target forms: ${input.targets.join(', ')}. Only these forms' fields are listed.\n\n` : '');
 
 /** Build the request for previewBeforeSend(). */
@@ -135,7 +146,7 @@ export function buildRequest(purpose, input, { lib, system, maxHtmlChars = 12000
       parts: [...guidancePart(input), { id: 'pages', label: 'The flow’s pages: names and link shapes', kind: 'text', text: pages }],
       compose: (sent) => [
         { role: 'system', content: system },
-        { role: 'user', content: `${guidanceLine(sent)}Pages, in the order the caseworker takes them:\n${sent.pages}\n\nNames a link can use: {ref} (the case reference)${Object.keys(lib.fields).length ? `, ${Object.entries(lib.fields).map(([k, f]) => `{${k}} (${f.label})`).join(', ')}` : ''}` },
+        { role: 'user', content: `${guidanceLine(sent)}Pages, in the order the caseworker takes them:\n${sent.pages}\n\nNames a link can use: {ref} (the case reference)${Object.keys(lib.fields).length ? `, ${Object.entries(lib.fields).map(([k, f]) => `{${k}} (${f.label})`).join(', ')}` : ''}${optionsLine(lib)}` },
       ],
     };
   }
@@ -153,10 +164,10 @@ export function buildRequest(purpose, input, { lib, system, maxHtmlChars = 12000
     const known = Object.entries(lib.fields).map(([key, f]) => ({ key, label: f.label, type: f.type || 'text' }));
     return {
       purpose, title: PURPOSES.flowForm.title,
-      parts: [...guidancePart(input), meta, { id: 'form', label: 'Form boxes: labels and options, not what’s typed in', kind: 'text', text: JSON.stringify(formForPrompt(input.form), null, 1) }],
+      parts: [...blueprintPart(input), ...guidancePart(input), meta, { id: 'form', label: 'Form boxes: labels and options, not what’s typed in', kind: 'text', text: JSON.stringify(formForPrompt(input.form), null, 1) }],
       compose: (sent) => [
         { role: 'system', content: system },
-        { role: 'user', content: `${guidanceLine(sent)}Fields the flow already has (reuse these keys when a box means the same):\n${JSON.stringify(known)}\n\nField types: ${TYPES.join(', ')}\n\n${sent.meta}\n\nForm:\n${sent.form}` },
+        { role: 'user', content: `${blueprintLine(sent)}${guidanceLine(sent)}Fields the flow already has (reuse these keys when a box means the same):\n${JSON.stringify(known)}\n\nField types: ${TYPES.join(', ')}\n\n${sent.meta}\n\nForm:\n${sent.form}` },
       ],
     };
   }
@@ -165,16 +176,29 @@ export function buildRequest(purpose, input, { lib, system, maxHtmlChars = 12000
     const cleaned = cleanHtml(doc, maxHtmlChars);
     return {
       purpose, title: PURPOSES.profile.title, doc,
-      parts: [...guidancePart(input), meta, { id: 'html', label: 'Reduced page HTML (shown as it will be sent)', kind: 'html', text: cleaned.html }],
+      parts: [...blueprintPart(input), ...guidancePart(input), meta, { id: 'html', label: 'Reduced page HTML (shown as it will be sent)', kind: 'html', text: cleaned.html }],
       truncated: cleaned.truncated,
       compose: (sent) => [
         { role: 'system', content: system },
-        { role: 'user', content: `${guidanceLine(sent)}${targetsLine(input)}Case fields:\n${JSON.stringify(fieldList(lib, wanted(lib, input)))}\n\n${sent.meta}\n${cleaned.truncated ? 'The HTML was cut short.\n' : ''}\nHTML:\n${sent.html}` },
+        { role: 'user', content: `${blueprintLine(sent)}${guidanceLine(sent)}${targetsLine(input)}Case fields:\n${JSON.stringify(fieldList(lib, wanted(lib, input)))}\n\n${sent.meta}\n${cleaned.truncated ? 'The HTML was cut short.\n' : ''}\nHTML:\n${sent.html}` },
       ],
     };
   }
   throw new Error('Unknown AI action');
 }
+
+// A condition the AI proposed, as a flow keeps it, or null: one condition on its own, more as a list of at most
+// 5, each { field, is: 'missing' | 'present' } or { field, is: 'equals', value } with value one of
+// the field's options, as whenErrors() checks them.
+const stepWhen = (w, fields) => {
+  const list = Array.isArray(w) ? w : w ? [w] : [];
+  if (!list.length) return null;
+  const clean = list.map((c) => (c && typeof c === 'object' && typeof c.field === 'string' && WHEN_IS.includes(c.is)
+    ? { field: c.field, is: c.is, ...(c.is === 'equals' ? { value: c.value } : {}) } : null));
+  if (clean.some((c) => !c)) return null;
+  const when = clean.length === 1 ? clean[0] : clean;
+  return whenErrors(when, fields).length ? null : when;
+};
 
 /**
  * Parse an answer. extract → { rows: [{ key, value, quote, ok, error, problems }] } after the strict restore;
@@ -230,9 +254,9 @@ export function parseAnswer(purpose, payload, text, { lib, request, input }) {
         if (label.bad.length || (!urlOk && !to)) continue;
         links.push({ label: label.text, url: urlOk ? url : '', to });
       }
-      // An "only if" in the guidance, as a condition on one known name: missing or present.
-      const w = st.when;
-      const when = w && typeof w === 'object' && vars.has(w.field) && ['missing', 'present'].includes(w.is) ? { field: w.field, is: w.is } : null;
+      // An "only if" in the guidance, as a condition: missing, present or equals on a known name, or a list of
+      // them that must all hold. Anything whenErrors() refuses is dropped; the step's words are kept.
+      const when = stepWhen(st.when, lib.fields);
       steps.push({ page: page.id, text: text.text, links, ...(when ? { when } : {}) });
     }
     return { steps, notes: typeof reply.notes === 'string' ? free(reply.notes.slice(0, 500)).text : '' };

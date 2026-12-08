@@ -74,6 +74,11 @@
       "field": "changeEffectiveDate",
       "before": "today",
       "message": "The change must have happened already"
+    },
+    {
+      "field": "monthlyRent",
+      "below": 885,
+      "message": "A monthly rent of £885 or more is for your team leader to review"
     }
   ],
   "confirmation": {

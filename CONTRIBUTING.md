@@ -8,8 +8,8 @@ reviewed for safety first and features second.
 Use **Node.js 24.19.0** and **pnpm 11.3.0** (the versions CI and the AMO rebuild use):
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm vendor            # third-party runtime files into extension/vendor/ (not in git)
+pnpm install --frozen-lockfile   # also installs vendor/aquarium's own dependencies (postinstall)
+pnpm vendor            # third-party runtime files, and the aquarium bundle, into extension/vendor/ (not in git)
 pnpm demo              # demo pages and library at http://localhost:8787/demo/
 ```
 
@@ -45,6 +45,9 @@ CodeQL, gitleaks, osv-scanner and zizmor. It runs only the jobs your changes can
 - **No release younger than a week.** pnpm refuses any package version published in the last 7 days
   (`minimumReleaseAge` in `pnpm-workspace.yaml`). If a security fix can't wait, add that exact version to
   `minimumReleaseAgeExclude` with its reason and the date it's a week old; remove it after that date.
+  `vendor/aquarium` (the agent harness, a subtree installed by our `postinstall` from its own lockfile) has the
+  same rule in its own `vendor/aquarium/pnpm-workspace.yaml`: an exclusion for one of its dependencies goes there,
+  as a change to aquarium (`vendor/aquarium/CLAUDE.md`; it is sent back upstream like any other).
 - **Library content is untrusted.** Profiles are data, validated on load; they never run code.
 - **The DSL fixtures are the specification.** `fixtures/dsl-cases.json` and the frozen outputs in
   `fixtures/expected/` (with `fixtures/reference-hashes.json`) are not regenerated to make a failing

@@ -15,6 +15,8 @@ import { renderCaseTab } from './caseview.js';
 import { mainControl, valuesWanted } from './steps.js';
 import { clearValues, followSource, gather, gatherUi, outlineFirst, syncValues } from './gather-ui.js';
 import { renderTemplates } from './templates.js';
+import { blueprintsTabName, renderBlueprints } from './blueprints.js';
+import { caseOpened, useContext } from './assistant.js';
 import { renderSettings } from './settings.js';
 import { libraryConfig, libraryOrigin as libraryOriginOf, syncLibrary } from '../lib/library-sync.js';
 import { openFullPage, returnToSidebar } from '../lib/pages.js';
@@ -30,7 +32,7 @@ import { saveSettings, settingsUnderPolicy } from '../lib/ai/settings.js';
 import { closeNote, expiryNotice, guardClose, watchExpiry } from './close-warning.js';
 import { NOT_HERE, canBeGranted } from '../lib/build-hosts.js';
 import { fillProfileForCase } from '../lib/fill.js';
-import { arriveInBuild, fixInBuild, flowNotePreview, loadFlowEditing, onFlowDragPick, onFlowPicked, renderFlows, startFromFlow, syncFlowPicking } from './flows.js';
+import { arriveInBuild, fixInBuild, flowNotePreview, flowUi, loadFlowEditing, onFlowDragPick, onFlowPicked, renderFlows, startFromFlow, syncFlowPicking } from './flows.js';
 import { clearNotes, syncNotes } from './annotate.js';
 import { autoClipDelay, refOnArrival } from '../lib/journey.js';
 import { accessLayers, allowed, backgroundReading, blockedHere, originVerdict } from '../lib/access.js';
@@ -46,7 +48,7 @@ const sameAddress = (a, b) => !!a && !!b && String(a).split('#')[0] === String(b
 // for everyone: no setting or policy hides it. The site rules bind a flow whoever made it.
 export const MODES = {
   casework: ['case', 'tools', 'privacy', 'settings'],
-  build: ['flows', 'templates', 'privacy', 'settings'],
+  build: ['flows', 'templates', 'blueprints', 'privacy', 'settings'],
 };
 export const modeOf = (settings) => (settings?.mode === 'build' ? 'build' : 'casework');
 
@@ -65,7 +67,7 @@ export const ui = {
 let data = { drafts: [], flows: [], starred: [] };
 
 async function load() {
-  const s = await browser.storage.local.get(['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'settings', 'cases', 'profiles', 'processLog']);
+  const s = await browser.storage.local.get(['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'settings', 'cases', 'profiles', 'processLog', 'blueprints', 'blueprintSystems', 'assistantNotes']);
   const c = s.case && !s.teardown ? s.case : null;
   let caseLib = null;
   let caseError = null;
@@ -89,7 +91,16 @@ async function load() {
 // The library that applies right now: the case's pinned version while a case is open.
 const activeLib = () => (data.case ? data.caseLib : data.lib);
 
-async function refreshPage() {
+// Refreshes overlap (every click and tab event starts one) and can finish out of order: one started on the page
+// being left may end last. Only the newest applies what it found; a caller awaiting an older one gets the newest's.
+let refreshes = 0;
+let newestRefresh = null;
+function refreshPage() {
+  const seq = ++refreshes;
+  return (newestRefresh = refreshPageOnce(seq));
+}
+
+async function refreshPageOnce(seq) {
   const [tab] = await browser.tabs.query({ active: true, windowId: ui.windowId });
   const page = tab ? { id: tab.id, url: tab.url, title: tab.title, loaded: tab.status !== 'loading' } : null;
   const info = { kind: 'none', access: false };
@@ -128,10 +139,14 @@ async function refreshPage() {
       }
     }
   }
+  if (seq !== refreshes) return newestRefresh;
   const moved = ui.page?.id !== page?.id || ui.page?.url !== page?.url;
   ui.page = page;
   ui.info = info;
   if (moved) { ui.lastClip = null; ui.lastBlocked = null; if (ui.refDeclined && ui.refDeclined !== page?.url) ui.refDeclined = null; }
+  // Build opens a page of the flow once for each address the tab arrives at (arriveInBuild). The tab moving
+  // outside Build is an arrival Build didn't see, so coming back to Build on a page of the flow opens it again.
+  if (moved && modeOf(data.settings) !== 'build') flowUi.arrivedAt = null;
   // A page opened from the sidebar has arrived: focus goes to its step's main button now.
   if (moved && ui.focusMain === 'page') ui.focusMain = true;
   // A conflict's page being followed: forgotten once the tab has gone somewhere else, and said so when the page
@@ -449,7 +464,7 @@ function render() {
   const c = data.case;
   const n = c && data.caseLib ? conflictKeys(c, data.caseLib).length : 0;
   const mode = modeOf(data.settings);
-  const labels = { case: 'Case', tools: 'Tools', privacy: 'Privacy', settings: 'Settings', flows: 'Flows', templates: 'Templates' };
+  const labels = { case: 'Case', tools: 'Tools', privacy: 'Privacy', settings: 'Settings', flows: 'Flows', templates: 'Templates', blueprints: blueprintsTabName(data) };
   const tabs = MODES[mode].map((key) => ({ key, label: labels[key], ...(key === 'case' && n ? { badge: String(n) } : {}) }));
   if (!MODES[mode].includes(ui.tab)) ui.tab = MODES[mode][0];
   errorPlaced(); // the open step puts the last error in itself; anywhere else it goes at the top
@@ -459,6 +474,7 @@ function render() {
   else if (ui.tab === 'privacy') panel = renderPrivacy(ctx());
   else if (ui.tab === 'flows') panel = renderFlows(ctx());
   else if (ui.tab === 'templates') panel = renderTemplates(ctx());
+  else if (ui.tab === 'blueprints') panel = renderBlueprints(ctx());
   else if (ui.tab === 'tools') panel = renderTools(ctx());
   else if (c && data.caseError) panel = [h('div', { class: 'notice bad' }, data.caseError), h('p', {}, 'You can still finish or discard this case.')];
   else if (c) panel = [readOnlyBanner(), expiryNotice(data, () => act.update((cs) => { logEvent(cs, 'keep_case'); }, 'Case kept: it isn’t deleted yet')), idleCard(), renderCaseTab(ctx())];
@@ -507,9 +523,11 @@ async function init() {
   browser.storage.onChanged.addListener((changes, area) => { if (area === 'session' && changes.pendingRegion?.newValue) void startPendingRegion(ctx()); });
   browser.storage.onChanged.addListener(async (changes, area) => {
     if (area !== 'local') return;
-    if (!['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'settings', 'cases', 'processLog'].some((k) => k in changes)) return;
+    if (!['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'settings', 'cases', 'processLog', 'blueprints', 'blueprintSystems', 'assistantNotes'].some((k) => k in changes)) return;
     // The case ended here or elsewhere (a context never receives its own CASE_ENDED message).
     if ('case' in changes && changes.case.oldValue && !changes.case.newValue) resetCaseViews();
+    // A case opened here or elsewhere: the blueprint assistant does nothing while one runs.
+    if ('case' in changes && changes.case.newValue && !changes.case.oldValue) caseOpened();
     // The site rules decide what this page is to Power Loader, so a change to them works the page out again.
     const rulesChanged = 'settings' in changes && JSON.stringify(changes.settings.oldValue?.siteAccess) !== JSON.stringify(changes.settings.newValue?.siteAccess);
     const modeChanged = 'settings' in changes && changes.settings.oldValue?.mode !== changes.settings.newValue?.mode;
@@ -531,6 +549,7 @@ async function init() {
   });
   await loadFlowEditing();
   installPresenter(ctx());
+  useContext(ctx);
   watchModel(act);
   await load();
   // The first time the sidebar opens, it starts on Settings with what to set up.

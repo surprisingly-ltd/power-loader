@@ -24,6 +24,8 @@ origins and a test bootstrap; no production file or installed Firefox profile is
 
 - Library connection over real HTTP, verified files, rendered flows, keyboard sidebar navigation,
   starting a case from a library flow, clipping real tabs, conflict resolution and wrong-person removal.
+- A step needed only for one answer (the housing support referral's email to the safeguarding lead, when the
+  risk level is High): *If needed* until the value is set, *Not needed* for another, needed for High.
 - Build: a two-page flow made on real pages (a form mapped from its labels, a value chosen on the page
   through the injected agent), tested, then Try it: a case of the flow clipped, filled and finished.
 - Fill preview and cancellation, approval, actual target values and page side effects, no submission,

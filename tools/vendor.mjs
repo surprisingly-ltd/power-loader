@@ -1,12 +1,14 @@
 // Copies third-party runtime code into extension/vendor/ at build time. Manifest V3 forbids remotely hosted
 // code, so nothing is loaded from a CDN: Transformers.js and the ONNX Runtime WASM it loads (privacy model),
-// pdf.js (document text) and tesseract.js with its WASM core and English data (OCR on this computer).
+// pdf.js (document text) and tesseract.js with its WASM core and English data (OCR on this computer). It also
+// bundles aquarium, the agent harness in vendor/aquarium (tools/aquarium-bundle.mjs), into aquarium.js.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { AQUARIUM_FILE, bundleAquarium, bundledPackages, inputNames } from './aquarium-bundle.mjs';
 
 const out = fileURLToPath(new URL('../extension/vendor/', import.meta.url));
 // Not every package exports package.json, so resolve the entry point and walk up to the package root.
@@ -38,6 +40,7 @@ const files = [
   [path.join(eng, '4.0.0_best_int/eng.traineddata.gz'), 'tessdata/eng.traineddata.gz'],
 ];
 
+const { version: manifestVersion } = JSON.parse(await fs.readFile(fileURLToPath(new URL('../extension/manifest.json', import.meta.url)), 'utf8'));
 const version = async (root) => JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8')).version;
 const roots = [transformers, ort, pdfjs, tesseract, core, eng];
 await fs.rm(out, { recursive: true, force: true });
@@ -54,18 +57,28 @@ const bundle = await build({
   },
 });
 // Fail rather than accidentally packaging the development runtime from Transformers' dependencies.
-const inputs = Object.keys(bundle.metafile.inputs).sort();
-if (inputs.some((p) => /onnxruntime[^/]*@[^/]*-dev\./.test(p))) throw new Error('A prerelease ONNX runtime entered the bundle');
+const inputs = inputNames(bundle.metafile);
+if (Object.keys(bundle.metafile.inputs).some((p) => /onnxruntime[^/]*@[^/]*-dev\./.test(p))) throw new Error('A prerelease ONNX runtime entered the bundle');
 const bundleHash = createHash('sha256').update(await fs.readFile(path.join(out, 'transformers.min.js'))).digest('hex');
-await fs.writeFile(path.join(out, 'BUNDLE.json'), JSON.stringify({
+const aquarium = await bundleAquarium();
+await fs.writeFile(path.join(out, AQUARIUM_FILE), aquarium.bytes);
+const aquariumHash = createHash('sha256').update(aquarium.bytes).digest('hex');
+const aquariumPackages = bundledPackages(aquarium.metafile);
+await fs.writeFile(path.join(out, 'BUNDLE.json'), JSON.stringify([{
   file: 'transformers.min.js', sha256: bundleHash, inputs,
   rebuild: 'pnpm install --frozen-lockfile && pnpm vendor',
   packages: { '@huggingface/transformers': await version(transformers), 'onnxruntime-web': await version(ort), 'onnxruntime-common': await version(common) },
-}, null, 2) + '\n');
+}, {
+  file: AQUARIUM_FILE, sha256: aquariumHash, inputs: inputNames(aquarium.metafile),
+  rebuild: 'pnpm install --frozen-lockfile && pnpm vendor (the install’s postinstall installs vendor/aquarium’s own dependencies from its pnpm-lock.yaml)',
+  packages: Object.fromEntries(await Promise.all(aquariumPackages.map(async (p) => [p.name, await version(p.root)]))),
+}], null, 2) + '\n');
 // One line per file, so a reviewer can check each against the published npm release by checksum.
-const sources = [`vendor/transformers.min.js\t${bundleHash}\tGenerated: Transformers.js ${await version(transformers)} + ONNX Runtime ${await version(ort)}; see BUNDLE.json and tools/vendor.mjs\thttps://github.com/huggingface/transformers.js/tree/${await version(transformers)}`];
+const sources = [`vendor/transformers.min.js\t${bundleHash}\tGenerated: Transformers.js ${await version(transformers)} + ONNX Runtime ${await version(ort)}; see BUNDLE.json and tools/vendor.mjs\thttps://github.com/huggingface/transformers.js/tree/${await version(transformers)}`,
+  `vendor/${AQUARIUM_FILE}\t${aquariumHash}\tGenerated: aquarium (vendor/aquarium in the source) + ${aquariumPackages.map((p) => p.name).join(', ')}; see BUNDLE.json and tools/aquarium-bundle.mjs\thttps://github.com/surprisingly-ltd/power-loader/tree/v${manifestVersion}/vendor/aquarium`];
 // Preserve the upstream licenses alongside the runtime files.
-for (const root of [...roots, common, ...embedded]) {
+const licensed = [...roots, common, ...embedded, ...aquariumPackages.map((p) => p.root)];
+for (const root of licensed) {
   const pkg = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
   for (const file of await fs.readdir(root)) {
     if (!/^(license|notice|copying)(\.|$)/i.test(file)) continue;
@@ -74,9 +87,14 @@ for (const root of [...roots, common, ...embedded]) {
     await fs.copyFile(path.join(root, file), dest);
   }
 }
-// The ONNX npm packages omit their repository's license file.
-await fs.copyFile(fileURLToPath(new URL('licenses/onnxruntime-LICENSE.txt', import.meta.url)), path.join(out, 'licenses/onnxruntime-LICENSE.txt'));
-await fs.writeFile(path.join(out, 'licenses/PACKAGES.json'), JSON.stringify(await Promise.all([...roots, common, ...embedded].map(async (root) => {
+// These npm packages omit their repository's license file, so the repository's copy is kept in tools/licenses/:
+// ONNX Runtime's; pi's (github.com/earendil-works/pi LICENSE, for pi-agent-core, pi-ai and pi-telemetry); and
+// standardwebhooks' (github.com/standard-webhooks/standard-webhooks libraries/javascript/LICENSE: the package's
+// own folder, MIT, where the repository root is Apache-2.0).
+for (const file of ['onnxruntime-LICENSE.txt', 'pi-LICENSE.txt', 'standardwebhooks-LICENSE.txt']) {
+  await fs.copyFile(fileURLToPath(new URL(`licenses/${file}`, import.meta.url)), path.join(out, 'licenses', file));
+}
+await fs.writeFile(path.join(out, 'licenses/PACKAGES.json'), JSON.stringify(await Promise.all(licensed.map(async (root) => {
   const { name, version, license, repository } = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
   return { name, version, license, repository };
 })), null, 2) + '\n');
@@ -93,6 +111,7 @@ for (const [from, name] of files) {
 await fs.writeFile(path.join(out, 'SOURCES.tsv'), ['file\tsha256\tnpm\turl', ...sources, ''].join('\n'));
 await fs.writeFile(path.join(out, 'VERSION'), [
   `@huggingface/transformers ${await version(transformers)}`, `onnxruntime-web ${await version(ort)}`, `pdfjs-dist ${await version(pdfjs)}`,
-  `tesseract.js ${await version(tesseract)}`, `tesseract.js-core ${await version(core)}`, `@tesseract.js-data/eng ${await version(eng)} (4.0.0_best_int)`, '',
+  `tesseract.js ${await version(tesseract)}`, `tesseract.js-core ${await version(core)}`, `@tesseract.js-data/eng ${await version(eng)} (4.0.0_best_int)`,
+  `aquarium (vendor/aquarium) with ${(await Promise.all(aquariumPackages.map(async (p) => `${p.name} ${await version(p.root)}`))).join(', ')}`, '',
 ].join('\n'));
 

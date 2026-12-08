@@ -139,7 +139,7 @@ test('the tool-calling check, through chat completions: a tool the model must ca
   assert.equal(request.headers.Authorization, 'Bearer gateway-key');
   assert.deepEqual([request.redirect, request.credentials], ['error', 'omit']);
   assert.deepEqual(request.body.tools, [{ type: 'function', function: CHECK_TOOL }]);
-  assert.deepEqual(request.body.tool_choice, { type: 'function', function: { name: 'report' } });
+  assert.equal(request.body.tool_choice, 'auto');
   assert.deepEqual(request.body.messages, [{ role: 'user', content: 'Call the report tool with the word OK.' }]);
 
   assert.deepEqual(await checkToolCalling(synthetic(), config(), { fetchFn: fakeGateway({ tools: false }).fetchFn }), { ok: false, why: 'The model answered without calling the tool' });
@@ -164,7 +164,7 @@ test('the tool-calling check, through the Messages API: x-api-key, tool_use, and
   assert.equal(request.headers['anthropic-dangerous-direct-browser-access'], 'true');
   assert.equal(request.headers.Authorization, undefined);
   assert.deepEqual(request.body.tools, [{ name: 'report', description: CHECK_TOOL.description, input_schema: CHECK_TOOL.parameters }]);
-  assert.deepEqual(request.body.tool_choice, { type: 'tool', name: 'report' });
+  assert.deepEqual(request.body.tool_choice, { type: 'auto' });
   assert.deepEqual(await checkToolCalling(synthetic(), config({ api: 'anthropic-messages' }), { fetchFn: fakeGateway({ tools: false }).fetchFn }), { ok: false, why: 'The model answered without calling the tool' });
   assert.deepEqual(await checkToolCalling(synthetic(), config({ api: 'anthropic-messages' }), { fetchFn: fakeGateway({ messages: false }).fetchFn }), { ok: false, why: 'This gateway has no Anthropic Messages API at this address' });
   // The key worked for chat completions a moment before; refused as x-api-key on the Messages API, it can't be used there.
@@ -172,6 +172,18 @@ test('the tool-calling check, through the Messages API: x-api-key, tool_use, and
     assert.deepEqual(await checkToolCalling(synthetic(), config({ api: 'anthropic-messages' }), { fetchFn: fakeGateway({ refuseTools: status }).fetchFn }),
       { ok: false, why: `The gateway refused the key on its Anthropic Messages API (HTTP ${status})` });
   }
+});
+
+test('chat completions to Anthropic set its browser-access header, as a request with an Origin needs; other gateways don’t get it', async () => {
+  const header = 'anthropic-dangerous-direct-browser-access';
+  const anthropic = fakeGateway();
+  await complete(synthetic('Reply with OK.'), config({ baseUrl: 'https://api.anthropic.com/v1' }), { fetchFn: anthropic.fetchFn });
+  await checkToolCalling(synthetic(), config({ baseUrl: 'https://api.anthropic.com/v1' }), { fetchFn: anthropic.fetchFn });
+  assert.deepEqual(anthropic.requests.map((r) => r.headers[header]), ['true', 'true']);
+  const other = fakeGateway();
+  await complete(synthetic('Reply with OK.'), config(), { fetchFn: other.fetchFn });
+  await checkToolCalling(synthetic(), config(), { fetchFn: other.fetchFn });
+  assert.deepEqual(other.requests.map((r) => r.headers[header]), [undefined, undefined]);
 });
 
 test('the ✦ requests keep using chat completions whatever the assistant’s api', async () => {

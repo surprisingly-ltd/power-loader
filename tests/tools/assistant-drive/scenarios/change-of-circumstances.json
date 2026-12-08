@@ -1,0 +1,38 @@
+{
+  "procedure": "change-of-circumstances",
+  "facts": [
+    "You work in the Housing Support Team at Northshire Council and process changes of circumstances.",
+    "A case page in Case Manager has a Case summary with the Case type, and a Client section with Client ID, Title, First name, Last name, Date of birth, NI number, Telephone, Email, Address (the postcode is the last part of the Address line) and Landlord reference (HH-…). Its Records in other systems link to the client's messages, Employment and income (BIV) and the Rent account (Harbour Homes), and its Forms section has Report a change of circumstances.",
+    "The Harbour Homes tenancy page shows the tenancy, its status and a closed Rent account balance section holding the arrears. It doesn't show when a tenancy ends: a client who is moving gives the tenancy end date in a Tell us about a change message in Customer Messages.",
+    "The BIV income record shows Employment status, Current employer, Weekly income and when it was last updated.",
+    "A Tell us about a change form in a client's message says what has changed (My income, or I am moving home), its Effective date, and New weekly income or Tenancy end date.",
+    "The 'me' in the procedure is your team leader, whose email address is housing.teamleader@example.org. They have no page in any system.",
+    "When you are asked whether to merge or split pages, agree when they are really one page (or really two) in the systems; keep apart steps the procedure separates with a check in between.",
+    "When the assistant cannot see a label because it was hidden from it, tell it the label's words from these facts."
+  ],
+  "systems": {
+    "Case Manager": "cm/queue.html",
+    "Landlord portal (Harbour Homes)": "harbour/tenancy-HH-37571.html",
+    "BIV": "biv/income-NC-7497.html",
+    "Customer Messages": "messages/client/NC-7497.html"
+  },
+  "pages": [
+    { "url": "cm/queue.html", "about": "Case Manager: the work queue" },
+    { "url": "cm/case-1004.html", "about": "Case Manager: case HSG/2026/1004, a Change of circumstances case, with its Client section (client NC-7497, tenancy HH-37571)" },
+    { "url": "coc.html", "about": "Case Manager: the Change of circumstances form (Report a change of circumstances, from the case's Forms)" },
+    { "url": "harbour/tenancy-HH-37571.html", "about": "Harbour Homes: the tenancy HH-37571, with its Rent account balance section opened", "then": ["Rent account balance"] },
+    { "url": "biv/income-NC-7497.html", "about": "BIV: the Employment and income record of NC-7497" },
+    { "url": "messages/client/NC-7497.html", "about": "Customer Messages: the client NC-7497's list of messages" },
+    { "url": "messages/message/NC-7497-2.html", "about": "Customer Messages: NC-7497's Tell us about a change message saying My income, with the new weekly pay" },
+    { "url": "messages/message/NC-3574-6.html", "about": "Customer Messages: a client's Tell us about a change message saying I am moving home, with the tenancy end date" }
+  ],
+  "case": {
+    "start": "cm/case-1002.html",
+    "clip": [
+      "cm/case-1002.html",
+      "harbour/tenancy-HH-31972.html",
+      "biv/income-NC-6611.html"
+    ],
+    "form": { "from": "cm/case-1002.html", "link": "Report a change of circumstances", "atLeast": 7 }
+  }
+}

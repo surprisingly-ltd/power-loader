@@ -1,0 +1,41 @@
+{
+  "procedure": "rent-support-review",
+  "facts": [
+    "You work in the Housing Support Team at Northshire Council and do rent support reviews every day.",
+    "The team inbox is in Customer Messages. A referral from an organisation has a Referral section with Urgency, Referral status (Open, Accepted or Closed) and Respond by. Some messages titled Referral received are only enquiries with no Referral section: MSG-148621 is a real referral.",
+    "Case Manager's work queue has Pick up the next case. A case page has a Client section with Client ID, Title, First name, Last name, Date of birth, NI number, Telephone, Email, Address (the postcode is the last part of the Address line), People in household, Landlord and Landlord reference (HH-…), and links to the client's messages, Employment and income (BIV) and the Rent account (Harbour Homes), and a Forms section with Start a rent support review.",
+    "The Harbour Homes tenancy page shows the tenancy and a closed Rent account balance section holding the arrears.",
+    "The BIV income record shows Employment status, Current employer and Weekly income.",
+    "A Tell us about a change form in a client's message says what has changed (My income, or I am moving home), its Effective date, and New weekly income or Tenancy end date.",
+    "When you are asked whether to merge or split pages, agree when they are really one page (or really two) in the systems; keep apart steps the procedure separates with a check in between.",
+    "When the assistant cannot see a label because it was hidden from it, tell it the label's words from these facts."
+  ],
+  "systems": {
+    "Customer Messages": "messages/index.html",
+    "Case Manager": "cm/queue.html",
+    "Harbour Homes partner portal": "harbour/tenancy-HH-44191.html",
+    "Benefits and Income Verification": "biv/income-NC-5347.html"
+  },
+  "pages": [
+    { "url": "messages/index.html", "about": "Customer Messages: the team inbox" },
+    { "url": "messages/message/MSG-148621.html", "about": "Customer Messages: a referral from an organisation, with its Referral section" },
+    { "url": "cm/queue.html", "about": "Case Manager: the work queue" },
+    { "url": "cm/case-1001.html", "about": "Case Manager: case HSG/2026/1001, the case page with its Client section (client NC-5347, tenancy HH-44191)" },
+    { "url": "rent-review.html?case=1001", "about": "Case Manager: the Rent support review form for case 1001 (Start a rent support review)" },
+    { "url": "harbour/tenancy-HH-44191.html", "about": "Harbour Homes: the tenancy HH-44191, with its Rent account balance section opened", "then": ["Rent account balance"] },
+    { "url": "biv/income-NC-5347.html", "about": "BIV: the Employment and income record of NC-5347" },
+    { "url": "messages/client/NC-5347.html", "about": "Customer Messages: the client NC-5347's list of messages" },
+    { "url": "messages/message/NC-5347-4.html", "about": "Customer Messages: a client's Tell us about a change message saying My income" },
+    { "url": "messages/message/NC-3574-6.html", "about": "Customer Messages: a client's Tell us about a change message saying I am moving home" }
+  ],
+  "case": {
+    "start": "messages/index.html",
+    "clip": [
+      "messages/message/MSG-419599.html",
+      "cm/case-1002.html",
+      "harbour/tenancy-HH-31972.html",
+      "biv/income-NC-6611.html"
+    ],
+    "form": { "from": "cm/case-1002.html", "link": "Start a rent support review", "atLeast": 12 }
+  }
+}

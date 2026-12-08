@@ -167,6 +167,8 @@ test('field validators and rules', () => {
   assert.equal(v('phone', '07700 900123').ok, true);
   assert.deepEqual(validateValue({ options: ['Low', 'High'] }, 'high'), { ok: true, value: 'High' });
   assert.equal(validateValue({ options: ['Low', 'High'] }, 'Medium').ok, false);
+  // A choice with nothing to choose from (a procedure's value named only as a choice): what is there, as written.
+  assert.deepEqual(validateValue({ type: 'choice' }, 'Accepted'), { ok: true, value: 'Accepted' });
   assert.deepEqual(checkRules([{ field: 'a', before: 'b', message: 'A first' }], { a: '2026-02-01', b: '2026-01-01' }, '2026-10-19'), [{ field: 'a', keys: ['a', 'b'], message: 'A first' }]);
   assert.deepEqual(checkRules([{ field: 'a', before: 'b' }], { a: '2026-02-01' }, '2026-10-19'), []);
 });

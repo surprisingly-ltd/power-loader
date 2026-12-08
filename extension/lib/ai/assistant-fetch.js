@@ -1,4 +1,4 @@
-// The fetch the blueprint assistant's requests go through (aquarium's `fetch` option; phase 8 passes it in).
+// The fetch the assistant's requests go through (aquarium's `fetch` option; phase 8 passes it in).
 // aquarium's providers would otherwise use the global fetch, which follows a redirect to another origin with the
 // key and the whole conversation. Every request: no redirects, no cookies, only to the configured endpoint's
 // origin, and the address it really goes to (query included, such as the Anthropic SDK's ?beta=true) checked

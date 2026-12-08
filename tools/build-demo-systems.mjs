@@ -534,6 +534,7 @@ function casePage(c) {
 <section class="panel" id="forms">
   <h2>Forms</h2>
   <p><a href="../rent-review.html?case=${c.no}">Start a rent support review</a> (<a href="../intranet/rent-support-review.html">how to do a rent support review</a>)</p>
+  <p><a href="../coc.html">Report a change of circumstances</a></p>
 </section>`;
   return page({ file: `cm/case-${c.no}.html`, system: 'cm', title: `Case ${c.ref}`, body, script: true });
 }
@@ -839,7 +840,7 @@ export const ASK_FOR_REFERENCE = {
 /**
  * The procedure's limit on the monthly rent, in pounds: a higher rent is for the team leader to review. One case
  * in the data is over it, the training example for it. The demo flow's form has the same rule
- * (demo/library/forms/rsr.json), and so does the demo blueprint (a check).
+ * (demo/library/forms/rsr.json), and so does the demo procedure (a check).
  */
 export const RENT_LIMIT = 885;
 

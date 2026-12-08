@@ -23,5 +23,15 @@
     "finding": "js/insufficient-password-hash tests/tools/make-document-fixtures.mjs",
     "count": 1,
     "reason": "Builds a test PDF with the PDF 1.1 Standard Security Handler, which is defined with MD5 and RC4; the 'password' is the published test value test-password. Nothing here protects a real password."
+  },
+  {
+    "finding": "js/request-forgery tools/model-mirror.mjs",
+    "count": 1,
+    "reason": "The local model mirror the demo server runs for tools/try-local.sh and the evals, never in the extension: it fetches only from https://huggingface.co/, for a path its route allows (a model, a 40-hex revision and a file name of word characters), and the extension checks every file against its pinned hash."
+  },
+  {
+    "finding": "js/http-to-file-access tests/tools/assistant-drive.mjs",
+    "count": 2,
+    "reason": "An opt-in developer tool, never in CI or the extension: it writes its own report of a run (what the sidebar of its test copy of the extension said) into the report folder the developer named or a new temporary one."
   }
 ]

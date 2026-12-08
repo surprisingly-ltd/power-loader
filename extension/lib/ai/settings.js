@@ -7,7 +7,7 @@ export const AI_DEFAULTS = Object.freeze({
   baseUrl: '', model: 'fast', api: 'openai-completions', auth: 'bearer', maxIterations: 3,
   maxHtmlChars: 120000, requestTimeoutMs: 120000, operationDeadlineMs: 300000,
 });
-// How this AI is called (policy gateway.api). The ✦ requests always use chat completions; the blueprint assistant
+// How this AI is called (policy gateway.api). The ✦ requests always use chat completions; the assistant
 // uses the one chosen: chat completions, or the Anthropic Messages API at the same /v1 address.
 export const AI_APIS = Object.freeze({ 'openai-completions': 'Chat completions (OpenAI-compatible)', 'anthropic-messages': 'Anthropic Messages API' });
 /**
@@ -148,7 +148,7 @@ async function connection(endpoint, { assistant = false } = {}) {
 export const connectionConfig = () => connection((c) => apiEndpoint(c.baseUrl, 'openai-completions'));
 
 /**
- * The connection for the blueprint assistant, which calls the api chosen in Settings (or fixed by policy
+ * The connection for the assistant, which calls the api chosen in Settings (or fixed by policy
  * gateway.api): `endpoint` is the address its requests go to, and `apiBase` the base aquarium takes (for the
  * Messages API, the root the Anthropic SDK adds /v1/messages to). `fetch` is the one aquarium must send with
  * (lib/ai/assistant-fetch.js): no redirects, no cookies, this endpoint's origin, each address checked.
@@ -175,7 +175,7 @@ export const aiAllowed = (policy) => policy?.values?.gateway?.enabled !== false;
 export const AI_OFF_TEXT = 'Your organisation has turned off the remote AI';
 /** The settings as the interface reads them: with the remote AI turned off by the organisation, it isn't agreed to. */
 export const settingsUnderPolicy = (settings, policy) => (aiAllowed(policy) || !settings ? settings : { ...settings, aiConsent: null });
-// The organisation can turn the blueprint assistant off (policy gateway.assistant false); the rest of blueprints works.
+// The organisation can turn the assistant off (policy gateway.assistant false); the rest of procedures works.
 // It fails closed: on only when the key is true or unset, so a mistaken value ("false", 0) turns it off.
 export const assistantAllowed = (policy) => aiAllowed(policy) && [true, null, undefined].includes(policy?.values?.gateway?.assistant);
 export const ASSISTANT_OFF_TEXT = 'Your organisation has turned off the assistant';

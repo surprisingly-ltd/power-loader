@@ -28,7 +28,7 @@
 import { canonical } from './hash.js';
 import { TYPES, ruleErrors, validateFieldDefs } from './fields.js';
 import { indexLibrary } from './library.js';
-import { coverage } from './blueprints.js';
+import { coverage } from './procedures.js';
 import { allowed, globVerdict, isBackgroundRule } from './access.js';
 import { LIMITS as NOTE_LIMITS, annotationErrors, noteVars } from './annotations.js';
 import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, SHAPES, STEPS_SCHEMA, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, showErrors, emailErrors, fetchTemplateErrors, scanErrors, templateErrors, templateVars, whenErrors } from './journey.js';
@@ -90,10 +90,10 @@ export function removePage(flow, id) {
   for (const q of flow.pages) if (q.choose?.next === id) delete q.choose;
   for (const q of flow.pages) if (q.fetch?.then?.to === id) q.fetch.then.to = '';
   for (const t of flow.timelines || []) for (const s of t.series) if (s.source?.pageId === id) s.source.pageId = '';
-  // What a blueprint's draft said about the page's steps goes with it: making a step again says it anew.
-  if (Array.isArray(flow.blueprint?.notes) && Array.isArray(p.blueprint)) {
-    flow.blueprint.notes = flow.blueprint.notes.filter((n) => !p.blueprint.includes(n?.step));
-    if (!flow.blueprint.notes.length) delete flow.blueprint.notes;
+  // What a procedure's draft said about the page's steps goes with it: making a step again says it anew.
+  if (Array.isArray(flow.procedure?.notes) && Array.isArray(p.procedure)) {
+    flow.procedure.notes = flow.procedure.notes.filter((n) => !p.procedure.includes(n?.step));
+    if (!flow.procedure.notes.length) delete flow.procedure.notes;
   }
   return true;
 }
@@ -126,7 +126,7 @@ export function moveStep(flow, id, delta) {
 
 const stepOf = (page) => { page.step = { text: '', links: [], ...(page.step || {}) }; page.step.links = page.step.links || []; return page.step; };
 
-// A page drafted from a blueprint stays marked as drafted until the person changes it: its name, step or profile.
+// A page drafted from a procedure stays marked as drafted until the person changes it: its name, step or profile.
 const changed = (page) => { delete page.drafted; };
 
 export function setStepText(page, text) { stepOf(page).text = String(text || '').slice(0, 5000); changed(page); }
@@ -153,9 +153,9 @@ export function setStepWhen(page, when, { by } = {}) {
   if (clean) st.when = clean;
   else delete st.when;
   if (by === 'ai') { if (clean) st.whenBy = 'ai'; else delete st.whenBy; return; }
-  // On a page drafted from a blueprint, the person's choice now, always needed included: the blueprint assistant
-  // never replaces it (its own proposals are whenBy 'ai', set by lib/blueprint-agent/tools.js setCondition()).
-  if (Array.isArray(page.blueprint) || by === 'person') st.whenBy = 'person';
+  // On a page drafted from a procedure, the person's choice now, always needed included: the assistant
+  // never replaces it (its own proposals are whenBy 'ai', set by lib/assistant/tools.js setCondition()).
+  if (Array.isArray(page.procedure) || by === 'person') st.whenBy = 'person';
   else delete st.whenBy;
   if (by !== 'person') changed(page);
 }
@@ -347,7 +347,7 @@ export const EMAIL_PARTS = { to: 500, cc: 500, subject: 300, body: 5000 };
 export function setEmail(page, change) {
   page.email = { to: '', cc: '', subject: '', body: '', ...(page.email || {}) };
   for (const [k, max] of Object.entries(EMAIL_PARTS)) if (typeof change[k] === 'string') page.email[k] = change[k].slice(0, max);
-  // A part the person sets is theirs: one set from their answer to the blueprint assistant needs no more checking.
+  // A part the person sets is theirs: one set from their answer to the assistant needs no more checking.
   if (isObj(page.emailBy)) {
     for (const k of Object.keys(change)) delete page.emailBy[k];
     if (!Object.keys(page.emailBy).length) delete page.emailBy;
@@ -529,12 +529,12 @@ export function guessType(label) {
   return 'text';
 }
 
-// Ids a blueprint gives its steps and values (lib/blueprints.js), as a flow keeps them.
-const BLUEPRINT_ID = /^[A-Za-z0-9_-]{1,40}$/;
+// Ids a procedure gives its steps and values (lib/procedures.js), as a flow keeps them.
+const PROCEDURE_ID = /^[A-Za-z0-9_-]{1,40}$/;
 
 // A field definition as fields.json has it. Identity, privacy and placeholder categories come from a library
 // field and are kept, so a case from the flow checks identity and redacts as the library's would. A field
-// drafted from a blueprint keeps where it came from (blueprint: a value or step id), whether it is still as
+// drafted from a procedure keeps where it came from (procedure: a value or step id), whether it is still as
 // drafted, and where it was found (bound: { page, label } or 'typed'); libraryDef() leaves those out.
 export const cleanDef = (d) => {
   const out = { label: String(d.label || '').trim().slice(0, 80) };
@@ -546,14 +546,14 @@ export const cleanDef = (d) => {
   if (Array.isArray(d.accepts) && d.accepts.every((a) => typeof a === 'string')) out.accepts = [...d.accepts];
   if (typeof d.privacy === 'string') out.privacy = d.privacy;
   if (typeof d.section === 'string' && d.section.trim()) out.section = d.section.trim().slice(0, 60);
-  if (typeof d.blueprint === 'string' && BLUEPRINT_ID.test(d.blueprint)) out.blueprint = d.blueprint;
+  if (typeof d.procedure === 'string' && PROCEDURE_ID.test(d.procedure)) out.procedure = d.procedure;
   if (d.bound === 'typed') out.bound = 'typed';
   else if (isObj(d.bound) && typeof d.bound.page === 'string' && typeof d.bound.label === 'string') out.bound = { page: d.bound.page.slice(0, 40), label: d.bound.label.slice(0, 80), ...(d.bound.by === 'ai' ? { by: 'ai' } : {}) };
   if (d.drafted === true) out.drafted = true;
   return out;
 };
-// A field definition as a library file has it: without what a flow keeps about its blueprint.
-export const libraryDef = (d) => { const { blueprint, bound, drafted, ...out } = cleanDef(d); return out; }; // eslint-disable-line no-unused-vars
+// A field definition as a library file has it: without what a flow keeps about its procedure.
+export const libraryDef = (d) => { const { procedure, bound, drafted, ...out } = cleanDef(d); return out; }; // eslint-disable-line no-unused-vars
 
 /**
  * Add a field to the contract, or find the one with the same key or label. Returns its key.
@@ -570,17 +570,17 @@ export function addField(flow, def) {
   return key;
 }
 
-/** Change a field. It is no longer as drafted from a blueprint. */
+/** Change a field. It is no longer as drafted from a procedure. */
 export function setField(flow, key, change) {
   if (!flow.fields[key]) return;
   flow.fields[key] = cleanDef({ ...flow.fields[key], ...change });
   delete flow.fields[key].drafted;
-  // The person has seen to the field: a binding the blueprint assistant made is theirs now.
+  // The person has seen to the field: a binding the assistant made is theirs now.
   if (isObj(flow.fields[key].bound)) delete flow.fields[key].bound.by;
 }
 
 /**
- * A page's test passed for these keys: a binding the blueprint assistant made to this page, for a key the test
+ * A page's test passed for these keys: a binding the assistant made to this page, for a key the test
  * found, needs no more checking (its *Check this* goes).
  */
 /**
@@ -884,11 +884,11 @@ export function validateFlow(flow, { access = null } = {}) {
     if (!row.gathered.length && !row.needed.length && !usedElsewhere(flow).has(row.key)) out.push(issue('warn', 'unused', `${row.label} isn’t used by any page`, { key: row.key }));
   }
   timelineIssues(flow, out);
-  // A flow made from a blueprint: the steps of it the flow has nowhere yet (lib/blueprints.js coverage()). A
+  // A flow made from a procedure: the steps of it the flow has nowhere yet (lib/procedures.js coverage()). A
   // warning, so a half-made flow can still be exported for someone else to finish.
-  if (isObj(flow.blueprint?.doc)) {
-    const { missing } = coverage(flow, flow.blueprint.doc);
-    if (missing) out.push(issue('warn', 'blueprint-missing', `${missing} procedure ${missing === 1 ? 'step isn’t' : 'steps aren’t'} in the flow yet`, { count: missing }));
+  if (isObj(flow.procedure?.doc)) {
+    const { missing } = coverage(flow, flow.procedure.doc);
+    if (missing) out.push(issue('warn', 'procedure-missing', `${missing} procedure ${missing === 1 ? 'step isn’t' : 'steps aren’t'} in the flow yet`, { count: missing }));
   }
   // The files the flow becomes must pass the library's own checks.
   if (!out.some((i) => i.level === 'error')) {
@@ -1075,7 +1075,7 @@ export function compileFlow(flow, { identifierTypes = null } = {}) {
       const version = /^v\d+$/.test(meta.version || '') ? meta.version : 'v1';
       // Rules on this form's fields, as the library's validateForm() accepts them: a date before or after a field
       // or today, an amount below or above a number, a value equal to one.
-      const rules = (meta.rules || []).filter((r) => keys.includes(r?.field) && !ruleErrors(r, flow.fields).length).map(({ blueprint, ...r }) => r); // eslint-disable-line no-unused-vars
+      const rules = (meta.rules || []).filter((r) => keys.includes(r?.field) && !ruleErrors(r, flow.fields).length).map(({ procedure, ...r }) => r); // eslint-disable-line no-unused-vars
       files[`forms/${id}.json`] = {
         schema: 'powerloader-form/1', id, name: p.name, ...(meta.short ? { short: meta.short } : {}), category: meta.category || section, version, ...(p.url ? { url: p.url } : {}), fill: `fill/${id}`,
         fields: keys.map((key) => ({ key, ...((p.required || []).includes(key) ? { required: true } : {}) })),
@@ -1175,7 +1175,7 @@ function pageExtras(p) {
   if (p.role === 'email') {
     const e = isObj(p.email) ? p.email : {};
     out.email = Object.fromEntries(Object.entries(EMAIL_PARTS).map(([k, max]) => [k, typeof e[k] === 'string' ? e[k].slice(0, max) : '']));
-    // The parts set from the person's answer to the blueprint assistant, for them to check.
+    // The parts set from the person's answer to the assistant, for them to check.
     const by = isObj(p.emailBy) ? Object.keys(p.emailBy).filter((k) => ['to', 'cc'].includes(k) && p.emailBy[k] === 'ai') : [];
     if (by.length) out.emailBy = Object.fromEntries(by.map((k) => [k, 'ai']));
   }
@@ -1187,7 +1187,7 @@ function pageExtras(p) {
     const when = cleanWhen(p.step.when);
     out.step = {
       ...(when ? { when } : {}),
-      // Who chose when the step is needed: the blueprint assistant (a proposal, for the person to review, only with
+      // Who chose when the step is needed: the assistant (a proposal, for the person to review, only with
       // a condition), or the person (always needed included), which the assistant never replaces.
       ...(when && p.step.whenBy === 'ai' ? { whenBy: 'ai' } : p.step.whenBy === 'person' ? { whenBy: 'person' } : {}),
       text: typeof p.step.text === 'string' ? p.step.text.slice(0, 5000) : '',
@@ -1196,8 +1196,8 @@ function pageExtras(p) {
       })),
     };
   }
-  // Where a page drafted from a blueprint came from: its steps' ids, and whether the person has changed it.
-  if (Array.isArray(p.blueprint)) out.blueprint = [...new Set(p.blueprint.filter((x) => typeof x === 'string' && BLUEPRINT_ID.test(x)))].slice(0, 200);
+  // Where a page drafted from a procedure came from: its steps' ids, and whether the person has changed it.
+  if (Array.isArray(p.procedure)) out.procedure = [...new Set(p.procedure.filter((x) => typeof x === 'string' && PROCEDURE_ID.test(x)))].slice(0, 200);
   if (p.drafted === true) out.drafted = true;
   if (typeof p.formId === 'string' && /^[A-Za-z0-9][\w-]*$/.test(p.formId)) out.formId = p.formId;
   if (typeof p.profileId === 'string' && /^[\w.-]+(\/[\w.-]+)*$/.test(p.profileId)) out.profileId = p.profileId;
@@ -1214,14 +1214,14 @@ function pageExtras(p) {
 }
 
 /**
- * The blueprint a flow was made from, as a flow file carries it: { id, version, name, from, notNeeded }, without
- * the copy of the blueprint itself (doc), which the flow keeps on this computer. null when it isn't one.
+ * The procedure a flow was made from, as a flow file carries it: { id, version, name, from, notNeeded }, without
+ * the copy of the procedure itself (doc), which the flow keeps on this computer. null when it isn't one.
  */
-export function blueprintLink(b) {
-  if (!isObj(b) || typeof b.id !== 'string' || !BLUEPRINT_ID.test(b.id)) return null;
+export function procedureLink(b) {
+  if (!isObj(b) || typeof b.id !== 'string' || !PROCEDURE_ID.test(b.id)) return null;
   return {
     id: b.id, version: typeof b.version === 'string' ? b.version.slice(0, 200) : '', name: typeof b.name === 'string' ? b.name.slice(0, 80) : '', from: b.from === 'file' ? 'file' : 'library',
-    notNeeded: (Array.isArray(b.notNeeded) ? [...new Set(b.notNeeded.filter((x) => typeof x === 'string' && BLUEPRINT_ID.test(x)))] : []).slice(0, 200),
+    notNeeded: (Array.isArray(b.notNeeded) ? [...new Set(b.notNeeded.filter((x) => typeof x === 'string' && PROCEDURE_ID.test(x)))] : []).slice(0, 200),
   };
 }
 
@@ -1229,7 +1229,7 @@ export function blueprintLink(b) {
 export function exportFlow(flow, issues = validateFlow(flow)) {
   const { files, hosts } = compileFlow(flow);
   return {
-    schema: FLOW_SCHEMA, id: flow.id, name: flow.name, guidance: flow.guidance || '', hosts, ...(flow.blueprint ? { blueprint: blueprintLink(flow.blueprint) } : {}),
+    schema: FLOW_SCHEMA, id: flow.id, name: flow.name, guidance: flow.guidance || '', hosts, ...(flow.procedure ? { procedure: procedureLink(flow.procedure) } : {}),
     fields: structuredClone(flow.fields), journey: journeyOf(flow).map((p) => p.id), timelines: structuredClone(flow.timelines || []),
     pages: flow.pages.map((p) => ({ id: p.id, role: p.role, name: p.name, url: p.url || '', required: [...(p.required || [])], ...pageExtras(p), ...(p.draft ? { kind: p.draft.kind, profile: structuredClone(p.draft.profile), picks: structuredClone(picksOf(p.draft)) } : {}) })),
     problems: issues.filter((i) => i.level === 'error').map((i) => i.text),
@@ -1250,8 +1250,8 @@ export function importFlow(doc, { keepIds = false } = {}) {
   if (!isObj(doc.fields) || validateFieldDefs(doc.fields).length) throw new Error('The flow’s fields aren’t valid');
   if (!Array.isArray(doc.pages) || !doc.pages.length) throw new Error('The flow has no pages');
   const flow = newFlow({ name: String(doc.name || 'Imported flow').slice(0, 80), guidance: String(doc.guidance || '').slice(0, 5000) });
-  const link = blueprintLink(doc.blueprint);
-  if (link) flow.blueprint = link;
+  const link = procedureLink(doc.procedure);
+  if (link) flow.procedure = link;
   flow.fields = Object.fromEntries(Object.entries(doc.fields).map(([k, f]) => [k, cleanDef(f)]));
   const ids = new Map();
   flow.pages = doc.pages.filter((p) => isObj(p) && ROLES[p.role]).map((p) => {
@@ -1305,7 +1305,7 @@ export function importFlow(doc, { keepIds = false } = {}) {
 export const flowSnapshot = (flow) => canonical({
   name: flow.name, guidance: flow.guidance, fields: flow.fields, pages: flow.pages.map((p) => ({ ...p, draft: p.draft?.profile || null })),
   ...(flow.journey?.length ? { journey: flow.journey } : {}), ...(flow.timelines?.length ? { timelines: flow.timelines } : {}),
-  ...(flow.blueprint ? { blueprint: blueprintLink(flow.blueprint) } : {}),
+  ...(flow.procedure ? { procedure: procedureLink(flow.procedure) } : {}),
 });
 export const exportedNow = (flow) => !!(flow.exported && flow.exported.snapshot === flowSnapshot(flow));
 

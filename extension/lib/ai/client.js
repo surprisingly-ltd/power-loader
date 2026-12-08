@@ -1,4 +1,4 @@
-// Minimal Chat Completions transport, and the blueprint assistant's tool-calling check. No case storage, browser messages or UI.
+// Minimal Chat Completions transport, and the assistant's tool-calling check. No case storage, browser messages or UI.
 // It sends only payloads approved by previewBeforeSend() (lib/ai/boundary.js), exactly as approved.
 import { apiEndpoint, validateAI } from './settings.js';
 import { isApproved } from './boundary.js';
@@ -6,6 +6,9 @@ export const MAX_RESPONSE_CHARS = 100000;
 export const MAX_REQUEST_CHARS = 200000;
 // Images count as a fixed cost against the budget, since their size isn't text length.
 export const IMAGE_COST = 20000;
+// A request from an extension page carries its Origin, and Anthropic's API refuses one with an Origin as a 401
+// unless it sets this header (as the Anthropic SDK does with dangerouslyAllowBrowser). Other gateways don't get it.
+const browserAccess = (baseUrl) => (new URL(baseUrl).hostname === 'api.anthropic.com' ? { 'anthropic-dangerous-direct-browser-access': 'true' } : {});
 
 export function requestSize(messages) {
   return messages.reduce((n, m) => n + (typeof m.content === 'string' ? m.content.length
@@ -98,7 +101,7 @@ function checked(payload, config) {
 
 export async function complete(payload, config, { signal, fetchFn = globalThis.fetch } = {}) {
   const ai = checked(payload, config);
-  const body = await post(apiEndpoint(ai.baseUrl, 'openai-completions'), ai, ai.auth === 'bearer' ? { Authorization: `Bearer ${config.apiKey}` } : {},
+  const body = await post(apiEndpoint(ai.baseUrl, 'openai-completions'), ai, { ...browserAccess(ai.baseUrl), ...(ai.auth === 'bearer' ? { Authorization: `Bearer ${config.apiKey}` } : {}) },
     { model: ai.model, messages: payload.messages, stream: false }, { signal, fetchFn });
   const choice = body.choices?.[0];
   if (choice?.message?.refusal || choice?.finish_reason === 'content_filter') throw new Error('The model declined this request');
@@ -114,9 +117,10 @@ export const CHECK_TOOL = Object.freeze({
 });
 
 /**
- * Does this connection do tool calling, through the api the blueprint assistant uses (config.api)? Sends the
+ * Does this connection do tool calling, through the api the assistant uses (config.api)? Sends the
  * approved payload once, through this module's own transport (no redirects, no cookies), with one tool the
- * model must call, in the shape the assistant's requests take: chat completions with a bearer key, or the
+ * prompt asks the model to call (left to the model: some refuse a forced tool_choice with HTTP 400), in the
+ * shape the assistant's requests take: chat completions with a bearer key, or the
  * Messages API with the key as x-api-key, to the address the assistant posts to (apiEndpoint). It isn't sent
  * through aquarium, so it isn't byte for byte what the SDKs send (they add their own headers).
  * Resolves { ok: true }, or { ok: false, why } when the gateway or model answers without tool calling; throws
@@ -126,11 +130,12 @@ export async function checkToolCalling(payload, config, { signal, fetchFn = glob
   const ai = checked(payload, config);
   const messagesApi = ai.api === 'anthropic-messages';
   const headers = messagesApi
-    ? { 'anthropic-version': '2023-06-01', ...(ai.auth === 'bearer' ? { 'x-api-key': config.apiKey } : {}) }
-    : (ai.auth === 'bearer' ? { Authorization: `Bearer ${config.apiKey}` } : {});
+    // The browser-access header to any Messages API, as the Anthropic SDK sends it there (browserAccess).
+    ? { 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true', ...(ai.auth === 'bearer' ? { 'x-api-key': config.apiKey } : {}) }
+    : { ...browserAccess(ai.baseUrl), ...(ai.auth === 'bearer' ? { Authorization: `Bearer ${config.apiKey}` } : {}) };
   const body = messagesApi
-    ? { model: ai.model, max_tokens: 256, messages: payload.messages, tools: [{ name: CHECK_TOOL.name, description: CHECK_TOOL.description, input_schema: CHECK_TOOL.parameters }], tool_choice: { type: 'tool', name: CHECK_TOOL.name } }
-    : { model: ai.model, messages: payload.messages, stream: false, tools: [{ type: 'function', function: CHECK_TOOL }], tool_choice: { type: 'function', function: { name: CHECK_TOOL.name } } };
+    ? { model: ai.model, max_tokens: 256, messages: payload.messages, tools: [{ name: CHECK_TOOL.name, description: CHECK_TOOL.description, input_schema: CHECK_TOOL.parameters }], tool_choice: { type: 'auto' } }
+    : { model: ai.model, messages: payload.messages, stream: false, tools: [{ type: 'function', function: CHECK_TOOL }], tool_choice: 'auto' };
   let answer;
   try {
     answer = await post(apiEndpoint(ai.baseUrl, ai.api), ai, headers, body, { signal, fetchFn });

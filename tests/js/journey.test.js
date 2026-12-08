@@ -377,7 +377,7 @@ test('stepNeeded and stepStatus: a step needed only when a value is missing, or 
   assert.match(check(doc({ field: 'nope', is: 'missing' }), lib.fields)[0], /"when" uses nope, which isn’t a field/);
 });
 
-// A condition on a value, and lists of conditions (docs/plans/blueprints.md, What flows need).
+// A condition on a value, and lists of conditions (docs/plans/procedures.md, What flows need).
 const valueLib = () => {
   const lib = {
     fields: { tenancyRef: { label: 'Tenancy reference' }, risk: { label: 'Risk level', options: ['Low', 'Medium', 'High'] }, urgency: { label: 'Urgency', type: 'choice', options: ['Urgent', 'Routine'] } },

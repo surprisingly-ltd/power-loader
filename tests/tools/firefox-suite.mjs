@@ -66,7 +66,7 @@ async function serve(req, res) {
       case 'invalid': res.end('not JSON'); return;
       case 'large': res.end('x'.repeat(110_000)); return;
       case 'hang': held.add(res); res.once('close', () => held.delete(res)); return;
-      // The blueprint assistant's checks: each request takes the next answer of a script (tests/tools/fake-gateway.mjs).
+      // The assistant's checks: each request takes the next answer of a script (tests/tools/fake-gateway.mjs).
       case 'script': {
         const step = answerFor(modes.gatewayScript || [], (modes.scriptAt = (modes.scriptAt || 0) + 1));
         if (!step) { res.writeHead(500).end('no more answers'); return; }

@@ -236,6 +236,8 @@
   const PII_ATTR = 'data-powerloader-pii';
   const PII_FIELD_ATTR = 'data-powerloader-pii-field';
 
+  const cellOf = (el) => el.closest?.('td, th');
+  const sameRow = (a, b) => { const x = cellOf(a); const y = cellOf(b); return !!x && !!y && x !== y && x.parentElement === y.parentElement; };
   function pageText() {
     const nodes = [];
     let text = '';
@@ -262,7 +264,9 @@
       const field = n.nodeType === Node.ELEMENT_NODE;
       // A field is its own block, so its value never runs into the label text.
       const block = field ? n : blockOf(n.parentElement);
-      if (lastBlock && block !== lastBlock) text += '\n';
+      // A table's cells in one row are joined by a tab, as the browser's own text of a page has them: a value is
+      // then in its heading's column (a date of birth in a Date of birth column, privacy-detect.js).
+      if (lastBlock && block !== lastBlock) text += sameRow(lastBlock, block) ? '\t' : '\n';
       lastBlock = block;
       const value = field ? n.value : n.nodeValue;
       nodes.push({ node: n, start: text.length, length: value.length, field });
@@ -426,6 +430,11 @@
       .filter((el) => isControl(el) && !el.closest('[data-powerloader-ui]') && el.getClientRects().length && !FILLABLE.test((el.getAttribute('type') || '').toLowerCase()));
   }
 
+  // The page's own words, never what it says about someone: its section headings, labels, a table's headings, a
+  // form's legends and buttons, and links within the page (Skip to main content). Not values: kept out of what is
+  // treated as personal (and so redacted) when a template is asked for, and out of a template test's leak check.
+  // A page's main heading stays a value: it is often whose record it is ("Ioana Green", "Case HSG/2026/1001").
+  const PAGE_WORDS = 'h2, h3, h4, h5, h6, th, dt, label, legend, caption, summary, button, a[href^="#"]';
   function candidates() {
     const out = [];
     for (const el of document.body.querySelectorAll('*')) {
@@ -914,7 +923,7 @@
         root.scrollTo(Number(msg.x) || 0, Number(msg.y) || 0);
         return Promise.resolve(true);
       case 'powerloader:values':
-        return Promise.resolve(candidates().map((el) => (isControl(el) ? el.value : clean(el.textContent)).slice(0, 200)));
+        return Promise.resolve(candidates().filter((el) => isControl(el) || !el.closest(PAGE_WORDS)).map((el) => (isControl(el) ? el.value : clean(el.textContent)).slice(0, 200)));
       case 'powerloader:labels':
         return Promise.resolve(pageLabels());
       case 'powerloader:pageText':

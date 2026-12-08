@@ -43,6 +43,22 @@ test('a date after "born" or "DOB" is a date of birth, with or without a case', 
   assert.equal(decided.find((f) => f.text === '02/11/1984').redact, true);
 });
 
+test('a date labelled Date of birth on the line above, or in the next cell of a page’s markup, is a date of birth', () => {
+  const text = 'Date of birth\n27/08/1999\nReceived\n18/08/2026\n<dt>Date of birth</dt><dd data-powerloader-pick="">19/10/1985</dd><dt>Received</dt>\n<dd>17/08/2026</dd>';
+  const dates = detect(text, { patterns: patternsFor(lib) }).filter((f) => /date/.test(f.category)).map((f) => [f.category, f.text]);
+  assert.deepEqual(dates, [['date_of_birth', '27/08/1999'], ['date', '18/08/2026'], ['date_of_birth', '19/10/1985'], ['date', '17/08/2026']]);
+  // The model finds dates too, with a higher score than the pattern: one after a birth label is still a date of birth.
+  const at = text.indexOf('27/08/1999');
+  const model = detect(text, { patterns: patternsFor(lib), modelSpans: [{ start: at, end: at + 10, label: 'private_date', score: 0.99 }] });
+  assert.equal(model.find((f) => f.text === '27/08/1999').category, 'date_of_birth');
+});
+
+test('a date in a table’s Date of birth column is a date of birth; the next column’s dates aren’t', () => {
+  const text = 'Records 1 to 3\nCouncil reference\tName\tDate of birth\tNI number\tLast updated\nNC-8801\tAdeyemi, Ioana\t10 Mar 1992\tQQ071882D\t15/09/2026\nNC-8802\tBrown, Aled\t11/08/1994\tQQ071883D\t07/10/2026\n\nPaid\t03/10/2026';
+  const dates = detect(text, { patterns: patternsFor(lib) }).filter((f) => /date/.test(f.category)).map((f) => [f.category, f.text]);
+  assert.deepEqual(dates, [['date_of_birth', '10 Mar 1992'], ['date', '15/09/2026'], ['date_of_birth', '11/08/1994'], ['date', '07/10/2026'], ['date', '03/10/2026']]);
+});
+
 test('the case’s own values are found with their variants', () => {
   const text = 'Ms KOWALSKA (DOB 14/07/1986, NI QQ123456C) lives at Flat 3, 12 Mill Lane, Northtown. Call 07700900456.';
   const found = detect(text, { known: knownValues(c, lib), patterns: patternsFor(lib) });
@@ -269,7 +285,8 @@ test('locate finds model entities in reading order, and chunkText covers the tex
   const chunks = chunkText(long, 200);
   assert.equal(chunks.map((c) => c.text).join(''), long);
   for (const c of chunks) assert.equal(long.slice(c.offset, c.offset + c.text.length), c.text);
-  // Model findings join the others, with the model's label mapped to a placeholder category.
+  // Model findings join the others, with the model's label mapped to a placeholder category (a date after "DOB" is a
+  // date of birth).
   const found = detect(text, { modelSpans: locate(text, groups) });
-  assert.deepEqual(found.filter((f) => f.by === 'model').map((f) => f.category), ['person_name', 'date', 'phone', 'person_name']);
+  assert.deepEqual(found.filter((f) => f.by === 'model').map((f) => f.category), ['person_name', 'date_of_birth', 'phone', 'person_name']);
 });

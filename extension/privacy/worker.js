@@ -16,6 +16,8 @@ env.backends.onnx.wasm.wasmPaths = {
   wasm: new URL('../vendor/ort-wasm-simd-threaded.asyncify.wasm', import.meta.url).href,
 };
 const CACHE = 'transformers-cache';
+// How often download progress goes to the page, at most.
+const PROGRESS_MS = 250;
 // A fixed sample with known findings: the test scan must find a name and an address in it.
 const SAMPLE = 'Maria Kowalska lives at Flat 3, 12 Mill Lane, Northtown.';
 
@@ -53,9 +55,15 @@ function load(id, source) {
     env.fetch = verifyingFetch(source);
     await dropOtherCache(source);
     const files = {};
+    let posted = 0;
     const progress_callback = (p) => {
       if (p.status !== 'progress' || !p.total) return;
       files[p.file] = { loaded: p.loaded, total: p.total };
+      // Transformers.js reports every chunk it reads, thousands a second from a fast server, and each message
+      // re-renders the sidebar: a few a second is enough to show, and the last of each file always goes.
+      const now = performance.now();
+      if (p.loaded < p.total && now - posted < PROGRESS_MS) return;
+      posted = now;
       const all = Object.values(files);
       postMessage({ id, type: 'progress', phase: 'download', loaded: all.reduce((n, f) => n + f.loaded, 0), total: all.reduce((n, f) => n + f.total, 0) });
     };

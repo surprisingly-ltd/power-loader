@@ -1,0 +1,391 @@
+{
+  "answer-not-object.json": {
+    "errors": [
+      "Step s4, answer 3, isn't an object"
+    ]
+  },
+  "answer-steps-not-list.json": {
+    "errors": [
+      "Step s4, answer 2, has steps that aren't a list"
+    ]
+  },
+  "answer-too-long.json": {
+    "errors": [
+      "Step s4, answer 2, is over 80 characters"
+    ]
+  },
+  "answers-on-read.json": {
+    "errors": [
+      "Step s2 has answers, but only a decide step has answers"
+    ]
+  },
+  "bad-id.json": {
+    "errors": [
+      "The procedure's id \"rent check\" isn't allowed: 1 to 40 letters, digits, - or _"
+    ]
+  },
+  "check-above-on-text-value.json": {
+    "errors": [
+      "Step s3 checks tenantName with above, which needs a value of type money or number"
+    ]
+  },
+  "check-below-infinite.json": {
+    "errors": [
+      "Step s3's check: below must be a number"
+    ]
+  },
+  "check-below-not-number.json": {
+    "errors": [
+      "Step s3's check: below must be a number"
+    ]
+  },
+  "check-equals-not-text.json": {
+    "errors": [
+      "Step s3's check: equals must be text"
+    ]
+  },
+  "check-no-comparison.json": {
+    "errors": [
+      "Step s3's check needs exactly one of below, above or equals"
+    ]
+  },
+  "check-no-value.json": {
+    "errors": [
+      "Step s3's check has no value"
+    ]
+  },
+  "check-not-object.json": {
+    "errors": [
+      "Step s3: check must be an object"
+    ]
+  },
+  "check-two-comparisons.json": {
+    "errors": [
+      "Step s3's check needs exactly one of below, above or equals"
+    ]
+  },
+  "decide-13-answers.json": {
+    "errors": [
+      "Step s4 is a decision with 13 answers: it needs 2 to 12"
+    ]
+  },
+  "decide-answer-no-text.json": {
+    "errors": [
+      "Step s4, answer 2, has no text"
+    ]
+  },
+  "decide-no-answers.json": {
+    "errors": [
+      "Step s4 is a decision with 0 answers: it needs 2 to 12"
+    ]
+  },
+  "decide-one-answer.json": {
+    "errors": [
+      "Step s4 is a decision with 1 answer: it needs 2 to 12"
+    ]
+  },
+  "decide-same-answers.json": {
+    "errors": [
+      "Step s4 has the answer \"YES\" twice"
+    ]
+  },
+  "duplicate-step-id.json": {
+    "errors": [
+      "The step id s2 is used more than once"
+    ]
+  },
+  "duplicate-system-id.json": {
+    "errors": [
+      "The system id cm is used more than once"
+    ]
+  },
+  "duplicate-value-id.json": {
+    "errors": [
+      "The value id monthlyRent is used more than once"
+    ]
+  },
+  "email-not-object.json": {
+    "errors": [
+      "Step s7: email must be an object of text (to, cc, subject, body)"
+    ]
+  },
+  "email-part-not-text.json": {
+    "errors": [
+      "Step s7: email must be an object of text (to, cc, subject, body)"
+    ]
+  },
+  "empty-steps.json": {
+    "errors": [
+      "The procedure has no steps"
+    ]
+  },
+  "file-too-big.json": {
+    "errors": [
+      "The file is over 100000 bytes"
+    ]
+  },
+  "fills-not-strings.json": {
+    "errors": [
+      "Step s5: fills must be a list of value ids"
+    ]
+  },
+  "id-deeply-nested.json": {
+    "errors": [
+      "The procedure's id isn't allowed (it is a list): 1 to 40 letters, digits, - or _"
+    ]
+  },
+  "id-too-long.json": {
+    "errors": [
+      "The procedure's id \"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr…\" isn't allowed: 1 to 40 letters, digits, - or _"
+    ]
+  },
+  "intro-not-text.json": {
+    "errors": [
+      "The procedure's intro must be text"
+    ]
+  },
+  "intro-too-long.json": {
+    "errors": [
+      "The procedure's intro is over 20000 characters"
+    ]
+  },
+  "name-too-long.json": {
+    "errors": [
+      "The procedure's name is over 80 characters"
+    ]
+  },
+  "no-id.json": {
+    "errors": [
+      "The procedure has no id"
+    ]
+  },
+  "no-name.json": {
+    "errors": [
+      "The procedure has no name"
+    ]
+  },
+  "no-steps.json": {
+    "errors": [
+      "The procedure has no steps"
+    ]
+  },
+  "not-an-object.json": {
+    "errors": [
+      "A procedure must be a JSON object"
+    ]
+  },
+  "notes-not-text.json": {
+    "errors": [
+      "Step s7: notes must be a value id"
+    ]
+  },
+  "reads-not-list.json": {
+    "errors": [
+      "Step s2: reads must be a list of value ids"
+    ]
+  },
+  "source-not-text.json": {
+    "errors": [
+      "The procedure's source must be an object of text (url, updated)"
+    ]
+  },
+  "step-bad-id.json": {
+    "errors": [
+      "steps[0] has an id that isn't allowed, \"step 1\": 1 to 40 letters, digits, - or _"
+    ]
+  },
+  "step-id-too-long.json": {
+    "errors": [
+      "steps[3].answers[1].steps[0] has an id that isn't allowed, \"ssssssssssssssssssssssssssssssssssssssss…\": 1 to 40 letters, digits, - or _"
+    ]
+  },
+  "step-no-id.json": {
+    "errors": [
+      "steps[3].answers[1].steps[0] has no id"
+    ]
+  },
+  "step-no-kind.json": {
+    "errors": [
+      "Step s6 has no kind"
+    ]
+  },
+  "step-no-text.json": {
+    "errors": [
+      "Step s3 has no text"
+    ]
+  },
+  "step-not-object.json": {
+    "errors": [
+      "steps[4] isn't an object"
+    ]
+  },
+  "step-text-too-long.json": {
+    "errors": [
+      "Step s6 has text over 2000 characters"
+    ]
+  },
+  "summary-not-text.json": {
+    "errors": [
+      "The procedure's summary must be text"
+    ]
+  },
+  "system-bad-id.json": {
+    "errors": [
+      "systems[1] has an id that isn't allowed, \"case manager\": 1 to 40 letters, digits, - or _"
+    ]
+  },
+  "system-hint-not-text.json": {
+    "errors": [
+      "System cm: hint must be text"
+    ]
+  },
+  "system-id-too-long.json": {
+    "errors": [
+      "systems[1] has an id that isn't allowed, \"hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh…\": 1 to 40 letters, digits, - or _"
+    ]
+  },
+  "system-name-too-long.json": {
+    "errors": [
+      "System cm has a name over 80 characters"
+    ]
+  },
+  "system-no-id.json": {
+    "errors": [
+      "systems[1] has no id"
+    ]
+  },
+  "system-no-name.json": {
+    "errors": [
+      "System cm has no name"
+    ]
+  },
+  "system-not-object.json": {
+    "errors": [
+      "systems[1] isn't an object"
+    ]
+  },
+  "systems-not-list.json": {
+    "errors": [
+      "The procedure's systems must be a list",
+      "Step s1 names the system \"cm\", which isn't one of the procedure's systems",
+      "Step s2 names the system \"cm\", which isn't one of the procedure's systems",
+      "Step s5 names the system \"cm\", which isn't one of the procedure's systems"
+    ]
+  },
+  "tags-not-text.json": {
+    "errors": [
+      "The procedure's tags must be a list of text"
+    ]
+  },
+  "too-deep.json": {
+    "errors": [
+      "Step q6 is a decision nested 6 deep: at most 5"
+    ]
+  },
+  "too-many-fills.json": {
+    "errors": [
+      "Step s5 fills 21 values: at most 20"
+    ]
+  },
+  "too-many-reads.json": {
+    "errors": [
+      "Step s2 reads 21 values: at most 20"
+    ]
+  },
+  "too-many-steps.json": {
+    "errors": [
+      "The procedure has 201 steps counting nested ones: at most 200"
+    ]
+  },
+  "too-many-systems.json": {
+    "errors": [
+      "The procedure has 21 systems: at most 20"
+    ]
+  },
+  "too-many-values.json": {
+    "errors": [
+      "The procedure has 201 values: at most 200"
+    ]
+  },
+  "unknown-check-value.json": {
+    "errors": [
+      "Step s3 checks \"rent\", which isn't one of the procedure's values"
+    ]
+  },
+  "unknown-fill-value.json": {
+    "errors": [
+      "Step s5 fills \"arrears\", which isn't one of the procedure's values"
+    ]
+  },
+  "unknown-notes-value.json": {
+    "errors": [
+      "Step s7 notes \"reason\", which isn't one of the procedure's values"
+    ]
+  },
+  "unknown-read-value.json": {
+    "errors": [
+      "Step s2 reads \"arrears\", which isn't one of the procedure's values"
+    ]
+  },
+  "unknown-system.json": {
+    "errors": [
+      "Step s1 names the system \"harbour\", which isn't one of the procedure's systems"
+    ]
+  },
+  "value-bad-id.json": {
+    "errors": [
+      "values[1] has an id that isn't allowed, \"TenantName\": a lower-case letter, then up to 39 letters or digits"
+    ]
+  },
+  "value-bad-type.json": {
+    "errors": [
+      "Value monthlyRent has the type \"currency\", which isn't one of text, longtext, date, money, number, nino, postcode, phone, email, choice, boolean"
+    ]
+  },
+  "value-id-too-long.json": {
+    "errors": [
+      "values[2] has an id that isn't allowed, \"vxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\": a lower-case letter, then up to 39 letters or digits",
+      "Step s2 reads \"vxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…\", which isn't one of the procedure's values"
+    ]
+  },
+  "value-name-too-long.json": {
+    "errors": [
+      "Value tenantName has a name over 80 characters"
+    ]
+  },
+  "value-no-id.json": {
+    "errors": [
+      "values[2] has no id"
+    ]
+  },
+  "value-no-name.json": {
+    "errors": [
+      "Value tenantName has no name"
+    ]
+  },
+  "value-not-object.json": {
+    "errors": [
+      "values[2] isn't an object"
+    ]
+  },
+  "value-note-not-text.json": {
+    "errors": [
+      "Value monthlyRent: note must be text"
+    ]
+  },
+  "values-not-list.json": {
+    "errors": [
+      "The procedure's values must be a list"
+    ]
+  },
+  "version-not-text.json": {
+    "errors": [
+      "The procedure's version must be text"
+    ]
+  },
+  "wrong-schema.json": {
+    "errors": [
+      "schema must be \"powerloader-procedure/1\""
+    ]
+  }
+}

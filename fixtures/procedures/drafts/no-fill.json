@@ -1,0 +1,121 @@
+{
+  "about": "The flow draftFromProcedure() must give for valid/no-fill.json with the inputs below (fields: a library fields.json; systems: this computer’s addresses). flow.procedure.doc, the copy of the procedure, is left out here and checked by the test.",
+  "input": {},
+  "flow": {
+    "schema": "powerloader-flow/1",
+    "id": "f-tenancy-lookup",
+    "name": "Tenancy lookup",
+    "guidance": "",
+    "created": "",
+    "updated": "",
+    "fields": {
+      "tenancyRef": {
+        "label": "Tenancy reference",
+        "procedure": "tenancyRef",
+        "drafted": true
+      },
+      "tenancyStart": {
+        "label": "Tenancy start",
+        "type": "date",
+        "procedure": "tenancyStart",
+        "drafted": true
+      }
+    },
+    "pages": [
+      {
+        "id": "p-find",
+        "role": "guide",
+        "name": "Search for the tenancy by the tenant's address",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Search for the tenancy by the tenant's address",
+          "links": []
+        },
+        "procedure": [
+          "find"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-read",
+        "role": "input",
+        "name": "Read the tenancy reference and start date",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "Read the tenancy reference and start date",
+          "links": []
+        },
+        "procedure": [
+          "read"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-tell",
+        "role": "email",
+        "name": "Email the tenant what the tenancy record says",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "email": {
+          "to": "",
+          "cc": "",
+          "subject": "Your tenancy",
+          "body": ""
+        },
+        "step": {
+          "text": "Email the tenant what the tenancy record says",
+          "links": []
+        },
+        "procedure": [
+          "tell"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-form",
+        "role": "output",
+        "name": "Form to fill",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "",
+          "links": []
+        },
+        "procedure": [],
+        "drafted": true
+      }
+    ],
+    "journey": [
+      "p-find",
+      "p-read",
+      "p-tell",
+      "p-form"
+    ],
+    "timelines": [],
+    "procedure": {
+      "id": "tenancy-lookup",
+      "version": "",
+      "name": "Tenancy lookup",
+      "from": "library",
+      "notNeeded": []
+    }
+  },
+  "notes": [
+    {
+      "code": "email-who",
+      "step": "tell",
+      "text": "Step tell’s email goes to “the tenant”, as the procedure says, which isn’t one email address, so it is left out: put in the address, or the field that holds it (such as {email})"
+    },
+    {
+      "code": "no-fill",
+      "text": "The procedure has no step that fills in a form, so the draft has an empty form to fill, “Form to fill”: a flow needs one"
+    }
+  ]
+}

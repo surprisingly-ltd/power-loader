@@ -264,6 +264,34 @@ test('Power Loader reads what the site wrote, and the page is covered again in t
   assert.equal(doc.querySelector('#p').textContent, 'Phone [Phone 1], email [Email 1].');
 });
 
+test('the page’s text joins a table row’s cells with tabs, so a date of birth is found in its column', async () => {
+  const dom = new JSDOM('<!doctype html><body><h1>Find a person</h1><table><thead><tr><th>Name</th><th>Date of birth</th><th>Last updated</th></tr></thead><tbody><tr><td>Adeyemi, Ioana</td><td>10 Mar 1992</td><td>15/09/2026</td></tr></tbody></table></body>', { url: 'http://localhost:8787/demo/biv/index.html', runScripts: 'outside-only' });
+  const w = dom.window;
+  w.browser = { runtime: { onMessage: { addListener() {} }, sendMessage: async () => {} } };
+  w.HTMLElement.prototype.getClientRects = function () { return [1]; };
+  const listeners = [];
+  w.browser.runtime.onMessage.addListener = (fn) => listeners.push(fn);
+  for (const f of ['extract.js', 'capture.js', 'agent.js', 'gather.js']) w.eval(readFileSync(new URL(`../../extension/lib/${f}`, import.meta.url), 'utf8'));
+  const ask = (msg) => { for (const fn of listeners) { const out = fn(msg); if (out !== undefined) return out; } return undefined; };
+  const { text } = await ask({ type: 'powerloader:pageText', atUrl: w.location.href });
+  assert.equal(text, 'Find a person\nName\tDate of birth\tLast updated\nAdeyemi, Ioana\t10 Mar 1992\t15/09/2026');
+  const { detect } = await import('../../extension/lib/privacy-detect.js');
+  const dates = detect(text).filter((f) => /date/.test(f.category)).map((f) => [f.category, f.text]);
+  assert.deepEqual(dates, [['date_of_birth', '10 Mar 1992'], ['date', '15/09/2026']]);
+});
+
+test('the page’s values are what it says about someone, never its own words: its main heading is one, its labels and sections aren’t', async () => {
+  const dom = new JSDOM('<!doctype html><body><a href="#main">Skip to main content</a><h1>Ioana Green</h1><h2>Referral</h2><dl><dt>Referral status</dt><dd>Accepted</dd></dl><label for="s">Surname</label><input id="s" value="Green"><button>Mark as done</button><p><a href="x.html">Rent account HH-37571</a></p></body>', { url: 'http://localhost:8787/demo/x.html', runScripts: 'outside-only' });
+  const w = dom.window;
+  w.browser = { runtime: { onMessage: { addListener() {} }, sendMessage: async () => {} } };
+  w.HTMLElement.prototype.getClientRects = function () { return [1]; };
+  const listeners = [];
+  w.browser.runtime.onMessage.addListener = (fn) => listeners.push(fn);
+  for (const f of ['extract.js', 'capture.js', 'agent.js', 'gather.js']) w.eval(readFileSync(new URL(`../../extension/lib/${f}`, import.meta.url), 'utf8'));
+  const ask = (msg) => { for (const fn of listeners) { const out = fn(msg); if (out !== undefined) return out; } return undefined; };
+  assert.deepEqual([...await ask({ type: 'powerloader:values' })], ['Ioana Green', 'Accepted', 'Green', 'Rent account HH-37571']);
+});
+
 // ------------------------------------------------------------------ the card on the Privacy tab
 
 test('the card: off until turned on; on, it says what this page is to the filter', async () => {

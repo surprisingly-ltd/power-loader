@@ -16,7 +16,9 @@ export const DEFAULT_PATTERNS = [
 // Case fields that hold personal data, by key. A library field can say otherwise with "privacy": category.
 const FIELD_CATEGORY = { firstName: 'first_name', lastName: 'last_name', dob: 'date_of_birth', nino: 'nino', clientId: 'client_id', phone: 'phone', email: 'email', address: 'address', postcode: 'postcode' };
 // A date right after these words is a date of birth, whether or not the case has one yet.
-const DOB_CONTEXT = /(?:born|birth|d\.?o\.?b\.?)\b[^.\n]{0,14}$/i;
+// Just before a date: "born", "birth" or "DOB", then a few words on the same line ("born on"), then any markup and
+// whitespace: a label in a table or a list (Date of birth</dt><dd>, or on the line above as a page's text has it).
+const DOB_CONTEXT = /(?:born|birth|d\.?o\.?b\.?)\b[^.\n<]{0,14}(?:\s*<[^<>]{0,120}>)*\s*$/i;
 
 export function validatePrivacy(doc) {
   const errors = [];
@@ -76,6 +78,29 @@ export function knownValues(c, lib) {
   return out;
 }
 
+// The words that head a column of dates of birth.
+const BIRTH_HEADING = /^\s*(?:date of birth|birth ?date|born|d\.?o\.?b\.?)\s*:?\s*$/i;
+/**
+ * Whether the value at start is in a column of a table headed "Date of birth": a page's text gives a table's row
+ * as a line with its cells between tabs, so the heading is the same cell of a line above, in the same run of lines
+ * with tabs in them.
+ */
+function birthColumn(text, start) {
+  const from = text.lastIndexOf('\n', start - 1) + 1;
+  const to = text.indexOf('\n', start);
+  if (!text.slice(from, to < 0 ? text.length : to).includes('\t')) return false;
+  const col = text.slice(from, start).split('\t').length - 1;
+  let end = from - 1;
+  for (let n = 0; n < 500 && end > 0; n++) {
+    const begin = text.lastIndexOf('\n', end - 1) + 1;
+    const cells = text.slice(begin, end).split('\t');
+    if (cells.length < 2) return false;
+    if (BIRTH_HEADING.test(cells[col] || '')) return true;
+    end = begin - 1;
+  }
+  return false;
+}
+
 /**
  * All findings in a text, merged by union cover. modelSpans: from the on-device model (offsets in this text).
  * extra: [{ text, category }] the caseworker added. Each finding: { start, end, text, category, score, by }.
@@ -83,6 +108,8 @@ export function knownValues(c, lib) {
 export function detect(text, { known = [], patterns = DEFAULT_PATTERNS, modelSpans = [], extra = [] } = {}) {
   const found = [];
   const push = (m, category, score, by) => found.push({ start: m.index, end: m.index + m[0].length, category, score, by });
+  // A date after a birth label is a date of birth, whichever finds it: the model's "date" outscores the pattern.
+  const birth = (start) => DOB_CONTEXT.test(text.slice(Math.max(0, start - 300), start)) || birthColumn(text, start);
   for (const { category, text: v } of known) {
     const re = new RegExp(`(?<![\\p{L}\\p{N}])${v.trim().split(/\s+/).map(escapeRe).join('\\s+')}(?![\\p{L}\\p{N}])`, 'giu');
     for (const m of text.matchAll(re)) push(m, category, 0.99, 'case');
@@ -91,13 +118,13 @@ export function detect(text, { known = [], patterns = DEFAULT_PATTERNS, modelSpa
     const re = new RegExp(p.pattern, `g${(p.flags || '').replace('g', '')}`);
     for (const m of text.matchAll(re)) {
       if (!m[0]) continue;
-      if (p.category === 'date' && DOB_CONTEXT.test(text.slice(Math.max(0, m.index - 30), m.index))) push(m, 'date_of_birth', 0.95, 'pattern');
+      if (p.category === 'date' && birth(m.index)) push(m, 'date_of_birth', 0.95, 'pattern');
       else push(m, p.category, p.score, 'pattern');
     }
   }
   for (const s of modelSpans) {
     const category = MODEL_LABELS[s.label] || (CATEGORIES[s.label] ? s.label : null);
-    if (category) found.push({ start: s.start, end: s.end, category, score: s.score, by: 'model' });
+    if (category) found.push({ start: s.start, end: s.end, category: category === 'date' && birth(s.start) ? 'date_of_birth' : category, score: s.score, by: 'model' });
   }
   for (const x of extra) {
     const v = String(x.text || '').trim();

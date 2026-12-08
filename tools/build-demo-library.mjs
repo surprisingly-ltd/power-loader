@@ -33,7 +33,7 @@ export async function buildManifest({ dir = root, approvedHosts = ['localhost:87
     commit,
     message: 'Demo library for the fictional Northshire pages',
     approvedHosts,
-    // The source the demo's procedures come from (blueprints/northshire-handbook/): the Build tab is named after it.
+    // The source the demo's procedures come from (procedures/northshire-handbook/): the Build tab is named after it.
     sources: { 'northshire-handbook': { name: 'Northshire Handbook' } },
     files,
     // A real library's CI writes this from git log; the demo has a short made-up history.
@@ -60,7 +60,7 @@ export async function demoLibraryFlows(dir = root) {
   const { indexLibrary, isTextPath } = await import('../extension/lib/library.js');
   const { libraryFlowFiles } = await import('./build-demo-flows.mjs');
   const manifest = await buildManifest({ dir });
-  // The flows are made from the library's forms, profiles and fields: not its flows, blueprints or context.
+  // The flows are made from the library's forms, profiles and fields: not its flows, procedures or context.
   const own = manifest.files.filter((f) => !f.path.startsWith('flows/') && !isTextPath(f.path));
   const files = {};
   for (const f of own) files[f.path] = JSON.parse(await fs.readFile(path.join(dir, f.path), 'utf8'));

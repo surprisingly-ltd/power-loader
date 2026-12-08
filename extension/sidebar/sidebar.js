@@ -15,8 +15,8 @@ import { renderCaseTab } from './caseview.js';
 import { mainControl, valuesWanted } from './steps.js';
 import { clearValues, followSource, gather, gatherUi, outlineFirst, syncValues } from './gather-ui.js';
 import { renderTemplates } from './templates.js';
-import { blueprintsTabName, renderBlueprints } from './blueprints.js';
-import { caseOpened, useContext } from './assistant.js';
+import { proceduresTabName, renderProcedures } from './procedures.js';
+import { caseOpened, resumeAssistant, useContext } from './assistant.js';
 import { renderSettings } from './settings.js';
 import { libraryConfig, libraryOrigin as libraryOriginOf, syncLibrary } from '../lib/library-sync.js';
 import { openFullPage, returnToSidebar } from '../lib/pages.js';
@@ -26,7 +26,8 @@ import { cancelRunning, extractWithAI, installPresenter, privacyUi, renderPrivac
 import { aiSettingsCard } from './ai-settings.js';
 import { renderTools, resetTools, tools } from './tools/tools.js';
 import { onPaste, onStepPaste, startPendingRegion } from './tools/reader-ui.js';
-import { cancelScans } from '../lib/privacy-client.js';
+import { cancelScans, resumeModel } from '../lib/privacy-client.js';
+import { modelSource } from '../lib/model-fetch.js';
 import { getPolicy } from '../lib/policy.js';
 import { saveSettings, settingsUnderPolicy } from '../lib/ai/settings.js';
 import { closeNote, expiryNotice, guardClose, watchExpiry } from './close-warning.js';
@@ -48,7 +49,7 @@ const sameAddress = (a, b) => !!a && !!b && String(a).split('#')[0] === String(b
 // for everyone: no setting or policy hides it. The site rules bind a flow whoever made it.
 export const MODES = {
   casework: ['case', 'tools', 'privacy', 'settings'],
-  build: ['flows', 'templates', 'blueprints', 'privacy', 'settings'],
+  build: ['flows', 'templates', 'procedures', 'privacy', 'settings'],
 };
 export const modeOf = (settings) => (settings?.mode === 'build' ? 'build' : 'casework');
 
@@ -67,7 +68,7 @@ export const ui = {
 let data = { drafts: [], flows: [], starred: [] };
 
 async function load() {
-  const s = await browser.storage.local.get(['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'settings', 'cases', 'profiles', 'processLog', 'blueprints', 'blueprintSystems', 'assistantNotes']);
+  const s = await browser.storage.local.get(['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'settings', 'cases', 'profiles', 'processLog', 'procedures', 'procedureSystems', 'assistantNotes']);
   const c = s.case && !s.teardown ? s.case : null;
   let caseLib = null;
   let caseError = null;
@@ -464,7 +465,7 @@ function render() {
   const c = data.case;
   const n = c && data.caseLib ? conflictKeys(c, data.caseLib).length : 0;
   const mode = modeOf(data.settings);
-  const labels = { case: 'Case', tools: 'Tools', privacy: 'Privacy', settings: 'Settings', flows: 'Flows', templates: 'Templates', blueprints: blueprintsTabName(data) };
+  const labels = { case: 'Case', tools: 'Tools', privacy: 'Privacy', settings: 'Settings', flows: 'Flows', templates: 'Templates', procedures: proceduresTabName(data) };
   const tabs = MODES[mode].map((key) => ({ key, label: labels[key], ...(key === 'case' && n ? { badge: String(n) } : {}) }));
   if (!MODES[mode].includes(ui.tab)) ui.tab = MODES[mode][0];
   errorPlaced(); // the open step puts the last error in itself; anywhere else it goes at the top
@@ -474,7 +475,7 @@ function render() {
   else if (ui.tab === 'privacy') panel = renderPrivacy(ctx());
   else if (ui.tab === 'flows') panel = renderFlows(ctx());
   else if (ui.tab === 'templates') panel = renderTemplates(ctx());
-  else if (ui.tab === 'blueprints') panel = renderBlueprints(ctx());
+  else if (ui.tab === 'procedures') panel = renderProcedures(ctx());
   else if (ui.tab === 'tools') panel = renderTools(ctx());
   else if (c && data.caseError) panel = [h('div', { class: 'notice bad' }, data.caseError), h('p', {}, 'You can still finish or discard this case.')];
   else if (c) panel = [readOnlyBanner(), expiryNotice(data, () => act.update((cs) => { logEvent(cs, 'keep_case'); }, 'Case kept: it isn’t deleted yet')), idleCard(), renderCaseTab(ctx())];
@@ -523,10 +524,10 @@ async function init() {
   browser.storage.onChanged.addListener((changes, area) => { if (area === 'session' && changes.pendingRegion?.newValue) void startPendingRegion(ctx()); });
   browser.storage.onChanged.addListener(async (changes, area) => {
     if (area !== 'local') return;
-    if (!['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'settings', 'cases', 'processLog', 'blueprints', 'blueprintSystems', 'assistantNotes'].some((k) => k in changes)) return;
+    if (!['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'settings', 'cases', 'processLog', 'procedures', 'procedureSystems', 'assistantNotes'].some((k) => k in changes)) return;
     // The case ended here or elsewhere (a context never receives its own CASE_ENDED message).
     if ('case' in changes && changes.case.oldValue && !changes.case.newValue) resetCaseViews();
-    // A case opened here or elsewhere: the blueprint assistant does nothing while one runs.
+    // A case opened here or elsewhere: the assistant does nothing while one runs.
     if ('case' in changes && changes.case.newValue && !changes.case.oldValue) caseOpened();
     // The site rules decide what this page is to Power Loader, so a change to them works the page out again.
     const rulesChanged = 'settings' in changes && JSON.stringify(changes.settings.oldValue?.siteAccess) !== JSON.stringify(changes.settings.newValue?.siteAccess);
@@ -562,8 +563,13 @@ async function init() {
   guardClose(() => data);
   // The real-time privacy filter: this window's pages are answered from here on.
   await startFilter(ctx).catch(() => {});
+  // The privacy model, loaded again when it has been ready before: a sidebar that closes takes it with it.
+  void resumeModel(modelSource(data.policy, activeLib(), data.settings)).catch(() => {});
   watchExpiry(() => { if (data.case) render(); });
   await refreshPage();
+  // A conversation with the assistant that the sidebar closing ended: said, with a way to carry on.
+  await resumeAssistant(ctx()).catch(() => {});
+  render();
   await focusOnReturn();
   await startPendingRegion(ctx()).catch(() => {});
   // Keep the library fresh: a sync is cheap and falls back to the last good copy. It also syncs by itself

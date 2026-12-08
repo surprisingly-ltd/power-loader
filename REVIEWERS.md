@@ -58,8 +58,10 @@ Firefox 140 or newer is required for built-in data consent. Required data declar
 content, personally identifying information, financial/payment information and health information,
 which can occur in approved case text. AI remains separately enabled in Settings and every case-data
 request needs approval of a redaction preview; redaction does not guarantee removal of all sensitive data. The
-assistant (below) is the one part of the AI that previews what enters its conversation rather than each request,
-and checks each request against it.
+assistant (below) is the one part of the AI that redacts what enters its conversation rather than each request,
+shows the user first only what comes from the browser (a look at a tab; the procedure, its notes, library files,
+what the user types and a system's address, typed or taken from the tab by a button that says it shares it, are
+redacted as the privacy settings say and let in without a preview), and checks each request against what was let in.
 A picture can be sent to the AI gateway in one place only: the reader's ✦ Enhanced mode, after the user chooses
 "Send the picture itself". A picture can't be redacted, so the preview won't send it until the user ticks that they
 understand it goes as it is (`needsAck` in `lib/ai/boundary.js`), and it is refused outright when policy sets
@@ -126,24 +128,24 @@ Flows: a flow is data (forms, page profiles, steps), made in the sidebar, import
 forms library under `flows/`. A library's flows are validated when the library is indexed, opened through the same
 code as an imported file (`importFlow()`), and listed read-only; nothing in a flow is code.
 
-Blueprints: a blueprint (`powerloader-blueprint/1`, `lib/blueprints.js`) is a written procedure as plain text, read
-from the forms library under `blueprints/` (a folder for each source, named in `library.json`'s `sources`) or
-imported from a file. People see it as a *procedure*, on a Build tab named after the library's source of them. It
-is checked by `validateBlueprint()` and shown only as text. It only ever becomes a draft flow, made on this computer
-by fixed rules (`draftFromBlueprint()`), which the person then makes and tests like any flow. It is not code, names
+Procedures: a procedure (`powerloader-procedure/1`, `lib/procedures.js`) is a written procedure as plain text, read
+from the forms library under `procedures/` (a folder for each source, named in `library.json`'s `sources`) or
+imported from a file. People find it on a Build tab named after the library's source of procedures. It
+is checked by `validateProcedure()` and shown only as text. It only ever becomes a draft flow, made on this computer
+by fixed rules (`draftFromProcedure()`), which the person then makes and tests like any flow. It is not code, names
 its systems without their addresses, and adds no permission, site or approved host: each system's address is given
 by the person and checked by the site rules. A library may also carry plain-text notes under `context/` (`.md` and
 `.txt`), which only the assistant reads. No new permissions are used.
 
 The assistant (*✦ Assistant*) is optional and offered only with the remote AI set up; policy `gateway.assistant: false`
 turns it off. It is an agent on aquarium (`vendor/aquarium.js`, above) with Power Loader's own tools
-(`lib/blueprint-agent/`); aquarium's code sandbox, subagents and to-do list are switched off, so no model-written
+(`lib/assistant/`); aquarium's code sandbox, subagents and to-do list are switched off, so no model-written
 code runs. It sees what the person lets in, each shown first in the redaction preview: the procedure, the draft and
 the assistant's notes at the start, a look at a tab on one of the flow's systems, the person's messages and answers,
 and a library file on its first read. Besides these, its requests carry only its tools' answers (ids, keys, counts,
 whether a test passed, refusals), listings that name library files and notes, and the model's own output. Each is
 kept in a ledger, and aquarium's `beforeRequest` hook checks every request against it before it is sent
-(`checkRequest()` in `lib/blueprint-agent/ledger.js`): any other text, or any picture, stops the request and nothing
+(`checkRequest()` in `lib/assistant/ledger.js`): any other text, or any picture, stops the request and nothing
 is sent. Its requests go through their own fetch (`lib/ai/assistant-fetch.js`): only to the gateway's own origin,
 under the policy's `allowed` patterns, with no cookies and no redirects. It changes only the flow being made,
 through tools that refuse what breaks the flow's rules; it never clicks, types, navigates or submits on a page,

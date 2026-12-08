@@ -1,9 +1,9 @@
-// A scripted fake AI gateway for the blueprint assistant's tests: no real model. Each request takes the next answer
+// A scripted fake AI gateway for the assistant's tests: no real model. Each request takes the next answer
 // from a script, streamed as the api the request was made for sends it: chat completions (…/chat/completions) or
 // the Anthropic Messages API (…/v1/messages). An answer is { text } or { calls: [{ name, args }] } (one or more
 // tool calls, with text before them if text is given too), or { json } for a plain JSON answer (the tool-calling
 // check), or a function of the request's body that returns one.
-// Used by tests/js/blueprint-agent*.test.js through scriptedGateway() and by the Firefox suite's server through
+// Used by tests/js/assistant*.test.js through scriptedGateway() and by the Firefox suite's server through
 // answerFor().
 
 const sse = (events) => events.map((e) => `${e.event ? `event: ${e.event}\n` : ''}data: ${typeof e.data === 'string' ? e.data : JSON.stringify(e.data)}\n\n`).join('');

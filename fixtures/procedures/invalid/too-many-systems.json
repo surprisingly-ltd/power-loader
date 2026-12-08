@@ -1,0 +1,160 @@
+{
+  "schema": "powerloader-procedure/1",
+  "id": "rent-check",
+  "name": "Rent check",
+  "systems": [
+    {
+      "id": "cm",
+      "name": "Case Manager"
+    },
+    {
+      "id": "sys0",
+      "name": "System 0"
+    },
+    {
+      "id": "sys1",
+      "name": "System 1"
+    },
+    {
+      "id": "sys2",
+      "name": "System 2"
+    },
+    {
+      "id": "sys3",
+      "name": "System 3"
+    },
+    {
+      "id": "sys4",
+      "name": "System 4"
+    },
+    {
+      "id": "sys5",
+      "name": "System 5"
+    },
+    {
+      "id": "sys6",
+      "name": "System 6"
+    },
+    {
+      "id": "sys7",
+      "name": "System 7"
+    },
+    {
+      "id": "sys8",
+      "name": "System 8"
+    },
+    {
+      "id": "sys9",
+      "name": "System 9"
+    },
+    {
+      "id": "sys10",
+      "name": "System 10"
+    },
+    {
+      "id": "sys11",
+      "name": "System 11"
+    },
+    {
+      "id": "sys12",
+      "name": "System 12"
+    },
+    {
+      "id": "sys13",
+      "name": "System 13"
+    },
+    {
+      "id": "sys14",
+      "name": "System 14"
+    },
+    {
+      "id": "sys15",
+      "name": "System 15"
+    },
+    {
+      "id": "sys16",
+      "name": "System 16"
+    },
+    {
+      "id": "sys17",
+      "name": "System 17"
+    },
+    {
+      "id": "sys18",
+      "name": "System 18"
+    },
+    {
+      "id": "sys19",
+      "name": "System 19"
+    }
+  ],
+  "values": [
+    {
+      "id": "monthlyRent",
+      "name": "Monthly rent",
+      "type": "money"
+    },
+    {
+      "id": "tenantName",
+      "name": "Tenant's name"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "kind": "visit",
+      "system": "cm",
+      "text": "Open the case in Case Manager"
+    },
+    {
+      "id": "s2",
+      "kind": "read",
+      "system": "cm",
+      "text": "Read the tenant's name and monthly rent",
+      "reads": [
+        "tenantName",
+        "monthlyRent"
+      ]
+    },
+    {
+      "id": "s3",
+      "kind": "check",
+      "text": "Check the monthly rent is under £1,500",
+      "check": {
+        "value": "monthlyRent",
+        "below": 1500
+      }
+    },
+    {
+      "id": "s4",
+      "kind": "decide",
+      "text": "Does the tenant rent from Harbour Homes?",
+      "answers": [
+        {
+          "answer": "Yes",
+          "steps": [
+            {
+              "id": "s5",
+              "kind": "fill",
+              "system": "cm",
+              "text": "Record the rent on the review form",
+              "fills": [
+                "monthlyRent"
+              ]
+            }
+          ]
+        },
+        {
+          "answer": "No",
+          "steps": [
+            {
+              "id": "s6",
+              "kind": "other",
+              "text": "Tell the tenant to contact their landlord"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

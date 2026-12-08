@@ -1,0 +1,214 @@
+{
+  "about": "The flow draftFromProcedure() must give for valid/every-kind.json with the inputs below (fields: a library fields.json; systems: this computer’s addresses). flow.procedure.doc, the copy of the procedure, is left out here and checked by the test.",
+  "input": {
+    "systems": {
+      "harbourPortal": "https://portal.harbourhomes.example/tenancies"
+    }
+  },
+  "flow": {
+    "schema": "powerloader-flow/1",
+    "id": "f-rent-support-review",
+    "name": "Rent support review",
+    "guidance": "Northshire Council caseworkers use this procedure when a tenant of Harbour Homes asks for help with their rent. This is a fictional procedure for testing.",
+    "created": "",
+    "updated": "",
+    "fields": {
+      "tenantName": {
+        "label": "Tenant's name",
+        "procedure": "tenantName",
+        "drafted": true
+      },
+      "monthlyRent": {
+        "label": "Monthly rent",
+        "type": "money",
+        "procedure": "monthlyRent",
+        "drafted": true
+      },
+      "arrears": {
+        "label": "Rent arrears",
+        "type": "money",
+        "procedure": "arrears",
+        "drafted": true
+      },
+      "supportReason": {
+        "label": "Reason for support",
+        "type": "longtext",
+        "manual": true,
+        "procedure": "supportReason",
+        "drafted": true
+      },
+      "tenancyType": {
+        "label": "Tenancy type",
+        "manual": true,
+        "procedure": "tenancyType",
+        "drafted": true
+      },
+      "checkTheTenancyIsAnAssuredTenancy": {
+        "label": "Check the tenancy is an assured tenancy",
+        "type": "boolean",
+        "manual": true,
+        "procedure": "tenancy",
+        "drafted": true
+      },
+      "confirmYouHaveSeenTheTenantSProofOfIdent": {
+        "label": "Confirm you have seen the tenant's proof of identity",
+        "type": "boolean",
+        "manual": true,
+        "procedure": "id-seen",
+        "drafted": true
+      },
+      "isTheTenantEligible": {
+        "label": "Is the tenant eligible?",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "manual": true,
+        "procedure": "eligible",
+        "drafted": true
+      }
+    },
+    "pages": [
+      {
+        "id": "p-open-case",
+        "role": "guide",
+        "name": "Open the case from your work queue",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Open the case from your work queue",
+          "links": []
+        },
+        "procedure": [
+          "open-case"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-read-rent",
+        "role": "input",
+        "name": "Read the tenant's name, the monthly rent and any arrears",
+        "url": "https://portal.harbourhomes.example/tenancies",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "Find the tenancy on the landlord's partner portal\nRead the tenant's name, the monthly rent and any arrears\nMake a note of why the tenant is asking for support\nAnswer “Is the tenant eligible?”",
+          "links": []
+        },
+        "procedure": [
+          "find-tenancy",
+          "read-rent"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-record",
+        "role": "output",
+        "name": "Record the award on the rent support form",
+        "url": "",
+        "required": [
+          "tenantName",
+          "monthlyRent",
+          "arrears"
+        ],
+        "draft": null,
+        "step": {
+          "text": "Record the award on the rent support form",
+          "links": [],
+          "when": {
+            "field": "isTheTenantEligible",
+            "is": "equals",
+            "value": "Yes"
+          }
+        },
+        "procedure": [
+          "record"
+        ],
+        "drafted": true,
+        "form": {
+          "rules": [
+            {
+              "field": "monthlyRent",
+              "below": 1500,
+              "procedure": "rent-limit"
+            },
+            {
+              "field": "arrears",
+              "above": 0,
+              "procedure": "arrears-limit"
+            }
+          ]
+        }
+      },
+      {
+        "id": "p-tell-landlord",
+        "role": "email",
+        "name": "Tell Harbour Homes the tenant is not eligible",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "email": {
+          "to": "",
+          "cc": "",
+          "subject": "Rent support: not eligible",
+          "body": "The tenant is not eligible for rent support."
+        },
+        "step": {
+          "text": "Tell Harbour Homes the tenant is not eligible",
+          "links": [],
+          "when": {
+            "field": "isTheTenantEligible",
+            "is": "equals",
+            "value": "No"
+          }
+        },
+        "procedure": [
+          "tell-landlord"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-file",
+        "role": "guide",
+        "name": "File the case notes",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "File the case notes",
+          "links": []
+        },
+        "procedure": [
+          "file"
+        ],
+        "drafted": true
+      }
+    ],
+    "journey": [
+      "p-open-case",
+      "p-read-rent",
+      "p-record",
+      "p-tell-landlord",
+      "p-file"
+    ],
+    "timelines": [],
+    "procedure": {
+      "id": "rent-support-review",
+      "version": "2026-11-02",
+      "name": "Rent support review",
+      "from": "library",
+      "notNeeded": []
+    }
+  },
+  "notes": [
+    {
+      "code": "email-who",
+      "step": "tell-landlord",
+      "text": "Step tell-landlord’s email goes to “the Harbour Homes tenancy team” and “your team leader”, as the procedure says, neither of them one email address, so they are left out: put in the address, or the field that holds it (such as {email})"
+    }
+  ]
+}

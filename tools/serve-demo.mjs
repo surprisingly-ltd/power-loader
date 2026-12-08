@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureSystems } from './build-demo-systems.mjs';
+import { modelMirror } from './model-mirror.mjs';
 const root = fileURLToPath(new URL('../demo/', import.meta.url));
 const port = Number(process.env.PORT || 8787);
 export async function serveDemo(req, res) {
@@ -29,7 +30,10 @@ if (path.resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
   // The synthetic casework systems are generated, not committed: write them first if they're missing or old.
   const made = await ensureSystems();
   if (made.written) process.stdout.write(`Wrote ${made.written} demo system pages into demo/\n`);
-  const server = http.createServer(serveDemo);
+  // With POWERLOADER_MODEL_CACHE set (tools/try-local.sh), /hf/ is a caching mirror of Hugging Face's models.
+  const cache = process.env.POWERLOADER_MODEL_CACHE;
+  const mirror = cache ? modelMirror(cache) : null;
+  const server = http.createServer((req, res) => (mirror && req.url.startsWith('/hf/') ? mirror(req, res) : serveDemo(req, res)));
   server.on('error', (error) => { process.stderr.write(`Could not start demo server: ${error.code}\n`); process.exitCode = 1; });
   server.listen(port, '127.0.0.1', () => process.stdout.write(`Demo: http://localhost:${server.address().port}/demo/\n`));
 }

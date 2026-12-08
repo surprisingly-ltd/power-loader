@@ -10,7 +10,9 @@
 # had entered it in Settings, acknowledged it and ticked "Remember". Only for trying it here: never packaged. Each run
 # starts from a new, empty Firefox profile, so the library and the AI are set up from scratch (--keep keeps the last
 # run's profile, with what was changed in it). WebGPU is turned on, as Firefox on Linux ships with it off and the
-# privacy model needs it (as in tests/tools/firefox-suite.mjs).
+# privacy model needs it (as in tests/tools/firefox-suite.mjs). The privacy model and the profile assistant come
+# from a caching mirror of Hugging Face on the demo server (tools/model-mirror.mjs): downloaded once into
+# ~/.cache/power-loader/models (POWERLOADER_MODEL_CACHE), then from disk in every run and profile.
 #
 #   tools/try-local.sh            # a new, empty profile
 #   tools/try-local.sh --keep     # keep the last run's profile
@@ -53,6 +55,12 @@ if (ai && !(aiAcknowledged(settings) && settings.ai?.baseUrl)) {
     console.log('try-local: remote AI set up', next.baseUrl, next.model);
   } catch (e) { console.error('try-local: remote AI not set up:', e.message); }
 }
+// The privacy model and the profile assistant come from the demo server's caching mirror of Hugging Face, so
+// they download from the internet once on this machine, not once per profile (tools/model-mirror.mjs).
+if (!settings.privacy?.modelUrl && !settings.privacy?.modelFilesUrl) {
+  await saveSettings({ privacy: { ...settings.privacy, modelUrl: 'http://localhost:8787/hf/' } });
+  console.log('try-local: models from the local mirror http://localhost:8787/hf/');
+}
 if (!settings.library?.baseUrl) {
   await saveSettings({ library: { baseUrl: 'http://localhost:8787/demo/library/', branch: 'main' } });
   const out = await syncLibrary();
@@ -85,7 +93,7 @@ node -e "$mirror" "$dev"
 node -e "$mirror" "$dev" --watch &
 watcher=$!
 
-node tools/serve-demo.mjs &
+POWERLOADER_MODEL_CACHE="${POWERLOADER_MODEL_CACHE:-$HOME/.cache/power-loader/models}" node tools/serve-demo.mjs &
 server=$!
 for _ in $(seq 50); do curl -sf -o /dev/null http://localhost:8787/demo/ && break; sleep 0.1; done
 
@@ -93,7 +101,8 @@ cat <<'EOF'
 
 The demo library (http://localhost:8787/demo/library/) is connected at start; Settings → Forms library
 changes it. So is the remote AI, set up at start from this machine's environment if a key is set:
-Settings → Remote AI changes or turns it off. Changes last until the next run (--keep keeps them). Blueprints are under Build, on the tab named after the library's source ("Northshire Handbook").
+Settings → Remote AI changes or turns it off. The privacy model and the profile assistant come from a local
+mirror of Hugging Face (http://localhost:8787/hf/) that keeps them in ~/.cache/power-loader/models. Changes last until the next run (--keep keeps them). Blueprints are under Build, on the tab named after the library's source ("Northshire Handbook").
 
 EOF
 

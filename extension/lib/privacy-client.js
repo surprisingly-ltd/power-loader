@@ -10,11 +10,17 @@ const pending = new Map();
 const listeners = new Set();
 export const model = { state: 'not-loaded' };
 
+let stored = 0;
 function set(patch) {
+  const was = model.state;
   Object.keys(model).forEach((k) => delete model[k]);
   Object.assign(model, patch);
   listeners.forEach((fn) => fn(model));
-  // Other pages (readiness check, diagnostics) read the state; it holds no case data.
+  // Other pages (readiness check, diagnostics) read the state; it holds no case data. Each write wakes every
+  // page listening for storage changes, so download progress is written only every few seconds.
+  const now = Date.now();
+  if (model.state === 'downloading' && was === 'downloading' && now - stored < 5000) return;
+  stored = now;
   void browser.storage.session?.set({ modelStatus: { ...model, checkedAt: new Date().toISOString() } }).catch(() => {});
 }
 

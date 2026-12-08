@@ -1548,8 +1548,13 @@ depend on it.
    `blueprints/`), with none at all, and whenever one is imported. In the tab the library's are listed under
    *From your library* as before when none has a source; when any has one, each source is a group under its name
    (sources in order of their names, those with none last under *Procedures*), each heading with the commit, and a
-   search that empties a group says *None of these match*. A procedure's own view says *From Northshire Handbook,
-   in your library, commit …*. *Words*: every string a person reads says *procedure* (*Import a procedure…*,
+   search that empties a group says *None of these match*. A procedure's own view shows its summary and what it
+   says throughout (`intro`), with no line on where it came from, and asks nothing about its systems: the
+   assistant asks where a system is as it first needs it (`set_system`), and the person confirms an address
+   this computer remembers before it is used. *✦ Make a flow from this procedure* is a ✦ action: it drafts the
+   flow by rule, opens it and starts the assistant on it at once. When the assistant isn't offered the button is
+   off and says why (*Open Settings* when that's where it is fixed), with *make the draft without the assistant*.
+   *Words*: every string a person reads says *procedure* (*Import a procedure…*,
    *Search procedures*, *Make a flow from this procedure*, *← All procedures*, the *Procedure* pill, *From the
    procedure …* in the panel and the flows list, the empty states, the skipped notice, the library page and
    diagnostics, *Settings*' backup line, `validateBlueprint()`'s errors and warnings, drafting's notes, import's

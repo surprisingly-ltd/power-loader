@@ -46,7 +46,7 @@ for (const api of APIS) {
     const path = api === 'anthropic-messages' ? 'https://ai.example.test/v1/messages?beta=true' : 'https://ai.example.test/v1/chat/completions';
     assert.ok(gw.requests.every((r) => r.url === path && r.init.redirect === 'error' && r.init.credentials === 'omit'), 'every request through the assistant’s fetch');
     // What the person did and was asked.
-    assert.deepEqual(host.asked[0], { system: 'harbourHomes' });
+    assert.deepEqual(host.asked[0], { system: 'harbourHomes', known: HARBOUR }, 'the address this computer remembers, for the person to confirm');
     assert.deepEqual(host.previews.map((p) => p.purpose), ['assistant-start', 'assistant-system', 'assistant-look']);
     assert.deepEqual(host.templatesMade, ['p-s15']);
     // The flow, changed by ordinary edits: values bound, then the one whose test failed unbound.
@@ -80,6 +80,26 @@ for (const api of APIS) {
     assert.ok(COC.systems.some((s) => s.id === 'harbourHomes'));
   });
 }
+
+test('a system this computer remembers is confirmed by the person before the assistant looks at a page on it', async () => {
+  // Harbour Homes is remembered, but the draft's pages have no address for it and nobody has confirmed it yet.
+  const script = [
+    { calls: [call('look_at_tab', { page: 'p-s15' })] },
+    { calls: [call('set_system', { system: 'harbourHomes' })] },
+    { calls: [call('look_at_tab', { page: 'p-s15' })] },
+    { text: 'That’s the tenancy page.' },
+  ];
+  const { gw, host, session } = conversation('openai-completions', script, { flow: draftOf(RSR, {}), tab, answers: [HARBOUR], systems: { harbourHomes: HARBOUR } });
+  assert.equal((await session.start()).ok, true);
+  assert.match(told(gw, 1), /isn’t on one of the flow’s systems: ask where the system is first/);
+  assert.deepEqual(host.asked, [{ system: 'harbourHomes', known: HARBOUR }]);
+  assert.deepEqual(host.previews.map((p) => p.purpose), ['assistant-start', 'assistant-system', 'assistant-look'], 'the page is seen only once the person has confirmed');
+  // Skipped: not confirmed, so still not trusted.
+  const skipped = conversation('openai-completions', [{ calls: [call('set_system', { system: 'harbourHomes' })] }, { calls: [call('look_at_tab', { page: 'p-s15' })] }, { text: 'OK' }], { flow: draftOf(RSR, {}), tab, answers: [], systems: { harbourHomes: HARBOUR } });
+  assert.equal((await skipped.session.start()).ok, true);
+  assert.match(told(skipped.gw, 1), /didn’t say where/);
+  assert.match(told(skipped.gw, 2), /isn’t on one of the flow’s systems/);
+});
 
 test('a model calling tools with nonsense, 500 times, leaves the flow valid and the person’s work unchanged', async () => {
   const flow = draftOf();

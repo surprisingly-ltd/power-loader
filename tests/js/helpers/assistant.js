@@ -66,7 +66,8 @@ export function makeHost({ flow = draftOf(), api = 'openai-completions', gateway
     async tab() { return tab; },
     async pageText() { return { text: tab.text, title: tab.title, url: tab.url }; },
     readAllowed: (url) => !host.blocked?.includes(new URL(url).host),
-    async askSystem(system) { host.asked.push({ system: system.id }); return answers.shift() ?? null; },
+    // known: the address this computer remembers, shown to the person to confirm.
+    async askSystem(system, known) { host.asked.push({ system: system.id, ...(known ? { known } : {}) }); return answers.shift() ?? null; },
     async askUser(q) { host.asked.push(q); const a = answers.shift(); return a == null ? null : { answer: a }; },
     async makeTemplate(pageId) { host.templatesMade.push(pageId); if (!template) throw new Error('no template here'); return template(pageId); },
     onEvent: (e) => host.events.push(e),

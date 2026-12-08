@@ -97,7 +97,7 @@ test('the Blueprints tab lists the library’s blueprints, says which were skipp
   assert.match(doc.querySelector('main').textContent, new RegExp(`Northshire Handbook · 2commit ${set.commit} · read-only`));
   // Named after the one source the library's procedures come from, with nothing imported; never "blueprint".
   assert.equal(text('bp-title'), 'Northshire Handbook');
-  assert.match(doc.querySelector('main').textContent, /Written procedures from Northshire Handbook, in a form Power Loader can read/);
+  assert.match(doc.querySelector('main').textContent, /Start with a procedure from Northshire Handbook\./);
   neverBlueprint();
   // A blueprint the library can't use is skipped and said; the rest of the library is used.
   assert.match(text('bp-skipped'), /1 procedure or note in your library was skipped\. The rest of the library is used/);
@@ -192,7 +192,13 @@ test('a blueprint reads as its numbered steps, kinds and branches, values and wa
   // The library's: numbered in reading order, branches under their answers, the values, the written procedure.
   byKey('bp-open-library-rent-support-review').click();
   await until(() => byKey('bp-detail'), 'the library’s blueprint');
-  assert.match(byKey('bp-detail').textContent, /^ProcedureRent support review.*From Northshire Handbook, in your library, commit /s);
+  // Its summary, then what it says throughout, in full; no line about where it came from or how a flow is drafted.
+  assert.match(byKey('bp-detail').textContent, /^ProcedureRent support reviewDecide whether .*A rent support review decides/s);
+  assert.match(text('bp-intro'), /Who this applies to: every caseworker/);
+  assert.equal(doc.querySelector('[data-key="bp-detail"] details'), null, 'not folded away');
+  assert.doesNotMatch(byKey('bp-detail').textContent, /in your library, commit|Drafted at once|by rule, with no AI/);
+  // Where its systems are isn't asked here: the assistant asks as it needs one.
+  assert.equal(byKey('bp-systems'), null);
   neverBlueprint();
   const steps = all('[data-key^="bp-s-"]');
   assert.equal(steps.length, stepCount);
@@ -217,61 +223,18 @@ test('a blueprint reads as its numbered steps, kinds and branches, values and wa
   assert.equal(doc.activeElement, byKey('bp-import-btn'));
 });
 
-test('systems: the current page or a typed address, kept as its site and path only; a bad one is an error', async () => {
-  byKey('bp-open-library-rent-support-review').click();
-  await until(() => byKey('bp-systems'), 'the systems');
-  assert.match(text('bp-sys-harbourHomes'), /Harbour Homes partner portal/);
-  byKey('bp-sys-cm-here').click();
-  await until(() => local.blueprintSystems?.cm, 'kept');
-  assert.equal(local.blueprintSystems.cm, 'http://localhost:8787/demo/cm/queue.html', 'never its query or fragment');
-  await until(() => byKey('bp-sys-cm-known'), 'known');
-  assert.ok(byKey('bp-sys-cm-change') && byKey('bp-sys-cm-forget'));
-  await until(() => doc.activeElement === byKey('bp-sys-cm-change'), 'focus on Change, after Use the current page');
-  for (const bad of ['ftp://files.example/x', 'https://me:secret@portal.example/']) {
-    type(byKey('bp-sys-harbourHomes-url'), bad);
-    byKey('bp-sys-harbourHomes-save').click();
-    await until(() => byKey('error-notice'), `refused: ${bad}`);
-    assert.equal(local.blueprintSystems.harbourHomes, undefined);
-    byKey('error-dismiss').click();
-  }
-  // The site rules apply as to any address: one they block isn't kept.
-  await browser.storage.local.set({ settings: { ...local.settings, siteAccess: { rules: [{ id: 'b1', effect: 'deny', pattern: 'https://blocked.example/*' }] } } });
-  await tick(); await tick();
-  type(byKey('bp-sys-harbourHomes-url'), 'https://blocked.example/portal');
-  byKey('bp-sys-harbourHomes-save').click();
-  await until(() => /the site rules block it, so Harbour Homes partner portal can’t be there/.test(text('error-notice')), 'blocked');
-  assert.equal(local.blueprintSystems.harbourHomes, undefined);
-  byKey('error-dismiss').click();
-  // A host and port is no scheme: https:// is added. Save, then Keep, put focus on Change; Forget on the address.
-  const save = async (typed, want) => {
-    type(byKey('bp-sys-harbourHomes-url'), typed);
-    byKey('bp-sys-harbourHomes-save').click();
-    await until(() => local.blueprintSystems.harbourHomes === want, `${typed} kept as ${want}: ${local.blueprintSystems.harbourHomes}`);
-    await until(() => doc.activeElement === byKey('bp-sys-harbourHomes-change'), 'focus on Change, after Save');
-  };
-  const forget = async () => {
-    byKey('bp-sys-harbourHomes-forget').click();
-    await until(() => !local.blueprintSystems.harbourHomes, 'forgotten');
-    await until(() => doc.activeElement === byKey('bp-sys-harbourHomes-url'), 'focus on the address, after Forget');
-  };
-  await save('portal.example:8443/rent', 'https://portal.example:8443/rent');
-  byKey('bp-sys-harbourHomes-change').click();
-  (await until(() => byKey('bp-sys-harbourHomes-cancel'), 'changing')).click();
-  await until(() => doc.activeElement === byKey('bp-sys-harbourHomes-change'), 'focus on Change, after Keep');
-  assert.equal(local.blueprintSystems.harbourHomes, 'https://portal.example:8443/rent');
-  await forget();
-  await save('localhost:8787/demo/hh/tenancy.html', 'https://localhost:8787/demo/hh/tenancy.html');
-  await forget();
-  await save('partners.harbourhomes.example/tenancy?ref=HH-1', 'https://partners.harbourhomes.example/tenancy');
-  // Forget, then set again.
-  await forget();
-  type(byKey('bp-sys-harbourHomes-url'), 'https://partners.harbourhomes.example/tenancy');
-  byKey('bp-sys-harbourHomes-save').click();
-  await until(() => local.blueprintSystems.harbourHomes, 'again');
-});
-
 test('Make a flow from this blueprint drafts it by rule, keeps its notes, and opens it at the panel', async () => {
-  byKey('bp-make').click();
+  // Where two of its systems are, kept on this computer before (by the assistant or the panel).
+  await browser.storage.local.set({ blueprintSystems: { cm: 'http://localhost:8787/demo/cm/queue.html', harbourHomes: 'https://partners.harbourhomes.example/tenancy' } });
+  for (let i = 0; i < 5; i++) await tick(); // the sidebar's data has them
+  byKey('bp-open-library-rent-support-review').click();
+  // ✦ An AI action: with the remote AI off it says so, and the draft can still be made without the assistant.
+  const make = await until(() => byKey('bp-make'), 'the procedure');
+  assert.equal(make.textContent, '✦ Make a flow from this procedure');
+  assert.equal(make.disabled, true);
+  assert.equal(make.getAttribute('aria-describedby'), 'bp-make-why');
+  assert.match(text('bp-make-why'), /^The ✦ Remote AI is off\. Open Settings, or make the draft without the assistant\.$/);
+  byKey('bp-make-by-rule').click();
   await until(() => flowOf() && byKey('bp-panel'), 'the flow, open');
   const flow = flowOf();
   assert.equal(flow.id, 'f-rent-support-review');
@@ -289,7 +252,7 @@ test('Make a flow from this blueprint drafts it by rule, keeps its notes, and op
   assert.match(text('bp-already-rent-support-review'), /Already a flow: Rent support review$/);
   // A second flow from it gets an id of its own (then goes, so the rest is about the first).
   byKey('bp-open-library-rent-support-review').click();
-  (await until(() => byKey('bp-make'), 'the blueprint')).click();
+  (await until(() => byKey('bp-make-by-rule'), 'the blueprint')).click();
   await until(() => local.flows.some((f) => f.id === 'f-rent-support-review-2'), 'a second flow');
   await browser.storage.local.set({ flows: local.flows.filter((f) => f.id !== 'f-rent-support-review-2') });
   tabNamed('Procedures').click();
@@ -364,6 +327,60 @@ test('a system set in the panel gives its address to the flow’s pages for it t
   byKey('bp-sys-cm-save').click();
   await until(() => local.blueprintSystems.cm.endsWith('other.html'), 'changed');
   assert.equal(flowOf().pages.find((p) => p.id === 'p-s9').url, 'http://localhost:8787/demo/cm/queue.html');
+});
+
+test('systems in the panel: the current page or a typed address, kept as its site and path only; a bad one is an error', async () => {
+  assert.match(text('bp-sys-harbourHomes'), /Harbour Homes partner portal/);
+  byKey('bp-sys-cm-change').click();
+  (await until(() => byKey('bp-sys-cm-here'), 'changing')).click();
+  await until(() => local.blueprintSystems.cm === 'http://localhost:8787/demo/cm/queue.html', 'kept');
+  assert.equal(local.blueprintSystems.cm, 'http://localhost:8787/demo/cm/queue.html', 'never its query or fragment');
+  await until(() => byKey('bp-sys-cm-known'), 'known');
+  assert.ok(byKey('bp-sys-cm-change') && byKey('bp-sys-cm-forget'));
+  await until(() => doc.activeElement === byKey('bp-sys-cm-change'), 'focus on Change, after Use the current page');
+  byKey('bp-sys-harbourHomes-forget').click();
+  await until(() => byKey('bp-sys-harbourHomes-url'), 'forgotten');
+  for (const bad of ['ftp://files.example/x', 'https://me:secret@portal.example/']) {
+    type(byKey('bp-sys-harbourHomes-url'), bad);
+    byKey('bp-sys-harbourHomes-save').click();
+    await until(() => byKey('error-notice'), `refused: ${bad}`);
+    assert.equal(local.blueprintSystems.harbourHomes, undefined);
+    byKey('error-dismiss').click();
+  }
+  // The site rules apply as to any address: one they block isn't kept.
+  await browser.storage.local.set({ settings: { ...local.settings, siteAccess: { rules: [{ id: 'b1', effect: 'deny', pattern: 'https://blocked.example/*' }] } } });
+  await tick(); await tick();
+  type(byKey('bp-sys-harbourHomes-url'), 'https://blocked.example/portal');
+  byKey('bp-sys-harbourHomes-save').click();
+  await until(() => /the site rules block it, so Harbour Homes partner portal can’t be there/.test(text('error-notice')), 'blocked');
+  assert.equal(local.blueprintSystems.harbourHomes, undefined);
+  byKey('error-dismiss').click();
+  // A host and port is no scheme: https:// is added. Save, then Keep, put focus on Change; Forget on the address.
+  const save = async (typed, want) => {
+    type(byKey('bp-sys-harbourHomes-url'), typed);
+    byKey('bp-sys-harbourHomes-save').click();
+    await until(() => local.blueprintSystems.harbourHomes === want, `${typed} kept as ${want}: ${local.blueprintSystems.harbourHomes}`);
+    await until(() => doc.activeElement === byKey('bp-sys-harbourHomes-change'), 'focus on Change, after Save');
+  };
+  const forget = async () => {
+    byKey('bp-sys-harbourHomes-forget').click();
+    await until(() => !local.blueprintSystems.harbourHomes, 'forgotten');
+    await until(() => doc.activeElement === byKey('bp-sys-harbourHomes-url'), 'focus on the address, after Forget');
+  };
+  await save('portal.example:8443/rent', 'https://portal.example:8443/rent');
+  byKey('bp-sys-harbourHomes-change').click();
+  (await until(() => byKey('bp-sys-harbourHomes-cancel'), 'changing')).click();
+  await until(() => doc.activeElement === byKey('bp-sys-harbourHomes-change'), 'focus on Change, after Keep');
+  assert.equal(local.blueprintSystems.harbourHomes, 'https://portal.example:8443/rent');
+  await forget();
+  await save('localhost:8787/demo/hh/tenancy.html', 'https://localhost:8787/demo/hh/tenancy.html');
+  await forget();
+  await save('partners.harbourhomes.example/tenancy?ref=HH-1', 'https://partners.harbourhomes.example/tenancy');
+  // Forget, then set again.
+  await forget();
+  type(byKey('bp-sys-harbourHomes-url'), 'https://partners.harbourhomes.example/tenancy');
+  byKey('bp-sys-harbourHomes-save').click();
+  await until(() => local.blueprintSystems.harbourHomes, 'again');
 });
 
 test('a removed page puts its steps back; the warning shows them; Not needed and Make it… place them again', async () => {
@@ -527,30 +544,14 @@ test('a flow from a file keeps no copy: the panel says so, and the library’s c
   await until(() => byKey('fl-new'), 'the list');
 });
 
-test('the tab redraws when imported blueprints or system addresses change elsewhere', async () => {
+test('the tab redraws when imported blueprints change elsewhere', async () => {
   tabNamed('Procedures').click();
   await until(() => byKey('bp-library'), 'the tab');
   await browser.storage.local.set({ blueprints: [...local.blueprints, { id: 'rough', doc: JSON.parse(read('fixtures/blueprints/valid/rough.json')), file: 'rough.json', importedAt: '2026-12-04T10:00:00.000Z' }] });
   await until(() => byKey('bp-file-rough'), 'drawn');
   byKey('bp-open-library-change-of-circumstances').click();
-  await until(() => byKey('bp-sys-biv'), 'its systems');
-  assert.equal(byKey('bp-sys-biv-known'), null);
-  // A change made on the tab draws it again, never act.refresh() (which asks for the tab and can open the flow editor).
-  const query = browser.tabs.query;
-  let asked = 0;
-  browser.tabs.query = (...args) => { asked++; return query(...args); };
-  try {
-    type(byKey('bp-sys-biv-url'), 'https://biv.example/start');
-    byKey('bp-sys-biv-save').click();
-    await until(() => byKey('bp-sys-biv-known'), 'saved');
-    for (let i = 0; i < 5; i++) await tick();
-    assert.equal(asked, 0, 'the tab wasn’t asked for: no act.refresh()');
-    assert.equal(doc.querySelector('[role=tab][aria-selected=true]').textContent, 'Procedures');
-  } finally { browser.tabs.query = query; }
-  await browser.storage.local.set({ blueprintSystems: Object.fromEntries(Object.entries(local.blueprintSystems).filter(([k]) => k !== 'biv')) });
-  await until(() => !byKey('bp-sys-biv-known'), 'forgotten elsewhere');
-  await browser.storage.local.set({ blueprintSystems: { ...local.blueprintSystems, biv: 'https://biv.example/search' } });
-  await until(() => byKey('bp-sys-biv-known'), 'known now');
+  await until(() => byKey('bp-detail'), 'the procedure');
+  assert.equal(byKey('bp-systems'), null, 'no systems asked for on the tab');
   byKey('bp-back').click();
 });
 
@@ -584,7 +585,7 @@ test('a flat library: one From your library list, and the tab is Procedures', as
   assert.deepEqual(all('[data-key="bp-library"] > .fcard').map((r) => r.dataset.key), ['bp-library-change-of-circumstances', 'bp-library-rent-support-review']);
   assert.equal(byKey('bp-ungrouped'), null);
   assert.equal(text('bp-title'), 'Procedures');
-  assert.match(doc.querySelector('main').textContent, /Written procedures, in a form Power Loader can read/);
+  assert.match(doc.querySelector('main').textContent, /Start with a procedure\./);
   neverBlueprint();
   await browser.storage.local.set({ library: was, blueprints: imported });
   await until(() => tabNamed('Procedures') && byKey('bp-group-northshire-handbook'), 'as it was');

@@ -12,7 +12,7 @@ import {
 import { ROLES, keysOf, pageOf, readsOf } from '../lib/flows.js';
 import { importBlueprints, removeBlueprint, setBlueprintSystem, updateFlow, updateFlows } from '../lib/core.js';
 import { libraryFlows, openFlowAt } from './flows.js';
-import { assistantButton, assistantNotes } from './assistant.js';
+import { assistantButton, assistantNotes, assistantWhyNot, startAssistant } from './assistant.js';
 
 export const bpUi = {
   open: null, // the blueprint open on the tab: { from: 'library' | 'file', id }
@@ -137,14 +137,12 @@ function systemRow(context, system, flow) {
       h('button', { type: 'button', class: 'link sm danger', 'data-key': `${key}-forget`, onclick: () => forgetSystem(context, system, flow) }, 'Forget it')));
 }
 
-function systemsEditor(context, doc, flow = null) {
+function systemsEditor(context, doc, flow) {
   const systems = Array.isArray(doc.systems) ? doc.systems : [];
   if (!systems.length) return null;
   return h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'bp-systems' },
     h('h4', {}, 'Systems'),
-    h('p', { class: 'small muted' }, flow
-      ? 'Where each system the procedure names is on this computer. A page drafted for a system gets its address when it has none.'
-      : 'Where each system the procedure names is on this computer, so the flow’s pages start there. Open it in this tab and use it, or type its address; you can also do it later, in the flow. Only the site and path are kept.'),
+    h('p', { class: 'small muted' }, 'Where each system the procedure names is on this computer. The assistant asks as it needs one; a page drafted for a system gets its address when it has none.'),
     h('ul', { class: 'plain stack', style: 'gap:10px' }, systems.map((s) => systemRow(context, s, flow))));
 }
 
@@ -178,8 +176,11 @@ async function removeImportedBlueprint(context, item) {
   document.querySelector('[data-key="bp-import-btn"]')?.focus();
 }
 
-/** Make a flow from a blueprint, by rule, with no AI: saved on this computer and opened at its blueprint panel. */
-export async function makeFlowFrom(context, item) {
+/**
+ * Make a flow from a blueprint: drafted by rule, saved on this computer and opened at its blueprint panel. With
+ * { assistant: true } the assistant starts on it at once, to ground it; without, focus goes to the panel.
+ */
+export async function makeFlowFrom(context, item, { assistant = false } = {}) {
   const { data } = context;
   try {
     const ids = new Set((data.flows || []).map((f) => f.id));
@@ -194,7 +195,8 @@ export async function makeFlowFrom(context, item) {
     announce(`Made the flow ${flow.name} from the procedure: ${plural(flow.pages.length, 'page')} and ${plural(Object.keys(flow.fields).length, 'field')}, none of it tested yet.${check ? ` Check ${check === 1 ? 'its email' : 'its emails'}: the panel says what.` : ''}`);
     await openFlowAt(context, { flowId: flow.id });
     await context.act.refresh();
-    document.querySelector('[data-key="bp-panel-title"]')?.focus();
+    if (assistant) await startAssistant(context, flow);
+    else document.querySelector('[data-key="bp-panel-title"]')?.focus();
   } catch (e) { announce(`Couldn’t make a flow from it: ${describeError(e)}`, { error: true }); }
 }
 
@@ -256,7 +258,7 @@ export function renderBlueprints(context) {
   return [
     h('div', { class: 'stack' },
       h('h2', { class: 'start-title', 'data-key': 'bp-title' }, name),
-      h('p', { class: 'muted' }, `${name === PROCEDURES ? 'Written procedures' : `Written procedures from ${name}`}, in a form Power Loader can read: their steps in plain language and the values they talk about. Make a flow from one, then make its pages on the real systems. They come from your forms library or a file, and are read-only here.`)),
+      h('p', { class: 'muted' }, name === PROCEDURES ? 'Start with a procedure.' : `Start with a procedure from ${name}.`)),
     h('div', { class: 'row' },
       h('button', { type: 'button', class: 'sm', 'data-key': 'bp-import-btn', onclick: () => document.getElementById('bp-import')?.click() }, 'Import a procedure…'),
       h('input', { type: 'file', id: 'bp-import', accept: '.json,application/json', multiple: true, hidden: true, 'aria-label': 'Procedure files to import', onchange: (e) => { const files = e.target.files; if (files?.length) importFiles(context, files); e.target.value = ''; } })),
@@ -322,6 +324,21 @@ function stepsList(doc) {
   return list(doc.steps, 0);
 }
 
+// ✦ Make a flow from this procedure: drafted by rule, then the assistant starts on it to ground it. When the
+// assistant isn't offered, the button says why (with the way to Settings when that's where it is fixed), and the
+// draft can still be made without it.
+function makeButton(context, item) {
+  const whyNot = assistantWhyNot(context);
+  const toSettings = () => { context.act.setTab('settings'); setTimeout(() => document.getElementById('ai-setup')?.scrollIntoView({ block: 'start' }), 50); };
+  return h('div', { class: 'stack', style: 'gap:4px' },
+    h('button', { type: 'button', class: 'magic', 'data-key': 'bp-make', style: 'align-self:flex-start', disabled: !!whyNot, 'aria-describedby': whyNot ? 'bp-make-why' : 'bp-make-what', onclick: () => makeFlowFrom(context, item, { assistant: true }) }, '✦ Make a flow from this procedure'),
+    whyNot ? [
+      h('p', { class: 'small muted', id: 'bp-make-why', 'data-key': 'bp-make-why' }, `${whyNot.why}. `,
+        whyNot.settings ? [h('button', { type: 'button', class: 'link sm', 'data-key': 'bp-make-settings', onclick: toSettings }, 'Open Settings'), ', or '] : 'You can ',
+        h('button', { type: 'button', class: 'link sm', 'data-key': 'bp-make-by-rule', onclick: () => makeFlowFrom(context, item) }, 'make the draft without the assistant'), '.'),
+    ] : h('span', { class: 'small muted', id: 'bp-make-what' }, 'Drafts the flow, then the assistant helps you find each step on your systems. You see what it starts from before anything is sent.'));
+}
+
 function detail(context, item) {
   const { act } = context;
   const { doc } = item;
@@ -333,18 +350,15 @@ function detail(context, item) {
     h('div', { class: 'card stack', style: 'gap:8px', 'data-key': 'bp-detail' },
       h('div', { class: 'ctx-head' }, h('span', { class: 'pill' }, 'Procedure'), h('h3', { style: 'margin:0' }, doc.name)),
       typeof doc.summary === 'string' && doc.summary ? h('p', {}, doc.summary) : null,
-      h('p', { class: 'small muted' }, `${item.from === 'library' ? `From ${item.source ? `${item.source.name}, in ` : ''}your library, commit ${context.data.lib?.commit}` : `Imported from ${item.file}${item.importedAt ? `, ${new Date(item.importedAt).toLocaleDateString('en-GB', { dateStyle: 'medium' })}` : ''}`} · ${versionOf(doc)} · ${plural(flattenSteps(doc).length, 'step')}`),
+      typeof doc.intro === 'string' && doc.intro ? h('p', { class: 'small', style: 'white-space:pre-wrap', 'data-key': 'bp-intro' }, doc.intro) : null,
       item.warnings.length ? h('div', { class: 'notice warn stack', style: 'gap:4px', 'data-key': 'bp-warnings' },
         h('p', {}, h('b', {}, `${plural(item.warnings.length, 'warning')}. `), 'It can still be used.'),
         h('ul', { class: 'plain small' }, item.warnings.map((w) => h('li', {}, w)))) : null,
       alreadyLine(context, item.id, flowsByBlueprint(context).get(item.id)),
-      h('button', { type: 'button', class: 'primary', 'data-key': 'bp-make', style: 'align-self:flex-start', onclick: () => makeFlowFrom(context, item) }, 'Make a flow from this procedure'),
-      h('p', { class: 'small muted' }, 'Drafted at once on this computer, by rule, with no AI: a page for each place the steps go, a field for each value, conditions from its questions and rules from its checks. None of it is tested: you make each page on the real system.'),
+      makeButton(context, item),
       src ? h('p', { class: 'small', 'data-key': 'bp-source' }, 'Written procedure: ', url ? h('code', { style: 'overflow-wrap:anywhere' }, url) : null,
         typeof src.updated === 'string' && src.updated ? `${url ? ', ' : ''}updated ${src.updated}` : '',
-        url ? [' ', h('button', { type: 'button', class: 'link sm', 'data-key': 'bp-source-go', onclick: () => act.openUrl(url) }, 'Open it in this tab')] : null) : null,
-      typeof doc.intro === 'string' && doc.intro ? h('details', {}, h('summary', {}, 'What the procedure says throughout'), h('p', { class: 'small', style: 'white-space:pre-wrap' }, doc.intro)) : null),
-    h('div', { class: 'card stack' }, systemsEditor(context, doc) || h('p', { class: 'small muted' }, 'The procedure names no systems.')),
+        url ? [' ', h('button', { type: 'button', class: 'link sm', 'data-key': 'bp-source-go', onclick: () => act.openUrl(url) }, 'Open it in this tab')] : null) : null),
     h('div', { class: 'card stack', 'data-key': 'bp-steps' }, h('h4', {}, 'Steps'), stepsList(doc)),
     h('div', { class: 'card stack', 'data-key': 'bp-values' }, h('h4', {}, `Values · ${values.length}`),
       values.length ? h('ul', { class: 'plain stack', style: 'gap:4px' }, values.map((v) => h('li', { class: 'small' }, h('b', {}, v.name), h('span', { class: 'muted' }, ` · ${v.id}${v.type ? ` · ${v.type}` : ''}`),

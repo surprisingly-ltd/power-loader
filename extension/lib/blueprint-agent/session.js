@@ -74,7 +74,8 @@ export async function ensureToolCalling(host, config) {
  *   notes                 { all(), put(path, text), remove(path) }; scan(text): the privacy model's spans, or []
  *   preview(request)      the redaction preview (lib/ai/boundary.js previewBeforeSend): an approved payload or null
  *   tab(), pageText(tab), readAllowed(url)           the page in the tab, read on this computer, and the site rules
- *   askSystem(system)     the person sets where a system is: its address, or null when they skip it
+ *   askSystem(system, known)   the person sets or confirms where a system is (known: the address this computer
+ *                         remembers, shown for them to confirm): its address, or null when they skip it
  *   askUser({ question, options, answerTo })         { answer } or null
  *   makeTemplate(pageId)  the page's ✦ template request (its own preview) and test: { found, test: { ok, failed } }
  *   modelReady()          whether the on-device privacy model is ready; confirmNote(path, text): without it, the
@@ -89,6 +90,7 @@ export function createSession({ bundle, host, flowId, systemPrompt }) {
   const history = [];
   const changes = []; // what the assistant changed, newest last, for Undo: { tool, said, plain, before, after }
   const lookedAt = new Map(); // page id → the text the person let in from it
+  const confirmed = new Map(); // system id → the address the person set or confirmed in this conversation
   const previewed = new Map(); // library file → its text as let in
   const notesSeen = new Map(); // note → its text as let in (the start, a preview, or the assistant's own write)
   const allowedCalls = new Set(); // file tool calls the session let run: only their results are registered
@@ -181,7 +183,7 @@ export function createSession({ bundle, host, flowId, systemPrompt }) {
     flowTool('place_step', 'Put a procedure step on a page: an existing page, by its id, or "new" for a page of its own as its kind makes it.', Type.Object({ step: Type.String({ description: 'The procedure step’s id' }), page: Type.String({ description: 'A page id from /flow/flow.md, or "new"' }) })),
     flowTool('merge_pages', 'Make drafted pages one page, keeping the first’s id: for steps the draft put on separate pages that are one page on the real system.', Type.Object({ pages: Type.Array(Type.String(), { description: 'Page ids, the one to keep first' }) })),
     flowTool('split_page', 'Move steps from a drafted page to a new page after it: for one drafted page that is really two.', Type.Object({ page: Type.String(), steps: Type.Array(Type.String(), { description: 'Procedure step ids on that page' }) })),
-    tool('set_system', 'Ask the person where a system of the procedure is: the page in their tab, or an address they type. You get the address’s shape only, after the person sees it.', Type.Object({ system: Type.String({ description: 'The system’s id' }) }), setSystem),
+    tool('set_system', 'Ask the person where a system of the procedure is, before you first need it: the page in their tab, or an address they type. When this computer remembers one, the person confirms it or gives another. You get the address’s shape only, after the person sees it.', Type.Object({ system: Type.String({ description: 'The system’s id' }) }), setSystem),
     tool('look_at_tab', 'Read the page in the person’s tab, after they see what you will see and let it in. Name the drafted page you think it is, so you can bind values on it.', Type.Object({ page: Type.Optional(Type.String({ description: 'The drafted page’s id' })) }), lookAtTab),
     flowTool('bind_value', 'Say which label on a page holds a procedure value: the page’s own words next to it, exactly as you saw them in look_at_tab.', Type.Object({ value: Type.String({ description: 'The value’s id' }), page: Type.String(), label: Type.String() })),
     flowTool('mark_typed', 'The caseworker types this value: it isn’t on a page.', Type.Object({ value: Type.String() })),
@@ -196,11 +198,12 @@ export function createSession({ bundle, host, flowId, systemPrompt }) {
     const flow = await host.flow();
     const s = (doc(flow)?.systems || []).find((x) => x.id === system);
     if (!s) throw new Refusal('There is no system with that id in the procedure');
-    const address = await host.askSystem(s);
+    const address = await host.askSystem(s, host.systems()[s.id] || null);
     if (!address) throw new Refusal(`The person didn’t say where ${tag(s.id)} is`);
     // The shape, shown before it is sent: the person may redact more of it.
     const shape = `${s.name} is at ${addressShape(address)}`;
     const payload = await host.preview({ purpose: 'assistant-system', title: `Where ${s.name} is, as the assistant will see it`, parts: [{ id: 'shape', label: `${s.name}’s address, as its shape`, kind: 'text', text: shape }], compose: (x) => [{ role: 'user', content: x.shape }] });
+    confirmed.set(s.id, address);
     await apply('set_system', (f) => {
       const before = new Set(f.pages.filter((p) => p.url).map((p) => p.id));
       useSystemAddress(f, s.id, address);
@@ -217,8 +220,8 @@ export function createSession({ bundle, host, flowId, systemPrompt }) {
     const tab = await host.tab();
     if (!tab || !/^https?:/.test(tab.url || '')) throw new Refusal('The tab isn’t showing a web page: ask the person to open the page');
     const hosts = new Set();
-    const systems = host.systems();
-    for (const s of doc(flow)?.systems || []) if (systems[s.id]) try { hosts.add(new URL(systems[s.id]).host); } catch { /* not an address */ }
+    // Only the systems the person set or confirmed in this conversation: a remembered address may be out of date.
+    for (const address of confirmed.values()) try { hosts.add(new URL(address).host); } catch { /* not an address */ }
     for (const p of flow.pages) if (p.url) try { hosts.add(new URL(p.url).host); } catch { /* not an address */ }
     if (!hosts.has(new URL(tab.url).host)) throw new Refusal('The tab isn’t on one of the flow’s systems: ask where the system is first (set_system)');
     if (!host.readAllowed(tab.url)) throw new Refusal('The site rules don’t let Power Loader read this page');

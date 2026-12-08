@@ -10,7 +10,7 @@ import { confirmDialog } from '../ui/dialog.js';
 import { allowed } from '../lib/access.js';
 import { getPolicy } from '../lib/policy.js';
 import { previewBeforeSend } from '../lib/ai/boundary.js';
-import { assistantConfig, assistantOffered, getSettings, saveSettings, toolCallingCheck } from '../lib/ai/settings.js';
+import { ASSISTANT_OFF_TEXT, aiReady, assistantAllowed, assistantConfig, assistantOffered, getSettings, saveSettings, toolCallingCheck } from '../lib/ai/settings.js';
 import { setSystemAddress } from '../lib/blueprints.js';
 import { pageValues, pageTextOf, setBlueprintSystem, updateFlow } from '../lib/core.js';
 import { modelReady, scanText } from '../lib/privacy-client.js';
@@ -49,6 +49,19 @@ const isWeb = (url) => /^https?:/.test(url || '');
 
 /** Is the assistant offered here: the remote AI on, the organisation allowing it, tool calling not found missing, no case open? */
 export const assistantHere = (context) => assistantOffered(context.data.settings, context.data.policy) && !context.data.case;
+
+/** Why the assistant isn't offered here, or null when it is: { why, settings } (settings: it is fixed in Settings). */
+export function assistantWhyNot({ data }) {
+  if (!aiReady(data.settings, data.policy)) return { why: 'The ✦ Remote AI is off', settings: true };
+  if (!assistantAllowed(data.policy)) return { why: ASSISTANT_OFF_TEXT };
+  const check = toolCallingCheck(data.settings, data.policy);
+  if (check?.ok === false) return { why: `Your model didn’t use tools when its connection was tested${check.why ? ` (${check.why.replace(/\.$/, '')})` : ''}`, settings: true };
+  if (data.case) return { why: 'A case is open: finish or discard it first' };
+  return null;
+}
+
+/** Start the assistant on a flow just made from a procedure: the pane opens, and the start is previewed. */
+export const startAssistant = (context, flow) => openAssistant(context, flow);
 
 // The sidebar's context as it is now (sidebar.js sets it): data is loaded afresh on every storage change, so a
 // conversation never works from the data it started with.
@@ -99,7 +112,7 @@ function hostFor(start, flowId) {
     tab: async () => { const { ui } = live(); return ui.page && isWeb(ui.page.url) ? { id: ui.page.id, url: ui.page.url, title: ui.page.title } : null; },
     pageText: (tab) => pageTextOf(tab.id),
     readAllowed: (url) => allowed(live().data.access, url, 'read').ok,
-    askSystem: (system) => ask({ kind: 'system', system }),
+    askSystem: (system, known) => ask({ kind: 'system', system, known }),
     askUser: ({ question, options, answerTo }) => ask({ kind: 'ask', question, options, answerTo }).then((v) => (v == null ? null : { answer: v })),
     makeTemplate: (pageId) => templateForAssistant(live(), flowId, pageId),
     // Each entry is said once, by say().
@@ -201,13 +214,18 @@ async function answerSystem(context, system, raw) {
 function pendingCard(context) {
   const p = asUi.pending;
   if (!p) return null;
-  const title = h('h4', { 'data-key': 'as-pending-title', id: 'as-pending-title', tabindex: '-1', style: 'margin:0' }, p.kind === 'system' ? `Where is ${p.system.name}?` : 'The assistant asks');
+  const title = h('h4', { 'data-key': 'as-pending-title', id: 'as-pending-title', tabindex: '-1', style: 'margin:0' }, p.kind === 'system' ? (p.known ? `Is ${p.system.name} still here?` : `Where is ${p.system.name}?`) : 'The assistant asks');
   const skip = (label) => h('button', { type: 'button', class: 'link sm', 'data-key': 'as-pending-skip', onclick: () => { say('you', 'Didn’t answer.'); p.resolve(null); } }, label);
   if (p.kind === 'system') {
     const here = context.ui.page && isWeb(context.ui.page.url);
     return h('div', { class: 'notice magic stack', role: 'group', 'aria-labelledby': 'as-pending-title', 'data-key': 'as-pending', style: 'gap:6px' },
       title,
       p.system.hint ? h('span', { class: 'small' }, p.system.hint) : null,
+      p.known ? [
+        h('span', { class: 'small', 'data-key': 'as-system-known' }, 'Remembered on this computer: ', h('code', { style: 'overflow-wrap:anywhere' }, p.known)),
+        h('button', { type: 'button', class: 'sm primary', 'data-key': 'as-system-confirm', style: 'align-self:flex-start', onclick: () => answerSystem(context, p.system, p.known) }, 'Yes, it’s there'),
+        h('span', { class: 'small muted' }, 'Or say where it is now:'),
+      ] : null,
       h('div', { class: 'row' },
         h('button', { type: 'button', class: 'sm', 'data-key': 'as-system-here', disabled: !here, onclick: () => answerSystem(context, p.system, context.ui.page.url.split(/[?#]/)[0]) }, 'Use the current tab'),
         here ? h('span', { class: 'small' }, 'This tab: ', h('b', {}, context.ui.page.title || context.ui.page.url)) : h('span', { class: 'small muted' }, 'This tab isn’t showing a web page.')),
@@ -308,7 +326,7 @@ export function assistantNotes(context) {
   const paths = Object.keys(notes).sort();
   return h('section', { class: 'card stack', 'aria-labelledby': 'as-notes-title', 'data-key': 'as-notes' },
     h('h3', { id: 'as-notes-title', style: 'margin:0' }, `Assistant’s notes · ${paths.length}`),
-    h('p', { class: 'small muted' }, 'What the assistant noted about your systems for next time: where pages are and what things are called, never a case’s values. They stay on this computer and go in a backup. To share one, a maintainer copies it into the library’s context/systems/.'),
+    h('p', { class: 'small muted' }, 'What the assistant learned about your systems, for next time.'),
     paths.length ? h('ul', { class: 'plain stack', style: 'gap:8px' }, paths.map((path) => {
       const editing = asUi.noteEdit?.path === path;
       return h('li', { class: 'stack', style: 'gap:4px', 'data-key': `as-note-${path}` },

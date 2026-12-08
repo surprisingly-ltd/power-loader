@@ -226,6 +226,26 @@ test('a case opening elsewhere closes the assistant', async () => {
   await setSettings({});
 });
 
+test('a system this computer remembers: the person confirms it, or says where it is now', async () => {
+  gateway = scriptedGateway([
+    { text: 'Step 9 is on Case Manager.', calls: [{ name: 'set_system', args: { system: 'cm' } }] },
+    { text: 'Thanks.' },
+  ]);
+  (await until(() => byKey('bp-assistant'), 'offered')).click();
+  await sendPreview('the start');
+  await until(() => byKey('as-pending'), 'the question');
+  assert.equal(byKey('as-pending-title').textContent, 'Is Case Manager still here?');
+  assert.match(byKey('as-system-known').textContent, /Remembered on this computer: http:\/\/localhost:8787\/demo\/cm\//);
+  assert.ok(byKey('as-system-here') && byKey('as-system-url'), 'or another address');
+  byKey('as-system-confirm').click();
+  const shape = await sendPreview('the address’s shape');
+  assert.match(shape.textContent, /Case Manager is at http:\/\/localhost:8787\/demo\/\{part\}\//);
+  await until(() => /Thanks\./.test(byKey('as-log').textContent), 'the conversation goes on');
+  assert.equal(local.blueprintSystems.cm, 'http://localhost:8787/demo/cm/', 'kept as it was');
+  byKey('as-close').click();
+  await until(() => !byKey('as-pane'), 'closed');
+});
+
 test('a refused start: nothing is sent, and the pane closes', async () => {
   gateway = scriptedGateway([{ text: 'never' }]);
   await setSettings({ toolCalling: { baseUrl: AI.baseUrl, model: AI.model, api: AI.api, ok: true, at: '2026-12-04T09:00:00.000Z' } });
@@ -258,4 +278,41 @@ test('Assistant’s notes on the Blueprints tab: read, edited (checked for perso
   [...dlg.querySelectorAll('button')].find((b) => b.textContent === 'Delete note').click();
   await until(() => !local.assistantNotes['/memory/systems/cm.md'], 'deleted');
   await until(() => /Assistant’s notes · 0/.test(byKey('as-notes').textContent), 'none');
+});
+
+test('✦ Make a flow from this procedure: drafted, opened, and the assistant started on it at once', async () => {
+  await setSettings({ toolCalling: { baseUrl: AI.baseUrl, model: AI.model, api: AI.api, ok: true, at: '2026-12-04T09:00:00.000Z' } });
+  gateway = scriptedGateway([{ text: 'Step 1 is on Case Manager. Where is it?' }]);
+  tabNamed('Northshire Handbook').click();
+  (await until(() => byKey('bp-open-library-change-of-circumstances'), 'the procedure')).click();
+  const make = await until(() => byKey('bp-make'), 'its view');
+  assert.equal(make.disabled, false);
+  assert.equal(byKey('bp-make-by-rule'), null, 'no other way while the assistant is offered');
+  make.click();
+  // The start, previewed before anything is sent; then the conversation, on the flow just made.
+  const start = await sendPreview('the start');
+  assert.match(start.textContent, /# Change of circumstances/);
+  await until(() => /Step 1 is on Case Manager/.test(byKey('as-log')?.textContent || ''), 'the assistant’s first message');
+  const made = local.flows.find((f) => f.blueprint?.id === 'change-of-circumstances');
+  assert.ok(made && byKey('bp-panel') && byKey('as-pane'), 'the new flow, open, with the assistant');
+  byKey('as-close').click();
+  await until(() => !byKey('as-pane'), 'closed');
+  await browser.storage.local.set({ flows: local.flows.filter((f) => f !== made) });
+});
+
+test('✦ Make a flow from this procedure says why when the assistant isn’t offered, and drafts without it', async () => {
+  tabNamed('Northshire Handbook').click();
+  (await until(() => byKey('bp-open-library-change-of-circumstances'), 'the procedure')).click();
+  await setSettings({ toolCalling: { baseUrl: AI.baseUrl, model: AI.model, api: AI.api, ok: false, why: 'The model answered without calling the tool.', at: '2026-12-04T09:00:00.000Z' } });
+  await until(() => byKey('bp-make')?.disabled, 'not offered');
+  assert.match(byKey('bp-make-why').textContent, /^Your model didn’t use tools when its connection was tested \(The model answered without calling the tool\)\. Open Settings, or make the draft without the assistant\.$/);
+  const policy = await getPolicy();
+  policy.values.gateway.assistant = false;
+  await setSettings({ toolCalling: undefined });
+  await until(() => /^Your organisation has turned off the assistant\. You can make the draft without the assistant\.$/.test(byKey('bp-make-why')?.textContent || ''), 'turned off');
+  assert.equal(byKey('bp-make-settings'), null, 'nothing to change in Settings');
+  delete policy.values.gateway.assistant;
+  byKey('bp-make-by-rule').click();
+  await until(() => byKey('bp-panel') && doc.activeElement === byKey('bp-panel-title'), 'the flow, at its panel');
+  assert.equal(byKey('as-pane'), null, 'no assistant');
 });

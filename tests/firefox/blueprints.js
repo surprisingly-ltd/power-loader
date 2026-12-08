@@ -43,18 +43,24 @@ export async function blueprints() {
   });
 
   await test('Make a flow from a demo blueprint by rule, make its form on the real page, and work a case through a decision both ways', async () => {
-    // Where Case Manager is: the page in the tab, kept as its site and path.
+    // Where Case Manager is, remembered on this computer from before (the procedure's page doesn't ask).
     const cm = await go('cm/case-1001.html');
-    await click('bp-open-library-rent-support-review');
-    await click('bp-sys-cm-here');
     const address = (await browser.tabs.get(cm.id)).url.split(/[?#]/)[0];
-    await until(async () => (await state()).blueprintSystems?.cm === address, 'Case Manager’s address kept');
+    await browser.storage.local.set({ blueprintSystems: { ...(await state()).blueprintSystems, cm: address } });
+    await new Promise((resolve) => setTimeout(resolve, 500)); // the sidebar's data has it
     // Drafted at once, by rule, and opened at its panel.
-    await click('bp-make');
+    await click('bp-open-library-rent-support-review');
+    assert(!query('bp-systems'), 'no systems asked for before the flow is made');
+    await click('bp-make-by-rule'); // the remote AI is off here: drafted without the assistant
     const made = await until(flowOf, 'the flow made');
     await until(() => query('bp-panel') && document.activeElement === query('bp-panel-title'), 'the panel, with focus');
     assert(/all in the flow/.test(query('bp-steps-title').textContent), 'every step placed');
     equal(made.pages.find((p) => p.id === 'p-s9').url, address, 'a page on Case Manager starts there');
+    // Set again in the panel from the page in the tab: kept as its site and path.
+    await click('bp-sys-cm-change');
+    await click('bp-sys-cm-here');
+    await until(() => query('bp-sys-cm-known'), 'Case Manager’s address kept');
+    equal((await state()).blueprintSystems.cm, address);
     // Its form, made on the real form page: bound, one box mapped from the page, tested.
     await click('fl-page-p-s36');
     const form = await go('rent-review.html');

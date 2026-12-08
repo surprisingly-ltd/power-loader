@@ -7,12 +7,13 @@
 # its background is try-local.js, which runs background.js and then connects the demo library when no library is
 # set, as if the caseworker had pressed Connect, and sets up the remote AI from this machine's environment when none
 # is set (tools/try-local-ai.mjs: Anthropic, else OpenRouter, else OpenAI, by whose key is set), as if the caseworker
-# had entered it in Settings, acknowledged it and ticked "Remember". Only for trying it here: never packaged. The Firefox profile is
-# kept between runs (--fresh starts a new one). WebGPU is turned on, as Firefox on Linux ships with it off and the
+# had entered it in Settings, acknowledged it and ticked "Remember". Only for trying it here: never packaged. Each run
+# starts from a new, empty Firefox profile, so the library and the AI are set up from scratch (--keep keeps the last
+# run's profile, with what was changed in it). WebGPU is turned on, as Firefox on Linux ships with it off and the
 # privacy model needs it (as in tests/tools/firefox-suite.mjs).
 #
-#   tools/try-local.sh            # keep the profile
-#   tools/try-local.sh --fresh    # start from a new, empty profile
+#   tools/try-local.sh            # a new, empty profile
+#   tools/try-local.sh --keep     # keep the last run's profile
 #   POWERLOADER_FIREFOX=/path/to/firefox tools/try-local.sh   # another Firefox (140 or newer)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -24,7 +25,7 @@ if curl -sf -o /dev/null http://localhost:8787/demo/; then
 fi
 
 profile="${POWERLOADER_PROFILE:-$HOME/.cache/power-loader/firefox-profile}"
-if [[ "${1:-}" == "--fresh" ]]; then rm -rf "$profile"; fi
+if [[ "${1:-}" != "--keep" ]]; then rm -rf "$profile"; fi
 mkdir -p "$profile"
 
 [[ -d node_modules ]] || pnpm install --frozen-lockfile
@@ -90,9 +91,9 @@ for _ in $(seq 50); do curl -sf -o /dev/null http://localhost:8787/demo/ && brea
 
 cat <<'EOF'
 
-The demo library (http://localhost:8787/demo/library/) is connected on first start; Settings → Forms library
-changes it, and the change is kept. So is the remote AI, set up on first start from this machine's
-environment if a key is set: Settings → Remote AI changes or turns it off. Blueprints are under Build, on the tab named after the library's source ("Northshire Handbook").
+The demo library (http://localhost:8787/demo/library/) is connected at start; Settings → Forms library
+changes it. So is the remote AI, set up at start from this machine's environment if a key is set:
+Settings → Remote AI changes or turns it off. Changes last until the next run (--keep keeps them). Blueprints are under Build, on the tab named after the library's source ("Northshire Handbook").
 
 EOF
 

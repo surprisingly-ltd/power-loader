@@ -24,7 +24,7 @@ at, and run it again before calling it a regression.
 - A provider's key in the environment or `.env.eval` (as for the evals; the same provider `tools/try-local.sh`
   gives the assistant: `POWERLOADER_AI_PROVIDER`, else the first of Anthropic, OpenRouter, OpenAI).
 - Port 8787 free, or serving the demo (`tools/try-local.sh` or `pnpm demo` already running is used as it is).
-  Port 8799 free (the driver's own; `DRIVE_PORT` changes it).
+  Port 8799 free (the driver's own, which the sidebar's bridge polls).
 - Firefox with WebGPU: the on-device privacy model must be ready before anything is sent. It runs headless
   (headless Firefox still uses the graphics card), unless `--watch` or `--headful`.
 - Each run uses a fresh profile and a copy of the extension in a temporary folder: the working copy is never

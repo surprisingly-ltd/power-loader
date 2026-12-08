@@ -195,7 +195,7 @@ export async function blueprints() {
       await until(() => /Done\./.test(query('as-log')?.textContent || ''), 'the conversation done');
       const sent = (await calls()).slice(before);
       equal(sent.length, 4, 'start, message, the template request, its result');
-      assert(/Template made for `p-s36`: \d+ fields? found\. The test (passed|failed)/.test(sent[3].body), `the model told how it went: ${sent[3].body.slice(-300)}`);
+      assert(/Template made for `p-s36`: \d+ fields? found(?: \(it finds [^)]*\))?\. The test (passed|failed)/.test(sent[3].body), `the model told how it went: ${sent[3].body.slice(-300)}`);
       const tested = (await flowOf()).pages.find((p) => p.id === 'p-s36').draft.tested;
       assert(tested && tested.at !== testedBefore, 'tested again on the real page');
       assert(query('as-pane'), 'the pane still there');

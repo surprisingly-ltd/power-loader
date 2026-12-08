@@ -2,7 +2,7 @@
 // Loaded into the sidebar of the copy of the extension that tests/tools/assistant-drive.mjs runs (never into the
 // extension itself): takes the person's actions from the driver, which long-polls nothing itself but answers
 // /next with the next command. Each command is one thing a person would do: look, click, type, open a page.
-const CTL = new URLSearchParams(location.search).get('ctl') || 'http://127.0.0.1:8799';
+const CTL = 'http://127.0.0.1:8799'; // the driver's own server, on this computer only
 const log = (s) => fetch(`${CTL}/log`, { method: 'POST', body: String(s) }).catch(() => {});
 addEventListener('error', (e) => log(`[error] ${e.error?.stack || e.message}`));
 addEventListener('unhandledrejection', (e) => log(`[rejection] ${e.reason?.stack || e.reason}`));

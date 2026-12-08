@@ -30,7 +30,7 @@ import { PROVIDERS, complete, evalModel } from './eval-model.mjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const here = path.join(root, 'tests/tools/assistant-drive');
 const DEMO = 'http://localhost:8787/demo/';
-const CTL_PORT = Number(process.env.DRIVE_PORT || 8799);
+const CTL_PORT = 8799; // as tests/tools/assistant-drive/bridge.js has it
 const ALL = ['rent-support-review', 'change-of-circumstances'];
 
 // ------------------------------------------------------------------ arguments
@@ -126,7 +126,7 @@ if (!(await browser.storage.session.get('driveTabs')).driveTabs) {
   const [first, ...rest] = await browser.tabs.query({});
   await browser.tabs.update(first.id, { url: ${JSON.stringify(DEMO)}, active: true });
   if (rest.length) await browser.tabs.remove(rest.map((t) => t.id));
-  const panel = browser.runtime.getURL(\`sidebar/sidebar.html?window=\${first.windowId}&ctl=${encodeURIComponent(`http://127.0.0.1:${CTL_PORT}`)}\`);
+  const panel = browser.runtime.getURL(\`sidebar/sidebar.html?window=\${first.windowId}\`);
   if (${watch}) {
     const W = globalThis.screen?.availWidth || 1600, H = globalThis.screen?.availHeight || 1000, side = Math.max(380, Math.min(520, Math.round(W * 0.3)));
     await browser.windows.update(first.windowId, { state: 'normal' });

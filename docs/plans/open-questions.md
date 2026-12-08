@@ -8,7 +8,7 @@ Collected on 2026-11-26, when the plans for finished work were taken out of this
 
 All of them except `power-loader-open-source.md` (which was never published) are also in the public repository at the tag `v1.1.0`.
 
-Two ideas once set aside here were taken up by `blueprints.md` (2026-12-04) and are no longer listed: *more than one condition on a step, or a condition on an amount* (built as lists of up to 5 conditions, a condition that a choice has a given answer, and `below`/`above` rules on amounts; a step's condition on an amount or a date is still not built), and *a later interactive assistant that chooses its own tools* (built as the blueprint assistant: Power Loader's own bounded tools only, no model-written code, aquarium's `js` off).
+Two ideas once set aside here were taken up by `procedures.md` (2026-12-04) and are no longer listed: *more than one condition on a step, or a condition on an amount* (built as lists of up to 5 conditions, a condition that a choice has a given answer, and `below`/`above` rules on amounts; a step's condition on an amount or a date is still not built), and *a later interactive assistant that chooses its own tools* (built as the assistant: Power Loader's own bounded tools only, no model-written code, aquarium's `js` off).
 
 The plans that remain have their own open decisions, listed in each: `decision-steps.md`, `lists-and-text-output.md`, `reading-screenshots.md`, `search-steps.md`, `chrome-version.md`, `fetch-steps.md`, `json-clips.md` and `film-remake.md`. Those aren't repeated here.
 

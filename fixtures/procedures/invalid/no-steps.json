@@ -1,0 +1,12 @@
+{
+  "schema": "powerloader-procedure/1",
+  "id": "rent-check",
+  "name": "Rent check",
+  "systems": [
+    {
+      "id": "cm",
+      "name": "Case Manager"
+    }
+  ],
+  "values": []
+}

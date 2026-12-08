@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assistant demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a product walkthrough shown to colleagues
+   IDEA the real Firefox window: a tab on a fictional system, Power Loader's sidebar, and a glass back showing what the assistant has seen
+   PICTURE the three panes themselves, changing step by step
+   COLOUR steel panel, black ink, white surfaces, alarm red for refusals, green for checks passed
+   TYPE Inter Tight 600 + Inter
+   LAYOUT title and stepper across the top; tab | sidebar | behind the scenes; stacks below 900px */
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--ink:light-dark(#0b0d0f,#eef1f3);--card:light-dark(#fff,#20252a);--line:light-dark(#b8c1c9,#39424a);--mute:light-dark(#4d5863,#a3adb6);--red:#e8251a;--ok:light-dark(#137a3c,#4cc77a);--hl:light-dark(#fff1a8,#5b4c00);--chip:light-dark(#eef1f4,#2a3036)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:20px max(3vw,16px)}
+h1{font:600 clamp(28px,3.4vw,40px)/1.05 "Inter Tight",Inter,sans-serif;letter-spacing:-.02em;margin:0 0 6px}
+.top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:end}
+.lede{margin:0;color:var(--mute);max-width:70ch}
+.nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button{font:inherit;font-weight:600;min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--ink);background:var(--card);color:var(--ink);cursor:pointer}
+button.go{background:var(--ink);color:var(--bg)}
+button:disabled{opacity:.4;cursor:default}
+button:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.count{font-variant-numeric:tabular-nums;color:var(--mute);white-space:nowrap}
+.scene{margin-top:14px;background:var(--ink);color:var(--bg);border-radius:8px;padding:12px 16px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px}
+.scene b{font:600 18px/1.3 "Inter Tight",Inter,sans-serif}
+.scene span{grid-column:2;opacity:.85}
+.scene i{font-style:normal;font:600 13px/1 Inter;border:1px solid currentColor;border-radius:99px;padding:5px 9px;align-self:start;white-space:nowrap}
+.dots{display:flex;gap:4px;margin-top:10px;flex-wrap:wrap}
+.dots button{min-height:12px;height:12px;width:28px;padding:0;border-radius:2px;border:0;background:var(--line)}
+.dots button.on{background:var(--ink)}
+.win{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,1fr);gap:12px;padding:0 max(3vw,16px) 28px}
+.pane{background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden;display:flex;flex-direction:column;min-height:560px}
+.pane>header{padding:8px 12px;border-bottom:1px solid var(--line);font-weight:600;display:flex;justify-content:space-between;gap:8px;font-size:13px}
+.pane>header small{color:var(--mute);font-weight:400;overflow-wrap:anywhere}
+.body{padding:12px;display:flex;flex-direction:column;gap:10px;overflow:auto;max-height:720px}
+.url{font:13px/1.3 ui-monospace,monospace;background:var(--chip);border-radius:99px;padding:6px 12px;overflow-wrap:anywhere}
+.site{border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.site .bar{background:#0f6b62;color:#fff;padding:8px 12px;font-size:13px}
+.site.cm .bar{background:#24375a}
+.site.intra .bar{background:#5a2448}
+.site .in{padding:12px}
+.site h3{margin:0 0 8px;font-size:17px}
+dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;margin:0;font-size:14px}
+dt{color:var(--mute)}dd{margin:0}
+.mark{background:var(--hl);outline:2px solid #c9a400;border-radius:2px}
+.empty{color:var(--mute);font-size:14px;padding:30px 8px;text-align:center}
+.msg{border-radius:8px;padding:10px 12px;font-size:14px}
+.msg.ai{background:var(--chip)}
+.msg.ai::before{content:"✦ Assistant";display:block;font-weight:600;font-size:12px;color:var(--mute);margin-bottom:2px}
+.msg.me{background:var(--ink);color:var(--bg);margin-left:18%}
+.msg.sys{border:1px dashed var(--line);color:var(--mute)}
+.opts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.opts em{font-style:normal;border:1px solid var(--ink);border-radius:99px;padding:4px 10px;font-size:13px}
+.opts em.pick{background:var(--ink);color:var(--bg)}
+.gate{border:2px solid var(--ink);border-radius:8px;padding:10px 12px;font-size:14px}
+.gate h4{margin:0 0 6px;font-size:14px}
+.gate ul{margin:0 0 8px;padding-left:18px}
+.gate pre{margin:6px 0;background:var(--chip);padding:8px;border-radius:4px;font:12.5px/1.45 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.red{color:var(--red)}.ok{color:var(--ok)}
+.r{background:color-mix(in srgb,var(--red) 16%,transparent);border-radius:3px;padding:0 3px}
+.gate .acts{display:flex;gap:6px;flex-wrap:wrap}
+.gate .acts span{border-radius:6px;padding:6px 10px;font-weight:600;font-size:13px;border:1px solid var(--ink)}
+.gate .acts span:first-child{background:var(--ink);color:var(--bg)}
+.local{border:1px solid var(--ok);border-radius:6px;padding:8px;font-size:13px}
+.local input{width:100%;font:16px Inter,sans-serif;padding:8px;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--ink);margin:4px 0}
+.flow{border-top:1px solid var(--line);padding:10px 12px;font-size:13px;display:grid;gap:4px}
+.flow b{font-size:12px;color:var(--mute);font-weight:600}
+.row{display:flex;justify-content:space-between;gap:8px}
+.row span:last-child{white-space:nowrap}
+.tool{font:12.5px/1.45 ui-monospace,monospace;border-left:3px solid var(--ok);padding:4px 8px;background:var(--chip);border-radius:0 4px 4px 0;overflow-wrap:anywhere}
+.tool.no{border-left-color:var(--red)}
+.tool small{display:block;font-family:Inter,sans-serif;color:var(--mute)}
+.led{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 8px;font-size:13px;align-items:baseline}
+.led span:first-child{font-variant-numeric:tabular-nums;color:var(--mute)}
+.led span:last-child{white-space:nowrap;color:var(--mute)}
+.sect{font-weight:600;font-size:12px;color:var(--mute);margin-top:4px}
+.req{border:1px solid var(--line);border-radius:6px;padding:8px;font-size:13px}
+.req.bad{border:2px solid var(--red)}
+.file{font:12.5px/1.45 ui-monospace,monospace;background:var(--chip);border-radius:4px;padding:8px;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+.toggle{display:flex;gap:8px;align-items:center;font-size:13px;min-height:44px}
+.toggle input{width:20px;height:20px}
+.note{font-size:13px;color:var(--mute);padding:0 max(3vw,16px) 24px;margin:0}
+.new{animation:in .35s ease-out}
+@keyframes in{from{opacity:0;transform:translateY(6px)}}
+@media(prefers-reduced-motion:reduce){.new{animation:none}}
+@media(max-width:900px){.win{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pane.back{grid-column:1/-1;min-height:0}}
+@media(max-width:600px){.top{grid-template-columns:minmax(0,1fr)}.win{grid-template-columns:minmax(0,1fr)}.pane{min-height:0}.msg.me{margin-left:8%}}
+</style>
+</head>
+<body>
+<div class="band">
+  <div class="top">
+    <div>
+      <h1>From a written procedure to a grounded flow</h1>
+      <p class="lede">Three stages. The conversion skill structures the written procedure offline, from its words alone. Power Loader drafts a flow from it by rule, instantly. The person and the assistant then ground it on the real systems: the assistant sees only what the person lets in, and remembers what it learns on this computer.</p>
+    </div>
+    <div class="nav">
+      <button id="back" type="button">Back</button>
+      <button id="next" class="go" type="button">Next</button>
+      <span class="count" id="count"></span>
+    </div>
+  </div>
+  <div class="scene"><i id="who"></i><b id="stitle"></b><span id="scap"></span></div>
+  <div class="dots" id="dots"></div>
+</div>
+<div class="win">
+  <section class="pane"><header>The tab <small id="tabname"></small></header><div class="body" id="tab"></div></section>
+  <section class="pane"><header>Power Loader sidebar <small>Build · Procedures</small></header><div class="body" id="chat"></div><div class="flow" id="flow"></div></section>
+  <section class="pane back"><header>Behind the scenes <small>what the assistant has seen, and every request</small></header><div class="body" id="back2"></div></section>
+</div>
+<p class="note">A mock-up with scripted answers. The council, landlord, people and addresses are the fictional ones from Power Loader's demo systems.</p>
+<script>
+{
+const portal = (m) => `<div class="url">https://partners.harbourhomes.example/tenancy/HH-20931</div>
+<div class="site"><div class="bar">Harbour Homes · Partner portal</div><div class="in"><h3>Tenancy HH-20931</h3><dl>
+<dt>Tenant</dt><dd ${m?'class="mark"':''}>Maria Kowalska</dd><dt>Contact number</dt><dd>07700 900456</dd>
+<dt>Property</dt><dd>Flat 3, 12 Mill Lane, Northtown, NS1 4AB</dd><dt>Landlord</dt><dd>Harbour Homes Ltd</dd>
+<dt>Tenancy start</dt><dd>01/06/2021</dd><dt>Monthly rent</dt><dd ${m?'class="mark"':''}>£725.00</dd><dt>Arrears</dt><dd ${m?'class="mark"':''}>£1,245.60</dd></dl></div></div>`;
+const cm = `<div class="url">https://cm.northshire.example/queue</div><div class="site cm"><div class="bar">Northshire Council · Case Manager</div><div class="in"><h3>Your work queue</h3><dl><dt>HSG/2026/1042</dt><dd>Rent support review</dd><dt>HSG/2026/1043</dt><dd>Change of circumstances</dd></dl></div></div>`;
+const proc = `<div class="url">https://intranet.northshire.example/procedures/rent-support-review</div><div class="site intra"><div class="bar">Northshire Council · Staff intranet · Procedures</div><div class="in"><h3>Rent support review</h3><ol style="margin:0;padding-left:20px;font-size:14px">
+<li>Open the case from your work queue in Case Manager.</li>
+<li>Find the tenancy on the landlord's partner portal: search for the tenancy reference given on the case.</li>
+<li>Read the tenant's name.</li>
+<li>Make a note of why the client is asking for support.</li>
+<li>Read the monthly rent and any arrears.</li>
+<li>Check the monthly rent is under £1,500. If it isn't, speak to your team leader.</li>
+<li>Are the arrears more than two months' rent? If so, refer the case to the tenancy sustainment team.</li>
+<li>Record the review on the rent support review form in Case Manager.</li></ol></div></div>`;
+const procMsg = `<div class="msg sys"><b>Rent support review</b> · procedure version 4 · from your library<br>
+1 Open the case from your work queue <i>visit · Case Manager</i><br>
+2 Find the tenancy on the landlord's partner portal <i>visit · Landlord portal</i><br>
+3 Read the tenant's name <i>read</i><br>
+4 Make a note of why the client is asking for support <i>note</i><br>
+5 Read the monthly rent and any arrears <i>read</i><br>
+6 Check the monthly rent is under £1,500 <i>check</i><br>
+7 Are the arrears more than two months' rent? Yes → 8 Refer to the tenancy sustainment team <i>email</i> · No → carry on<br>
+9 Record the review on the rent support review form <i>fill · Case Manager</i></div>`;
+const json = `{
+  "schema": "powerloader-procedure/1",
+  "id": "rent-support-review", "version": "4",
+  "systems": [
+    { "id": "cm", "name": "Case Manager" },
+    { "id": "landlordPortal", "name": "Landlord's partner portal",
+      "hint": "Search for the tenancy reference given on the case" } ],
+  "values": [
+    { "id": "tenantName",    "name": "Tenant's name" },
+    { "id": "supportReason", "name": "Why the client is asking for support", "type": "longtext" },
+    { "id": "monthlyRent",   "name": "Monthly rent", "type": "money" },
+    { "id": "arrears",       "name": "Arrears",      "type": "money" } ],
+  "steps": [ …
+    { "id": "s3", "kind": "read",  "system": "landlordPortal", "text": "Read the tenant's name", "reads": ["tenantName"] },
+    { "id": "s4", "kind": "note",  "text": "Make a note of why…", "notes": "supportReason" },
+    { "id": "s5", "kind": "read",  "system": "landlordPortal", "text": "Read the monthly rent and any arrears", "reads": ["monthlyRent", "arrears"] },
+    { "id": "s6", "kind": "check", "text": "Check the monthly rent is under £1,500", "check": { "value": "monthlyRent", "below": 1500 } },
+    … ] }`;
+const report = `Converted from: Rent support review (intranet), 2026-12-04
+Unsure: step 6 says "speak to your team leader" if the check fails;
+  kept as the check's text, not a step.
+Values merged: "the rent", "monthly rent" → monthlyRent.
+Not known (needs the systems): which steps share a page, addresses.`;
+const S = [
+ {who:'Offline',t:'Converted from the written procedure, offline',c:'A maintainer runs the conversion skill with a coding agent. It has the procedure\'s words and nothing else: no access to Case Manager or the landlord portal. It writes a procedure and a report, the maintainer reviews both, and the procedure is published in the forms library.',
+  tab:['intranet.northshire.example',proc],
+  chat:[`<div class="msg sys">Nothing on a caseworker's computer yet. Once the library is published, the procedure is listed under Build · Procedures.</div>`],
+  flow:null,back:[['out','procedures/rent-support-review.json (excerpt)',json],['out','rent-support-review.report.md, for the maintainer',report]]},
+ {who:'No AI',t:'Make a flow: drafted at once, by rule',c:'One click turns the procedure into a flow on this computer: a field for each value, pages grouped by a simple rule, a condition from the decision, a rule from the check. No AI and nothing to wait for. The person starts grounding straight away.',tab:['',`<div class="empty">Any page. Drafting doesn't look at the tab.</div>`],
+  chat:[procMsg,`<div class="msg sys">Drafted: 5 pages, 5 fields, a condition on the email from step 7, a rule from step 6. Which steps share a page is a guess until someone sees the real system. <b>Ground it with the assistant</b></div>`],
+  flow:{cm:'Known address',tenant:'Not made',rent:'Not made',form:'Not made',email:'To: not set',rule:'Monthly rent below 1,500'},back:[]},
+ {who:'Preview',t:'What the assistant starts with',c:'Before the conversation starts, the person sees everything it will be given and lets it in. Redaction runs on this computer first, as for every ✦ request today.',
+  chat:[`<div class="gate new"><h4>Let the assistant see this?</h4><ul><li><b>The procedure</b>: 9 steps, 4 values, no personal data found</li><li><b>Your notes on Case Manager</b>, from an earlier procedure (/memory/systems/cm.md)</li><li>The draft flow: page names, field keys and labels</li></ul><div class="acts"><span>Let it see this</span><span>Change</span><span>Cancel</span></div></div>`],
+  back:[['ledger','1','The procedure (2,410 characters, 0 redactions)','you'],['ledger','2','/memory/systems/cm.md','you'],['ledger','3','The draft flow, as names and keys','you']]},
+ {who:'Request 1',t:'It asks where the system is, in the procedure\'s words',c:'Step 1 is on a system it has notes for. Step 2 names a system this computer has never seen, so it asks, with the procedure\'s hint. Only the person sets an address.',
+  chat:[`<div class="tool new">place_step(s1, page "Work queue")<small>Known step, same branch as the page ✓</small></div>`,
+   `<div class="msg ai new">Step 1 is on Case Manager, which I know from your notes. Step 2 is on the <b>landlord's partner portal</b>, which I haven't seen on this computer. Where is it? The procedure says: "search for the tenancy reference given on the case".<div class="opts"><em>Use the current tab</em><em>Type its address</em><em>Skip for now</em></div></div>`],
+  flow:{cm:'Placed: step 1'},back:[['req','Request 1','system prompt + approved 1–3 + its own messages','sent']]},
+ {who:'You',t:'The person opens it and points at the tab',c:'set_system gives the assistant only the address shape, with identifiers replaced, as flowSteps sends today. The address is kept by system id, for every procedure that names this system.',
+  tab:['partners.harbourhomes.example',portal(false)],
+  chat:[`<div class="msg me new">Use the current tab</div>`,`<div class="tool new">set_system(landlordPortal) → https://partners.harbourhomes.example/tenancy/{…}<small>Chosen by the person. Site rules allow this host ✓</small></div>`],
+  back:[['ledger','4','Address shape of the landlord portal','you']]},
+ {who:'Preview',t:'Each look at a tab is previewed',c:'look_at_tab reads the page on this computer, redacts it, and waits. Only what the person lets in reaches the conversation. Labels and amounts stay; names, numbers and addresses become placeholders.',
+  chat:[`<div class="gate new"><h4>The assistant wants to look at this tab</h4><pre>Tenancy <span class="r">‹ref:c1›</span>
+Tenant            <span class="r">‹redacted:name|ref:p1›</span>
+Contact number    <span class="r">‹redacted:phone|ref:t1›</span>
+Property          <span class="r">‹redacted:address|ref:a1›</span>
+Landlord          Harbour Homes Ltd
+Tenancy start     01/06/2021
+Monthly rent      £725.00
+Arrears           £1,245.60</pre><div class="acts"><span>Let it see this</span><span>Remove lines</span><span>Not this page</span></div></div>`],
+  back:[['ledger','5','Tab: landlord portal tenancy page (4 redactions)','you']]},
+ {who:'Request 2',t:'It fixes the page grouping on the real system',c:'The draft guessed two pages for steps 3 and 5, because a note came between them. On the real portal they are one page. The assistant proposes the merge; merge_pages checks both are on the same system and branch and neither is made yet.',
+  chat:[`<div class="msg ai new">This one page has the tenant's name and the rent and arrears, so steps 3 and 5 both happen here. The draft has them as two pages, <b>Tenant details</b> and <b>Rent and arrears</b>. Make them one page?<div class="opts"><em class="pick">Make them one page</em><em>Keep them apart</em></div></div>`,
+   `<div class="tool new">merge_pages("Tenant details", "Rent and arrears") → "Tenancy"<small>Same system, same branch, neither made or changed by you ✓</small></div>`],
+  flow:{merged:true},back:[['req','Request 2','system prompt + approved 1–5 + its own messages','sent']]},
+ {who:'Request 3',t:'It ties described values to real labels',c:'"The tenant\'s name" in the procedure is "Tenant" here; "the monthly rent" is "Monthly rent". The template is made with the existing ✦ request, and the page test runs on this computer with the real values.',
+  tab:['partners.harbourhomes.example',portal(true)],
+  chat:[`<div class="tool new">bind_value(tenantName, "Tenancy", label "Tenant")<small>Known value; the label is in the page the person let in ✓</small></div>`,
+   `<div class="tool new">bind_value(monthlyRent, "Monthly rent") · bind_value(arrears, "Arrears")<small>Both money ✓</small></div>`,
+   `<div class="tool new">make_template("Tenancy")<small>The existing profile request, with its own preview; the page test read 725.00 and 1245.60 on this computer ✓</small></div>`,
+   `<div class="msg ai new">Step 4, why the client is asking for support, isn't on this page. I've left it as a box the caseworker types into.</div>`],
+  flow:{tenant:'Made · tested · 3 fields'},back:[['req','Request 3','system prompt + approved 1–5 + its own messages','sent']]},
+ {who:'Request 4',t:'The tools refuse what breaks the flow',c:'Conditions come from the procedure\'s branches, never from the model. A call that breaks the flow\'s rules is refused, and the model is told why.',
+  chat:[`<div class="tool no new">place_step(s8, page "Tenancy")<small>Refused: step 8 is in the "Yes" branch of step 7 and this page isn't. Conditions come from the procedure.</small></div>`,
+   `<div class="msg ai new">The referral email in step 8 goes to "the tenancy sustainment team". Who is that here?</div>`],
+  back:[['req','Request 4','system prompt + approved 1–5 + its own messages','sent']]},
+ {who:'You',t:'Some answers never go to the AI',c:'An email address is personal data and the assistant doesn\'t need it. ask_user can ask for a value that is kept on this computer; the model is only told that it was set.',
+  chat:[`<div class="local new"><b>Recipient for step 8</b> · kept on this computer, not sent to the assistant<input id="to" value="tenancy.sustainment@northshire.example" aria-label="Recipient"></div>`,
+   `<div class="tool new">ask_user → "Recipient set (1 address)"<small>The tool result is all the model sees ✓</small></div>`],
+  flow:{email:'To: set on this computer'},back:[]},
+ {who:'Memory',t:'It writes down what it learned',c:'Notes go to /memory on this computer, as plain text the person can read, change or delete. The next procedure that names this system starts from them. A maintainer could copy them into the library\'s context/ for everyone.',
+  chat:[`<div class="tool new">write_file(/memory/systems/landlordPortal.md)<small>Labels, page names and address shapes only; checked for placeholders and personal data before it is written ✓</small></div>`],
+  back:[['file','/memory/systems/landlordPortal.md',`# Landlord's partner portal (Harbour Homes)
+Address: https://partners.harbourhomes.example/tenancy/{…}
+Reach it: search by the tenancy reference from the case.
+
+## Tenancy page (one page)
+- tenant's name → "Tenant"
+- monthly rent → "Monthly rent" (money, £)
+- arrears → "Arrears" (money, £)
+- also there: Tenancy start, Landlord, Property`]]},
+ {who:'Check',t:'Every request is checked before it leaves',c:'A request is sent only if every part of it is the system prompt, something the person let in, or the model\'s own output. Tick the box to see a tool that skips the preview.',
+  check:true,chat:[`<div class="msg sys new">4 requests so far, each one checked. Pages made: 2 of 4. Steps placed: 8 of 9.</div>`]},
+ {who:'Next time',t:'The next procedure grounds itself',c:'A week later, a change of circumstances procedure names the same portal. Drafting again guesses the pages; the notes correct them before any look at a tab. The person checks the placed steps and makes the pages.',
+  tab:['cm.northshire.example',cm],
+  chat:[`<div class="msg sys new"><b>Change of circumstances</b> · procedure version 2 · 9 steps</div>`,`<div class="msg ai new">From my notes: the landlord portal shows the tenant, the rent and the arrears on one Tenancy page, so I've made steps 3 and 5 one page there. Step 7 asks for the new employer, which isn't on any page I know. Is it on screen anywhere, or does the caseworker type it?<div class="opts"><em>Show me a page</em><em>The caseworker types it</em></div></div>`,
+   `<div class="tool new">merge_pages(…) · bind_value(monthlyRent, "Monthly rent")<small>From /memory, marked Check this until the page is tested ✓</small></div>`],
+  back:[['ledger','1','The procedure (Change of circumstances)','you'],['ledger','2','/memory/systems/landlordPortal.md and cm.md','you']]},
+];
+const $ = (id) => document.getElementById(id);
+let i = 0, leak = false;
+const flowRows = (f) => !f ? `<b>Draft flow</b><span>None yet: the procedure isn't on this computer.</span>` : `<b>Draft flow</b>
+<div class="row"><span>Page to visit · Work queue</span><span>${f.cm}</span></div>` +
+(f.merged ? `<div class="row"><span>Page to clip · Tenancy (steps 3 and 5)</span><span>${f.tenant === 'Not made' ? 'Merged · not made' : f.tenant}</span></div>`
+ : `<div class="row"><span>Page to clip · Tenant details</span><span>${f.tenant}</span></div><div class="row"><span>Page to clip · Rent and arrears</span><span>${f.rent}</span></div>`) +
+`<div class="row"><span>Rule from step 6</span><span>${f.rule}</span></div>
+<div class="row"><span>Email to send · only if arrears &gt; 2 months</span><span>${f.email}</span></div>
+<div class="row"><span>Form to fill · Rent support review</span><span>${f.form}</span></div>`;
+function render() {
+  const s = S[i];
+  $('who').textContent = s.who; $('stitle').textContent = s.t; $('scap').textContent = s.c;
+  $('count').textContent = `${i + 1} of ${S.length}`;
+  $('back').disabled = i === 0; $('next').disabled = i === S.length - 1;
+  const last = i === S.length - 1;
+  const from = last ? i : i === 0 ? 0 : 1;
+  let tab = ['',''], chat = [], flow = null, back = [];
+  for (let k = 0; k <= i; k++) { if (S[k].tab) tab = S[k].tab; if (S[k].flow === null) flow = null; else if (S[k].flow) flow = Object.assign(flow || {}, S[k].flow); }
+  for (let k = from; k <= i; k++) { chat = chat.concat(S[k].chat || []); back = back.concat(S[k].back || []); }
+  if (last) flow = {cm:'Known from notes',tenant:'Placed from notes · Check this',merged:true,rule:'Not yet',email:'Not set',form:'Not made'};
+  $('tabname').textContent = tab[0];
+  $('tab').innerHTML = tab[1];
+  $('chat').innerHTML = chat.map((h, n) => n < chat.length - (s.chat || []).length ? h.replace(/ new"/g, '"') : h).join('');
+  $('chat').scrollTop = $('chat').scrollHeight;
+  $('flow').innerHTML = flowRows(flow);
+  const led = back.filter((b) => b[0] === 'ledger'), req = back.filter((b) => b[0] === 'req'), files = back.filter((b) => b[0] === 'file'), outs = back.filter((b) => b[0] === 'out');
+  let h = '';
+  if (outs.length) h += `<div class="sect">Written by the conversion skill, from the words alone</div>` + outs.map((b) => `<div class="sect">${b[1]}</div><pre class="file">${b[2]}</pre>`).join('');
+  else h += `<div class="sect">What the assistant has seen</div>` + (led.length ? `<div class="led">${led.map((b) => `<span>${b[1]}</span><span>${b[2]}</span><span>let in by ${b[3]}</span>`).join('')}</div>` : `<div class="empty">Nothing. No request has been made.</div>`);
+  if (req.length || s.check) {
+    h += `<div class="sect">Requests</div>` + req.map((b) => `<div class="req"><b>${b[1]}</b> · <span class="ok">✓ ${b[3]}</span><br>${b[2]}</div>`).join('');
+    if (s.check) h += `<label class="toggle"><input type="checkbox" id="leak" ${leak ? 'checked' : ''}> Simulate a tool that returns page text without a preview</label>` +
+      (leak ? `<div class="req bad new"><b class="red">Request 5 · not sent</b><br>Part 7 is a result of look_at_tab that the person didn't let in. Nothing was sent; the turn stops and the sidebar says why. Tests cover this for every tool.</div>` : '');
+  }
+  if (files.length) h += `<div class="sect">Memory on this computer</div>` + files.map((b) => `<div class="sect">${b[1]}</div><pre class="file">${b[2]}</pre>`).join('');
+  if (last) h += `<div class="sect">Grounded from notes, before any look at a tab</div><div class="req">Pages merged: 1 · steps placed: 5 of 9 · fields bound: 4 · pages made: 0 of 4</div>`;
+  $('back2').innerHTML = h;
+  const l = $('leak'); if (l) l.addEventListener('change', () => { leak = l.checked; render(); });
+  $('dots').innerHTML = S.map((x, n) => `<button type="button" aria-label="Step ${n + 1}: ${x.t}" class="${n === i ? 'on' : ''}" data-n="${n}"></button>`).join('');
+}
+$('next').addEventListener('click', () => { if (i < S.length - 1) { i++; render(); } });
+$('back').addEventListener('click', () => { if (i > 0) { i--; render(); } });
+$('dots').addEventListener('click', (e) => { const n = e.target.dataset && e.target.dataset.n; if (n !== undefined) { i = +n; render(); } });
+document.addEventListener('keydown', (e) => { if (e.target.tagName === 'INPUT') return; if (e.key === 'ArrowRight') $('next').click(); if (e.key === 'ArrowLeft') $('back').click(); });
+render();
+}
+</script>
+</body>
+</html>

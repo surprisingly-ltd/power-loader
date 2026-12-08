@@ -105,7 +105,7 @@ cat <<'EOF'
 The demo library (http://localhost:8787/demo/library/) is connected at start; Settings → Forms library
 changes it. So is the remote AI, set up at start from this machine's environment if a key is set:
 Settings → Remote AI changes or turns it off. The privacy model and the profile assistant come from a local
-mirror of Hugging Face (http://localhost:8787/hf/) that keeps them in ~/.cache/power-loader/models. Changes last until the next run (--keep keeps them). Blueprints are under Build, on the tab named after the library's source ("Northshire Handbook").
+mirror of Hugging Face (http://localhost:8787/hf/) that keeps them in ~/.cache/power-loader/models. Changes last until the next run (--keep keeps them). Procedures are under Build, on the tab named after the library's source ("Northshire Handbook").
 
 EOF
 

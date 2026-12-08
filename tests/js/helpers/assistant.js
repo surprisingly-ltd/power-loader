@@ -1,4 +1,4 @@
-// A scripted person and computer for the blueprint assistant's tests (lib/blueprint-agent/session.js's host): a
+// A scripted person and computer for the assistant's tests (lib/assistant/session.js's host): a
 // flow in memory, notes in memory, previews decided by the test (accepted, refused, or with extra text redacted),
 // a tab with page text, and answers to the assistant's questions. With the real aquarium bundle and the fake
 // gateway (tests/tools/fake-gateway.mjs), a whole conversation runs in Node.
@@ -7,17 +7,17 @@ import { approve, prepare } from '../../../extension/lib/ai/boundary.js';
 import { effectiveSettings } from '../../../extension/lib/privacy-detect.js';
 import { assistantFetch } from '../../../extension/lib/ai/assistant-fetch.js';
 import { apiEndpoint, assistantBase } from '../../../extension/lib/ai/settings.js';
-import { draftFromBlueprint } from '../../../extension/lib/blueprints.js';
-import { noteProblem } from '../../../extension/lib/blueprint-agent/notes.js';
+import { draftFromProcedure } from '../../../extension/lib/procedures.js';
+import { noteProblem } from '../../../extension/lib/assistant/notes.js';
 
 const read = (p) => readFileSync(new URL(`../../../${p}`, import.meta.url), 'utf8');
-export const RSR = JSON.parse(read('demo/library/blueprints/northshire-handbook/rent-support-review.json'));
-export const COC = JSON.parse(read('demo/library/blueprints/northshire-handbook/change-of-circumstances.json'));
-export const PROMPT = read('extension/prompts/blueprint-assistant.md');
+export const RSR = JSON.parse(read('demo/library/procedures/northshire-handbook/rent-support-review.json'));
+export const COC = JSON.parse(read('demo/library/procedures/northshire-handbook/change-of-circumstances.json'));
+export const PROMPT = read('extension/prompts/assistant.md');
 export const bundle = await import('../../../extension/vendor/aquarium.js');
 
-/** A flow drafted from a blueprint, with Case Manager known. */
-export const draftOf = (doc = RSR, systems = { cm: 'http://localhost:8787/demo/cm/' }) => draftFromBlueprint(doc, { systems, at: '2026-12-04T00:00:00.000Z' }).flow;
+/** A flow drafted from a procedure, with Case Manager known. */
+export const draftOf = (doc = RSR, systems = { cm: 'http://localhost:8787/demo/cm/' }) => draftFromProcedure(doc, { systems, at: '2026-12-04T00:00:00.000Z' }).flow;
 
 /**
  * The host. options: flow; api; gateway (a fetch, the fake); policy; decide(request) → 'accept' | 'refuse' |

@@ -1,5 +1,5 @@
 // The model the opt-in evals call: whichever provider the developer running them has set up, in their
-// environment, never in the repository (docs/plans/blueprints.md, *Tests*, *Evals*). An untracked .env.eval at the
+// environment, never in the repository (docs/plans/procedures.md, *Tests*, *Evals*). An untracked .env.eval at the
 // repository's root is loaded by Node itself (pnpm eval:assistant, pnpm eval:convert: node
 // --env-file-if-exists=.env.eval), under the environment; this file reads only process.env. Keys are never
 // printed, logged or written anywhere.

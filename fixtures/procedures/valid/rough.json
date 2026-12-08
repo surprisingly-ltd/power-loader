@@ -1,0 +1,58 @@
+{
+  "schema": "powerloader-procedure/1",
+  "id": "complaint-handling",
+  "name": "Handling a complaint",
+  "steps": [
+    {
+      "id": "1",
+      "kind": "other",
+      "text": "Read the complaint carefully and decide whether it is a complaint or a service request"
+    },
+    {
+      "id": "2",
+      "kind": "other",
+      "text": "Log it in Case Manager under the right category"
+    },
+    {
+      "id": "3",
+      "kind": "read",
+      "system": "cm",
+      "text": "Look up the tenancy"
+    },
+    {
+      "id": "4",
+      "kind": "other",
+      "text": "If the complaint is about Harbour Homes, pass it to them, otherwise repeat from step 2 for each part of the complaint"
+    },
+    {
+      "id": "5",
+      "kind": "decide",
+      "text": "Has the tenant complained before?",
+      "answers": [
+        {
+          "answer": "Yes"
+        },
+        {
+          "answer": "No",
+          "steps": []
+        }
+      ]
+    },
+    {
+      "id": "6",
+      "kind": "fill",
+      "text": "Write the acknowledgement letter"
+    },
+    {
+      "id": "7",
+      "kind": "other",
+      "text": "Acknowledge it within 5 working days"
+    }
+  ],
+  "systems": [
+    {
+      "id": "cm",
+      "name": "Case Manager"
+    }
+  ]
+}

@@ -21,10 +21,10 @@ export const POLICY_DEFAULTS = Object.freeze({
     token: null, // read token when auth is 'token'; only ever from managed storage, never in a policy file
     syncMinutes: 60, // the timed sync: every this many minutes, lowest 15, 0 for off
   }),
-  // enabled false turns the remote AI off and locks it off. api: how the blueprint assistant calls it,
+  // enabled false turns the remote AI off and locks it off. api: how the assistant calls it,
   // 'openai-completions' or 'anthropic-messages' (lib/ai/settings.js AI_APIS); null leaves it to the caseworker. The
-  // ✦ requests always use chat completions. assistant false turns the blueprint assistant off; the rest of
-  // blueprints works.
+  // ✦ requests always use chat completions. assistant false turns the assistant off; the rest of
+  // procedures works.
   gateway: Object.freeze({ baseUrl: null, model: null, api: null, enabled: true, assistant: true }),
   privacyModel: Object.freeze({
     // filesUrl: the folder that holds the model's files (config.json, onnx/…), on any web server. baseUrl: a server

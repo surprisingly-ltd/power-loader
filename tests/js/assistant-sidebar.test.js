@@ -1,8 +1,8 @@
-// The blueprint assistant in the sidebar (docs/plans/blueprints.md, *The blueprint assistant*): ✦ Ground it with
+// The assistant in the sidebar (docs/plans/procedures.md, *The assistant*): ✦ Ground it with
 // the assistant offered only with the remote AI on, the organisation allowing it and tool calling not found
-// missing; a conversation started from the blueprint panel through the real bundle, its preview, the tool-calling
+// missing; a conversation started from the procedure panel through the real bundle, its preview, the tool-calling
 // check, a question about where a system is, a change with Undo and What the assistant has seen; Close keeping
-// nothing; Assistant's notes on the Blueprints tab, edited and deleted. jsdom, the demo library, the real storage
+// nothing; Assistant's notes on the Procedures tab, edited and deleted. jsdom, the demo library, the real storage
 // writer, a scripted gateway behind globalThis.fetch (the assistant's fetch wraps it).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,14 +11,14 @@ import { JSDOM } from 'jsdom';
 import '../../extension/lib/extract.js';
 import { demoSet } from './helpers/library.js';
 import { registerStorageWriter } from '../../extension/lib/storage.js';
-import { draftFromBlueprint } from '../../extension/lib/blueprints.js';
+import { draftFromProcedure } from '../../extension/lib/procedures.js';
 import { newPageDraft } from '../../extension/lib/drafts.js';
 import { scriptedGateway } from '../tools/fake-gateway.mjs';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
-const RSR = JSON.parse(read('demo/library/blueprints/northshire-handbook/rent-support-review.json'));
+const RSR = JSON.parse(read('demo/library/procedures/northshire-handbook/rent-support-review.json'));
 const set = demoSet();
-const { flow: drafted } = draftFromBlueprint(RSR, { fields: set.files['fields.json'] || {}, systems: { cm: 'http://localhost:8787/demo/cm/' }, at: '2026-12-04T09:00:00.000Z' });
+const { flow: drafted } = draftFromProcedure(RSR, { fields: set.files['fields.json'] || {}, systems: { cm: 'http://localhost:8787/demo/cm/' }, at: '2026-12-04T09:00:00.000Z' });
 
 const dom = new JSDOM(read('extension/sidebar/sidebar.html'), { url: 'https://extension.invalid/sidebar/sidebar.html', pretendToBeVisual: true });
 const { window } = dom;
@@ -29,7 +29,7 @@ const events = () => ({ listeners: [], addListener(fn) { this.listeners.push(fn)
 const changed = events();
 const AI = { baseUrl: 'https://gateway.invalid/v1', model: 'fast', auth: 'bearer', api: 'openai-completions', maxIterations: 3, maxHtmlChars: 120000, requestTimeoutMs: 120000, operationDeadlineMs: 300000 };
 const local = {
-  library: { current: set.commit, sets: { [set.commit]: set } }, flows: [drafted], blueprintSystems: { cm: 'http://localhost:8787/demo/cm/' },
+  library: { current: set.commit, sets: { [set.commit]: set } }, flows: [drafted], procedureSystems: { cm: 'http://localhost:8787/demo/cm/' },
   settings: { welcomed: '2026-11-24T09:00:00.000Z', mode: 'build', schemaVersion: 1 },
   assistantNotes: { '/memory/systems/cm.md': '# Case management\n\nA case is at /demo/cm/case-{id}.html.' },
 };
@@ -86,8 +86,8 @@ const flowNow = () => local.flows.find((f) => f.id === drafted.id);
 const setSettings = (patch) => browser.storage.local.set({ settings: { ...local.settings, ...patch } });
 async function openFlow() {
   (await until(() => tabNamed('Flows'), 'the sidebar')).click();
-  (await until(() => byKey(`fl-open-${drafted.id}`) || byKey('bp-panel'), 'the flow list')).click?.();
-  await until(() => byKey('bp-panel'), 'the blueprint panel');
+  (await until(() => byKey(`fl-open-${drafted.id}`) || byKey('proc-panel'), 'the flow list')).click?.();
+  await until(() => byKey('proc-panel'), 'the procedure panel');
 }
 const lastBody = (n) => JSON.stringify(gateway.requests[n].body.messages.at(-1));
 // The start: sent without a preview, as nothing in it is from the browser. Its text as the gateway got it.
@@ -106,20 +106,20 @@ const sendPreview = async (what) => {
 
 test('✦ Ground it with the assistant: offered only with the remote AI on, allowed, and tool calling not found missing', async () => {
   await openFlow();
-  assert.equal(byKey('bp-assistant'), null, 'the remote AI is off');
+  assert.equal(byKey('proc-assistant'), null, 'the remote AI is off');
   await setSettings({ aiConsent: '2026-11-24', ai: AI });
-  await until(() => byKey('bp-assistant'), 'offered with the remote AI on');
+  await until(() => byKey('proc-assistant'), 'offered with the remote AI on');
   await setSettings({ toolCalling: { baseUrl: AI.baseUrl, model: AI.model, api: AI.api, ok: false, why: 'The model answered without calling the tool', at: '2026-12-04T09:00:00.000Z' } });
-  await until(() => !byKey('bp-assistant'), 'not offered once the check found no tool calling');
+  await until(() => !byKey('proc-assistant'), 'not offered once the check found no tool calling');
   await setSettings({ toolCalling: undefined });
-  await until(() => byKey('bp-assistant'), 'offered again');
+  await until(() => byKey('proc-assistant'), 'offered again');
   const policy = await getPolicy();
   policy.values.gateway.assistant = false;
   await setSettings({});
-  await until(() => !byKey('bp-assistant'), 'not offered with the organisation’s gateway.assistant false');
+  await until(() => !byKey('proc-assistant'), 'not offered with the organisation’s gateway.assistant false');
   delete policy.values.gateway.assistant;
   await setSettings({});
-  await until(() => byKey('bp-assistant'), 'offered');
+  await until(() => byKey('proc-assistant'), 'offered');
 });
 
 test('a conversation: the check, the start preview, a question about a system, a change, Undo, what it has seen, Close', async () => {
@@ -133,13 +133,12 @@ test('a conversation: the check, the start preview, a question about a system, a
   const heard = [];
   const ear = new dom.window.MutationObserver(() => { const t = doc.getElementById('announce')?.textContent; if (t && t !== heard.at(-1)) heard.push(t); });
   ear.observe(doc.body, { subtree: true, childList: true, characterData: true });
-  byKey('bp-assistant').click();
+  byKey('proc-assistant').click();
   await until(() => byKey('as-pane'), 'the pane');
   assert.equal(byKey('as-title').textContent, '✦ Assistant');
   const start = await startSent();
-  // The procedure, named by the library's source it comes from; the word blueprint is never seen or sent.
+  // The procedure, named by the library's source it comes from.
   assert.match(start, /# Rent support review \(procedure rent-support-review, version 2026-12-02, from Northshire Handbook\)/);
-  assert.doesNotMatch(start, /blueprint/i, start.match(/.{0,120}blueprint.{0,60}/is)?.[0]);
   assert.match(start, /Case management/, 'the system note, in the start');
   // Where is Harbour Homes: the person answers with the tab.
   await until(() => byKey('as-pending'), 'the question');
@@ -147,17 +146,13 @@ test('a conversation: the check, the start preview, a question about a system, a
   // The button says the address is shared, so its shape goes without a preview.
   assert.equal(byKey('as-system-here').textContent, 'Use the current tab (shares its address with the AI)');
   byKey('as-system-here').click();
-  await until(() => local.blueprintSystems.harbourHomes, 'the address kept');
-  assert.equal(local.blueprintSystems.harbourHomes, 'http://localhost:8787/demo/harbour/');
+  await until(() => local.procedureSystems.harbourHomes, 'the address kept');
+  assert.equal(local.procedureSystems.harbourHomes, 'http://localhost:8787/demo/harbour/');
   await until(() => /Tenancy type is typed by the caseworker/.test(byKey('as-log').textContent), 'the answer');
   assert.equal(doc.querySelector('[role=dialog]'), null, 'no preview of the address');
   // From a tenancy's page: the system, never the tenancy (its reference isn't kept, nor given to the flow's pages).
   assert.match(JSON.stringify(gateway.requests.map((r) => r.body)), /Harbour Homes partner portal is at http:\/\/localhost:8787\/demo\/\{part\}\/(?!\{)/);
   assert.equal(gateway.requests.length, 4);
-  assert.doesNotMatch(JSON.stringify(gateway.requests.slice(1).map((r) => r.body)), /blueprint/i, 'the prompt, the tools and what they answer');
-  // Nor what the person reads or hears: the pane's text, labels, placeholders and titles, and what is announced.
-  const seen = [doc.querySelector('#app').textContent, ...[...doc.querySelectorAll('#app [aria-label], #app [placeholder], #app [title]')].flatMap((el) => ['aria-label', 'placeholder', 'title'].map((k) => el.getAttribute(k) || '')), ...heard].join('\n');
-  assert.doesNotMatch(seen, /blueprint/i, seen.match(/.{0,80}blueprint.{0,40}/is)?.[0]);
   assert.equal(local.settings.toolCalling.ok, true, 'the check kept with its connection');
   assert.ok(!JSON.stringify(gateway.requests.slice(1).map((r) => r.body)).includes('tenancy-HH-10234'), 'the address’s shape only');
   assert.equal(flowNow().fields.tenancyType.bound, 'typed');
@@ -189,8 +184,8 @@ test('a conversation: the check, the start preview, a question about a system, a
   await until(() => !flowNow().pages.some((p) => p.url === 'http://localhost:8787/demo/harbour/'), 'the system’s address taken off its pages');
   // Close: nothing of it kept.
   byKey('as-close').click();
-  await until(() => !byKey('as-pane') && byKey('bp-assistant'), 'closed');
-  assert.equal(doc.activeElement, byKey('bp-assistant'));
+  await until(() => !byKey('as-pane') && byKey('proc-assistant'), 'closed');
+  assert.equal(doc.activeElement, byKey('proc-assistant'));
 });
 
 test('make_template through the pane: the page’s editor opens and the pane stays, with the assistant’s question in it', async () => {
@@ -203,7 +198,7 @@ test('make_template through the pane: the page’s editor opens and the pane sta
     { text: 'Thanks.' },
   ]);
   await openFlow();
-  (await until(() => byKey('bp-assistant'), 'offered')).click();
+  (await until(() => byKey('proc-assistant'), 'offered')).click();
   await startSent();
   // The page's own ✦ template request, with its own preview: cancelled here.
   const dlg = await until(() => { const d = doc.querySelector('[role=dialog]'); return d && /Reduced page HTML/.test(d.textContent) && d; }, 'the template request’s preview');
@@ -214,7 +209,7 @@ test('make_template through the pane: the page’s editor opens and the pane sta
   assert.equal(doc.activeElement, byKey('as-pending-title'));
   byKey('fv-tab-manual').click();
   await until(() => byKey('fl-back'), 'the page’s editor, by hand');
-  assert.ok(!byKey('bp-panel') && !byKey('as-pane'), 'not the overview, and not the conversation');
+  assert.ok(!byKey('proc-panel') && !byKey('as-pane'), 'not the overview, and not the conversation');
   assert.match(byKey('fv-tab-assistant').textContent, /asks you/, 'the assistant’s tab says it is waiting');
   byKey('fv-tab-assistant').click();
   await until(() => byKey('as-option-0'), 'back to the question');
@@ -226,12 +221,12 @@ test('make_template through the pane: the page’s editor opens and the pane sta
   byKey('as-close').click();
   await until(() => !byKey('as-pane'), 'closed');
   byKey('fl-back').click();
-  await until(() => byKey('bp-panel'), 'the overview');
+  await until(() => byKey('proc-panel'), 'the overview');
 });
 
 test('a case opening elsewhere closes the assistant', async () => {
   gateway = scriptedGateway([{ text: 'Ready.' }]);
-  (await until(() => byKey('bp-assistant'), 'offered')).click();
+  (await until(() => byKey('proc-assistant'), 'offered')).click();
   await startSent();
   await until(() => /Ready\./.test(byKey('as-log')?.textContent || ''), 'started');
   await browser.storage.local.set({ case: { id: 'c1', flowId: drafted.id, started: '2026-12-04T10:00:00.000Z' } });
@@ -244,7 +239,7 @@ test('a case opening elsewhere closes the assistant', async () => {
 
 test('the sidebar closing mid-conversation: opened again, it says so, and carries on from the flow as it is', async () => {
   gateway = scriptedGateway([{ text: 'Ready.' }, { text: 'Carrying on from the draft.' }]);
-  (await until(() => byKey('bp-assistant'), 'offered')).click();
+  (await until(() => byKey('proc-assistant'), 'offered')).click();
   await startSent();
   await until(() => /Ready\./.test(byKey('as-log')?.textContent || ''), 'started');
   assert.equal(byKey('as-about').textContent, 'Work with the assistant to build a flow from the Rent support review procedure. This conversation is lost when the sidebar closes.');
@@ -286,7 +281,7 @@ test('a system this computer remembers: the person confirms it, or says where it
     { text: 'Step 9 is on Case Manager.', calls: [{ name: 'set_system', args: { system: 'cm' } }] },
     { text: 'Thanks.' },
   ]);
-  (await until(() => byKey('bp-assistant'), 'offered')).click();
+  (await until(() => byKey('proc-assistant'), 'offered')).click();
   await startSent();
   await until(() => byKey('as-pending'), 'the question');
   assert.equal(byKey('as-pending-title').textContent, 'Is Case Manager still here?');
@@ -297,7 +292,7 @@ test('a system this computer remembers: the person confirms it, or says where it
   await until(() => /Thanks\./.test(byKey('as-log').textContent), 'the conversation goes on');
   assert.equal(doc.querySelector('[role=dialog]'), null, 'no preview of the address');
   assert.match(lastBody(1), /Case Manager is at http:\/\/localhost:8787\/demo\/\{part\}\//);
-  assert.equal(local.blueprintSystems.cm, 'http://localhost:8787/demo/cm/', 'kept as it was');
+  assert.equal(local.procedureSystems.cm, 'http://localhost:8787/demo/cm/', 'kept as it was');
   byKey('as-close').click();
   await until(() => !byKey('as-pane'), 'closed');
 });
@@ -307,7 +302,7 @@ test('an address the person types is their own answer, sent without a preview, e
     { text: 'Where is the portal?', calls: [{ name: 'set_system', args: { system: 'harbourHomes' } }] },
     { text: 'Thanks.' },
   ]);
-  (await until(() => byKey('bp-assistant'), 'offered')).click();
+  (await until(() => byKey('proc-assistant'), 'offered')).click();
   await startSent();
   await until(() => byKey('as-system-url'), 'the question');
   type(byKey('as-system-url'), page.url);
@@ -324,7 +319,7 @@ test('the assistant asks for a page and waits: It’s open shows the person what
     { calls: [{ name: 'ask_to_open', args: { request: 'Please open a tenancy from the partner portal.', page: 'p-s15' } }] },
     { text: 'That’s the tenancy page.' },
   ]);
-  (await until(() => byKey('bp-assistant'), 'offered')).click();
+  (await until(() => byKey('proc-assistant'), 'offered')).click();
   await startSent();
   await until(() => byKey('as-pending'), 'the request');
   assert.equal(doc.activeElement, byKey('as-pending-title'), 'focus on the request');
@@ -352,17 +347,17 @@ test('a start that can’t go as the settings redact it (the privacy model requi
   const policy = await getPolicy();
   policy.values.privacyModel.required = true;
   try {
-    (await until(() => byKey('bp-assistant'), 'offered')).click();
+    (await until(() => byKey('proc-assistant'), 'offered')).click();
     const dlg = await until(() => doc.querySelector('[role=dialog]'), 'the start preview');
     assert.match(dlg.textContent, /privacy model isn’t ready/);
     [...dlg.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').click();
     await until(() => !byKey('as-pane'), 'closed');
     assert.equal(gateway.requests.length, 0);
-    assert.equal(doc.activeElement, byKey('bp-assistant'), 'focus back on the button');
+    assert.equal(doc.activeElement, byKey('proc-assistant'), 'focus back on the button');
   } finally { policy.values.privacyModel.required = false; }
 });
 
-test('Assistant’s notes on the Blueprints tab: read, edited (checked for personal data), deleted', async () => {
+test('Assistant’s notes on the Procedures tab: read, edited (checked for personal data), deleted', async () => {
   tabNamed('Northshire Handbook').click();
   await until(() => byKey('as-notes'), 'the notes');
   assert.match(byKey('as-notes').textContent, /Assistant’s notes · 1/);
@@ -389,19 +384,19 @@ test('✦ Make a flow from this procedure: drafted, opened, and the assistant st
   await setSettings({ toolCalling: { baseUrl: AI.baseUrl, model: AI.model, api: AI.api, ok: true, at: '2026-12-04T09:00:00.000Z' } });
   gateway = scriptedGateway([{ text: 'Step 1 is on Case Manager. Where is it?' }]);
   tabNamed('Northshire Handbook').click();
-  (await until(() => byKey('bp-open-library-change-of-circumstances'), 'the procedure')).click();
-  const make = await until(() => byKey('bp-make'), 'its view');
+  (await until(() => byKey('proc-open-library-change-of-circumstances'), 'the procedure')).click();
+  const make = await until(() => byKey('proc-make'), 'its view');
   assert.equal(make.disabled, false);
-  assert.equal(byKey('bp-make-by-rule'), null, 'no other way while the assistant is offered');
+  assert.equal(byKey('proc-make-by-rule'), null, 'no other way while the assistant is offered');
   make.click();
   // The start, sent without a preview; then the conversation, on the flow just made.
   assert.match(await startSent(), /# Change of circumstances/);
   await until(() => /Step 1 is on Case Manager/.test(byKey('as-log')?.textContent || ''), 'the assistant’s first message');
-  const made = local.flows.find((f) => f.blueprint?.id === 'change-of-circumstances');
+  const made = local.flows.find((f) => f.procedure?.id === 'change-of-circumstances');
   assert.ok(made && byKey('as-pane'), 'the new flow, open, with the assistant');
   assert.equal(byKey('fv-tab-assistant').getAttribute('aria-selected'), 'true', 'the assistant is the tab in view');
   byKey('fv-tab-manual').click();
-  await until(() => byKey('bp-panel'), 'the procedure’s panel, by hand');
+  await until(() => byKey('proc-panel'), 'the procedure’s panel, by hand');
   byKey('fv-tab-assistant').click();
   (await until(() => byKey('as-close'), 'the conversation again')).click();
   await until(() => byKey('fv-tab-manual')?.getAttribute('aria-selected') === 'true', 'closed: Build by hand in view');
@@ -411,17 +406,17 @@ test('✦ Make a flow from this procedure: drafted, opened, and the assistant st
 
 test('✦ Make a flow from this procedure says why when the assistant isn’t offered, and drafts without it', async () => {
   tabNamed('Northshire Handbook').click();
-  (await until(() => byKey('bp-open-library-change-of-circumstances'), 'the procedure')).click();
+  (await until(() => byKey('proc-open-library-change-of-circumstances'), 'the procedure')).click();
   await setSettings({ toolCalling: { baseUrl: AI.baseUrl, model: AI.model, api: AI.api, ok: false, why: 'The model answered without calling the tool.', at: '2026-12-04T09:00:00.000Z' } });
-  await until(() => byKey('bp-make')?.disabled, 'not offered');
-  assert.match(byKey('bp-make-why').textContent, /^Your model didn’t use tools when its connection was tested \(The model answered without calling the tool\)\. Open Settings, or make the draft without the assistant\.$/);
+  await until(() => byKey('proc-make')?.disabled, 'not offered');
+  assert.match(byKey('proc-make-why').textContent, /^Your model didn’t use tools when its connection was tested \(The model answered without calling the tool\)\. Open Settings, or make the draft without the assistant\.$/);
   const policy = await getPolicy();
   policy.values.gateway.assistant = false;
   await setSettings({ toolCalling: undefined });
-  await until(() => /^Your organisation has turned off the assistant\. You can make the draft without the assistant\.$/.test(byKey('bp-make-why')?.textContent || ''), 'turned off');
-  assert.equal(byKey('bp-make-settings'), null, 'nothing to change in Settings');
+  await until(() => /^Your organisation has turned off the assistant\. You can make the draft without the assistant\.$/.test(byKey('proc-make-why')?.textContent || ''), 'turned off');
+  assert.equal(byKey('proc-make-settings'), null, 'nothing to change in Settings');
   delete policy.values.gateway.assistant;
-  byKey('bp-make-by-rule').click();
-  await until(() => byKey('bp-panel') && doc.activeElement === byKey('bp-panel-title'), 'the flow, at its panel');
+  byKey('proc-make-by-rule').click();
+  await until(() => byKey('proc-panel') && doc.activeElement === byKey('proc-panel-title'), 'the flow, at its panel');
   assert.equal(byKey('as-pane'), null, 'no assistant');
 });

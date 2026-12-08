@@ -1,0 +1,82 @@
+{
+  "about": "The flow draftFromProcedure() must give for valid/rough.json with the inputs below (fields: a library fields.json; systems: this computer’s addresses). flow.procedure.doc, the copy of the procedure, is left out here and checked by the test.",
+  "input": {},
+  "flow": {
+    "schema": "powerloader-flow/1",
+    "id": "f-complaint-handling",
+    "name": "Handling a complaint",
+    "guidance": "",
+    "created": "",
+    "updated": "",
+    "fields": {
+      "hasTheTenantComplainedBefore": {
+        "label": "Has the tenant complained before?",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "manual": true,
+        "procedure": "5",
+        "drafted": true
+      }
+    },
+    "pages": [
+      {
+        "id": "p-3",
+        "role": "input",
+        "name": "Look up the tenancy",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "Read the complaint carefully and decide whether it is a complaint or a service request\nLog it in Case Manager under the right category\nLook up the tenancy\nIf the complaint is about Harbour Homes, pass it to them, otherwise repeat from step 2 for each part of the complaint\nAnswer “Has the tenant complained before?”",
+          "links": []
+        },
+        "procedure": [
+          "1",
+          "2",
+          "3",
+          "4"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-6",
+        "role": "output",
+        "name": "Write the acknowledgement letter",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "Write the acknowledgement letter\nAcknowledge it within 5 working days",
+          "links": []
+        },
+        "procedure": [
+          "6",
+          "7"
+        ],
+        "drafted": true
+      }
+    ],
+    "journey": [
+      "p-3",
+      "p-6"
+    ],
+    "timelines": [],
+    "procedure": {
+      "id": "complaint-handling",
+      "version": "",
+      "name": "Handling a complaint",
+      "from": "library",
+      "notNeeded": []
+    }
+  },
+  "notes": [
+    {
+      "code": "read-no-values",
+      "step": "3",
+      "text": "Step 3 reads no values, so its page to clip, Look up the tenancy, has no fields yet"
+    }
+  ]
+}

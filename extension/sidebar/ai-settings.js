@@ -26,7 +26,7 @@ export function aiSettingsCard({ data, act }) {
   if (locked.baseUrl) ai.baseUrl = policy.baseUrl;
   if (locked.model) ai.model = policy.model;
   if (locked.api) ai.api = policy.api; // As withPolicy(): an api it doesn't know leaves the caseworker's choice.
-  // The blueprint assistant is the only thing that uses the api: with it off by the organisation, there's no choice.
+  // The assistant is the only thing that uses the api: with it off by the organisation, there's no choice.
   const assistant = assistantAllowed(data.policy);
   const form = data.aiForm || (data.aiForm = { baseUrl: ai.baseUrl || '', model: ai.model || 'fast', api: ai.api || AI_DEFAULTS.api, key: '', remember: false, consent: aiAcknowledged(settings) });
   const status = h('p', { class: 'small', role: 'status', 'aria-live': 'polite' }, data.aiStatus || '');

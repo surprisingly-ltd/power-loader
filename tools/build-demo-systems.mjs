@@ -840,7 +840,7 @@ export const ASK_FOR_REFERENCE = {
 /**
  * The procedure's limit on the monthly rent, in pounds: a higher rent is for the team leader to review. One case
  * in the data is over it, the training example for it. The demo flow's form has the same rule
- * (demo/library/forms/rsr.json), and so does the demo blueprint (a check).
+ * (demo/library/forms/rsr.json), and so does the demo procedure (a check).
  */
 export const RENT_LIMIT = 885;
 

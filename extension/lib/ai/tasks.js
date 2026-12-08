@@ -11,7 +11,7 @@ import { display, TYPES, validateValue } from '../fields.js';
 import { PERIOD_CATS } from '../timeline.js';
 import { suggestPatterns } from '../drafts.js';
 import { WHEN_IS, whenErrors } from '../journey.js';
-import { GUIDANCE_CHARS } from '../blueprints.js';
+import { GUIDANCE_CHARS } from '../procedures.js';
 
 const E = globalThis.PowerLoaderExtract;
 export const PURPOSES = {
@@ -65,10 +65,10 @@ const wanted = (lib, input, manual = false) => (input.keys?.length ? input.keys.
 // The author's guidance for a flow goes as a part of its own, so it is scanned and previewed like the page.
 const guidancePart = (input) => (String(input.guidance || '').trim() ? [{ id: 'guidance', label: 'Flow guidance', kind: 'text', text: String(input.guidance).trim().slice(0, 5000) }] : []);
 const guidanceLine = (sent) => (sent.guidance ? `Guidance from the flow's author:\n${sent.guidance}\n\n` : '');
-// A page drafted from a blueprint: the procedure's steps for it and the values to find, with their keys
-// (blueprintGuidance() in lib/blueprints.js). A part of its own, before the guidance, previewed like the rest.
-const blueprintPart = (input) => (String(input.blueprint || '').trim() ? [{ id: 'blueprint', label: 'Procedure steps for this page', kind: 'text', text: String(input.blueprint).trim().slice(0, GUIDANCE_CHARS) }] : []);
-const blueprintLine = (sent) => (sent.blueprint ? `Procedure steps for this page:\n${sent.blueprint}\n\n` : '');
+// A page drafted from a procedure: the procedure's steps for it and the values to find, with their keys
+// (procedureGuidance() in lib/procedures.js). A part of its own, before the guidance, previewed like the rest.
+const procedurePart = (input) => (String(input.procedure || '').trim() ? [{ id: 'procedure', label: 'Procedure steps for this page', kind: 'text', text: String(input.procedure).trim().slice(0, GUIDANCE_CHARS) }] : []);
+const procedureLine = (sent) => (sent.procedure ? `Procedure steps for this page:\n${sent.procedure}\n\n` : '');
 // The fields a condition can compare with "is": "equals", with their options.
 const optionsLine = (lib) => {
   const withOptions = Object.entries(lib.fields).filter(([, f]) => Array.isArray(f.options) && f.options.length);
@@ -164,10 +164,10 @@ export function buildRequest(purpose, input, { lib, system, maxHtmlChars = 12000
     const known = Object.entries(lib.fields).map(([key, f]) => ({ key, label: f.label, type: f.type || 'text' }));
     return {
       purpose, title: PURPOSES.flowForm.title,
-      parts: [...blueprintPart(input), ...guidancePart(input), meta, { id: 'form', label: 'Form boxes: labels and options, not what’s typed in', kind: 'text', text: JSON.stringify(formForPrompt(input.form), null, 1) }],
+      parts: [...procedurePart(input), ...guidancePart(input), meta, { id: 'form', label: 'Form boxes: labels and options, not what’s typed in', kind: 'text', text: JSON.stringify(formForPrompt(input.form), null, 1) }],
       compose: (sent) => [
         { role: 'system', content: system },
-        { role: 'user', content: `${blueprintLine(sent)}${guidanceLine(sent)}Fields the flow already has (reuse these keys when a box means the same):\n${JSON.stringify(known)}\n\nField types: ${TYPES.join(', ')}\n\n${sent.meta}\n\nForm:\n${sent.form}` },
+        { role: 'user', content: `${procedureLine(sent)}${guidanceLine(sent)}Fields the flow already has (reuse these keys when a box means the same):\n${JSON.stringify(known)}\n\nField types: ${TYPES.join(', ')}\n\n${sent.meta}\n\nForm:\n${sent.form}` },
       ],
     };
   }
@@ -176,11 +176,11 @@ export function buildRequest(purpose, input, { lib, system, maxHtmlChars = 12000
     const cleaned = cleanHtml(doc, maxHtmlChars);
     return {
       purpose, title: PURPOSES.profile.title, doc,
-      parts: [...blueprintPart(input), ...guidancePart(input), meta, { id: 'html', label: 'Reduced page HTML (shown as it will be sent)', kind: 'html', text: cleaned.html }],
+      parts: [...procedurePart(input), ...guidancePart(input), meta, { id: 'html', label: 'Reduced page HTML (shown as it will be sent)', kind: 'html', text: cleaned.html }],
       truncated: cleaned.truncated,
       compose: (sent) => [
         { role: 'system', content: system },
-        { role: 'user', content: `${blueprintLine(sent)}${guidanceLine(sent)}${targetsLine(input)}Case fields:\n${JSON.stringify(fieldList(lib, wanted(lib, input)))}\n\n${sent.meta}\n${cleaned.truncated ? 'The HTML was cut short.\n' : ''}\nHTML:\n${sent.html}` },
+        { role: 'user', content: `${procedureLine(sent)}${guidanceLine(sent)}${targetsLine(input)}Case fields:\n${JSON.stringify(fieldList(lib, wanted(lib, input)))}\n\n${sent.meta}\n${cleaned.truncated ? 'The HTML was cut short.\n' : ''}\nHTML:\n${sent.html}` },
       ],
     };
   }

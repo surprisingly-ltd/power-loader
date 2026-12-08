@@ -1,4 +1,4 @@
-// Minimal Chat Completions transport, and the blueprint assistant's tool-calling check. No case storage, browser messages or UI.
+// Minimal Chat Completions transport, and the assistant's tool-calling check. No case storage, browser messages or UI.
 // It sends only payloads approved by previewBeforeSend() (lib/ai/boundary.js), exactly as approved.
 import { apiEndpoint, validateAI } from './settings.js';
 import { isApproved } from './boundary.js';
@@ -117,7 +117,7 @@ export const CHECK_TOOL = Object.freeze({
 });
 
 /**
- * Does this connection do tool calling, through the api the blueprint assistant uses (config.api)? Sends the
+ * Does this connection do tool calling, through the api the assistant uses (config.api)? Sends the
  * approved payload once, through this module's own transport (no redirects, no cookies), with one tool the
  * prompt asks the model to call (left to the model: some refuse a forced tool_choice with HTTP 400), in the
  * shape the assistant's requests take: chat completions with a bearer key, or the

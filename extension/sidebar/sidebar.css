@@ -215,12 +215,12 @@ button.step-jump:hover:not(:disabled) { background: var(--accent); border-color:
 .when-cond { border-left: 3px solid var(--border); padding-left: 8px; }
 .when-row select, .when-row button, button.when-add { min-height: 44px; }
 
-/* Blueprints: a step under a decision's answer is indented under it, with an edge (a border, so it shows in
+/* Procedures: a step under a decision's answer is indented under it, with an edge (a border, so it shows in
    forced colours too). */
-.bp-branch { margin-left: 4px; padding-left: 10px; border-left: 3px solid var(--border); }
-[data-key=bp-panel] h3, [data-key=bp-detail] h3 { font-size: 16px; overflow-wrap: anywhere; }
+.proc-branch { margin-left: 4px; padding-left: 10px; border-left: 3px solid var(--border); }
+[data-key=proc-panel] h3, [data-key=proc-detail] h3 { font-size: 16px; overflow-wrap: anywhere; }
 
-/* The blueprint assistant's conversation, as a chat: the person's words on the right, the assistant's on the left,
+/* The assistant's conversation, as a chat: the person's words on the right, the assistant's on the left,
    its changes as quiet lines between them. It has no scroller of its own: the sidebar scrolls, to the latest. */
 .as-chat { padding: 4px 2px; display: flex; flex-direction: column; gap: 8px; }
 .as-log { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }

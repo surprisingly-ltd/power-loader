@@ -1,11 +1,11 @@
-// The blueprint assistant's pane, in a flow's overview in Build, and Assistant's notes on the Blueprints tab
-// (docs/plans/blueprints.md, *The blueprint assistant*). The conversation itself is lib/blueprint-agent/session.js;
+// The assistant's pane, in a flow's overview in Build, and Assistant's notes on the Procedures tab
+// (docs/plans/procedures.md, *The assistant*). The conversation itself is lib/assistant/session.js;
 // this is the person's side of it: the start, their messages, the assistant's questions (where a system is, what
 // the procedure leaves out), the previews, what the assistant changed with Undo, and what it has seen. Nothing of a
 // conversation is kept: closing the pane, or the sidebar, ends it; only the assistant's notes last, and what it
 // changed in the flow. Which flow a conversation was open on is kept for the browser session (storage.session,
 // never on disk), so a sidebar opened again after one closed mid-conversation says so and offers to carry on: a
-// new conversation that starts from the flow as it is now. Every word from the model or a blueprint reaches the
+// new conversation that starts from the flow as it is now. Every word from the model or a procedure reaches the
 // page as text, never HTML.
 /* global browser */
 import { h, plural, announce, describeError } from '../ui/dom.js';
@@ -15,12 +15,12 @@ import { allowed } from '../lib/access.js';
 import { getPolicy } from '../lib/policy.js';
 import { approveUnseen, previewBeforeSend } from '../lib/ai/boundary.js';
 import { ASSISTANT_OFF_TEXT, aiReady, assistantAllowed, assistantConfig, assistantOffered, getSettings, saveSettings, toolCallingCheck } from '../lib/ai/settings.js';
-import { coverage, setSystemAddress, systemAddressFromTab } from '../lib/blueprints.js';
-import { pageValues, pageTextOf, setBlueprintSystem, updateFlow } from '../lib/core.js';
+import { coverage, setSystemAddress, systemAddressFromTab } from '../lib/procedures.js';
+import { pageValues, pageTextOf, setProcedureSystem, updateFlow } from '../lib/core.js';
 import { validateFlow } from '../lib/flows.js';
 import { modelReady, scanText } from '../lib/privacy-client.js';
-import { createSession } from '../lib/blueprint-agent/session.js';
-import { noteProblem, notesStore, otherNotes, writeNote } from '../lib/blueprint-agent/notes.js';
+import { createSession } from '../lib/assistant/session.js';
+import { noteProblem, notesStore, otherNotes, writeNote } from '../lib/assistant/notes.js';
 import { boundaryContext } from './privacy.js';
 import { libraryFlows, makePageHere, openFlowAt, pageToMakeHere, templateForAssistant } from './flows.js';
 
@@ -32,7 +32,7 @@ export const asUi = {
   message: '', // what the person is typing
   pending: null, // a question for the person: { kind: 'ask' | 'system' | 'open', …, resolve }
   seenOpen: false,
-  noteEdit: null, // the note being edited on the Blueprints tab: { path, text }
+  noteEdit: null, // the note being edited on the Procedures tab: { path, text }
   view: null, // the flow's tab: { flowId, tab: 'assistant' | 'manual' }, or null for the default
   interrupted: null, // a conversation that ended when the sidebar closed: { flowId }
 };
@@ -113,7 +113,7 @@ function hostFor(start, flowId) {
     },
     updateFlow: (fn) => updateFlow(flowId, fn),
     library: () => { const c = live(); return c.data.lib ? { lib: c.data.lib, flows: libraryFlows(c) } : null; },
-    systems: () => live().data.blueprintSystems || {},
+    systems: () => live().data.procedureSystems || {},
     notes: notesStore(),
     scan: async (text) => (modelReady() ? scanText(text).catch(() => []) : []),
     modelReady: async () => modelReady(),
@@ -175,7 +175,7 @@ export async function resumeAssistant(context) {
   const { [OPEN_KEY]: was } = await browser.storage.session.get(OPEN_KEY).catch(() => ({}));
   if (!was?.flowId || asUi.flowId) return;
   const flow = (context.data.flows || []).find((f) => f.id === was.flowId);
-  if (!flow || !isObj(flow.blueprint) || context.data.case) { void unmarkOpen(); return; }
+  if (!flow || !isObj(flow.procedure) || context.data.case) { void unmarkOpen(); return; }
   asUi.interrupted = { flowId: flow.id };
   showTab(flow.id, 'assistant');
   if (context.data.settings?.mode === 'build') {
@@ -197,13 +197,13 @@ async function openAssistant(context, flow, { resumed = false } = {}) {
   const ended = (why, error) => {
     closeAssistant();
     (current?.() || context).act.render();
-    focusKey('bp-assistant');
+    focusKey('proc-assistant');
     announce(why, { error });
   };
   try {
     const [bundle, prompt] = await Promise.all([
       import('../vendor/aquarium.js'),
-      fetch(browser.runtime.getURL('prompts/blueprint-assistant.md')).then((r) => { if (!r.ok) throw new Error('Could not load the assistant’s instructions'); return r.text(); }),
+      fetch(browser.runtime.getURL('prompts/assistant.md')).then((r) => { if (!r.ok) throw new Error('Could not load the assistant’s instructions'); return r.text(); }),
     ]);
     if (asUi.flowId !== flow.id) return;
     const session = createSession({ bundle, host: hostFor(context, flow.id), flowId: flow.id, systemPrompt: prompt, resumed });
@@ -255,8 +255,8 @@ async function answerSystem(context, system, raw) {
   try {
     // Kept on this computer as the panel's Systems keeps it; the conversation gives the flow's pages the address
     // (as its change, for Undo); the assistant gets its shape as the settings redact it.
-    await setBlueprintSystem(system.id, address);
-    context.data.blueprintSystems = setSystemAddress(context.data.blueprintSystems || {}, system.id, address);
+    await setProcedureSystem(system.id, address);
+    context.data.procedureSystems = setSystemAddress(context.data.procedureSystems || {}, system.id, address);
     answered(asUi.pending, `${system.name} is at ${address}`);
     // Taken from the tab, typed or confirmed, it is the person's own answer: the button says it shares the address.
     asUi.pending.resolve(address);
@@ -371,8 +371,8 @@ export function assistantPane(context, flow) {
   return h('section', { class: 'card stack', 'aria-labelledby': 'as-title', 'data-key': 'as-pane' },
     h('div', { class: 'row between' },
       h('h3', { id: 'as-title', 'data-key': 'as-title', tabindex: '-1', style: 'margin:0' }, '✦ Assistant'),
-      h('button', { type: 'button', class: 'link sm', 'data-key': 'as-close', onclick: () => { closeAssistant(); announce('The assistant is closed. Nothing of the conversation is kept; its notes are.'); context.act.render(); focusKey('bp-assistant') || focusKey('fl-back') || focusKey('fv-tab-manual'); } }, 'Close the assistant')),
-    h('p', { class: 'small muted', 'data-key': 'as-about' }, `Work with the assistant to build a flow from the ${flow.blueprint?.name || flow.blueprint?.id || ''} procedure. This conversation is lost when the sidebar closes.`),
+      h('button', { type: 'button', class: 'link sm', 'data-key': 'as-close', onclick: () => { closeAssistant(); announce('The assistant is closed. Nothing of the conversation is kept; its notes are.'); context.act.render(); focusKey('proc-assistant') || focusKey('fl-back') || focusKey('fv-tab-manual'); } }, 'Close the assistant')),
+    h('p', { class: 'small muted', 'data-key': 'as-about' }, `Work with the assistant to build a flow from the ${flow.procedure?.name || flow.procedure?.id || ''} procedure. This conversation is lost when the sidebar closes.`),
     h('h4', { id: 'as-log-title', class: 'sr' }, 'Conversation with the assistant'),
     h('div', { class: 'as-chat', 'data-key': 'as-chat' },
       h('ol', { class: 'plain as-log', 'aria-labelledby': 'as-log-title', 'data-key': 'as-log' }, asUi.log.map(bubble)),
@@ -398,7 +398,7 @@ export function assistantPane(context, flow) {
 const showTab = (flowId, tab) => { asUi.view = { flowId, tab }; };
 // Whether the flow is built with the assistant's tab beside the manual one: a flow drafted from a procedure, while
 // the assistant is offered, or while it is open on it.
-const tabbed = (context, flow) => asUi.flowId === flow.id || asUi.interrupted?.flowId === flow.id || (assistantHere(context) && isObj(flow.blueprint));
+const tabbed = (context, flow) => asUi.flowId === flow.id || asUi.interrupted?.flowId === flow.id || (assistantHere(context) && isObj(flow.procedure));
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
 // What is left to do on a flow from a procedure, in words, as its checks say: its pages not made and tested yet, and
@@ -406,7 +406,7 @@ const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const NOT_MADE = new Set(['unbound', 'guide-unbound', 'empty', 'untested', 'changed']);
 function stillToDo(flow) {
   const pages = new Set(validateFlow(flow).filter((i) => NOT_MADE.has(i.code) && i.pageId).map((i) => i.pageId)).size;
-  const missing = isObj(flow.blueprint?.doc) ? coverage(flow, flow.blueprint.doc).missing : 0;
+  const missing = isObj(flow.procedure?.doc) ? coverage(flow, flow.procedure.doc).missing : 0;
   const said = [
     pages ? `${plural(pages, 'page')} of ${flow.pages.length} ${pages === 1 ? 'isn’t' : 'aren’t'} made and tested yet` : null,
     missing ? `${plural(missing, 'step')} of the procedure ${missing === 1 ? 'isn’t' : 'aren’t'} in the flow yet` : null,
@@ -462,15 +462,15 @@ function interruptedCard(context, flow, why) {
     why ? null : h('span', { class: 'small muted' }, 'A new conversation starts from the flow as it is now. You see what it starts from before anything is sent.'));
 }
 
-/** In the blueprint panel: ✦ Ground it with the assistant, where it is offered. */
+/** In the procedure panel: ✦ Ground it with the assistant, where it is offered. */
 export function assistantButton(context, flow) {
   if (!assistantHere(context) || asUi.flowId === flow.id || asUi.interrupted?.flowId === flow.id) return null;
   return h('div', { class: 'stack', style: 'gap:4px' },
-    h('button', { type: 'button', class: 'sm magic', 'data-key': 'bp-assistant', style: 'align-self:flex-start', onclick: () => openAssistant(context, flow) }, '✦ Ground it with the assistant'),
+    h('button', { type: 'button', class: 'sm magic', 'data-key': 'proc-assistant', style: 'align-self:flex-start', onclick: () => openAssistant(context, flow) }, '✦ Ground it with the assistant'),
     h('span', { class: 'small muted' }, 'You see what it starts from before anything is sent: the procedure, this draft and its notes on these systems.'));
 }
 
-// ------------------------------------------------------------------ Assistant's notes, on the Blueprints tab
+// ------------------------------------------------------------------ Assistant's notes, on the Procedures tab
 
 async function saveNote(context, path, text) {
   const problem = await noteProblem(path, text, { scan: async (t) => (modelReady() ? scanText(t).catch(() => []) : []), count: otherNotes(context.data.assistantNotes, path) });

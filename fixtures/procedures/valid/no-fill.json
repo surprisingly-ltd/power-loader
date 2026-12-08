@@ -1,0 +1,54 @@
+{
+  "schema": "powerloader-procedure/1",
+  "id": "tenancy-lookup",
+  "name": "Tenancy lookup",
+  "summary": "Look up a tenancy and tell the tenant what it says",
+  "systems": [
+    {
+      "id": "harbour",
+      "name": "Harbour Homes partner portal"
+    }
+  ],
+  "values": [
+    {
+      "id": "tenancyRef",
+      "name": "Tenancy reference"
+    },
+    {
+      "id": "tenancyStart",
+      "name": "Tenancy start",
+      "type": "date"
+    },
+    {
+      "id": "landlordContact",
+      "name": "Landlord contact"
+    }
+  ],
+  "steps": [
+    {
+      "id": "find",
+      "kind": "visit",
+      "system": "harbour",
+      "text": "Search for the tenancy by the tenant's address"
+    },
+    {
+      "id": "read",
+      "kind": "read",
+      "system": "harbour",
+      "text": "Read the tenancy reference and start date",
+      "reads": [
+        "tenancyRef",
+        "tenancyStart"
+      ]
+    },
+    {
+      "id": "tell",
+      "kind": "email",
+      "text": "Email the tenant what the tenancy record says",
+      "email": {
+        "to": "the tenant",
+        "subject": "Your tenancy"
+      }
+    }
+  ]
+}

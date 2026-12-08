@@ -1,0 +1,1055 @@
+{
+  "schema": "powerloader-procedure/1",
+  "id": "rent-check",
+  "name": "Rent check",
+  "systems": [
+    {
+      "id": "cm",
+      "name": "Case Manager"
+    }
+  ],
+  "values": [
+    {
+      "id": "monthlyRent",
+      "name": "Monthly rent",
+      "type": "money"
+    },
+    {
+      "id": "tenantName",
+      "name": "Tenant's name"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "kind": "visit",
+      "system": "cm",
+      "text": "Open the case in Case Manager"
+    },
+    {
+      "id": "s2",
+      "kind": "read",
+      "system": "cm",
+      "text": "Read the tenant's name and monthly rent",
+      "reads": [
+        "tenantName",
+        "monthlyRent"
+      ]
+    },
+    {
+      "id": "s3",
+      "kind": "check",
+      "text": "Check the monthly rent is under £1,500",
+      "check": {
+        "value": "monthlyRent",
+        "below": 1500
+      }
+    },
+    {
+      "id": "s4",
+      "kind": "decide",
+      "text": "Does the tenant rent from Harbour Homes?",
+      "answers": [
+        {
+          "answer": "Yes",
+          "steps": [
+            {
+              "id": "s5",
+              "kind": "fill",
+              "system": "cm",
+              "text": "Record the rent on the review form",
+              "fills": [
+                "monthlyRent"
+              ]
+            }
+          ]
+        },
+        {
+          "answer": "No",
+          "steps": [
+            {
+              "id": "s6",
+              "kind": "other",
+              "text": "Tell the tenant to contact their landlord"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "o0",
+      "kind": "other",
+      "text": "Step 0"
+    },
+    {
+      "id": "o1",
+      "kind": "other",
+      "text": "Step 1"
+    },
+    {
+      "id": "o2",
+      "kind": "other",
+      "text": "Step 2"
+    },
+    {
+      "id": "o3",
+      "kind": "other",
+      "text": "Step 3"
+    },
+    {
+      "id": "o4",
+      "kind": "other",
+      "text": "Step 4"
+    },
+    {
+      "id": "o5",
+      "kind": "other",
+      "text": "Step 5"
+    },
+    {
+      "id": "o6",
+      "kind": "other",
+      "text": "Step 6"
+    },
+    {
+      "id": "o7",
+      "kind": "other",
+      "text": "Step 7"
+    },
+    {
+      "id": "o8",
+      "kind": "other",
+      "text": "Step 8"
+    },
+    {
+      "id": "o9",
+      "kind": "other",
+      "text": "Step 9"
+    },
+    {
+      "id": "o10",
+      "kind": "other",
+      "text": "Step 10"
+    },
+    {
+      "id": "o11",
+      "kind": "other",
+      "text": "Step 11"
+    },
+    {
+      "id": "o12",
+      "kind": "other",
+      "text": "Step 12"
+    },
+    {
+      "id": "o13",
+      "kind": "other",
+      "text": "Step 13"
+    },
+    {
+      "id": "o14",
+      "kind": "other",
+      "text": "Step 14"
+    },
+    {
+      "id": "o15",
+      "kind": "other",
+      "text": "Step 15"
+    },
+    {
+      "id": "o16",
+      "kind": "other",
+      "text": "Step 16"
+    },
+    {
+      "id": "o17",
+      "kind": "other",
+      "text": "Step 17"
+    },
+    {
+      "id": "o18",
+      "kind": "other",
+      "text": "Step 18"
+    },
+    {
+      "id": "o19",
+      "kind": "other",
+      "text": "Step 19"
+    },
+    {
+      "id": "o20",
+      "kind": "other",
+      "text": "Step 20"
+    },
+    {
+      "id": "o21",
+      "kind": "other",
+      "text": "Step 21"
+    },
+    {
+      "id": "o22",
+      "kind": "other",
+      "text": "Step 22"
+    },
+    {
+      "id": "o23",
+      "kind": "other",
+      "text": "Step 23"
+    },
+    {
+      "id": "o24",
+      "kind": "other",
+      "text": "Step 24"
+    },
+    {
+      "id": "o25",
+      "kind": "other",
+      "text": "Step 25"
+    },
+    {
+      "id": "o26",
+      "kind": "other",
+      "text": "Step 26"
+    },
+    {
+      "id": "o27",
+      "kind": "other",
+      "text": "Step 27"
+    },
+    {
+      "id": "o28",
+      "kind": "other",
+      "text": "Step 28"
+    },
+    {
+      "id": "o29",
+      "kind": "other",
+      "text": "Step 29"
+    },
+    {
+      "id": "o30",
+      "kind": "other",
+      "text": "Step 30"
+    },
+    {
+      "id": "o31",
+      "kind": "other",
+      "text": "Step 31"
+    },
+    {
+      "id": "o32",
+      "kind": "other",
+      "text": "Step 32"
+    },
+    {
+      "id": "o33",
+      "kind": "other",
+      "text": "Step 33"
+    },
+    {
+      "id": "o34",
+      "kind": "other",
+      "text": "Step 34"
+    },
+    {
+      "id": "o35",
+      "kind": "other",
+      "text": "Step 35"
+    },
+    {
+      "id": "o36",
+      "kind": "other",
+      "text": "Step 36"
+    },
+    {
+      "id": "o37",
+      "kind": "other",
+      "text": "Step 37"
+    },
+    {
+      "id": "o38",
+      "kind": "other",
+      "text": "Step 38"
+    },
+    {
+      "id": "o39",
+      "kind": "other",
+      "text": "Step 39"
+    },
+    {
+      "id": "o40",
+      "kind": "other",
+      "text": "Step 40"
+    },
+    {
+      "id": "o41",
+      "kind": "other",
+      "text": "Step 41"
+    },
+    {
+      "id": "o42",
+      "kind": "other",
+      "text": "Step 42"
+    },
+    {
+      "id": "o43",
+      "kind": "other",
+      "text": "Step 43"
+    },
+    {
+      "id": "o44",
+      "kind": "other",
+      "text": "Step 44"
+    },
+    {
+      "id": "o45",
+      "kind": "other",
+      "text": "Step 45"
+    },
+    {
+      "id": "o46",
+      "kind": "other",
+      "text": "Step 46"
+    },
+    {
+      "id": "o47",
+      "kind": "other",
+      "text": "Step 47"
+    },
+    {
+      "id": "o48",
+      "kind": "other",
+      "text": "Step 48"
+    },
+    {
+      "id": "o49",
+      "kind": "other",
+      "text": "Step 49"
+    },
+    {
+      "id": "o50",
+      "kind": "other",
+      "text": "Step 50"
+    },
+    {
+      "id": "o51",
+      "kind": "other",
+      "text": "Step 51"
+    },
+    {
+      "id": "o52",
+      "kind": "other",
+      "text": "Step 52"
+    },
+    {
+      "id": "o53",
+      "kind": "other",
+      "text": "Step 53"
+    },
+    {
+      "id": "o54",
+      "kind": "other",
+      "text": "Step 54"
+    },
+    {
+      "id": "o55",
+      "kind": "other",
+      "text": "Step 55"
+    },
+    {
+      "id": "o56",
+      "kind": "other",
+      "text": "Step 56"
+    },
+    {
+      "id": "o57",
+      "kind": "other",
+      "text": "Step 57"
+    },
+    {
+      "id": "o58",
+      "kind": "other",
+      "text": "Step 58"
+    },
+    {
+      "id": "o59",
+      "kind": "other",
+      "text": "Step 59"
+    },
+    {
+      "id": "o60",
+      "kind": "other",
+      "text": "Step 60"
+    },
+    {
+      "id": "o61",
+      "kind": "other",
+      "text": "Step 61"
+    },
+    {
+      "id": "o62",
+      "kind": "other",
+      "text": "Step 62"
+    },
+    {
+      "id": "o63",
+      "kind": "other",
+      "text": "Step 63"
+    },
+    {
+      "id": "o64",
+      "kind": "other",
+      "text": "Step 64"
+    },
+    {
+      "id": "o65",
+      "kind": "other",
+      "text": "Step 65"
+    },
+    {
+      "id": "o66",
+      "kind": "other",
+      "text": "Step 66"
+    },
+    {
+      "id": "o67",
+      "kind": "other",
+      "text": "Step 67"
+    },
+    {
+      "id": "o68",
+      "kind": "other",
+      "text": "Step 68"
+    },
+    {
+      "id": "o69",
+      "kind": "other",
+      "text": "Step 69"
+    },
+    {
+      "id": "o70",
+      "kind": "other",
+      "text": "Step 70"
+    },
+    {
+      "id": "o71",
+      "kind": "other",
+      "text": "Step 71"
+    },
+    {
+      "id": "o72",
+      "kind": "other",
+      "text": "Step 72"
+    },
+    {
+      "id": "o73",
+      "kind": "other",
+      "text": "Step 73"
+    },
+    {
+      "id": "o74",
+      "kind": "other",
+      "text": "Step 74"
+    },
+    {
+      "id": "o75",
+      "kind": "other",
+      "text": "Step 75"
+    },
+    {
+      "id": "o76",
+      "kind": "other",
+      "text": "Step 76"
+    },
+    {
+      "id": "o77",
+      "kind": "other",
+      "text": "Step 77"
+    },
+    {
+      "id": "o78",
+      "kind": "other",
+      "text": "Step 78"
+    },
+    {
+      "id": "o79",
+      "kind": "other",
+      "text": "Step 79"
+    },
+    {
+      "id": "o80",
+      "kind": "other",
+      "text": "Step 80"
+    },
+    {
+      "id": "o81",
+      "kind": "other",
+      "text": "Step 81"
+    },
+    {
+      "id": "o82",
+      "kind": "other",
+      "text": "Step 82"
+    },
+    {
+      "id": "o83",
+      "kind": "other",
+      "text": "Step 83"
+    },
+    {
+      "id": "o84",
+      "kind": "other",
+      "text": "Step 84"
+    },
+    {
+      "id": "o85",
+      "kind": "other",
+      "text": "Step 85"
+    },
+    {
+      "id": "o86",
+      "kind": "other",
+      "text": "Step 86"
+    },
+    {
+      "id": "o87",
+      "kind": "other",
+      "text": "Step 87"
+    },
+    {
+      "id": "o88",
+      "kind": "other",
+      "text": "Step 88"
+    },
+    {
+      "id": "o89",
+      "kind": "other",
+      "text": "Step 89"
+    },
+    {
+      "id": "o90",
+      "kind": "other",
+      "text": "Step 90"
+    },
+    {
+      "id": "o91",
+      "kind": "other",
+      "text": "Step 91"
+    },
+    {
+      "id": "o92",
+      "kind": "other",
+      "text": "Step 92"
+    },
+    {
+      "id": "o93",
+      "kind": "other",
+      "text": "Step 93"
+    },
+    {
+      "id": "o94",
+      "kind": "other",
+      "text": "Step 94"
+    },
+    {
+      "id": "o95",
+      "kind": "other",
+      "text": "Step 95"
+    },
+    {
+      "id": "o96",
+      "kind": "other",
+      "text": "Step 96"
+    },
+    {
+      "id": "o97",
+      "kind": "other",
+      "text": "Step 97"
+    },
+    {
+      "id": "o98",
+      "kind": "other",
+      "text": "Step 98"
+    },
+    {
+      "id": "o99",
+      "kind": "other",
+      "text": "Step 99"
+    },
+    {
+      "id": "o100",
+      "kind": "other",
+      "text": "Step 100"
+    },
+    {
+      "id": "o101",
+      "kind": "other",
+      "text": "Step 101"
+    },
+    {
+      "id": "o102",
+      "kind": "other",
+      "text": "Step 102"
+    },
+    {
+      "id": "o103",
+      "kind": "other",
+      "text": "Step 103"
+    },
+    {
+      "id": "o104",
+      "kind": "other",
+      "text": "Step 104"
+    },
+    {
+      "id": "o105",
+      "kind": "other",
+      "text": "Step 105"
+    },
+    {
+      "id": "o106",
+      "kind": "other",
+      "text": "Step 106"
+    },
+    {
+      "id": "o107",
+      "kind": "other",
+      "text": "Step 107"
+    },
+    {
+      "id": "o108",
+      "kind": "other",
+      "text": "Step 108"
+    },
+    {
+      "id": "o109",
+      "kind": "other",
+      "text": "Step 109"
+    },
+    {
+      "id": "o110",
+      "kind": "other",
+      "text": "Step 110"
+    },
+    {
+      "id": "o111",
+      "kind": "other",
+      "text": "Step 111"
+    },
+    {
+      "id": "o112",
+      "kind": "other",
+      "text": "Step 112"
+    },
+    {
+      "id": "o113",
+      "kind": "other",
+      "text": "Step 113"
+    },
+    {
+      "id": "o114",
+      "kind": "other",
+      "text": "Step 114"
+    },
+    {
+      "id": "o115",
+      "kind": "other",
+      "text": "Step 115"
+    },
+    {
+      "id": "o116",
+      "kind": "other",
+      "text": "Step 116"
+    },
+    {
+      "id": "o117",
+      "kind": "other",
+      "text": "Step 117"
+    },
+    {
+      "id": "o118",
+      "kind": "other",
+      "text": "Step 118"
+    },
+    {
+      "id": "o119",
+      "kind": "other",
+      "text": "Step 119"
+    },
+    {
+      "id": "o120",
+      "kind": "other",
+      "text": "Step 120"
+    },
+    {
+      "id": "o121",
+      "kind": "other",
+      "text": "Step 121"
+    },
+    {
+      "id": "o122",
+      "kind": "other",
+      "text": "Step 122"
+    },
+    {
+      "id": "o123",
+      "kind": "other",
+      "text": "Step 123"
+    },
+    {
+      "id": "o124",
+      "kind": "other",
+      "text": "Step 124"
+    },
+    {
+      "id": "o125",
+      "kind": "other",
+      "text": "Step 125"
+    },
+    {
+      "id": "o126",
+      "kind": "other",
+      "text": "Step 126"
+    },
+    {
+      "id": "o127",
+      "kind": "other",
+      "text": "Step 127"
+    },
+    {
+      "id": "o128",
+      "kind": "other",
+      "text": "Step 128"
+    },
+    {
+      "id": "o129",
+      "kind": "other",
+      "text": "Step 129"
+    },
+    {
+      "id": "o130",
+      "kind": "other",
+      "text": "Step 130"
+    },
+    {
+      "id": "o131",
+      "kind": "other",
+      "text": "Step 131"
+    },
+    {
+      "id": "o132",
+      "kind": "other",
+      "text": "Step 132"
+    },
+    {
+      "id": "o133",
+      "kind": "other",
+      "text": "Step 133"
+    },
+    {
+      "id": "o134",
+      "kind": "other",
+      "text": "Step 134"
+    },
+    {
+      "id": "o135",
+      "kind": "other",
+      "text": "Step 135"
+    },
+    {
+      "id": "o136",
+      "kind": "other",
+      "text": "Step 136"
+    },
+    {
+      "id": "o137",
+      "kind": "other",
+      "text": "Step 137"
+    },
+    {
+      "id": "o138",
+      "kind": "other",
+      "text": "Step 138"
+    },
+    {
+      "id": "o139",
+      "kind": "other",
+      "text": "Step 139"
+    },
+    {
+      "id": "o140",
+      "kind": "other",
+      "text": "Step 140"
+    },
+    {
+      "id": "o141",
+      "kind": "other",
+      "text": "Step 141"
+    },
+    {
+      "id": "o142",
+      "kind": "other",
+      "text": "Step 142"
+    },
+    {
+      "id": "o143",
+      "kind": "other",
+      "text": "Step 143"
+    },
+    {
+      "id": "o144",
+      "kind": "other",
+      "text": "Step 144"
+    },
+    {
+      "id": "o145",
+      "kind": "other",
+      "text": "Step 145"
+    },
+    {
+      "id": "o146",
+      "kind": "other",
+      "text": "Step 146"
+    },
+    {
+      "id": "o147",
+      "kind": "other",
+      "text": "Step 147"
+    },
+    {
+      "id": "o148",
+      "kind": "other",
+      "text": "Step 148"
+    },
+    {
+      "id": "o149",
+      "kind": "other",
+      "text": "Step 149"
+    },
+    {
+      "id": "o150",
+      "kind": "other",
+      "text": "Step 150"
+    },
+    {
+      "id": "o151",
+      "kind": "other",
+      "text": "Step 151"
+    },
+    {
+      "id": "o152",
+      "kind": "other",
+      "text": "Step 152"
+    },
+    {
+      "id": "o153",
+      "kind": "other",
+      "text": "Step 153"
+    },
+    {
+      "id": "o154",
+      "kind": "other",
+      "text": "Step 154"
+    },
+    {
+      "id": "o155",
+      "kind": "other",
+      "text": "Step 155"
+    },
+    {
+      "id": "o156",
+      "kind": "other",
+      "text": "Step 156"
+    },
+    {
+      "id": "o157",
+      "kind": "other",
+      "text": "Step 157"
+    },
+    {
+      "id": "o158",
+      "kind": "other",
+      "text": "Step 158"
+    },
+    {
+      "id": "o159",
+      "kind": "other",
+      "text": "Step 159"
+    },
+    {
+      "id": "o160",
+      "kind": "other",
+      "text": "Step 160"
+    },
+    {
+      "id": "o161",
+      "kind": "other",
+      "text": "Step 161"
+    },
+    {
+      "id": "o162",
+      "kind": "other",
+      "text": "Step 162"
+    },
+    {
+      "id": "o163",
+      "kind": "other",
+      "text": "Step 163"
+    },
+    {
+      "id": "o164",
+      "kind": "other",
+      "text": "Step 164"
+    },
+    {
+      "id": "o165",
+      "kind": "other",
+      "text": "Step 165"
+    },
+    {
+      "id": "o166",
+      "kind": "other",
+      "text": "Step 166"
+    },
+    {
+      "id": "o167",
+      "kind": "other",
+      "text": "Step 167"
+    },
+    {
+      "id": "o168",
+      "kind": "other",
+      "text": "Step 168"
+    },
+    {
+      "id": "o169",
+      "kind": "other",
+      "text": "Step 169"
+    },
+    {
+      "id": "o170",
+      "kind": "other",
+      "text": "Step 170"
+    },
+    {
+      "id": "o171",
+      "kind": "other",
+      "text": "Step 171"
+    },
+    {
+      "id": "o172",
+      "kind": "other",
+      "text": "Step 172"
+    },
+    {
+      "id": "o173",
+      "kind": "other",
+      "text": "Step 173"
+    },
+    {
+      "id": "o174",
+      "kind": "other",
+      "text": "Step 174"
+    },
+    {
+      "id": "o175",
+      "kind": "other",
+      "text": "Step 175"
+    },
+    {
+      "id": "o176",
+      "kind": "other",
+      "text": "Step 176"
+    },
+    {
+      "id": "o177",
+      "kind": "other",
+      "text": "Step 177"
+    },
+    {
+      "id": "o178",
+      "kind": "other",
+      "text": "Step 178"
+    },
+    {
+      "id": "o179",
+      "kind": "other",
+      "text": "Step 179"
+    },
+    {
+      "id": "o180",
+      "kind": "other",
+      "text": "Step 180"
+    },
+    {
+      "id": "o181",
+      "kind": "other",
+      "text": "Step 181"
+    },
+    {
+      "id": "o182",
+      "kind": "other",
+      "text": "Step 182"
+    },
+    {
+      "id": "o183",
+      "kind": "other",
+      "text": "Step 183"
+    },
+    {
+      "id": "o184",
+      "kind": "other",
+      "text": "Step 184"
+    },
+    {
+      "id": "o185",
+      "kind": "other",
+      "text": "Step 185"
+    },
+    {
+      "id": "o186",
+      "kind": "other",
+      "text": "Step 186"
+    },
+    {
+      "id": "o187",
+      "kind": "other",
+      "text": "Step 187"
+    },
+    {
+      "id": "o188",
+      "kind": "other",
+      "text": "Step 188"
+    },
+    {
+      "id": "o189",
+      "kind": "other",
+      "text": "Step 189"
+    },
+    {
+      "id": "o190",
+      "kind": "other",
+      "text": "Step 190"
+    },
+    {
+      "id": "o191",
+      "kind": "other",
+      "text": "Step 191"
+    },
+    {
+      "id": "o192",
+      "kind": "other",
+      "text": "Step 192"
+    },
+    {
+      "id": "o193",
+      "kind": "other",
+      "text": "Step 193"
+    },
+    {
+      "id": "o194",
+      "kind": "other",
+      "text": "Step 194"
+    }
+  ]
+}

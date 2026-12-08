@@ -1,6 +1,6 @@
 {
   "schema": "powerloader-library/1",
-  "commit": "02767f6",
+  "commit": "e4056d5",
   "message": "Demo library for the fictional Northshire pages",
   "approvedHosts": [
     "localhost:8787",
@@ -15,14 +15,6 @@
     {
       "path": "access.json",
       "sha256": "232243c7bc234465000f61851805644dd856ec4b2a50830b9ab40474e04ad729"
-    },
-    {
-      "path": "blueprints/northshire-handbook/change-of-circumstances.json",
-      "sha256": "562ce922609b2aed96253bdd3716a2d48a24adc2e75862e34dc4d00a49538d35"
-    },
-    {
-      "path": "blueprints/northshire-handbook/rent-support-review.json",
-      "sha256": "dced9eac3c5678cc5357c5b8f50df7f5687549a82aab19f627213a1e018c7e33"
     },
     {
       "path": "context/systems/harbourHomes.md",
@@ -75,6 +67,14 @@
     {
       "path": "privacy.json",
       "sha256": "62fae0bb38d0504fe9c23513bcee2a6a4db0598d0358dfe1a113a5afe18776b2"
+    },
+    {
+      "path": "procedures/northshire-handbook/change-of-circumstances.json",
+      "sha256": "cc493b0715c0e9aa76a7bd5daa3202cdadb1ad45385cea3e04ffc1d78efc60c8"
+    },
+    {
+      "path": "procedures/northshire-handbook/rent-support-review.json",
+      "sha256": "c22b4825cd8e2527bfa1d7baa352d01fb713df022566382b0565bf608a172475"
     },
     {
       "path": "profiles/documents/payslip.json",

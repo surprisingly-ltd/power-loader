@@ -11,14 +11,14 @@ import { contentHash } from './hash.js';
 import { Blocked, PAGE_ACTIONS, accessLayers, allowed, originVerdict } from './access.js';
 import { getPolicy } from './policy.js';
 import { abortInPage, fetchInPage } from './fetch-steps.js';
-import { addImported, removeImported, setSystemAddress } from './blueprints.js';
+import { addImported, removeImported, setSystemAddress } from './procedures.js';
 
 export { getSettings, saveSettings } from './ai/settings.js';
 
 // ------------------------------------------------------------------ library
 
 // Indexing is pure, so each stored set is indexed once: by its commit and when it was synced, since Sync now
-// fetches a held commit again (a blueprint or note a previous copy held another way, say).
+// fetches a held commit again (a procedure or note a previous copy held another way, say).
 const indexed = new Map();
 // How many indexes of a commit are cached (for the tests: only the latest is kept).
 export const indexedCount = (commit) => [...indexed.keys()].filter((k) => k.startsWith(`${commit}@`)).length;
@@ -387,27 +387,27 @@ export const updateFlow = (id, fn) => updateFlows((list) => {
   return out;
 });
 
-// ------------------------------------------------------------------ blueprints on this computer (lib/blueprints.js)
+// ------------------------------------------------------------------ procedures on this computer (lib/procedures.js)
 
 /**
- * Keep blueprint files opened on this computer: files [{ name, text }]. Resolves a line for each file, in
+ * Keep procedure files opened on this computer: files [{ name, text }]. Resolves a line for each file, in
  * order ({ file, ok, text, id?, warnings? }); one that fails says why and isn't kept, and one whose id is
  * already here replaces it.
  */
-export async function importBlueprints(files, { now = new Date() } = {}) {
-  return mutateStorage(({ blueprints = [] }) => {
-    const { list, results } = addImported(blueprints, files, now.toISOString());
-    return { patch: results.some((r) => r.ok) ? { blueprints: list } : null, result: results };
-  }, ['blueprints']);
+export async function importProcedures(files, { now = new Date() } = {}) {
+  return mutateStorage(({ procedures = [] }) => {
+    const { list, results } = addImported(procedures, files, now.toISOString());
+    return { patch: results.some((r) => r.ok) ? { procedures: list } : null, result: results };
+  }, ['procedures']);
 }
 
-export async function removeBlueprint(id) {
-  return mutateStorage(({ blueprints = [] }) => ({ patch: { blueprints: removeImported(blueprints, id) } }), ['blueprints']);
+export async function removeProcedure(id) {
+  return mutateStorage(({ procedures = [] }) => ({ patch: { procedures: removeImported(procedures, id) } }), ['procedures']);
 }
 
-/** Keep (or, with an empty address, forget) the address of a blueprint's system on this computer. */
-export async function setBlueprintSystem(systemId, address) {
-  return mutateStorage(({ blueprintSystems = {} }) => ({ patch: { blueprintSystems: setSystemAddress(blueprintSystems, systemId, address) } }), ['blueprintSystems']);
+/** Keep (or, with an empty address, forget) the address of a procedure's system on this computer. */
+export async function setProcedureSystem(systemId, address) {
+  return mutateStorage(({ procedureSystems = {} }) => ({ patch: { procedureSystems: setSystemAddress(procedureSystems, systemId, address) } }), ['procedureSystems']);
 }
 
 export const probeTab = (tabId, profile) => ask(tabId, { type: 'powerloader:probe', profile });

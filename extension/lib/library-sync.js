@@ -9,7 +9,7 @@ import { sha256Hex } from './hash.js';
 import { recordFailure } from './diagnostics.js';
 
 const MAX_FILE = 2_000_000;
-// A library may carry hundreds of blueprints (blueprints/), so the manifest may list this many files.
+// A library may carry hundreds of procedures (procedures/), so the manifest may list this many files.
 export const MAX_FILES = 2000;
 
 // Where the library comes from: policy first (locked), then the caseworker's settings.
@@ -49,14 +49,14 @@ export function libraryOrigin(base) {
 // with a letter or digit.
 const safePath = (p) => typeof p === 'string' && (/^[A-Za-z0-9][A-Za-z0-9._/-]*\.json$/.test(p) || /^context(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)+\.(?:md|txt)$/.test(p)) && !p.split('/').includes('..');
 
-// Is a held copy of a file kept as this version keeps it? Blueprints and context notes as text (or null, for one
+// Is a held copy of a file kept as this version keeps it? Procedures and context notes as text (or null, for one
 // that isn't UTF-8); any other file as parsed JSON.
 const heldAsKept = (path, copy) => (isTextPath(path) ? typeof copy === 'string' || copy === null : copy !== undefined);
 
-// sources: the names of the folders under blueprints/ that procedures come from, { [folder]: { name } }
+// sources: the names of the folders under procedures/ that procedures come from, { [folder]: { name } }
 // (lib/library.js sourceOf()). The name is what the Build tab and its groups are called, so two sources can't share one.
 function sourcesErrors(sources) {
-  if (!sources || typeof sources !== 'object' || Array.isArray(sources)) return ['library.json sources must map a folder under blueprints/ to { name }'];
+  if (!sources || typeof sources !== 'object' || Array.isArray(sources)) return ['library.json sources must map a folder under procedures/ to { name }'];
   const errors = [];
   const seen = new Map();
   for (const [folder, s] of Object.entries(sources)) {
@@ -87,7 +87,7 @@ export function validateManifest(m) {
   return errors;
 }
 
-// A file over MAX_FILE: refused, unless the caller leaves it out (a blueprint or note, never the rest), when
+// A file over MAX_FILE: refused, unless the caller leaves it out (a procedure or note, never the rest), when
 // get() resolves { tooLarge: bytes }, still to be checked against its hash.
 const TOO_LARGE = `The file is over ${MAX_FILE} bytes`;
 
@@ -134,11 +134,11 @@ export async function fetchLibrary(cfg, { fetchFn = globalThis.fetch, now = new 
   if (keptAsThis && have.commit === manifest.commit) return { unchanged: true, commit: manifest.commit };
   const held = new Map((have?.files && Array.isArray(have.manifest?.files) ? have.manifest.files : []).map((f) => [f.path, f.sha256]));
   const files = {};
-  // Why a blueprint or note held as null was left out, for indexLibrary() to report.
+  // Why a procedure or note held as null was left out, for indexLibrary() to report.
   const skipped = {};
   for (const f of manifest.files) {
     // Checked against its hash when it was fetched, and the hash is the same: the held copy is this file, if it
-    // is held as this version keeps it (text for blueprints/ and context/, parsed JSON for the rest).
+    // is held as this version keeps it (text for procedures/ and context/, parsed JSON for the rest).
     // One left out for its size is fetched again, to check it: it is never reused.
     const tooLargeBefore = have?.skipped && Object.hasOwn(have.skipped, f.path) && have.skipped[f.path] === TOO_LARGE;
     if (held.get(f.path) === f.sha256 && heldAsKept(f.path, have.files[f.path]) && !tooLargeBefore) {
@@ -146,13 +146,13 @@ export async function fetchLibrary(cfg, { fetchFn = globalThis.fetch, now = new 
       if (files[f.path] === null && have.skipped && Object.hasOwn(have.skipped, f.path)) skipped[f.path] = have.skipped[f.path];
       continue;
     }
-    // From the commit the manifest names, so a push during the sync can't mix two versions. A blueprint or note
+    // From the commit the manifest names, so a push during the sync can't mix two versions. A procedure or note
     // too large to fetch is left out, as one that is too large to use is; a file that is missing still refuses it.
     const got = await get(libraryUrl(cfg.baseUrl, manifest.commit, f.path), cfg, fetchFn, { leaveOut: isTextPath(f.path) });
     const bytes = got.tooLarge || got;
     if (await sha256Hex(bytes) !== f.sha256) throw new Error(`${f.path} doesn’t match the library manifest (wrong hash)`);
     if (got.tooLarge) { files[f.path] = null; skipped[f.path] = TOO_LARGE; continue; }
-    // Blueprints and context notes are kept as text: a blueprint is read with its own size check (indexLibrary()).
+    // Procedures and context notes are kept as text: a procedure is read with its own size check (indexLibrary()).
     // One that isn't UTF-8 is kept as null, which indexLibrary() reports and leaves out: it doesn't stop the sync.
     if (isTextPath(f.path)) {
       try { files[f.path] = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { files[f.path] = null; skipped[f.path] = 'The file isn’t UTF-8 text'; }

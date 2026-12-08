@@ -86,8 +86,8 @@
   window.__previewLibrary = async () => {
     const manifest = await fetch(`${ORIGIN}/demo/library/library.json`).then((r) => r.json());
     const files = {};
-    // Blueprints and context notes are kept as text, as isTextPath() in lib/library.js says (this script isn't a module).
-    const asText = (p) => p.startsWith('blueprints/') || p.startsWith('context/');
+    // Procedures and context notes are kept as text, as isTextPath() in lib/library.js says (this script isn't a module).
+    const asText = (p) => p.startsWith('procedures/') || p.startsWith('context/');
     for (const f of manifest.files) files[f.path] = await fetch(`${ORIGIN}/demo/library/${f.path}`).then((r) => (asText(f.path) ? r.text() : r.json()));
     return { commit: manifest.commit, message: manifest.message, syncedAt: new Date().toISOString(), manifest, files };
   };

@@ -1,0 +1,221 @@
+{
+  "schema": "powerloader-procedure/1",
+  "id": "housing-support-referral",
+  "name": "Triage a housing support referral",
+  "version": "2026-11-02",
+  "summary": "Triage a referral from a partner organisation and record it",
+  "tags": [
+    "referrals",
+    "housing"
+  ],
+  "source": {
+    "updated": "2026-11-02"
+  },
+  "systems": [
+    {
+      "id": "messages",
+      "name": "Customer Messages",
+      "hint": "Referrals arrive in its team inbox"
+    },
+    {
+      "id": "cm",
+      "name": "Case Manager"
+    }
+  ],
+  "intro": "Partner organisations (the hospital discharge team, Harbour Homes, local charities) refer clients who may lose their home. Every referral arrives in the team inbox in Customer Messages, and must be triaged on the working day it arrives. Never forward a referral outside the council by email.\n\nRespond to an urgent referral within 2 working hours, and to a routine one within 2 working days. The hospital discharge team's referrals are always urgent, even when the form says otherwise.",
+  "values": [
+    {
+      "id": "firstName",
+      "name": "First name"
+    },
+    {
+      "id": "lastName",
+      "name": "Last name"
+    },
+    {
+      "id": "dob",
+      "name": "Date of birth",
+      "type": "date"
+    },
+    {
+      "id": "referralReason",
+      "name": "Reason for the referral"
+    },
+    {
+      "id": "referralUrgency",
+      "name": "Urgency"
+    },
+    {
+      "id": "referralRespondBy",
+      "name": "Respond-by date",
+      "type": "date"
+    },
+    {
+      "id": "riskReason",
+      "name": "Why you chose that risk level",
+      "type": "longtext"
+    },
+    {
+      "id": "riskLevel",
+      "name": "Risk level"
+    },
+    {
+      "id": "consent",
+      "name": "Whether the client agreed to share their details with partners"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "kind": "visit",
+      "system": "messages",
+      "text": "Open the team inbox in Customer Messages and open the oldest referral that nobody has picked up."
+    },
+    {
+      "id": "s2",
+      "kind": "read",
+      "system": "messages",
+      "text": "From the Referral section, take the client's name and date of birth, the reason for the referral, its urgency and the date to respond by.",
+      "reads": [
+        "firstName",
+        "lastName",
+        "dob",
+        "referralReason",
+        "referralUrgency",
+        "referralRespondBy"
+      ]
+    },
+    {
+      "id": "s3",
+      "kind": "check",
+      "text": "Make sure the respond-by date hasn't passed."
+    },
+    {
+      "id": "s4",
+      "kind": "other",
+      "text": "If it has, tell your team leader today."
+    },
+    {
+      "id": "s5",
+      "kind": "visit",
+      "system": "cm",
+      "text": "Find the client in Case Manager by their name and date of birth."
+    },
+    {
+      "id": "s6",
+      "kind": "decide",
+      "text": "Is the referral urgent?",
+      "answers": [
+        {
+          "answer": "Urgent",
+          "steps": [
+            {
+              "id": "s7",
+              "kind": "other",
+              "text": "Phone the referrer within 2 hours to say you have it."
+            }
+          ]
+        },
+        {
+          "answer": "Routine",
+          "steps": []
+        }
+      ]
+    },
+    {
+      "id": "s8",
+      "kind": "decide",
+      "text": "Assess the risk of the client losing their home. Which risk level is it?",
+      "answers": [
+        {
+          "answer": "High",
+          "steps": [
+            {
+              "id": "s9",
+              "kind": "email",
+              "text": "Email the safeguarding lead with the subject \"High risk referral\" and the case reference.",
+              "email": {
+                "to": "the safeguarding lead",
+                "subject": "High risk referral"
+              }
+            },
+            {
+              "id": "s10",
+              "kind": "decide",
+              "text": "Has the client agreed that we can share their details with partners?",
+              "answers": [
+                {
+                  "answer": "Yes",
+                  "steps": [
+                    {
+                      "id": "s11",
+                      "kind": "fill",
+                      "system": "cm",
+                      "text": "Fill in the partner sharing section of the referral form.",
+                      "fills": [
+                        "consent"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "answer": "No",
+                  "steps": [
+                    {
+                      "id": "s12",
+                      "kind": "other",
+                      "text": "Ask the client for consent before you share anything, and note their answer on the case."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "answer": "Medium",
+          "steps": [
+            {
+              "id": "s13",
+              "kind": "other",
+              "text": "Book a home visit within 10 working days."
+            }
+          ]
+        },
+        {
+          "answer": "Low",
+          "steps": []
+        }
+      ]
+    },
+    {
+      "id": "s14",
+      "kind": "note",
+      "text": "Write down why you chose that risk level.",
+      "notes": "riskReason"
+    },
+    {
+      "id": "s15",
+      "kind": "fill",
+      "system": "cm",
+      "text": "Record the referral on the Housing support referral form in Case Manager: the reason, the urgency, the respond-by date and the risk level.",
+      "fills": [
+        "referralReason",
+        "referralUrgency",
+        "referralRespondBy",
+        "riskLevel"
+      ]
+    },
+    {
+      "id": "s16",
+      "kind": "visit",
+      "system": "messages",
+      "text": "Mark the referral as Accepted in the team inbox."
+    },
+    {
+      "id": "s17",
+      "kind": "other",
+      "text": "Repeat from step 1 until there are no referrals left."
+    }
+  ]
+}

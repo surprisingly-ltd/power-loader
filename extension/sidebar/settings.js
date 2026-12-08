@@ -267,12 +267,12 @@ function supportCard({ data, act }) {
       h('button', {
         type: 'button', class: 'sm', 'data-key': 'backup',
         onclick: async () => {
-          // Settings, starred flows, flows, imported blueprints and where their systems are (an address's site and
-          // path only), and the blueprint assistant's notes (checked for personal data when written). Never the case,
+          // Settings, starred flows, flows, imported procedures and where their systems are (an address's site and
+          // path only), and the assistant's notes (checked for personal data when written). Never the case,
           // the logs or any key. Keys are stored apart from settings, so they can't be in it.
           const backup = {
             schema: 'powerloader-backup/1', made: new Date().toISOString(), settings: data.settings || {}, starred: data.starred, flows: data.flows || [],
-            blueprints: data.blueprints || [], blueprintSystems: data.blueprintSystems || {}, assistantNotes: data.assistantNotes || {},
+            procedures: data.procedures || [], procedureSystems: data.procedureSystems || {}, assistantNotes: data.assistantNotes || {},
           };
           await saveFile(`power-loader-backup-${backup.made.slice(0, 10)}.json`, JSON.stringify(backup, null, 2)).then(() => announce('Backup saved'), (e) => announce(describeError(e)));
         },

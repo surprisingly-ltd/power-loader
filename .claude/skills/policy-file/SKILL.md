@@ -13,7 +13,7 @@ first: it says what each part of the file does and what the build can and can't 
 
 Ask, in plain words, what the organisation wants to **fix**, **constrain** or **turn off**:
 
-- the remote AI: its address and model fixed, allowed by pattern, or off; the blueprint assistant off
+- the remote AI: its address and model fixed, allowed by pattern, or off; the assistant off
   (`gateway.assistant: false`), or how it calls the gateway fixed (`gateway.api`: `openai-completions`, or
   `anthropic-messages` at the same `/v1` address; `allowed.gateway.baseUrl` is checked against each request's real
   address, query included, so write it for the whole folder, such as `https://ai.example.gov.uk/v1/*`);

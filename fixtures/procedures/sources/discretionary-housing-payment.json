@@ -1,0 +1,302 @@
+{
+  "schema": "powerloader-procedure/1",
+  "id": "discretionary-housing-payment",
+  "name": "Discretionary housing payment: assessing an application",
+  "version": "3",
+  "summary": "Assess an application for a discretionary housing payment and record the decision",
+  "tags": [
+    "housing",
+    "payments"
+  ],
+  "source": {
+    "url": "https://intranet.northshire.example/procedures/dhp-assessing",
+    "updated": "2026-09-21"
+  },
+  "systems": [
+    {
+      "id": "cm",
+      "name": "Case Manager"
+    },
+    {
+      "id": "biv",
+      "name": "Benefits and Income Verification (BIV)",
+      "hint": "Open BIV from the desktop shortcut and search for the National Insurance number"
+    },
+    {
+      "id": "harbourHomes",
+      "name": "Harbour Homes partner portal",
+      "hint": "Search by the landlord reference on the client record"
+    }
+  ],
+  "intro": "A discretionary housing payment (DHP) helps a tenant who gets Universal Credit when their rent is more than their housing costs award covers. Awards come from a fixed yearly budget, so record every decision, including refusals. Every award is checked by a second caseworker before it is paid.\n\nYou need access to Case Manager, Benefits and Income Verification (BIV) and the Harbour Homes partner portal. The DHP form is in Case Manager under Forms.",
+  "values": [
+    {
+      "id": "clientId",
+      "name": "Client ID"
+    },
+    {
+      "id": "firstName",
+      "name": "First name"
+    },
+    {
+      "id": "lastName",
+      "name": "Last name"
+    },
+    {
+      "id": "dob",
+      "name": "Date of birth",
+      "type": "date"
+    },
+    {
+      "id": "nino",
+      "name": "National Insurance number",
+      "type": "nino"
+    },
+    {
+      "id": "amountRequested",
+      "name": "Amount asked for",
+      "type": "money"
+    },
+    {
+      "id": "paymentPurpose",
+      "name": "What the payment is for"
+    },
+    {
+      "id": "ucClaim",
+      "name": "Universal Credit claim"
+    },
+    {
+      "id": "ucAward",
+      "name": "UC monthly award",
+      "type": "money"
+    },
+    {
+      "id": "monthlyRent",
+      "name": "Monthly rent",
+      "type": "money"
+    },
+    {
+      "id": "arrears",
+      "name": "Rent arrears",
+      "type": "money"
+    },
+    {
+      "id": "weeklyShortfall",
+      "name": "Weekly shortfall",
+      "type": "money",
+      "note": "The weekly rent less the housing costs in the UC award"
+    },
+    {
+      "id": "tenancyStart",
+      "name": "Tenancy start date",
+      "type": "date"
+    },
+    {
+      "id": "decisionReason",
+      "name": "Reasons for the decision",
+      "type": "longtext"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "kind": "visit",
+      "system": "cm",
+      "text": "Open the application from the DHP work queue in Case Manager."
+    },
+    {
+      "id": "s2",
+      "kind": "read",
+      "system": "cm",
+      "text": "On the client record, read the client ID, the client's name, their date of birth and their National Insurance number.",
+      "reads": [
+        "clientId",
+        "firstName",
+        "lastName",
+        "dob",
+        "nino"
+      ]
+    },
+    {
+      "id": "s3",
+      "kind": "read",
+      "system": "cm",
+      "text": "Read the amount the client has asked for and what it is for. Both are on the application.",
+      "reads": [
+        "amountRequested",
+        "paymentPurpose"
+      ]
+    },
+    {
+      "id": "s4",
+      "kind": "visit",
+      "system": "biv",
+      "text": "Open BIV from the desktop shortcut and search for the National Insurance number."
+    },
+    {
+      "id": "s5",
+      "kind": "read",
+      "system": "biv",
+      "text": "Read the Universal Credit claim and the UC monthly award.",
+      "reads": [
+        "ucClaim",
+        "ucAward"
+      ]
+    },
+    {
+      "id": "s6",
+      "kind": "decide",
+      "text": "Does the client get Universal Credit?",
+      "answers": [
+        {
+          "answer": "Yes",
+          "steps": []
+        },
+        {
+          "answer": "No",
+          "steps": [
+            {
+              "id": "s7",
+              "kind": "other",
+              "text": "If not, they can't have a DHP: refuse the application and go straight to step 11 to record the refusal."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s8",
+      "kind": "visit",
+      "system": "harbourHomes",
+      "text": "Open the tenancy on the Harbour Homes partner portal (search by the landlord reference on the client record)"
+    },
+    {
+      "id": "s9",
+      "kind": "read",
+      "system": "harbourHomes",
+      "text": "Read the monthly rent and the rent arrears.",
+      "reads": [
+        "monthlyRent",
+        "arrears"
+      ]
+    },
+    {
+      "id": "s10",
+      "kind": "check",
+      "text": "Check the amount asked for is less than £2,000. Larger amounts go to the DHP panel, which meets on Thursdays.",
+      "check": {
+        "value": "amountRequested",
+        "below": 2000
+      }
+    },
+    {
+      "id": "s11",
+      "kind": "decide",
+      "text": "What is the payment for?",
+      "answers": [
+        {
+          "answer": "A rent shortfall",
+          "steps": [
+            {
+              "id": "s12",
+              "kind": "note",
+              "text": "Work out the weekly shortfall (the weekly rent less the housing costs in the UC award) and write it down.",
+              "notes": "weeklyShortfall"
+            },
+            {
+              "id": "s13",
+              "kind": "check",
+              "text": "Check the shortfall is more than £0.",
+              "check": {
+                "value": "weeklyShortfall",
+                "above": 0
+              }
+            }
+          ]
+        },
+        {
+          "answer": "Rent in advance or a deposit",
+          "steps": [
+            {
+              "id": "s14",
+              "kind": "decide",
+              "text": "Is the new tenancy with Harbour Homes?",
+              "answers": [
+                {
+                  "answer": "Yes",
+                  "steps": [
+                    {
+                      "id": "s15",
+                      "kind": "read",
+                      "system": "harbourHomes",
+                      "text": "If it is, read the tenancy start date on the portal.",
+                      "reads": [
+                        "tenancyStart"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "answer": "No",
+                  "steps": [
+                    {
+                      "id": "s16",
+                      "kind": "other",
+                      "text": "If not, ask the client for the new tenancy agreement and attach it to the case."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "answer": "Removal costs",
+          "steps": [
+            {
+              "id": "s17",
+              "kind": "other",
+              "text": "Ask the client for two quotes and award the lower one."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s18",
+      "kind": "note",
+      "text": "Write your reasons for the decision: what you looked at, and why you decided as you did.",
+      "notes": "decisionReason"
+    },
+    {
+      "id": "s19",
+      "kind": "fill",
+      "system": "cm",
+      "text": "Record the decision on the DHP form in Case Manager: the client ID, the client's name, their date of birth, their National Insurance number, the amount asked for, what it is for, and your reasons.",
+      "fills": [
+        "clientId",
+        "firstName",
+        "lastName",
+        "dob",
+        "nino",
+        "amountRequested",
+        "paymentPurpose",
+        "decisionReason"
+      ]
+    },
+    {
+      "id": "s20",
+      "kind": "email",
+      "text": "Email the DHP payments team at dhp.payments@northshire.example with the subject \"DHP decision for [client ID]\", so the second check can be done.",
+      "email": {
+        "to": "dhp.payments@northshire.example",
+        "subject": "DHP decision for [client ID]"
+      }
+    },
+    {
+      "id": "s21",
+      "kind": "other",
+      "text": "If the client sends more evidence later, start again from step 3."
+    }
+  ]
+}

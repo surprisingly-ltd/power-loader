@@ -1,4 +1,4 @@
-// The blueprint assistant's settings: how this AI is called (gateway.api), policy turning the assistant off
+// The assistant's settings: how this AI is called (gateway.api), policy turning the assistant off
 // (gateway.assistant false), the allowed-address check on the address the chosen api calls, and Test the
 // connection's tool-calling check, against a fake gateway that has tool calling and one that doesn't.
 import { test, afterEach } from 'node:test';

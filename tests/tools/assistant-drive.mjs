@@ -245,7 +245,7 @@ const visit = async (s, url) => {
 async function build(s, report) {
   await cmd({ op: 'click', key: 'mode-build' }); await sleep(800);
   await cmd({ op: 'click', text: 'Northshire Handbook' }); await sleep(800);
-  await cmd({ op: 'click', key: `bp-open-library-${s.procedure}` }); await sleep(800);
+  await cmd({ op: 'click', key: `proc-open-library-${s.procedure}` }); await sleep(800);
   await pace();
   await cmd({ op: 'click', text: '✦ Make a flow from this procedure' });
   const started = Date.now();
@@ -299,7 +299,7 @@ async function build(s, report) {
 
 async function check(s, report) {
   const { flows = [] } = await cmd({ op: 'stored', keys: ['flows'] });
-  const flow = flows.find((f) => f.blueprint?.id === s.procedure);
+  const flow = flows.find((f) => f.procedure?.id === s.procedure);
   if (!flow) { report.problems.push('No flow was made'); return null; }
   const journey = new Set(flow.journey || flow.pages.map((p) => p.id));
   for (const p of flow.pages.filter((x) => journey.has(x.id) && ['input', 'output'].includes(x.role))) {
@@ -309,7 +309,7 @@ async function check(s, report) {
     report.pages.push({ id: p.id, role: p.role, name: p.name, state, values: keys.length });
     if (state !== 'tested OK') report.problems.push(`${p.role === 'output' ? 'Form' : 'Page'} “${p.name}”: ${state}`);
   }
-  report.notes = (flow.blueprint.notes || []).map((n) => n.text);
+  report.notes = (flow.procedure.notes || []).map((n) => n.text);
   report.unbound = Object.entries(flow.fields).filter(([, f]) => f.drafted && !f.manual && !f.bound).map(([k]) => k);
   return flow;
 }

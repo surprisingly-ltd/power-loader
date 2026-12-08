@@ -87,7 +87,7 @@ export function readPolicyFile(file) {
 }
 
 // The address each fixed setting is checked as, when a request is sent. For the gateway, the ✦ requests' (chat
-// completions); the blueprint assistant's, when policy fixes the Messages API, is assistantMessages().
+// completions); the assistant's, when policy fixes the Messages API, is assistantMessages().
 const requestAddress = (setting, value) => {
   if (setting === 'gateway.baseUrl') return apiEndpoint(value, 'openai-completions');
   if (setting === 'library.baseUrl') return String(value).replace('{ref}', 'main');
@@ -96,7 +96,7 @@ const requestAddress = (setting, value) => {
 const get = (o, dotted) => dotted.split('.').reduce((v, k) => (isObj(v) ? v[k] : undefined), o);
 // As lib/ai/settings.js assistantAllowed(): on only when gateway.assistant is true or unset.
 const assistantOn = (g) => [true, null, undefined].includes(g.assistant);
-/** The Messages API address the blueprint assistant calls, when the policy fixes the address and that api. */
+/** The Messages API address the assistant calls, when the policy fixes the address and that api. */
 const assistantMessages = (policy) => {
   const g = isObj(policy?.gateway) ? policy.gateway : {};
   return typeof g.baseUrl === 'string' && g.api === 'anthropic-messages' && assistantOn(g) && g.enabled !== false ? apiEndpoint(g.baseUrl, g.api) : null;

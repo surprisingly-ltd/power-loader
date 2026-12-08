@@ -8,7 +8,7 @@ const read = (p) => readFileSync(new URL(`../../../${p}`, import.meta.url), 'utf
 export const manifest = JSON.parse(read('demo/library/library.json'));
 
 export function demoSet() {
-  // Blueprints and context notes are kept as text, as a sync keeps them.
+  // Procedures and context notes are kept as text, as a sync keeps them.
   const files = Object.fromEntries(manifest.files.map((f) => [f.path, isTextPath(f.path) ? read(`demo/library/${f.path}`) : JSON.parse(read(`demo/library/${f.path}`))]));
   return { commit: manifest.commit, message: manifest.message, syncedAt: '2026-10-19T09:12:00Z', manifest, files };
 }

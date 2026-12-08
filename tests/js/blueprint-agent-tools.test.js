@@ -82,6 +82,20 @@ test('split_page: steps move to a new page after it, with its condition', () => 
   assert.equal(placeOf(flow, 's5').pageId, 'p-s5');
 });
 
+test('split_page: the page left behind is what its own steps make it, named after them when its name moved', () => {
+  const flow = draftOf();
+  const was = { ...pageOf(flow, 'p-s9') };
+  assert.equal(was.role, 'input');
+  splitPage(flow, { page: 'p-s9', steps: ['s9'] });
+  // The work queue (steps 6–8, all go-tos) is a page to visit; the case page (step 9) is the page to clip.
+  assert.deepEqual([pageOf(flow, 'p-s9').role, pageOf(flow, 'p-s9').match, pageOf(flow, 'p-s9').name], ['guide', '', 'Then open the work queue.']);
+  assert.deepEqual([pageOf(flow, 'p-s9-2').role, pageOf(flow, 'p-s9-2').name], ['input', was.name]);
+  // A page whose role a remaining step still gives keeps it, and its name.
+  const other = draftOf();
+  splitPage(other, { page: 'p-s4', steps: ['s5'] });
+  assert.equal(pageOf(other, 'p-s4').name, pageOf(draftOf(), 'p-s4').name);
+});
+
 test('split_page refuses: an unknown page or step; a step not on it; a made page; all its steps', () => {
   const flow = draftOf();
   refused(() => splitPage(flow, { page: 'p-nope', steps: ['s9'] }), /no page/);
@@ -100,6 +114,14 @@ test('bind_value: a label in what the person let in from the page; refused other
   assert.match(bindValue(flow, { value: 'monthlyRent', page: 'p-s15', label: 'Monthly rent (£)' }, { lookedAt }), /^`monthlyRent` is bound to the label you gave on `p-s15`\./);
   assert.deepEqual(flow.fields.monthlyRent.bound, { page: 'p-s15', label: 'Monthly rent (£)', by: 'ai' });
   assert.ok(flow.fields.monthlyRent.drafted, 'still as drafted');
+  // A value drafted as typed (only a check names it) is read on the page once bound, so its template can find it.
+  markTyped(flow, { value: 'arrears' });
+  bindValue(flow, { value: 'arrears', page: 'p-s15', label: 'Arrears' }, { lookedAt });
+  assert.equal(flow.fields.arrears.manual, undefined, 'no longer typed');
+  // On a form, a value's box: still typed by the caseworker.
+  markTyped(flow, { value: 'arrears' });
+  bindValue(flow, { value: 'arrears', page: 'p-s36', label: 'Arrears' }, { lookedAt: new Map([['p-s36', 'Arrears (£)']]) });
+  assert.equal(flow.fields.arrears.manual, true, 'still typed');
   refused(() => bindValue(flow, { value: 'nope', page: 'p-s15', label: 'Arrears' }, { lookedAt }), /no value with that id/);
   refused(() => bindValue(flow, { value: 'arrears', page: 'p-nope', label: 'Arrears' }, { lookedAt }), /no page/);
   refused(() => bindValue(flow, { value: 'arrears', page: 'p-s9', label: 'Arrears' }, { lookedAt }), /Look at `p-s9` first/);
@@ -135,6 +157,9 @@ test('set_rule: a check becomes its rule; refused with no check, a text field, a
   pageOf(ungathered, 'p-s36').form.rules = [];
   pageOf(ungathered, 'p-s15').blueprint = ['s14', 's46'];
   refused(() => setRule(ungathered, { step: 's45' }), /isn’t gathered by the flow/);
+  // Found on another page to clip by its template: gathered, though no step of the procedure says it is read there.
+  pageOf(ungathered, 'p-s9').draft = { kind: 'page', profile: { schema: 'powerloader-profile/1', kind: 'extract', fields: { monthlyRent: 'label(Rent)' } } };
+  assert.match(setRule(ungathered, { step: 's45' }), /rule on `monthlyRent`/);
 });
 
 test('set_condition: proposed for review on a page or a step’s page; replaces the draft’s or its own, never the person’s', () => {

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Change of circumstances – Northshire Council</title>
+<style>
+  body { font: 15px/1.45 system-ui, sans-serif; margin: 0; color: #1d2329; background: #f4f5f7; }
+  .topbar { background: #24364b; color: #fff; padding: 10px 24px; }
+  main { max-width: 980px; margin: 20px auto; padding: 0 16px; }
+  .panel { background: #fff; border: 1px solid #dde1e6; border-radius: 6px; padding: 16px 20px; margin-bottom: 16px; }
+  h1 { margin: 0 0 4px; } h2 { font-size: 1.05rem; margin: 0 0 10px; }
+  dl { display: grid; grid-template-columns: 200px 1fr; gap: 4px 12px; margin: 0; } dt { color: #5b6672; } dd { margin: 0; }
+  table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e6e9ed; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .note { border-left: 3px solid #9fb6cf; padding-left: 10px; margin-bottom: 12px; } .note small { color: #5b6672; }
+  /* Accessibility: reflow at 320 px, a skip link, wide tables scroll in their own box, GOV.UK focus. */
+  main > * { min-width: 0; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .skip-link { position: absolute; left: -9999px; top: 8px; z-index: 10; padding: 6px 10px; background: #fd0; color: #0b0c0c; }
+  .skip-link:focus { left: 8px; }
+  .table-scroll { overflow-x: auto; position: relative; }
+  .topbar a:not([href]) { text-decoration: underline; }
+  a:focus-visible { outline: 3px solid transparent; background-color: #fd0; color: #0b0c0c; box-shadow: 0 -2px #fd0, 0 4px #0b0c0c; text-decoration: none; }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible { outline: 3px solid #fd0; outline-offset: 0; box-shadow: 0 0 0 7px #0b0c0c; }
+  @media (max-width: 40em) {
+    .topbar { padding: 10px 16px; flex-wrap: wrap; gap: 4px 16px; }
+    main { padding: 0 8px; }
+    dl, dl.summary, .form-row { grid-template-columns: minmax(0, 1fr); gap: 2px; } dd { margin-bottom: 8px; } .form-row { margin-bottom: 12px; } .form-row input[type=checkbox] { justify-self: start; }
+    th, td, dd { overflow-wrap: break-word; }
+  }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<header class="topbar">Northshire Council · Housing support (fictional)</header>
+<span id="main-content"></span>
+<main>
+<form id="coc" class="panel" action="coc-submitted.html" method="get" autocomplete="off">
+  <h1>Change of circumstances</h1>
+  <p>Tell us about a change to a client’s income or home. Fill in every part from the case, then submit it.</p>
+  <h2>Client</h2>
+  <p><label for="c-first">First name</label><br><input id="c-first" name="first"></p>
+  <p><label for="c-last">Surname</label><br><input id="c-last" name="last"></p>
+  <p><label for="c-dob">Date of birth</label><br><input id="c-dob" name="dob" type="date"></p>
+  <p><label for="c-nino">NI number</label><br><input id="c-nino" name="nino"></p>
+  <p><label for="c-address">Address</label><br><textarea id="c-address" name="address" rows="3"></textarea></p>
+  <p><label for="c-postcode">Postcode</label><br><input id="c-postcode" name="postcode"></p>
+  <p><label for="c-phone">Phone number</label><br><input id="c-phone" name="phone" type="tel"></p>
+  <h2>Income</h2>
+  <p><label for="c-employer">Employer</label><br><input id="c-employer" name="employer"></p>
+  <p><label for="c-pay">Weekly pay (£)</label><br><input id="c-pay" name="pay"></p>
+  <h2>The change</h2>
+  <p><label for="c-reason">What changed, and when</label><br><textarea id="c-reason" name="reason" rows="5"></textarea></p>
+  <input type="hidden" name="ref" value="COC-30186">
+  <p><button type="submit">Submit the change</button></p>
+</form>
+</main>
+</body>
+</html>

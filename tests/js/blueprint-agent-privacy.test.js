@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkRequest, createLedger, Refused } from '../../extension/lib/blueprint-agent/ledger.js';
-import { createSession, redactionsOf } from '../../extension/lib/blueprint-agent/session.js';
+import { createSession, redactionsOf, scrubWith } from '../../extension/lib/blueprint-agent/session.js';
 import { scriptedGateway } from '../tools/fake-gateway.mjs';
 import { bundle, makeHost, PROMPT, draftOf } from './helpers/assistant.js';
 import { pageOf } from '../../extension/lib/flows.js';
@@ -68,6 +68,20 @@ test('the ledger restores only its own placeholders, and forgets everything on c
 test('redactionsOf(): the text each placeholder stands for, so later views keep it out', () => {
   assert.deepEqual(redactionsOf('Ask Maria Kowalska at 1 Mill Lane today', 'Ask <redacted:person_name|ref:a.1> at <redacted:address|ref:a.2> today'),
     [{ text: 'Maria Kowalska', token: '<redacted:person_name|ref:a.1>' }, { text: '1 Mill Lane', token: '<redacted:address|ref:a.2>' }]);
+});
+
+test('scrubWith(): a redacted value is replaced whole, never inside a word, a number or a placeholder; a value too short to identify anyone isn’t learnt', () => {
+  const scrub = scrubWith([
+    { text: 'James Edwards', token: '<redacted:person_name|ref:46v5df.2>' },
+    { text: '6', token: '<redacted:reference|ref:46v5df.29>' },
+    { text: 'HH-31972', token: '<redacted:reference|ref:46v5df.24>' },
+    { text: 'James', token: '<redacted:person_name|ref:46v5df.3>' },
+  ]);
+  assert.equal(scrub('Template made for `p-s6`: 6 fields found. James Edwards (6) at HH-31972, not HH-319720; Jameson'),
+    'Template made for `p-s6`: 6 fields found. <redacted:person_name|ref:46v5df.2> (6) at <redacted:reference|ref:46v5df.24>, not HH-319720; Jameson');
+  assert.equal(scrub('Already <redacted:person_name|ref:46v5df.3> and ‹redacted:reference|ref:46v5df.24›, then James'),
+    'Already <redacted:person_name|ref:46v5df.3> and ‹redacted:reference|ref:46v5df.24›, then <redacted:person_name|ref:46v5df.3>');
+  assert.equal(scrubWith([])('as it was'), 'as it was');
 });
 
 test('a refused start preview sends nothing at all', async () => {
@@ -459,6 +473,29 @@ test('a look: the address’s shape is inside what the person sees, and nothing 
   assert.equal(told, `The page in the tab, as the person let you see it, for \`p-s9\`:\n\n${shown}`);
 });
 
+test('only what comes from the browser is marked to be shown first: a look, never the start, a system’s address or an answer, a file or typed words', async () => {
+  const tab = { url: 'http://localhost:8787/demo/cm/case-1001.html', title: 'Case', text: 'Monthly rent (£) 850.00' };
+  const { host, session } = await run([
+    { calls: [{ name: 'set_system', args: { system: 'harbourHomes' } }] },
+    { calls: [{ name: 'look_at_tab', args: { page: 'p-s9' } }] },
+    { calls: [{ name: 'read_file', args: { file_path: '/library/context/glossary.md' } }] },
+    { calls: [{ name: 'ask_user', args: { question: 'Which team signs it off?' } }] },
+    { text: 'ok' }, { text: 'Noted' },
+  ], { tab, library, answers: ['http://localhost:8787/demo/harbour/', 'The income team'] });
+  await session.send('Thanks');
+  const marked = Object.fromEntries(host.previews.map((p) => [p.purpose, p.browser]));
+  assert.deepEqual(marked, { 'assistant-start': false, 'assistant-system': false, 'assistant-look': true, 'assistant-file': false, 'assistant-answer': false, 'assistant-message': false });
+});
+
+test('a system’s address is the person’s own answer, never shown first, taken from the tab or typed: its button says it shares it', async () => {
+  const tab = { url: 'http://localhost:8787/demo/harbour/tenancy-HH-10234.html', title: 'Tenancy', text: '' };
+  const address = 'http://localhost:8787/demo/harbour/tenancy-HH-10234.html';
+  const set = [{ calls: [{ name: 'set_system', args: { system: 'harbourHomes' } }] }, { text: 'ok' }];
+  const typed = await run(set, { tab, answers: [address] });
+  assert.equal(typed.host.previews.find((p) => p.purpose === 'assistant-system').browser, false);
+  assert.match(lastTold(typed.gw, 1), /Harbour Homes partner portal is at http:\/\/localhost:8787\/demo\/\{part\}\/\{part\}/);
+});
+
 test('a note kept already is never replaced unread; replacing one the assistant didn’t write here is always shown first', async () => {
   const notes = { '/memory/notes.md': 'Written by the person: ask Dana in Housing.' };
   const write = { calls: [{ name: 'write_file', args: { file_path: '/memory/notes.md', content: 'The landlord portal is slow on Mondays.' } }] };
@@ -507,7 +544,7 @@ test('make_template names only keys let in: a field the person added after the s
     f.fields[added] = { label: 'Zebedee Fairweather phone', type: 'text', bound: { page: 'p-s36', label: 'Zebedee Fairweather phone' } };
   }, { flow, tab, template: () => ({ found: 2, test: { ok: false, failed: ['monthlyRent', added] } }) });
   const told = lastTold(gw, 3);
-  assert.match(told, /The test failed for `monthlyRent`, 1 other field\. Unbound: `monthlyRent`, 1 other field\./);
+  assert.match(told, /found \(it finds `monthlyRent`\)\. The test failed for `monthlyRent`, 1 other field\. Unbound: `monthlyRent`, 1 other field\./);
   assert.ok(!/zebedee|Fairweather/i.test(sentText(gw)), 'the person’s field never named');
   assert.equal(host.flowNow.fields[added].bound, undefined, 'unbound all the same');
   // The person reads its label.
@@ -519,10 +556,26 @@ test('the pane’s names: only what the tools mark as an id or key is given its 
   const flow = draftOf();
   const { host } = await run([
     { calls: [{ name: 'mark_typed', args: { value: 'email' } }, { name: 'ask_user', args: { question: 'Who gets the email?', answerTo: { page: 'p-s41', part: 'cc' } } }] },
-    { text: 'ok' },
+    { text: 'Merge p-s9 and `p-s41`? The page-size is fine; email stays.' },
   ], { flow, answers: ['team@example.org'] });
+  // The model's own words: a page's id, marked or bare, is its name; other words stay.
+  const said = host.events.find((e) => e.type === 'message');
+  assert.equal(said.plain, `Merge “${pageOf(flow, 'p-s9').name}” and “${pageOf(flow, 'p-s41').name}”? The page-size is fine; email stays.`);
+  assert.equal(said.text, 'Merge p-s9 and `p-s41`? The page-size is fine; email stays.');
   const plain = host.events.filter((e) => e.type === 'change').map((e) => e.plain);
   assert.equal(plain[0], `${flow.fields.email.label} is typed by the caseworker`);
   assert.equal(plain[1], `“${pageOf(flow, 'p-s41').name}”’s copy is set from the person’s answer`);
   assert.ok(plain.every((t) => !t.includes('`')), 'no marks left');
+});
+
+test('a question’s options name pages by their names; the one chosen goes back to the model as it wrote it', async () => {
+  const flow = draftOf();
+  const shown = `Yes, merge “${pageOf(flow, 'p-s34').name}” into “${pageOf(flow, 'p-s36').name}”`;
+  const { gw, host } = await run([
+    { calls: [{ name: 'ask_user', args: { question: 'Merge p-s34 into p-s36?', options: ['Yes, merge p-s34 into p-s36', 'No'] } }] },
+    { text: 'Done' },
+  ], { flow, answers: [shown] });
+  assert.deepEqual(host.asked[0].options, [shown, 'No']);
+  assert.equal(host.asked[0].question, `Merge “${pageOf(flow, 'p-s34').name}” into “${pageOf(flow, 'p-s36').name}”?`);
+  assert.match(JSON.stringify(gw.requests.at(-1)), /Yes, merge p-s34 into p-s36/);
 });

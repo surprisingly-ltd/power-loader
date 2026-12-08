@@ -4,7 +4,7 @@
 // told in the ledger, and keeps it for Undo. Never through a tool: a page's role being `scan` or `fetch`, removing
 // anything the person made, selectors, addresses, and sending email: no tool takes any of them.
 import { coverage, flattenSteps, kindOf, makeStep } from '../blueprints.js';
-import { ROLES, cleanDef, journeyOf, pageOf } from '../flows.js';
+import { ROLES, cleanDef, journeyOf, keysOf, pageOf } from '../flows.js';
 import { conditionsOf, whenErrors } from '../journey.js';
 import { typeOf } from '../fields.js';
 import { placeholdersIn } from './ledger.js';
@@ -36,6 +36,8 @@ function stepInfo(flow, stepId) {
   if (i < 0) refuse('There is no step with that id in the procedure: the steps are in /procedure/procedure.md');
   return { flat, i, ...flat[i], kind: kindOf(flat[i].step), number: i + 1 };
 }
+// A drafted page's name: its first step's words, cut to 60 characters.
+const pageName = (text) => { const n = String(text).trim().replace(/\s+/g, ' '); return n.length <= 60 ? n : `${n.slice(0, 59).trimEnd()}…`; };
 function pageNamed(flow, id) {
   const p = pageOf(flow, String(id));
   if (!p) refuse('There is no page with that id in the flow: the pages are in /flow/flow.md');
@@ -196,9 +198,8 @@ export function splitPage(flow, { page, steps }) {
   const taken = new Set(flow.pages.map((q) => q.id));
   let id = `p-${sorted[0].step.id}`;
   for (let n = 2; taken.has(id); n++) id = `p-${sorted[0].step.id}-${n}`;
-  const name = sorted[0].step.text.trim().replace(/\s+/g, ' ');
   const next = {
-    id, role, name: name.length <= 60 ? name : `${name.slice(0, 59).trimEnd()}…`, url: p.url || '', required: [], draft: null, ...(role === 'guide' ? { match: '' } : {}),
+    id, role, name: pageName(sorted[0].step.text), url: p.url || '', required: [], draft: null, ...(role === 'guide' ? { match: '' } : {}),
     step: { text: '', links: [], ...(p.step?.when ? { when: structuredClone(p.step.when) } : {}), ...(p.step?.whenBy ? { whenBy: p.step.whenBy } : {}) }, blueprint: [], drafted: true,
   };
   for (const s of sorted) {
@@ -207,6 +208,15 @@ export function splitPage(flow, { page, steps }) {
     addLine(next, s.step.text);
     next.blueprint.push(s.step.id);
   }
+  // The page left behind is what its own steps make it: a page to visit when none of them reads or fills (the work
+  // queue, once the case page is split off), and named after them when its name was a step that moved.
+  const left = p.blueprint.map((x) => stepInfo(flow, x));
+  if (['input', 'output'].includes(p.role) && !left.some((s) => PAGE_ROLE[s.kind] === p.role)) {
+    const other = [...new Set(left.map((s) => PAGE_ROLE[s.kind]).filter((r) => r === 'input' || r === 'output'))];
+    p.role = other.length === 1 ? other[0] : 'guide';
+    if (p.role === 'guide') p.match = '';
+  }
+  if (left.length && sorted.some((s) => pageName(s.step.text) === p.name)) p.name = pageName(left[0].step.text);
   flow.pages.push(next);
   const journey = journeyOf(flow).map((q) => q.id).filter((x) => x !== id);
   journey.splice(journey.indexOf(p.id) + 1, 0, id);
@@ -230,7 +240,9 @@ export function bindValue(flow, { value, page, label }, { lookedAt = new Map() }
   const seen = lookedAt.get(p.id);
   if (!seen) refuse(`Look at ${tag(p.id)} first (look_at_tab with its page): a label must be in what the person let in from it`);
   if (!seen.replace(/\s+/g, ' ').toLowerCase().includes(words.toLowerCase())) refuse(`That label isn’t in what the person let in from ${tag(p.id)}`);
-  flow.fields[key] = cleanDef({ ...flow.fields[key], bound: { page: p.id, label: words, by: 'ai' } });
+  // Read on a page to clip from now on, so no longer typed (a value only a check names is drafted as typed). A form's
+  // box for it says nothing about where it is read.
+  flow.fields[key] = cleanDef({ ...flow.fields[key], ...(p.role === 'input' ? { manual: false } : {}), bound: { page: p.id, label: words, by: 'ai' } });
   return `${tag(v.id)} is bound to the label you gave on ${tag(p.id)}. Make the page’s template (make_template) to find it`;
 }
 
@@ -257,7 +269,8 @@ export function setRule(flow, { step }) {
   const key = fieldOfValue(flow, c.value);
   if (!key) refuse(`The flow has no field for the value step ${s.number} checks`);
   if (['below', 'above'].includes(how) && !['money', 'number'].includes(typeOf(flow.fields[key]))) refuse(`${tag(key)} isn’t money or a number, so it can’t be ${how} an amount`);
-  const gathered = flow.pages.some((p) => p.role === 'input' && (p.blueprint || []).some((sid) => (s.flat.find((x) => x.step.id === sid)?.step.reads || []).includes(c.value)));
+  // Read on a page to clip: as its procedure step says, or found by its template (a value the person had bound there).
+  const gathered = flow.pages.some((p) => p.role === 'input' && ((p.blueprint || []).some((sid) => (s.flat.find((x) => x.step.id === sid)?.step.reads || []).includes(c.value)) || keysOf(p).includes(key)));
   if (!gathered) refuse(`${tag(key)} isn’t gathered by the flow (read on a page to clip), so a rule can’t check it`);
   const place = coverage(flow, docOf(flow)).steps[s.i].place;
   if (place?.type === 'rule') refuse(`Step ${s.number} is already a rule`);

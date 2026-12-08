@@ -10,7 +10,8 @@ import { assistantAllowed, ASSISTANT_OFF_TEXT } from '../ai/settings.js';
 import { checkAllowed } from '../policy.js';
 import { effectiveSettings } from '../privacy-detect.js';
 import { isAddress } from '../journey.js';
-import { pageOf } from '../flows.js';
+import { escapeRe } from '../pii.js';
+import { keysOf, pageOf } from '../flows.js';
 import { useSystemAddress } from '../blueprints.js';
 import { createLedger, checkRequest, placeholdersIn, Refused } from './ledger.js';
 import { addressShape, blueprintText, flowView, libraryFiles } from './view.js';
@@ -45,7 +46,22 @@ export function redactionsOf(original, sent) {
   });
   return out.filter((r) => r.text.trim()).sort((a, b) => b.text.length - a.text.length);
 }
-const scrubWith = (redactions) => (text) => redactions.reduce((t, r) => t.split(r.text).join(r.token), String(text));
+// A placeholder already in a text, as sent (<…>) or as a view shows one (‹…›): never scrubbed into again.
+const PLACEHOLDER = /([<‹]redacted:[^<>‹›]{1,200}[>›])/;
+/**
+ * Replaces, in a text, each redacted value by its placeholder: as a whole value (not inside a longer word or
+ * number), the longest first, and never inside a placeholder. A value of fewer than 3 letters or digits (a "6" in
+ * "Customer messages (6)") identifies no one and isn't learnt: replaced everywhere, it would take every step
+ * number, count and page id the assistant reads with it.
+ */
+export function scrubWith(redactions) {
+  const tokens = new Map();
+  for (const r of redactions) if (r.text.replace(/[^\p{L}\p{N}]/gu, '').length >= 3 && !tokens.has(r.text)) tokens.set(r.text, r.token);
+  if (!tokens.size) return (text) => String(text);
+  const texts = [...tokens.keys()].sort((a, b) => b.length - a.length).map(escapeRe);
+  const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:${texts.join('|')})(?![\\p{L}\\p{N}])`, 'gu');
+  return (text) => String(text).split(PLACEHOLDER).map((part, i) => (i % 2 ? part : part.replace(re, (m) => tokens.get(m)))).join('');
+}
 
 /** A payload with synthetic text, for the tool-calling check (as Test the connection sends it). */
 const synthetic = (text) => approve(prepare({ purpose: 'test', parts: [{ id: 't', kind: 'text', text }], compose: (s) => [{ role: 'user', content: s.t }] },
@@ -72,19 +88,25 @@ export async function ensureToolCalling(host, config) {
  *   library()             { lib, flows: [{ path, flow }] } or null
  *   systems()             blueprintSystems: { system id: address }
  *   notes                 { all(), put(path, text), remove(path) }; scan(text): the privacy model's spans, or []
- *   preview(request)      the redaction preview (lib/ai/boundary.js previewBeforeSend): an approved payload or null
+ *   preview(request, { browser, tab })   redacted on this computer and approved: an approved payload or null. With
+ *                         browser (a page read from the tab) the person sees it first in the
+ *                         redaction preview (lib/ai/boundary.js previewBeforeSend); anything else (the procedure, the
+ *                         flow, notes, library files, what they typed or answered) goes as the settings redact it (approveUnseen)
  *   tab(), pageText(tab), readAllowed(url)           the page in the tab, read on this computer, and the site rules
  *   askSystem(system, known)   the person sets or confirms where a system is (known: the address this computer
- *                         remembers, shown for them to confirm): its address, or null when they skip it
+ *                         remembers, shown for them to confirm): the address (typed, confirmed or taken from the tab, whose
+ *                         button says it shares the address), or null when they skip it
  *   askUser({ question, options, answerTo })         { answer } or null
+ *   askOpen({ request, page })   the person opens a page in their tab and says so: true, or null when they skip it
  *   makeTemplate(pageId)  the page's ✦ template request (its own preview) and test: { found, test: { ok, failed } }
  *   modelReady()          whether the on-device privacy model is ready; confirmNote(path, text): without it, the
  *                         person sees a note before it is kept (true to keep it)
  *   caseOpen()            whether a case is open: the assistant does nothing while one runs
  *   onEvent(event)        what to show: { type: 'message' | 'tool' | 'change' | 'refused' | 'failure' | 'error' | 'done', … }
- * systemPrompt: prompts/blueprint-assistant.md.
+ * systemPrompt: prompts/blueprint-assistant.md. resumed: an earlier conversation on the flow ended unfinished (the
+ * sidebar closed); the start says so, and that the draft holds what it changed.
  */
-export function createSession({ bundle, host, flowId, systemPrompt }) {
+export function createSession({ bundle, host, flowId, systemPrompt, resumed = false }) {
   const { Type, defineTool, text, configureAgent, resetAgent, runTurn } = bundle;
   const ledger = createLedger();
   const history = [];
@@ -147,7 +169,10 @@ export function createSession({ bundle, host, flowId, systemPrompt }) {
   // What the person reads of what the model is told: the model is told ids and keys only (a page's name or a field's
   // label may be words the person typed since the start); the person reads page names, field labels and systems'
   // names for them.
-  const plainWords = (said, ...flows) => {
+  // pages: a page's id the model wrote bare in its own words (p-s4) is its name too.
+  const plainWords = (said, ...rest) => {
+    const pages = isObj(rest.at(-1)) && rest.at(-1).pages === true ? rest.pop().pages : false;
+    const flows = rest;
     const names = new Map();
     const put = (k, v) => { if (typeof k === 'string' && k && !names.has(k)) names.set(k, v); };
     for (const f of flows) {
@@ -155,8 +180,10 @@ export function createSession({ bundle, host, flowId, systemPrompt }) {
       for (const [k, fd] of Object.entries(f.fields || {})) put(k, fd.label || k);
       for (const sy of (isObj(f.blueprint?.doc) && Array.isArray(f.blueprint.doc.systems) ? f.blueprint.doc.systems : [])) put(sy?.id, sy?.name || sy?.id);
     }
-    // Only what the tools mark as an id or key (`p-s9`), in one pass, so a name put in is never itself replaced.
-    return String(said).replace(/`([^`\n]{1,80})`/g, (m, w) => names.get(w) ?? w);
+    // Only what the tools mark as an id or key (`p-s9`), in one pass, so a name put in is never itself replaced. What
+    // the result goes on to tell the model to do next, naming a tool ("… (make_template) …"), isn't for the person.
+    const text = pages ? String(said) : String(said).replace(/\.\s+[^.]*\([a-z]+(?:_[a-z]+)+\)[^.]*$/, '').replace(/the label you gave/g, 'the label');
+    return text.replace(pages ? /`([^`\n]{1,80})`|(?<![\w-])(p-[\w-]{1,60})(?![\w-])/g : /`([^`\n]{1,80})`/g, (m, w, bare) => (typeof bare === 'string' ? names.get(bare) ?? bare : names.get(w) ?? w));
   };
 
   // A change to the flow, saved and kept for Undo: fn(flow) changes it and says what it did.
@@ -184,6 +211,7 @@ export function createSession({ bundle, host, flowId, systemPrompt }) {
     flowTool('merge_pages', 'Make drafted pages one page, keeping the first’s id: for steps the draft put on separate pages that are one page on the real system.', Type.Object({ pages: Type.Array(Type.String(), { description: 'Page ids, the one to keep first' }) })),
     flowTool('split_page', 'Move steps from a drafted page to a new page after it: for one drafted page that is really two.', Type.Object({ page: Type.String(), steps: Type.Array(Type.String(), { description: 'Procedure step ids on that page' }) })),
     tool('set_system', 'Ask the person where a system of the procedure is, before you first need it: the page in their tab, or an address they type. When this computer remembers one, the person confirms it or gives another. You get the address’s shape only, after the person sees it.', Type.Object({ system: Type.String({ description: 'The system’s id' }) }), setSystem),
+    tool('ask_to_open', 'Ask the person to open a page in their tab, and wait until they say it is open; then you see it as with look_at_tab. Use this whenever you need a page the tab isn’t showing, rather than asking in a message. request: what to open and how to reach it, in a sentence or two. page: the drafted page you think it is.', Type.Object({ request: Type.String(), page: Type.Optional(Type.String({ description: 'The drafted page’s id' })) }, { additionalProperties: false }), askToOpen),
     tool('look_at_tab', 'Read the page in the person’s tab, after they see what you will see and let it in. Name the drafted page you think it is, so you can bind values on it.', Type.Object({ page: Type.Optional(Type.String({ description: 'The drafted page’s id' })) }), lookAtTab),
     flowTool('bind_value', 'Say which label on a page holds a procedure value: the page’s own words next to it, exactly as you saw them in look_at_tab.', Type.Object({ value: Type.String({ description: 'The value’s id' }), page: Type.String(), label: Type.String() })),
     flowTool('mark_typed', 'The caseworker types this value: it isn’t on a page.', Type.Object({ value: Type.String() })),
@@ -200,7 +228,8 @@ export function createSession({ bundle, host, flowId, systemPrompt }) {
     if (!s) throw new Refusal('There is no system with that id in the procedure');
     const address = await host.askSystem(s, host.systems()[s.id] || null);
     if (!address) throw new Refusal(`The person didn’t say where ${tag(s.id)} is`);
-    // The shape, shown before it is sent: the person may redact more of it.
+    // The shape. Typed, confirmed or taken from the tab (the button says it shares the address), it is the person's own
+    // answer, and goes as the settings redact it.
     const shape = `${s.name} is at ${addressShape(address)}`;
     const payload = await host.preview({ purpose: 'assistant-system', title: `Where ${s.name} is, as the assistant will see it`, parts: [{ id: 'shape', label: `${s.name}’s address, as its shape`, kind: 'text', text: shape }], compose: (x) => [{ role: 'user', content: x.shape }] });
     confirmed.set(s.id, address);
@@ -214,11 +243,20 @@ export function createSession({ bundle, host, flowId, systemPrompt }) {
     return admitOne(payload, shape, 'answer', `Where ${s.name} is`);
   }
 
+  async function askToOpen({ request, page }, signal) {
+    const r = ledger.restore(request);
+    if (!r.ok) throw new Refusal('The request holds a placeholder this conversation didn’t issue');
+    if (page !== undefined && !pageOf(await host.flow(), page)) throw new Refusal('There is no page with that id in the flow');
+    if (!await host.askOpen({ request: plainWords(r.value, await host.flow().catch(() => ({})), { pages: true }), page })) throw new Refusal('The person didn’t open the page');
+    signal?.throwIfAborted();
+    return lookAtTab({ page }, signal);
+  }
+
   async function lookAtTab({ page }, signal) {
     const flow = await host.flow();
     if (page !== undefined && !pageOf(flow, page)) throw new Refusal('There is no page with that id in the flow');
     const tab = await host.tab();
-    if (!tab || !/^https?:/.test(tab.url || '')) throw new Refusal('The tab isn’t showing a web page: ask the person to open the page');
+    if (!tab || !/^https?:/.test(tab.url || '')) throw new Refusal('The tab isn’t showing a web page: ask the person to open the page (ask_to_open)');
     const hosts = new Set();
     // Only the systems the person set or confirmed in this conversation: a remembered address may be out of date.
     for (const address of confirmed.values()) try { hosts.add(new URL(address).host); } catch { /* not an address */ }
@@ -227,9 +265,10 @@ export function createSession({ bundle, host, flowId, systemPrompt }) {
     if (!host.readAllowed(tab.url)) throw new Refusal('The site rules don’t let Power Loader read this page');
     const read = await host.pageText(tab);
     signal?.throwIfAborted();
+    if (typeof read?.text !== 'string') throw new Refusal('Power Loader couldn’t read the page in the tab: ask the person to reload it, then ask again');
     // Its address's shape is the first line of what the person sees: nothing of it goes outside the preview.
     const original = `The page at ${addressShape(tab.url)}\n\n${read.text}`;
-    const payload = await host.preview({ purpose: 'assistant-look', title: 'What the assistant will see of this page', parts: [{ id: 'page', label: 'The page in the tab', kind: 'text', text: original }], compose: (s) => [{ role: 'user', content: s.page }] }, { tab });
+    const payload = await host.preview({ purpose: 'assistant-look', title: 'What the assistant will see of this page', parts: [{ id: 'page', label: 'The page in the tab', kind: 'text', text: original }], compose: (s) => [{ role: 'user', content: s.page }] }, { tab, browser: true });
     if (!payload) throw new Refusal('The person didn’t let you see the page');
     const seen = admitOne(payload, original, 'look', 'A page in the tab');
     if (page !== undefined) lookedAt.set(page, seen);
@@ -253,7 +292,9 @@ export function createSession({ bundle, host, flowId, systemPrompt }) {
         return `Unbound ${keysSaid(flow, unbound)}: the test of ${tag(p.id)} failed for ${unbound.length === 1 ? 'it' : 'them'}`;
       });
     }
-    return `Template made for ${tag(p.id)}: ${out.found} field${out.found === 1 ? '' : 's'} found. ${out.test?.ok ? 'The test passed.' : `The test failed${failed.size ? ` for ${keysSaid(flow, [...failed])}` : ''}.`}${unbound.length ? ` Unbound: ${keysSaid(flow, unbound)}.` : ''}`;
+    // Which fields it finds, by the keys the model may be told (the others counted), so it can tell what is missing.
+    const finds = keysOf(pageOf(await host.flow(), p.id) || {});
+    return `Template made for ${tag(p.id)}: ${out.found} field${out.found === 1 ? '' : 's'} found${finds.length ? ` (it finds ${keysSaid(flow, finds)})` : ''}. ${out.test?.ok ? 'The test passed.' : `The test failed${failed.size ? ` for ${keysSaid(flow, [...failed])}` : ''}.`}${unbound.length ? ` Unbound: ${keysSaid(flow, unbound)}.` : ''}`;
   }
   // Field keys the model may be told: a blueprint value's, or one in a line of /flow/flow.md the person let in. Any
   // other (a field the person added since, whose key may be their words) is only counted.
@@ -279,9 +320,16 @@ export function createSession({ bundle, host, flowId, systemPrompt }) {
       if (String(p.email?.[answerTo.part] || '').trim()) throw new Refusal(`${tag(p.id)}’s ${answerTo.part === 'to' ? 'recipient' : 'copy'} is already set`);
       target = { page: p.id, part: answerTo.part };
     }
-    const reply = await host.askUser({ question: q.value, options: target ? [] : options || [], answerTo: target });
+    // The person reads pages by their names, in the question and its options; the option chosen goes back to the
+    // model as it wrote it.
+    const now = await host.flow().catch(() => ({}));
+    const shown = plainWords(q.value, now, { pages: true });
+    const offered = target ? [] : options || [];
+    const plain = offered.map((o) => plainWords(o, now, { pages: true }));
+    const reply = await host.askUser({ question: shown, options: plain, answerTo: target });
     if (!reply || typeof reply.answer !== 'string' || !reply.answer.trim()) throw new Refusal('The person didn’t answer');
-    const answer = reply.answer.trim();
+    const picked = plain.indexOf(reply.answer.trim());
+    const answer = picked >= 0 ? offered[picked] : reply.answer.trim();
     if (target) {
       const list = answer.split(/[,;]\s*/).filter(Boolean);
       if (!list.length || !list.every(isAddress)) throw new Refusal('The answer isn’t email addresses');
@@ -338,7 +386,7 @@ export function createSession({ bundle, host, flowId, systemPrompt }) {
     if (a.length === b.length) a.forEach((l, i) => flowLines.set(l, b[i]));
     for (const l of b) flowLines.set(l, l);
   };
-  // /flow/flow.md as it is now, with what the person hasn't let in shown to them first: a line is new unless that
+  // /flow/flow.md as it is now, with what the person hasn't let in let in first (redacted): a line is new unless that
   // exact line was let in before, at the start or in an earlier preview (a page they renamed, a label they typed,
   // words moved about). Nothing the model wrote and no tool's answer counts as let in. False when they refuse.
   async function refreshFlow(signal) {
@@ -380,8 +428,8 @@ export function createSession({ bundle, host, flowId, systemPrompt }) {
     if (await host.caseOpen?.()) return block('A case is open: the assistant does nothing while a case runs');
     const path = norm(toolName === 'glob' ? '/' : args?.file_path ?? args?.path ?? '/');
     if (WRITES.includes(toolName) && !within('/memory', path)) return block('Only notes, in /memory/, can be written');
-    // A note is never replaced unread: the person sees it first (read_file).
-    if (toolName === 'write_file' && within('/memory', path) && !notesSeen.has(path) && Object.hasOwn(await host.notes.all(), path)) return block('That note is kept already and hasn’t been read in this conversation: read it first (read_file), and the person sees it');
+    // A note is never replaced unread: the assistant reads it first (read_file).
+    if (toolName === 'write_file' && within('/memory', path) && !notesSeen.has(path) && Object.hasOwn(await host.notes.all(), path)) return block('That note is kept already and hasn’t been read in this conversation: read it first (read_file)');
     if (['read_file', 'edit_file', 'grep'].includes(toolName) && (within('/flow', path) || path === '/') && !(await refreshFlow(signal))) return block('The person didn’t let you see what’s new in the flow');
     if (['read_file', 'edit_file'].includes(toolName)) {
       if (within('/library', path) && !previewed.has(path)) {
@@ -451,7 +499,7 @@ export function createSession({ bundle, host, flowId, systemPrompt }) {
       for await (const e of runTurn(history.slice(0, before), message, threadId, undefined, { signal: controller.signal })) {
         if (e.type === 'message' && ['assistant', 'tool'].includes(e.message.role)) said.set(e.message.id, e.message);
         if (e.type === 'message_delta') emit({ type: 'delta', id: e.id, delta: e.delta });
-        if (e.type === 'message' && e.message.role === 'assistant' && e.message.content) emit({ type: 'message', id: e.message.id, text: e.message.content });
+        if (e.type === 'message' && e.message.role === 'assistant' && e.message.content) emit({ type: 'message', id: e.message.id, text: e.message.content, plain: plainWords(e.message.content, await host.flow().catch(() => ({})), { pages: true }) });
         if (e.type === 'error') error = e.error;
       }
     } finally { controller = null; }
@@ -479,7 +527,7 @@ export function createSession({ bundle, host, flowId, systemPrompt }) {
         return r;
       } catch (e) { session.close(); throw e; }
     },
-    /** A message the person typed: shown redacted, and sent only as they let it in. Only once the start was let in. */
+    /** A message the person typed: redacted as the settings say before it is sent. Only once the start was let in. */
     async send(words) {
       if (!started || closed) throw new Error('The assistant hasn’t started: open it again');
       const payload = await host.preview({ purpose: 'assistant-message', title: 'Your message, as the assistant will see it', parts: [{ id: 'message', label: 'Your message', kind: 'text', text: String(words) }], compose: (s) => [{ role: 'user', content: s.message }] });
@@ -552,7 +600,9 @@ export function createSession({ bundle, host, flowId, systemPrompt }) {
       compose: (s) => {
         sent = s;
         return [{ role: 'user', content: [
-          'Help me ground this draft flow. Here is what I let you see.',
+          resumed
+            ? 'Help me carry on grounding this draft flow. An earlier conversation with you about it ended before we finished (the sidebar closed), and you don’t have it: the draft below is the flow as it is now, with what you changed then. Carry on from there, without redoing what is done. Here is what I let you see.'
+            : 'Help me ground this draft flow. Here is what I let you see.',
           `## /procedure/procedure.md\n\n${s.blueprint}`,
           `## /flow/flow.md\n\n${s.draft}`,
           ...systemNotes.map((n, i) => `## ${n.path}\n\n${s[`note${i}`]}`),

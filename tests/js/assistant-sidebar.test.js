@@ -56,6 +56,7 @@ globalThis.browser = {
     query: async () => [page], get: async () => page, onUpdated: events(), onActivated: events(), update: async () => {},
     sendMessage: async (id, msg) => ({
       'powerloader:ping': true, 'powerloader:values': [], 'powerloader:capture': { html: '<main><h1>Tenancy</h1><p>Monthly rent (£) 850.00</p></main>', url: page.url, title: page.title },
+      'powerloader:pageText': { text: 'Tenancy\nMonthly rent (£) 850.00', url: page.url, title: page.title },
     }[msg.type] ?? (msg.type === 'powerloader:applies' ? msg.profiles.map(() => false) : null)),
   },
 };
@@ -71,6 +72,8 @@ globalThis.Worker = class { postMessage() {} terminate() {} };
 registerStorageWriter();
 await import('../../extension/sidebar/sidebar.js');
 const { getPolicy } = await import('../../extension/lib/policy.js');
+const { ctx } = await import('../../extension/sidebar/sidebar.js');
+const { asUi, resumeAssistant } = await import('../../extension/sidebar/assistant.js');
 (await getPolicy()).values.privacyModel.required = false;
 
 const tick = () => new Promise((r) => setTimeout(r, 5));
@@ -87,6 +90,13 @@ async function openFlow() {
   await until(() => byKey('bp-panel'), 'the blueprint panel');
 }
 const lastBody = (n) => JSON.stringify(gateway.requests[n].body.messages.at(-1));
+// The start: sent without a preview, as nothing in it is from the browser. Its text as the gateway got it.
+const startSent = async () => {
+  await until(() => gateway.requests.some((r) => /What the assistant starts from|Help me ground this draft flow/.test(JSON.stringify(r.body.messages))), 'the start sent');
+  assert.doesNotMatch(doc.querySelector('[role=dialog]')?.textContent || '', /What the assistant starts from/, 'no preview of the start');
+  const r = gateway.requests.find((x) => /Help me ground this draft flow/.test(JSON.stringify(x.body.messages)));
+  return r.body.messages.filter((m) => m.role === 'user').map((m) => (typeof m.content === 'string' ? m.content : m.content.map((c) => c.text).join(''))).join('\n');
+};
 const sendPreview = async (what) => {
   const dlg = await until(() => doc.querySelector('[role=dialog]'), `the preview of ${what}`);
   byKey('px-send').click();
@@ -126,23 +136,23 @@ test('a conversation: the check, the start preview, a question about a system, a
   byKey('bp-assistant').click();
   await until(() => byKey('as-pane'), 'the pane');
   assert.equal(byKey('as-title').textContent, '✦ Assistant');
-  const start = await sendPreview('the start');
-  assert.match(start.textContent, /Rent support review/);
+  const start = await startSent();
   // The procedure, named by the library's source it comes from; the word blueprint is never seen or sent.
-  assert.match(start.textContent, /What the assistant starts from/);
-  assert.match(start.textContent, /# Rent support review \(procedure rent-support-review, version 2026-12-02, from Northshire Handbook\)/);
-  assert.doesNotMatch(start.textContent, /blueprint/i, start.textContent.match(/.{0,120}blueprint.{0,60}/is)?.[0]);
-  assert.match(start.textContent, /Case management/, 'the system note, in the one preview at the start');
+  assert.match(start, /# Rent support review \(procedure rent-support-review, version 2026-12-02, from Northshire Handbook\)/);
+  assert.doesNotMatch(start, /blueprint/i, start.match(/.{0,120}blueprint.{0,60}/is)?.[0]);
+  assert.match(start, /Case management/, 'the system note, in the start');
   // Where is Harbour Homes: the person answers with the tab.
   await until(() => byKey('as-pending'), 'the question');
   assert.equal(doc.activeElement, byKey('as-pending-title'), 'focus on the question');
+  // The button says the address is shared, so its shape goes without a preview.
+  assert.equal(byKey('as-system-here').textContent, 'Use the current tab (shares its address with the AI)');
   byKey('as-system-here').click();
   await until(() => local.blueprintSystems.harbourHomes, 'the address kept');
-  // Its shape, shown before the assistant gets it.
-  const shape = await sendPreview('the address’s shape');
-  assert.match(shape.textContent, /Harbour Homes partner portal is at http:\/\/localhost:8787\/demo\/\{part\}\/\{part\}/);
-  assert.equal(local.blueprintSystems.harbourHomes, 'http://localhost:8787/demo/harbour/tenancy-HH-10234.html');
+  assert.equal(local.blueprintSystems.harbourHomes, 'http://localhost:8787/demo/harbour/');
   await until(() => /Tenancy type is typed by the caseworker/.test(byKey('as-log').textContent), 'the answer');
+  assert.equal(doc.querySelector('[role=dialog]'), null, 'no preview of the address');
+  // From a tenancy's page: the system, never the tenancy (its reference isn't kept, nor given to the flow's pages).
+  assert.match(JSON.stringify(gateway.requests.map((r) => r.body)), /Harbour Homes partner portal is at http:\/\/localhost:8787\/demo\/\{part\}\/(?!\{)/);
   assert.equal(gateway.requests.length, 4);
   assert.doesNotMatch(JSON.stringify(gateway.requests.slice(1).map((r) => r.body)), /blueprint/i, 'the prompt, the tools and what they answer');
   // Nor what the person reads or hears: the pane's text, labels, placeholders and titles, and what is announced.
@@ -176,7 +186,7 @@ test('a conversation: the check, the start preview, a question about a system, a
   byKey('as-undo').click();
   await until(() => flowNow().fields.tenancyType.bound === undefined, 'undone');
   byKey('as-undo').click();
-  await until(() => !flowNow().pages.some((p) => p.url === 'http://localhost:8787/demo/harbour/tenancy-HH-10234.html'), 'the system’s address taken off its pages');
+  await until(() => !flowNow().pages.some((p) => p.url === 'http://localhost:8787/demo/harbour/'), 'the system’s address taken off its pages');
   // Close: nothing of it kept.
   byKey('as-close').click();
   await until(() => !byKey('as-pane') && byKey('bp-assistant'), 'closed');
@@ -194,15 +204,20 @@ test('make_template through the pane: the page’s editor opens and the pane sta
   ]);
   await openFlow();
   (await until(() => byKey('bp-assistant'), 'offered')).click();
-  await sendPreview('the start');
+  await startSent();
   // The page's own ✦ template request, with its own preview: cancelled here.
   const dlg = await until(() => { const d = doc.querySelector('[role=dialog]'); return d && /Reduced page HTML/.test(d.textContent) && d; }, 'the template request’s preview');
   [...dlg.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').click();
-  // The page's editor is open, and the pane with the question above it.
-  await until(() => byKey('as-pending') && byKey('fl-back'), 'the question, in the page’s editor');
+  // The conversation stays on its tab, with the question; the page's editor is open on Build by hand.
+  await until(() => byKey('as-pending'), 'the question, on the assistant’s tab');
   assert.ok(byKey('as-pane'));
-  assert.ok(!byKey('bp-panel'), 'not the overview');
   assert.equal(doc.activeElement, byKey('as-pending-title'));
+  byKey('fv-tab-manual').click();
+  await until(() => byKey('fl-back'), 'the page’s editor, by hand');
+  assert.ok(!byKey('bp-panel') && !byKey('as-pane'), 'not the overview, and not the conversation');
+  assert.match(byKey('fv-tab-assistant').textContent, /asks you/, 'the assistant’s tab says it is waiting');
+  byKey('fv-tab-assistant').click();
+  await until(() => byKey('as-option-0'), 'back to the question');
   byKey('as-option-0').click();
   await until(() => /Thanks\./.test(byKey('as-log').textContent), 'the conversation goes on');
   assert.match(byKey('as-log').textContent, /The assistant couldn’t: The person didn’t send the template request/);
@@ -217,13 +232,53 @@ test('make_template through the pane: the page’s editor opens and the pane sta
 test('a case opening elsewhere closes the assistant', async () => {
   gateway = scriptedGateway([{ text: 'Ready.' }]);
   (await until(() => byKey('bp-assistant'), 'offered')).click();
-  await sendPreview('the start');
+  await startSent();
   await until(() => /Ready\./.test(byKey('as-log')?.textContent || ''), 'started');
   await browser.storage.local.set({ case: { id: 'c1', flowId: drafted.id, started: '2026-12-04T10:00:00.000Z' } });
   await until(() => !byKey('as-pane'), 'closed when the case opened');
+  assert.equal(session.assistantOpen, undefined, 'nothing to carry on');
   await browser.storage.local.remove('case');
   delete local.case;
   await setSettings({});
+});
+
+test('the sidebar closing mid-conversation: opened again, it says so, and carries on from the flow as it is', async () => {
+  gateway = scriptedGateway([{ text: 'Ready.' }, { text: 'Carrying on from the draft.' }]);
+  (await until(() => byKey('bp-assistant'), 'offered')).click();
+  await startSent();
+  await until(() => /Ready\./.test(byKey('as-log')?.textContent || ''), 'started');
+  assert.equal(byKey('as-about').textContent, 'Work with the assistant to build a flow from the Rent support review procedure. This conversation is lost when the sidebar closes.');
+  assert.deepEqual(session.assistantOpen, { flowId: drafted.id }, 'the flow it is open on, for the browser session');
+  // The sidebar closes: its page goes, and the conversation with it. The next one starts afresh.
+  asUi.session.close();
+  Object.assign(asUi, { flowId: null, session: null, starting: false, log: [], pending: null, view: null });
+  await resumeAssistant(ctx());
+  const card = await until(() => byKey('as-interrupted'), 'the conversation, said to have ended');
+  assert.match(card.textContent, /What the assistant changed in the flow is kept/);
+  assert.match(byKey('as-resume-todo').textContent, /^\d+ pages? of \d+ (isn’t|aren’t) made and tested yet\.$/);
+  assert.equal(doc.activeElement, byKey('as-resume'), 'focus on carrying on');
+  assert.match(doc.getElementById('announce').textContent, /ended when the sidebar closed/);
+  const before = gateway.requests.length;
+  byKey('as-resume').click();
+  await until(() => /Carrying on from the draft/.test(byKey('as-log')?.textContent || ''), 'carried on');
+  // A new conversation, told that an earlier one ended and that the draft holds what it changed.
+  assert.match(JSON.stringify(gateway.requests[before].body.messages), /Help me carry on grounding this draft flow\. An earlier conversation/);
+  assert.match(byKey('as-log').textContent, /Carried on with the assistant on this flow/);
+  assert.deepEqual(session.assistantOpen, { flowId: drafted.id });
+  byKey('as-close').click();
+  await until(() => !byKey('as-pane'), 'closed');
+  assert.equal(session.assistantOpen, undefined, 'closed by the person: nothing to carry on');
+  // Not now: the offer goes, and the flow's tabs are as usual.
+  await browser.storage.session.set({ assistantOpen: { flowId: drafted.id } });
+  await resumeAssistant(ctx());
+  (await until(() => byKey('as-resume-not-now'), 'offered again')).click();
+  await until(() => !byKey('as-interrupted') && byKey('fv-tab-manual')?.getAttribute('aria-selected') === 'true', 'gone');
+  assert.equal(session.assistantOpen, undefined);
+  // A flow no longer on this computer: nothing to say.
+  await browser.storage.session.set({ assistantOpen: { flowId: 'f-gone' } });
+  await resumeAssistant(ctx());
+  assert.equal(asUi.interrupted, null);
+  assert.equal(session.assistantOpen, undefined);
 });
 
 test('a system this computer remembers: the person confirms it, or says where it is now', async () => {
@@ -232,29 +287,79 @@ test('a system this computer remembers: the person confirms it, or says where it
     { text: 'Thanks.' },
   ]);
   (await until(() => byKey('bp-assistant'), 'offered')).click();
-  await sendPreview('the start');
+  await startSent();
   await until(() => byKey('as-pending'), 'the question');
   assert.equal(byKey('as-pending-title').textContent, 'Is Case Manager still here?');
   assert.match(byKey('as-system-known').textContent, /Remembered on this computer: http:\/\/localhost:8787\/demo\/cm\//);
   assert.ok(byKey('as-system-here') && byKey('as-system-url'), 'or another address');
   byKey('as-system-confirm').click();
-  const shape = await sendPreview('the address’s shape');
-  assert.match(shape.textContent, /Case Manager is at http:\/\/localhost:8787\/demo\/\{part\}\//);
+  // Confirmed, not taken from the tab: the person's own answer, sent without a preview, as its shape only.
   await until(() => /Thanks\./.test(byKey('as-log').textContent), 'the conversation goes on');
+  assert.equal(doc.querySelector('[role=dialog]'), null, 'no preview of the address');
+  assert.match(lastBody(1), /Case Manager is at http:\/\/localhost:8787\/demo\/\{part\}\//);
   assert.equal(local.blueprintSystems.cm, 'http://localhost:8787/demo/cm/', 'kept as it was');
   byKey('as-close').click();
   await until(() => !byKey('as-pane'), 'closed');
 });
 
-test('a refused start: nothing is sent, and the pane closes', async () => {
+test('an address the person types is their own answer, sent without a preview, even when the tab shows that page', async () => {
+  gateway = scriptedGateway([
+    { text: 'Where is the portal?', calls: [{ name: 'set_system', args: { system: 'harbourHomes' } }] },
+    { text: 'Thanks.' },
+  ]);
+  (await until(() => byKey('bp-assistant'), 'offered')).click();
+  await startSent();
+  await until(() => byKey('as-system-url'), 'the question');
+  type(byKey('as-system-url'), page.url);
+  byKey('as-system-save').click();
+  await until(() => /Thanks\./.test(byKey('as-log').textContent), 'the conversation goes on');
+  assert.equal(doc.querySelector('[role=dialog]'), null, 'no preview of the address');
+  assert.match(lastBody(1), /Harbour Homes partner portal is at http:\/\/localhost:8787\/demo\/\{part\}\/\{part\}/);
+  byKey('as-close').click();
+  await until(() => !byKey('as-pane'), 'closed');
+});
+
+test('the assistant asks for a page and waits: It’s open shows the person what it will see, and the turn goes on', async () => {
+  gateway = scriptedGateway([
+    { calls: [{ name: 'ask_to_open', args: { request: 'Please open a tenancy from the partner portal.', page: 'p-s15' } }] },
+    { text: 'That’s the tenancy page.' },
+  ]);
+  (await until(() => byKey('bp-assistant'), 'offered')).click();
+  await startSent();
+  await until(() => byKey('as-pending'), 'the request');
+  assert.equal(doc.activeElement, byKey('as-pending-title'), 'focus on the request');
+  assert.equal(byKey('as-pending-title').textContent, 'Open a page in your tab');
+  assert.match(byKey('as-pending').textContent, /Please open a tenancy from the partner portal\./);
+  assert.match(byKey('as-pending').textContent, /This tab: Tenancy HH-10234/);
+  assert.equal(byKey('as-send').disabled, true, 'a message waits for the answer');
+  assert.equal(doc.querySelector('.as-typing'), null, 'no typing while the assistant waits for the person');
+  byKey('as-open-done').click();
+  const look = await sendPreview('the page');
+  assert.match(look.textContent, /Monthly rent \(£\) 850\.00/);
+  await until(() => /That’s the tenancy page\./.test(byKey('as-log').textContent), 'the conversation goes on');
+  const bubbles = [...byKey('as-log').children].map((li) => [li.className, li.textContent]);
+  const asked = bubbles.findIndex(([c, t]) => c === 'as-them' && /Please open a tenancy/.test(t));
+  assert.ok(asked > 0, 'the request, kept as the assistant’s bubble');
+  assert.deepEqual(bubbles[asked + 1], ['as-you', 'You: It’s open: Tenancy HH-10234.'], 'then the person’s answer, on their side');
+  assert.equal(bubbles.at(-1)[0], 'as-them');
+  byKey('as-close').click();
+  await until(() => !byKey('as-pane'), 'closed');
+});
+
+test('a start that can’t go as the settings redact it (the privacy model required, not ready) is shown; cancelled, nothing is sent', async () => {
   gateway = scriptedGateway([{ text: 'never' }]);
   await setSettings({ toolCalling: { baseUrl: AI.baseUrl, model: AI.model, api: AI.api, ok: true, at: '2026-12-04T09:00:00.000Z' } });
-  (await until(() => byKey('bp-assistant'), 'offered')).click();
-  const dlg = await until(() => doc.querySelector('[role=dialog]'), 'the start preview');
-  [...dlg.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').click();
-  await until(() => !byKey('as-pane'), 'closed');
-  assert.equal(gateway.requests.length, 0);
-  assert.equal(doc.activeElement, byKey('bp-assistant'), 'focus back on the button');
+  const policy = await getPolicy();
+  policy.values.privacyModel.required = true;
+  try {
+    (await until(() => byKey('bp-assistant'), 'offered')).click();
+    const dlg = await until(() => doc.querySelector('[role=dialog]'), 'the start preview');
+    assert.match(dlg.textContent, /privacy model isn’t ready/);
+    [...dlg.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').click();
+    await until(() => !byKey('as-pane'), 'closed');
+    assert.equal(gateway.requests.length, 0);
+    assert.equal(doc.activeElement, byKey('bp-assistant'), 'focus back on the button');
+  } finally { policy.values.privacyModel.required = false; }
 });
 
 test('Assistant’s notes on the Blueprints tab: read, edited (checked for personal data), deleted', async () => {
@@ -289,13 +394,17 @@ test('✦ Make a flow from this procedure: drafted, opened, and the assistant st
   assert.equal(make.disabled, false);
   assert.equal(byKey('bp-make-by-rule'), null, 'no other way while the assistant is offered');
   make.click();
-  // The start, previewed before anything is sent; then the conversation, on the flow just made.
-  const start = await sendPreview('the start');
-  assert.match(start.textContent, /# Change of circumstances/);
+  // The start, sent without a preview; then the conversation, on the flow just made.
+  assert.match(await startSent(), /# Change of circumstances/);
   await until(() => /Step 1 is on Case Manager/.test(byKey('as-log')?.textContent || ''), 'the assistant’s first message');
   const made = local.flows.find((f) => f.blueprint?.id === 'change-of-circumstances');
-  assert.ok(made && byKey('bp-panel') && byKey('as-pane'), 'the new flow, open, with the assistant');
-  byKey('as-close').click();
+  assert.ok(made && byKey('as-pane'), 'the new flow, open, with the assistant');
+  assert.equal(byKey('fv-tab-assistant').getAttribute('aria-selected'), 'true', 'the assistant is the tab in view');
+  byKey('fv-tab-manual').click();
+  await until(() => byKey('bp-panel'), 'the procedure’s panel, by hand');
+  byKey('fv-tab-assistant').click();
+  (await until(() => byKey('as-close'), 'the conversation again')).click();
+  await until(() => byKey('fv-tab-manual')?.getAttribute('aria-selected') === 'true', 'closed: Build by hand in view');
   await until(() => !byKey('as-pane'), 'closed');
   await browser.storage.local.set({ flows: local.flows.filter((f) => f !== made) });
 });

@@ -430,6 +430,7 @@ and undoable, as AI mappings are today.
 | `merge_pages(pages)` | Makes drafted pages one page, keeping the first's id | fewer than 2 pages; different systems or paths; any has a profile (made) or was changed by the person |
 | `split_page(page, steps)` | Moves steps from a drafted page to a new page after it | unknown page or step; a step not on that page; the page has a profile |
 | `set_system(system, …)` | Asks the person for the system's address (current tab or typed); the model gets the address's shape only | the person refuses; site rules forbid the host |
+| `ask_to_open(request, page?)` | Asks the person to open a page in their tab and waits for *It's open* (or *Skip*), then looks at it as `look_at_tab` does: a request never ends the assistant's turn | the person skips; unknown page; as `look_at_tab` |
 | `look_at_tab()` | Reads the current tab, redacts it, shows the preview; returns what the person let in | the person refuses; the tab's host isn't one of the flow's systems' hosts or allowed by site rules |
 | `bind_value(value, page, label)` | Says which label on a page holds a value; the template request then finds its selector | unknown value or page; the label isn't in what the person let in from that page |
 | `mark_typed(value)` | The caseworker types this value | unknown value |
@@ -486,6 +487,12 @@ Today every ✦ request is previewed and sent as built. An agent turn makes many
 conversation, so previewing each one would mean showing the person the same text again and again. The assistant
 moves the preview to **where content enters the conversation**, and adds a check on every request that leaves:
 
+- **Previewed only when it comes from the browser.** Everything that enters is redacted on this computer
+  (`approveUnseen()` in `lib/ai/boundary.js`: as the privacy settings say). Only what comes from the browser (a
+  `look_at_tab`) is shown in the redaction preview first; the rest (the start, typed messages and answers, a system's
+  address typed, confirmed or taken by *Use the current tab (shares its address with the AI)*, library files, notes, what's new in the flow) is let in without one, so a turn
+  doesn't stop to ask about its own procedure. One that can't go as redacted (a required model not ready) is shown.
+  The session marks each with `host.preview(request, { browser })`; the sidebar decides.
 - **What enters, and how.** Content enters the conversation only as: the start preview (blueprint, draft view,
   notes), `look_at_tab` results (previewed), `make_template`'s own request (previewed as today, and its answer is
   not put back into the conversation, only "template made, 3 fields found"), the person's typed messages (redacted
@@ -613,7 +620,9 @@ Rule.blueprint?   stepId     the check a rule came from
 storage           blueprints: [{ id, doc, file, importedAt }]   imported blueprints
                   blueprintSystems: { [systemId]: address }
                   assistantNotes: { [/memory/ path]: text }   the assistant's notes (storage.local, in a backup)
-                  assistant conversations: not kept; closing the assistant ends it
+                  assistant conversations: not kept; closing the assistant, or the sidebar, ends it
+                  assistantOpen: { flowId }   storage.session: the flow a conversation is open on, so a
+                                 sidebar opened after one closed mid-conversation offers to carry on
 lib.blueprints    [{ path, id, name, version, summary, tags, doc, warnings }]   from indexLibrary()
 lib.context       [{ path, text }]   the library's context/ files
 ```
@@ -988,11 +997,13 @@ depend on it.
    label, type, identity, through `libraryDef()`, so never its `bound`, `drafted` or `blueprint`), `manual` added
    when typed;
    a step's own field never takes a value's or the library's key. Email recipients are kept only when the whole
-   string is one address within the limit, and each kept one is noted (`email-recipient`); a `{name}` copied
-   into the subject or text is noted too (`email-placeholder`). Page ids are `p-<step id>` (`p-start`, `p-clip`, `p-form` for the
+   string is one address within the limit, and each kept one is noted (`email-recipient`); one left out (words,
+   or more than one address) is noted too, so the email doesn't open to no one unexplained (`email-who`); a `{name}`
+   copied into the subject or text is noted (`email-placeholder`), and so is a `[blank]` the procedure leaves to fill,
+   which is sent as written unless it becomes a `{name}` (`email-blank`). Page ids are `p-<step id>` (`p-start`, `p-clip`, `p-form` for the
    added ones); names are cut to 60 and labels to 80 with `…`; instructions are the pages' steps' words in reading
    order, cut to 5000 with a note. Notes are `{ code, text, step?, value? }`: `no-fill`, `no-read`, `intro-cut`,
-   `read-no-values`, `clash`, `check-not-rule`, `start`, `text-cut`, `email-recipient`, `email-placeholder`. `Field.blueprint` holds a value id or a step
+   `read-no-values`, `clash`, `check-not-rule`, `start`, `text-cut`, `email-recipient`, `email-who`, `email-placeholder`, `email-blank`. `Field.blueprint` holds a value id or a step
    id, and the two may be the same (`demo-field-clash.json`): a value's field is the one keyed by its id, which a
    step's field never is. `coverage(flow, blueprint)` gives `{ steps: [{ id, kind, path, place }], values: [{ id,
    name, key, bound }], missing }`, a step still on a page shown there even if marked not needed.
@@ -1128,7 +1139,7 @@ depend on it.
    redo; `blueprintLink()` leaves them out of the file). A note is one a (code, step, value): *Make it…* replaces what
    was said about the step, `removePage()` drops the notes of the page's steps, and each note has *Dismiss*
    (`dismissNote()`; focus to the next note's, or the panel's heading). **The panel** (*From the blueprint <name>*):
-   *Check these*, the notes with the email ones (`email-recipient`, then `email-placeholder`) first, each with *Open
+   *Check these*, the notes with the email ones (`email-recipient`, `email-who`, `email-placeholder`, then `email-blank`) first, each with *Open
    <page>*; the email step's editor says them too (*From the blueprint: check before you use it*); the systems; *Steps
    · N not in the flow yet* (or *all in the flow*) with *Only those not in the flow yet* (`aria-pressed`), each step
    with *Only when “question” is “answer”* and its place (`<role>: <page>` and *In the instructions of <page>* link to
@@ -1362,7 +1373,7 @@ depend on it.
    not ready is shown to the person (*Keep the note*) before it is kept; the note count counts only other notes. A
    re-read of `/flow/flow.md` whose words weren't let in at the start (a page name the person typed since) is
    previewed first (`assistant-flow`); restored values are never sent. `addressShape()` shapes every path segment
-   after the first, and *Use the current tab* shows that shape before it is sent (`assistant-system`).
+   after the first, and *Use the current tab (shares its address with the AI)* sends that shape without a preview, as a typed address goes.
    `ask_user` with `answerTo` refuses `options`, a page that isn't a drafted email page and a part already set; it
    records through `change()` (Undo works) and marks the part `emailBy` (shown *From your answer to the assistant ·
    check this*). Every tool does nothing while a case is open (`host.caseOpen()`), and the pane closes when one
@@ -1677,7 +1688,10 @@ Made in this plan, for the owner to change:
 - A blueprint says nothing about pages or screens; drafting groups steps by rule and the assistant or person
   merges and splits pages on the real system (2026-12-04, after `screens` was proposed and turned down: the
   conversion can't see the systems either).
-- The assistant keeps no conversation: closing it ends it; only its notes last.
+- The assistant keeps no conversation: closing it, or the sidebar, ends it; only its notes last, and what it changed
+  in the flow. A sidebar that closed mid-conversation says so when it opens again and offers *✦ Carry on with the
+  assistant*: a new conversation, told that an earlier one ended and that the draft holds its changes (2026-12-08;
+  keeping the conversation in `storage.session` was turned down, as its ref map holds real values).
 - The AI works while a flow is being made, never while a case runs.
 - Drafting by rule always comes first, so a blueprint is useful with the remote AI off, and phase 6 is a useful
   stopping point.

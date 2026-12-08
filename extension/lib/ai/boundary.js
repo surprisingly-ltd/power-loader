@@ -113,6 +113,18 @@ export async function previewBeforeSend(request, context) {
   return ok ? approve(state) : null;
 }
 
+/**
+ * Redact on this computer as the settings say and approve, without the preview: for text that holds nothing from the
+ * browser (the assistant's procedure, its notes, what the person typed). One that can't go as it is (the privacy
+ * model is required and not ready, a picture) is shown in the preview instead, so the caseworker sees why.
+ */
+export async function approveUnseen(request, context) {
+  const state = prepare(request, context);
+  const r = review(state);
+  if (r.blocked || r.needsAck) return previewBeforeSend(request, context);
+  return approve(state);
+}
+
 // Map a stretch of the sent text back to the original, across the placeholders.
 function originalSpan(part, a, b) {
   const map = (pos, isEnd) => {

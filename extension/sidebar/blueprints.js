@@ -7,7 +7,7 @@ import { confirmDialog } from '../ui/dialog.js';
 import { allowed } from '../lib/access.js';
 import {
   KINDS, LIMITS, PROCEDURES, blueprintChanges, blueprintMatches, bySource, coverage, dismissNote, draftFromBlueprint, flattenSteps, kindOf, makeOptions,
-  makeStep, setNotNeeded, setSystemAddress, systemAddress, tabName, useSystemAddress, validateBlueprint,
+  makeStep, setNotNeeded, setSystemAddress, systemAddress, systemAddressFromTab, tabName, useSystemAddress, validateBlueprint,
 } from '../lib/blueprints.js';
 import { ROLES, keysOf, pageOf, readsOf } from '../lib/flows.js';
 import { importBlueprints, removeBlueprint, setBlueprintSystem, updateFlow, updateFlows } from '../lib/core.js';
@@ -125,7 +125,7 @@ function systemRow(context, system, flow) {
     known ? h('span', { class: 'small', 'data-key': `${key}-known` }, h('span', { class: 'pill ok' }, 'Known'), ' ', h('code', { style: 'overflow-wrap:anywhere' }, known)) : null,
     editing ? [
       h('div', { class: 'row' },
-        h('button', { type: 'button', class: 'sm', 'data-key': `${key}-here`, disabled: !onWeb, onclick: () => saveSystem(context, system, ui.page.url, flow) }, 'Use the current page'),
+        h('button', { type: 'button', class: 'sm', 'data-key': `${key}-here`, disabled: !onWeb, onclick: () => saveSystem(context, system, systemAddressFromTab(ui.page.url), flow) }, 'Use the current page'),
         onWeb ? h('span', { class: 'small' }, 'This tab: ', h('b', {}, ui.page.title || ui.page.url)) : h('span', { class: 'small muted' }, 'This tab isn’t showing a web page.')),
       h('label', { class: 'small', for: `${key}-url` }, `Or type ${system.name}’s address`),
       h('div', { class: 'row', style: 'flex-wrap:nowrap' },
@@ -457,7 +457,7 @@ function versionNotice(context, flow) {
     h('p', { class: 'small' }, 'Nothing in the flow changes by itself.'));
 }
 
-const ORDER = ['email-recipient', 'email-placeholder'];
+const ORDER = ['email-recipient', 'email-who', 'email-placeholder', 'email-blank'];
 function notesSection(context, flow) {
   const notes = Array.isArray(flow.blueprint.notes) ? flow.blueprint.notes.filter((n) => isObj(n) && typeof n.text === 'string') : [];
   if (!notes.length) return null;

@@ -1,5 +1,6 @@
 // The page's handle on the privacy model worker. One worker per page: closing the sidebar ends it, and
-// the next load reads the files back from the extension's cache (a warm reload).
+// the next load reads the files back from the extension's cache (a warm reload). Once the model has been ready,
+// each sidebar loads it again as it opens (resumeModel), until the person removes the download.
 // State: not-loaded | downloading { loaded, total } | starting | testing | ready { ms, at, device } | failed { reason, message }
 /* global browser */
 import { recordFailure } from './diagnostics.js';
@@ -11,6 +12,7 @@ const listeners = new Set();
 export const model = { state: 'not-loaded' };
 
 let stored = 0;
+const WANTED = 'modelWanted';
 function set(patch) {
   const was = model.state;
   Object.keys(model).forEach((k) => delete model[k]);
@@ -21,6 +23,8 @@ function set(patch) {
   const now = Date.now();
   if (model.state === 'downloading' && was === 'downloading' && now - stored < 5000) return;
   stored = now;
+  // Remembered across restarts: the person wants the model, so the next sidebar loads it without being asked.
+  if (model.state === 'ready' && was !== 'ready') void browser.storage.local?.set({ [WANTED]: true }).catch(() => {});
   void browser.storage.session?.set({ modelStatus: { ...model, checkedAt: new Date().toISOString() } }).catch(() => {});
 }
 
@@ -96,7 +100,19 @@ export async function scanText(text, { signal } = {}) {
   return r.spans;
 }
 
+/**
+ * Sidebar start: load the model again when it has been ready before on this computer (or tools/try-local.sh says
+ * it's wanted), so closing and opening the sidebar, or Firefox, doesn't leave it unloaded. Not while it's off.
+ */
+export async function resumeModel(source) {
+  if (!source?.use?.on || model.state !== 'not-loaded') return model;
+  const { [WANTED]: wanted } = await browser.storage.local.get(WANTED).catch(() => ({}));
+  return wanted && model.state === 'not-loaded' ? loadModel(source) : model;
+}
+
 export async function clearModelCache() {
+  // Removed by the person: it isn't loaded again by itself, which would download it again.
+  await browser.storage.local?.remove(WANTED).catch(() => {});
   await call({ type: 'clearCache' }).catch(() => {});
   set({ state: 'not-loaded' });
 }

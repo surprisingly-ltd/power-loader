@@ -240,7 +240,7 @@ test('Make a flow from this blueprint drafts it by rule, keeps its notes, and op
   assert.equal(flow.id, 'f-rent-support-review');
   assert.deepEqual({ ...flow.blueprint, doc: undefined, notes: undefined }, { id: 'rent-support-review', version: '2026-12-02', name: 'Rent support review', from: 'library', notNeeded: [], doc: undefined, notes: undefined });
   assert.deepEqual(flow.blueprint.doc, RSR);
-  assert.deepEqual(flow.blueprint.notes.map((n) => n.code).sort(), ['clash', 'clash', 'email-recipient']);
+  assert.deepEqual(flow.blueprint.notes.map((n) => n.code).sort(), ['clash', 'clash', 'email-blank', 'email-blank', 'email-recipient', 'email-who']);
   assert.equal(doc.querySelector('[role=tab][aria-selected=true]').textContent, 'Flows');
   assert.equal(doc.activeElement, byKey('bp-panel-title'), 'focus on the panel');
   // The systems known before it was made gave its pages their addresses.

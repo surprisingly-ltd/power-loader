@@ -165,8 +165,16 @@ const emailNotes = (step, email) => {
   const out = [];
   const kept = ['to', 'cc'].filter((k) => email[k]);
   if (kept.length) out.push({ code: 'email-recipient', step: step.id, text: `Step ${step.id}’s email goes to ${kept.map((k) => email[k]).join(' and ')}, as the procedure says: check ${kept.length > 1 ? 'they are' : 'it is'} who it should go to` });
+  // Who the procedure names in words ("the client, at the address on the case"), or as more than one address: left
+  // out, so said, or the email would open with no one to send it to and nobody told why.
+  const said = isObj(step.email) ? step.email : {};
+  const words = ['to', 'cc'].filter((k) => !email[k] && typeof said[k] === 'string' && said[k].trim()).map((k) => `“${cutTo(said[k].trim(), 80)}”`);
+  if (words.length) out.push({ code: 'email-who', step: step.id, text: `Step ${step.id}’s email goes to ${words.join(' and ')}, as the procedure says, ${words.length > 1 ? 'neither of them one email address, so they are' : 'which isn’t one email address, so it is'} left out: put in the address, or the field that holds it (such as {email})` });
   const names = [...new Set([email.subject, email.body].flatMap((t) => templateVars(t)))];
   if (names.length) out.push({ code: 'email-placeholder', step: step.id, text: `Step ${step.id}’s email has ${names.map((k) => `{${k}}`).join(', ')} from the procedure: check each is the case reference or one of the flow’s fields` });
+  // A blank the procedure leaves for the caseworker ("[first name]"): sent as it is unless it becomes a {name}.
+  const blanks = [...new Set([email.subject, email.body].flatMap((t) => [...String(t).matchAll(/\[([^[\]\n]{1,40})\]/g)].map((m) => m[0])))];
+  if (blanks.length) out.push({ code: 'email-blank', step: step.id, text: `Step ${step.id}’s email has blanks to fill, ${blanks.slice(0, 6).join(', ')}${blanks.length > 6 ? '…' : ''}: change each to the case reference ({ref}) or one of the flow’s fields ({firstName}), or they are sent as they are` });
   return out;
 };
 const draftEmail = (step, d) => {
@@ -1034,6 +1042,20 @@ export function setSystemAddress(map, systemId, address) {
   const bare = `${url.origin}${url.pathname}`;
   if (bare.length > 2000) throw new Error('That address is too long');
   return { ...rest, [systemId]: bare };
+}
+
+/**
+ * A system's address from the page in the tab: the site and the path up to the first part with a digit in it, the
+ * part that names a record (a case, a tenancy), which isn't the system's but one person's: kept, it would hold
+ * their reference on this computer and open their record in every case of the flow. A page with none is kept
+ * whole (http://localhost:8787/demo/cm/index.html); /demo/harbour/tenancy-HH-37571.html is /demo/harbour/.
+ */
+export function systemAddressFromTab(address) {
+  let url;
+  try { url = new URL(address); } catch { return address; }
+  const parts = url.pathname.split('/');
+  const at = parts.findIndex((part) => /\d/.test(part));
+  return `${url.origin}${at < 0 ? url.pathname : `${parts.slice(0, at).join('/')}/`}`;
 }
 
 /** The address kept for a system, or null. */

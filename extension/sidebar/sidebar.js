@@ -16,7 +16,7 @@ import { mainControl, valuesWanted } from './steps.js';
 import { clearValues, followSource, gather, gatherUi, outlineFirst, syncValues } from './gather-ui.js';
 import { renderTemplates } from './templates.js';
 import { blueprintsTabName, renderBlueprints } from './blueprints.js';
-import { caseOpened, useContext } from './assistant.js';
+import { caseOpened, resumeAssistant, useContext } from './assistant.js';
 import { renderSettings } from './settings.js';
 import { libraryConfig, libraryOrigin as libraryOriginOf, syncLibrary } from '../lib/library-sync.js';
 import { openFullPage, returnToSidebar } from '../lib/pages.js';
@@ -26,7 +26,8 @@ import { cancelRunning, extractWithAI, installPresenter, privacyUi, renderPrivac
 import { aiSettingsCard } from './ai-settings.js';
 import { renderTools, resetTools, tools } from './tools/tools.js';
 import { onPaste, onStepPaste, startPendingRegion } from './tools/reader-ui.js';
-import { cancelScans } from '../lib/privacy-client.js';
+import { cancelScans, resumeModel } from '../lib/privacy-client.js';
+import { modelSource } from '../lib/model-fetch.js';
 import { getPolicy } from '../lib/policy.js';
 import { saveSettings, settingsUnderPolicy } from '../lib/ai/settings.js';
 import { closeNote, expiryNotice, guardClose, watchExpiry } from './close-warning.js';
@@ -562,8 +563,13 @@ async function init() {
   guardClose(() => data);
   // The real-time privacy filter: this window's pages are answered from here on.
   await startFilter(ctx).catch(() => {});
+  // The privacy model, loaded again when it has been ready before: a sidebar that closes takes it with it.
+  void resumeModel(modelSource(data.policy, activeLib(), data.settings)).catch(() => {});
   watchExpiry(() => { if (data.case) render(); });
   await refreshPage();
+  // A conversation with the blueprint assistant that the sidebar closing ended: said, with a way to carry on.
+  await resumeAssistant(ctx()).catch(() => {});
+  render();
   await focusOnReturn();
   await startPendingRegion(ctx()).catch(() => {});
   // Keep the library fresh: a sync is cheap and falls back to the last good copy. It also syncs by itself

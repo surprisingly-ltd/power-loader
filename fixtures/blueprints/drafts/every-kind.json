@@ -204,5 +204,11 @@
       "notNeeded": []
     }
   },
-  "notes": []
+  "notes": [
+    {
+      "code": "email-who",
+      "step": "tell-landlord",
+      "text": "Step tell-landlord’s email goes to “the Harbour Homes tenancy team” and “your team leader”, as the procedure says, neither of them one email address, so they are left out: put in the address, or the field that holds it (such as {email})"
+    }
+  ]
 }

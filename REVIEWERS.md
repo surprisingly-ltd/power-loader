@@ -58,8 +58,10 @@ Firefox 140 or newer is required for built-in data consent. Required data declar
 content, personally identifying information, financial/payment information and health information,
 which can occur in approved case text. AI remains separately enabled in Settings and every case-data
 request needs approval of a redaction preview; redaction does not guarantee removal of all sensitive data. The
-assistant (below) is the one part of the AI that previews what enters its conversation rather than each request,
-and checks each request against it.
+assistant (below) is the one part of the AI that redacts what enters its conversation rather than each request,
+shows the user first only what comes from the browser (a look at a tab; the procedure, its notes, library files,
+what the user types and a system's address, typed or taken from the tab by a button that says it shares it, are
+redacted as the privacy settings say and let in without a preview), and checks each request against what was let in.
 A picture can be sent to the AI gateway in one place only: the reader's ✦ Enhanced mode, after the user chooses
 "Send the picture itself". A picture can't be redacted, so the preview won't send it until the user ticks that they
 understand it goes as it is (`needsAck` in `lib/ai/boundary.js`), and it is refused outright when policy sets

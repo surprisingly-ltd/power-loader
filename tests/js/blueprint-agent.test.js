@@ -101,6 +101,28 @@ test('a system this computer remembers is confirmed by the person before the ass
   assert.match(told(skipped.gw, 2), /isn’t on one of the flow’s systems/);
 });
 
+test('ask_to_open waits for the person to open the page, then the assistant sees it; skipped, it is told so', async () => {
+  const script = [
+    { calls: [call('set_system', { system: 'harbourHomes' })] },
+    { calls: [call('ask_to_open', { request: 'Open a tenancy from the partner portal’s search.', page: 'p-s15' })] },
+    { text: 'That’s the tenancy page.' },
+  ];
+  const { gw, host, session } = conversation('openai-completions', script, { flow: draftOf(RSR, {}), tab, answers: [HARBOUR, true], systems: { harbourHomes: HARBOUR } });
+  assert.equal((await session.start()).ok, true);
+  assert.deepEqual(host.asked[1], { open: 'Open a tenancy from the partner portal’s search.', page: 'p-s15' });
+  assert.deepEqual(host.previews.map((p) => p.purpose), ['assistant-start', 'assistant-system', 'assistant-look'], 'the page is previewed once the person says it is open');
+  assert.ok(told(gw, 2).includes('Monthly rent (£) 850.00'), 'and the assistant sees it in the same turn');
+
+  const skipped = conversation('openai-completions', [{ calls: [call('ask_to_open', { request: 'Open a case.', page: 'p-s15' })] }, { text: 'OK' }], { tab, answers: [] });
+  assert.equal((await skipped.session.start()).ok, true);
+  assert.match(told(skipped.gw, 1), /didn’t open the page/);
+  assert.deepEqual(skipped.host.previews.map((p) => p.purpose), ['assistant-start'], 'nothing of the tab is read');
+  const unknown = conversation('openai-completions', [{ calls: [call('ask_to_open', { request: 'Open it.', page: 'p-nope' })] }, { text: 'OK' }], { tab, answers: [true] });
+  assert.equal((await unknown.session.start()).ok, true);
+  assert.match(told(unknown.gw, 1), /no page with that id/);
+  assert.equal(unknown.host.asked.length, 0, 'the person isn’t asked for a page the flow doesn’t have');
+});
+
 test('a model calling tools with nonsense, 500 times, leaves the flow valid and the person’s work unchanged', async () => {
   const flow = draftOf();
   renamePage(pageOf(flow, 'p-s9'), 'The case page');

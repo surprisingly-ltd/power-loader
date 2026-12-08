@@ -109,6 +109,11 @@
   },
   "notes": [
     {
+      "code": "email-who",
+      "step": "tell",
+      "text": "Step tell’s email goes to “the tenant”, as the procedure says, which isn’t one email address, so it is left out: put in the address, or the field that holds it (such as {email})"
+    },
+    {
       "code": "no-fill",
       "text": "The procedure has no step that fills in a form, so the draft has an empty form to fill, “Form to fill”: a flow needs one"
     }

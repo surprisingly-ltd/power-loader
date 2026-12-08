@@ -201,5 +201,11 @@
       "notNeeded": []
     }
   },
-  "notes": []
+  "notes": [
+    {
+      "code": "email-who",
+      "step": "s7",
+      "text": "Step s7’s email goes to “the senior team”, as the procedure says, which isn’t one email address, so it is left out: put in the address, or the field that holds it (such as {email})"
+    }
+  ]
 }

@@ -12,7 +12,8 @@
 # run's profile, with what was changed in it). WebGPU is turned on, as Firefox on Linux ships with it off and the
 # privacy model needs it (as in tests/tools/firefox-suite.mjs). The privacy model and the profile assistant come
 # from a caching mirror of Hugging Face on the demo server (tools/model-mirror.mjs): downloaded once into
-# ~/.cache/power-loader/models (POWERLOADER_MODEL_CACHE), then from disk in every run and profile.
+# ~/.cache/power-loader/models (POWERLOADER_MODEL_CACHE), then from disk in every run and profile. The privacy model
+# loads as the sidebar first opens, as it does once it has been loaded before, so there is nothing to click.
 #
 #   tools/try-local.sh            # a new, empty profile
 #   tools/try-local.sh --keep     # keep the last run's profile
@@ -60,6 +61,8 @@ if (ai && !(aiAcknowledged(settings) && settings.ai?.baseUrl)) {
 if (!settings.privacy?.modelUrl && !settings.privacy?.modelFilesUrl) {
   await saveSettings({ privacy: { ...settings.privacy, modelUrl: 'http://localhost:8787/hf/' } });
   console.log('try-local: models from the local mirror http://localhost:8787/hf/');
+  // As if it had been loaded before: the sidebar loads the privacy model as it opens, without a click.
+  await browser.storage.local.set({ modelWanted: true });
 }
 if (!settings.library?.baseUrl) {
   await saveSettings({ library: { baseUrl: 'http://localhost:8787/demo/library/', branch: 'main' } });

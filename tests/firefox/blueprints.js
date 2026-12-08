@@ -2,7 +2,7 @@
 // sync; a blueprint imported from a real file input; a flow made from the demo's Rent support review by rule, a
 // system set from the page in the tab, its form made on the real form page and tested, and a case of it worked
 // through a decision both ways, the other branch's step shown as not needed. Then the blueprint assistant on that
-// flow, its real bundle in the sidebar against a scripted gateway: the tool-calling check, the start preview
+// flow, its real bundle in the sidebar against a scripted gateway: the tool-calling check, the start (sent without a preview)
 // accepted, a look at the tab refused (nothing of the page sent), a change and a note made.
 import { config, test, assert, equal, until, query, click, button, go, state, control, journal } from './harness.js';
 import { updateCase } from '../../lib/core.js';
@@ -56,11 +56,11 @@ export async function blueprints() {
     await until(() => query('bp-panel') && document.activeElement === query('bp-panel-title'), 'the panel, with focus');
     assert(/all in the flow/.test(query('bp-steps-title').textContent), 'every step placed');
     equal(made.pages.find((p) => p.id === 'p-s9').url, address, 'a page on Case Manager starts there');
-    // Set again in the panel from the page in the tab: kept as its site and path.
+    // Set again in the panel from the page in the tab: kept as its site and the path before the case's own part.
     await click('bp-sys-cm-change');
     await click('bp-sys-cm-here');
-    await until(() => query('bp-sys-cm-known'), 'Case Manager’s address kept');
-    equal((await state()).blueprintSystems.cm, address);
+    await until(async () => (await state()).blueprintSystems.cm !== address, 'Case Manager’s address kept');
+    equal((await state()).blueprintSystems.cm, `${config.base}/demo/cm/`);
     // Its form, made on the real form page: bound, one box mapped from the page, tested.
     await click('fl-page-p-s36');
     const form = await go('rent-review.html');
@@ -94,7 +94,7 @@ export async function blueprints() {
     await until(async () => (await state()).case === null, 'case discarded');
   });
 
-  await test('The blueprint assistant: the check, the start previewed, a look refused sends nothing of the page, a change and a note', async () => {
+  await test('The blueprint assistant: the check, the start sent without a preview, a look refused sends nothing of the page, a change and a note', async () => {
     const made = await flowOf();
     const gateway = `${config.base}/gateway/v1`;
     const calls = async () => (await journal()).filter((entry) => entry.path.startsWith('/gateway/'));
@@ -123,14 +123,11 @@ export async function blueprints() {
       (await until(() => tabNamed('Flows'), 'the Flows tab')).click();
       if (!query('bp-panel')) await click(`fl-open-${made.id}`);
       await click('bp-assistant');
-      const start = await until(() => document.querySelector('[role=dialog]'), 'the start preview');
-      assert(/Rent support review \(procedure rent-support-review, version [^)]*, from Northshire Handbook\)/.test(start.textContent), 'the procedure in the preview, named by its source');
-      assert(!/blueprint/i.test(start.textContent), 'the word blueprint isn’t in the preview');
-      equal(query('as-title').textContent, '✦ Assistant', 'the pane is the Assistant');
+      // The start holds nothing from the browser: it goes without a preview. The look is from the browser: shown.
+      equal((await until(() => query('as-title'), 'the pane')).textContent, '✦ Assistant', 'the pane is the Assistant');
       assert(!/blueprint/i.test(seen()), `the word blueprint isn’t seen in the pane: ${seen().match(/.{0,80}blueprint.{0,40}/is)?.[0]}`);
-      button(/^✦ Send /, start).click();
       // The look: cancelled, so the page never leaves.
-      const look = await until(() => { const d = document.querySelector('[role=dialog]'); return d && d !== start && /this page/.test(d.textContent) && d; }, 'the look preview')
+      const look = await until(() => { const d = document.querySelector('[role=dialog]'); return d && /this page/.test(d.textContent) && d; }, 'the look preview')
         .catch((e) => { throw new Error(`${e.message}; the conversation: ${query('as-log')?.textContent}`); });
       button('Cancel', look).click();
       // Without the on-device model, the note is shown before it is kept.
@@ -141,6 +138,8 @@ export async function blueprints() {
       equal(sent.length, 4, 'the check and three turns');
       assert(sent.every((r) => r.authorization === 'Bearer synthetic-key' && r.cookie === ''), 'the key, never a cookie');
       assert(!sent.some((r) => r.body.includes('1001')), 'nothing of the page the person didn’t let in');
+      assert(/Rent support review \(procedure rent-support-review, version [^)]*, from Northshire Handbook\)/.test(sent[1].body), 'the procedure in the start, named by its source');
+      assert(!/blueprint/i.test(sent[1].body), 'the word blueprint isn’t in the start');
       assert(/didn’t let you see the page/.test(sent[2].body), 'the model was told');
       equal((await state()).assistantNotes?.['/memory/systems/cm.md'], '# Case Manager\n\nA case is at /demo/cm/case-{id}.html.', 'the note kept');
       equal((await flowOf()).fields.tenancyType.bound, 'typed', 'the change made');
@@ -184,16 +183,14 @@ export async function blueprints() {
       if (query('fl-back') && !query('bp-panel')) await click('fl-back');
       if (!query('bp-panel')) await click(`fl-open-${made.id}`);
       await click('bp-assistant');
-      button(/^✦ Send /, await until(() => document.querySelector('[role=dialog]'), 'the start preview')).click();
       await until(() => /Ready\./.test(query('as-log')?.textContent || ''), 'started');
-      // The form's page in the tab: Build opens its editor, and the pane stays above it.
+      // The form's page in the tab: Build opens its editor on Build by hand, and the conversation stays on its tab.
       await go('rent-review.html');
-      await until(() => query('fl-back') && query('as-pane'), 'the page’s editor, with the pane');
+      await until(() => query('as-pane') && query('fv-tab-assistant')?.getAttribute('aria-selected') === 'true', 'the conversation, still in view');
       const box = query('as-message');
       box.value = 'Make the form’s template, please.';
       box.dispatchEvent(new Event('input', { bubbles: true }));
       await click('as-send');
-      button(/^✦ Send /, await until(() => { const d = document.querySelector('[role=dialog]'); return d && /Your message/.test(d.textContent) && d; }, 'the message’s preview')).click();
       button(/^✦ Send /, await until(() => { const d = document.querySelector('[role=dialog]'); return d && /Work out what this form collects/.test(d.textContent) && d; }, 'the template request’s own preview')).click();
       await until(() => /Done\./.test(query('as-log')?.textContent || ''), 'the conversation done');
       const sent = (await calls()).slice(before);

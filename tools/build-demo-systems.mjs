@@ -534,6 +534,7 @@ function casePage(c) {
 <section class="panel" id="forms">
   <h2>Forms</h2>
   <p><a href="../rent-review.html?case=${c.no}">Start a rent support review</a> (<a href="../intranet/rent-support-review.html">how to do a rent support review</a>)</p>
+  <p><a href="../coc.html">Report a change of circumstances</a></p>
 </section>`;
   return page({ file: `cm/case-${c.no}.html`, system: 'cm', title: `Case ${c.ref}`, body, script: true });
 }

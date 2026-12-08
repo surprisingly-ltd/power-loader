@@ -347,11 +347,19 @@ test('an email copies its words and keeps only recipients that are email address
   assert.equal(pageWith(flow, 'e1').step.text, 'Tell them');
   assert.deepEqual(notes.filter((n) => n.step), [
     { code: 'email-recipient', step: 'e1', text: 'Step e1’s email goes to team@example.org, as the procedure says: check it is who it should go to' },
+    // One the procedure names in words, or as two addresses, is left out: said, so the email doesn't open to no one unexplained.
+    { code: 'email-who', step: 'e1', text: 'Step e1’s email goes to “your manager”, as the procedure says, which isn’t one email address, so it is left out: put in the address, or the field that holds it (such as {email})' },
     { code: 'email-recipient', step: 'e2', text: 'Step e2’s email goes to c@example.org, as the procedure says: check it is who it should go to' },
+    { code: 'email-who', step: 'e2', text: 'Step e2’s email goes to “a@example.org, b@example.org”, as the procedure says, which isn’t one email address, so it is left out: put in the address, or the field that holds it (such as {email})' },
+  ]);
+  // A blank the procedure leaves to fill ("[first name]") is sent as it is unless it becomes a {name}: said.
+  const blank = draft(bp([{ id: 'b', kind: 'email', text: 'Tell', email: { to: 'team@example.org', subject: 'Case [case number]', body: 'Dear [first name], about [case number].' } }]));
+  assert.deepEqual(blank.notes.filter((n) => n.code === 'email-blank'), [
+    { code: 'email-blank', step: 'b', text: 'Step b’s email has blanks to fill, [case number], [first name]: change each to the case reference ({ref}) or one of the flow’s fields ({firstName}), or they are sent as they are' },
   ]);
   const named = draft(bp([{ id: 'e', kind: 'email', text: 'Tell', email: { to: 'the team', subject: 'Case {ref}', body: 'About {tenantName} and {ref}' } }]));
   assert.deepEqual(pageWith(named.flow, 'e').email, { to: '', cc: '', subject: 'Case {ref}', body: 'About {tenantName} and {ref}' }, 'copied as they are');
-  assert.deepEqual(named.notes.filter((n) => n.step === 'e'), [
+  assert.deepEqual(named.notes.filter((n) => n.step === 'e' && n.code !== 'email-who'), [
     { code: 'email-placeholder', step: 'e', text: 'Step e’s email has {ref}, {tenantName} from the procedure: check each is the case reference or one of the flow’s fields' },
   ]);
 });
@@ -696,7 +704,7 @@ test('making a step: values get their fields, forms require gathered ones, email
   assert.deepEqual(flow.blueprint.notes || [], []);
   makeStep(flow, 'e', 'email');
   assert.deepEqual(flow.pages.find((p) => p.id === 'p-e').email, { to: 'team@example.org', cc: '', subject: 'About {ref}', body: '' });
-  assert.deepEqual(flow.blueprint.notes.map((n) => [n.code, n.step]), [['email-recipient', 'e'], ['email-placeholder', 'e']]);
+  assert.deepEqual(flow.blueprint.notes.map((n) => [n.code, n.step]), [['email-recipient', 'e'], ['email-who', 'e'], ['email-placeholder', 'e']]);
   assert.equal(coverage(flow, doc).missing, 0);
   // Made as another kind of page: no values are gathered by it.
   const other = draft(doc).flow;
@@ -897,7 +905,7 @@ test('a page made under a question whose field is gone: noted until made again, 
   drop(flow, 'p-s11');
   delete flow.fields[key];
   makeStep(flow, 's11', 'email');
-  const notes = () => (flow.blueprint.notes || []).filter((n) => n.step === 's11');
+  const notes = () => (flow.blueprint.notes || []).filter((n) => n.step === 's11' && n.code === 'condition-lost');
   assert.deepEqual(notes().map((n) => n.code), ['condition-lost']);
   assert.match(notes()[0].text, /^Step s11’s page, .*, is always needed: the flow no longer has the field for a question it is under/);
   assert.equal(coverage(flow, doc).steps.find((s) => s.id === 's11').place.condition, 'lost');

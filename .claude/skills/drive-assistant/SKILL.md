@@ -1,0 +1,68 @@
+---
+name: drive-assistant
+description: Run the ✦ Assistant end to end in a real Firefox on a demo procedure (Rent support review, Change of circumstances) with real AI, a model playing the caseworker, then check every page it made was tested and run a case through the flow. Use when asked to re-run, replay or watch the assistant build a flow, to check a change to the assistant, its prompt, the privacy boundary or drafting still gives a working flow, or to show it working hands off with the sidebar beside the page. Not a CI test, and not the offline evals (pnpm eval:assistant).
+---
+
+# Driving the assistant end to end
+
+`pnpm drive:assistant` (`tests/tools/assistant-drive.mjs`) does what a person does with the assistant: it makes a
+flow from a demo procedure with **no system addresses known**, and for each thing the assistant asks it
+- **Where is <system>?** opens the scenario's page for that system and clicks *Use the current tab*;
+- **Open a page** opens the page from the scenario's list that a model, playing the caseworker, picks;
+- **a question** answers with an option or in words, from the scenario's facts;
+- **Check what will be sent** sends it, noting what was redacted and what wasn't.
+
+When the assistant stops, it checks every page to clip and form to fill is made and tested OK, then runs a case
+through the flow on a different case from the one it was built on: it clips each page and fills the form. It
+writes a report per procedure (`<procedure>.md` and `.json`) and exits 1 when anything failed.
+
+The answers vary from run to run (two models), so this is never a CI test. Treat a failure as something to look
+at, and run it again before calling it a regression.
+
+## Before
+
+- A provider's key in the environment or `.env.eval` (as for the evals; the same provider `tools/try-local.sh`
+  gives the assistant: `POWERLOADER_AI_PROVIDER`, else the first of Anthropic, OpenRouter, OpenAI).
+- Port 8787 free, or serving the demo (`tools/try-local.sh` or `pnpm demo` already running is used as it is).
+  Port 8799 free (the driver's own; `DRIVE_PORT` changes it).
+- Firefox with WebGPU: the on-device privacy model must be ready before anything is sent. It runs headless
+  (headless Firefox still uses the graphics card), unless `--watch` or `--headful`.
+- Each run uses a fresh profile and a copy of the extension in a temporary folder: the working copy is never
+  changed. The copy differs from the extension only in its background (try-local's set-up), a bridge script
+  in the sidebar, and the sidebar taking the browser window it works on from its address (for `--watch`).
+
+## Run
+
+```sh
+pnpm drive:assistant                                   # both procedures, report folder printed at the end
+pnpm drive:assistant rent-support-review --no-case     # one procedure, the flow only
+pnpm drive:assistant change-of-circumstances --watch   # see it: sidebar window beside the browser, paced
+```
+
+`--watch` puts the sidebar in a window beside the browser, pauses between actions (`--pace ms` changes it) and
+leaves Firefox open at the end until Ctrl+C. Without it, the sidebar is a background tab and the window can be
+left alone. Each procedure takes 10 to 25 minutes.
+
+## Read the report
+
+- **Problems** first: a page not made or a test that failed (with each field's error), a case page that
+  clipped fewer values than its template has, a form that filled fewer boxes than the scenario expects, the
+  assistant not finishing, an unexpected dialog, errors in the sidebar.
+- **What the caseworker answered**: each request and the decision. A wrong decision (the wrong page, a
+  needless skip) is the scenario's fault before it is the assistant's: improve the facts or the pages' words.
+- **What was sent to the AI**: each preview, its redaction count and anything left unredacted. A label or
+  heading redacted is the known over-redaction; a person's value unredacted is a privacy bug.
+- **Check these**: the flow's own notes (emails to fill in by hand are expected).
+
+## Scenarios
+
+`tests/tools/assistant-drive/scenarios/<procedure>.json`: `facts` (what the caseworker knows, said plainly),
+`systems` (the page opened when the assistant asks where a system is, by the system's name in the procedure),
+`pages` (every page the caseworker may open: `url` under http://localhost:8787/demo/, `about`, and `then`, links
+or buttons clicked after it opens, such as a closed section), and `case` (`start`, the pages to `clip` in order,
+and the `form` to fill: the case page it is opened `from`, its `link`, and the boxes it should fill `atLeast`).
+Build on one case and run the case on another, so a template that only fits the first fails. A new procedure
+needs a scenario; the demo's pages are made by `tools/build-demo-systems.mjs` (`demo/cm`, `biv`, `harbour`,
+`messages`), so look at them for addresses and words.
+
+When a procedure's systems or demo pages change, update its scenario in the same change.

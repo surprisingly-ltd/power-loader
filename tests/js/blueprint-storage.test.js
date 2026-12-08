@@ -4,7 +4,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { MAX_IMPORTED, addImported, removeImported, setSystemAddress, systemAddress } from '../../extension/lib/blueprints.js';
+import { MAX_IMPORTED, addImported, removeImported, setSystemAddress, systemAddress, systemAddressFromTab } from '../../extension/lib/blueprints.js';
 import { registerStorageWriter, KEYS } from '../../extension/lib/storage.js';
 
 const text = (name) => readFileSync(new URL(`../../demo/library/blueprints/northshire-handbook/${name}.json`, import.meta.url), 'utf8');
@@ -126,6 +126,14 @@ test('only a system address’s site and path are kept: never its query or fragm
   assert.deepEqual(setSystemAddress({}, 'cm', 'https://cm.example.gov.uk'), { cm: 'https://cm.example.gov.uk/' });
   // The length is of what is kept: a long query doesn't refuse it.
   assert.deepEqual(setSystemAddress({}, 'cm', `https://cm.example.gov.uk/a?${'q'.repeat(3000)}`), { cm: 'https://cm.example.gov.uk/a' });
+});
+
+test('a system’s address from the tab stops before the part of its path that names a record', () => {
+  assert.equal(systemAddressFromTab('http://localhost:8787/demo/harbour/tenancy-HH-37571.html'), 'http://localhost:8787/demo/harbour/');
+  assert.equal(systemAddressFromTab('http://localhost:8787/demo/cm/case-1004.html?tab=2#notes'), 'http://localhost:8787/demo/cm/');
+  assert.equal(systemAddressFromTab('https://cm.example.gov.uk/cases/12345/details'), 'https://cm.example.gov.uk/cases/');
+  assert.equal(systemAddressFromTab('http://localhost:8787/demo/cm/index.html?q=Smith'), 'http://localhost:8787/demo/cm/index.html');
+  assert.equal(systemAddressFromTab('https://cm.example.gov.uk'), 'https://cm.example.gov.uk/');
 });
 
 test('a system called __proto__ is only ever a key', () => {

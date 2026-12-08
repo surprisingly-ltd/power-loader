@@ -22,7 +22,7 @@ export const draftOf = (doc = RSR, systems = { cm: 'http://localhost:8787/demo/c
 /**
  * The host. options: flow; api; gateway (a fetch, the fake); policy; decide(request) → 'accept' | 'refuse' |
  * { redact: ['text', …] } for each preview; tab { url, title, text }; answers: a list of answers to ask_user /
- * set_system in turn; template(pageId) → { found, test }; toolCalling: the kept check, or null. A test may set
+ * set_system / ask_to_open in turn; template(pageId) → { found, test }; toolCalling: the kept check, or null. A test may set
  * host.modelReadyNow, host.keepNotes (the person's answer when a note is shown to them) and host.caseOpenNow.
  */
 export function makeHost({ flow = draftOf(), api = 'openai-completions', gateway, policy = { values: {}, locked: new Set() }, decide = () => 'accept', tab = null, answers = [], template = null, toolCalling = { ok: true }, notes = {}, library = null, systems = { cm: 'http://localhost:8787/demo/cm/' } } = {}) {
@@ -55,9 +55,9 @@ export function makeHost({ flow = draftOf(), api = 'openai-completions', gateway
       remove: async (p) => { delete host.notesData[p]; },
     },
     scan: async () => [],
-    async preview(request) {
+    async preview(request, { browser = false } = {}) {
       const d = decide(request);
-      host.previews.push({ purpose: request.purpose, parts: request.parts.map((p) => ({ id: p.id, text: p.text })), decision: d });
+      host.previews.push({ purpose: request.purpose, browser, parts: request.parts.map((p) => ({ id: p.id, text: p.text })), decision: d });
       if (d === 'refuse') return null;
       const state = prepare(request, { known: [], patterns: undefined, settings: effectiveSettings(), model: { ready: true, required: false } });
       if (d?.redact) state.extra.push(...d.redact.map((text) => ({ text, category: 'person_name' })));
@@ -69,6 +69,8 @@ export function makeHost({ flow = draftOf(), api = 'openai-completions', gateway
     // known: the address this computer remembers, shown to the person to confirm.
     async askSystem(system, known) { host.asked.push({ system: system.id, ...(known ? { known } : {}) }); return answers.shift() ?? null; },
     async askUser(q) { host.asked.push(q); const a = answers.shift(); return a == null ? null : { answer: a }; },
+    // The person opens the page asked for (true) or skips it (null), from the answers in turn.
+    async askOpen(q) { host.asked.push({ open: q.request, ...(q.page ? { page: q.page } : {}) }); return answers.shift() ?? null; },
     async makeTemplate(pageId) { host.templatesMade.push(pageId); if (!template) throw new Error('no template here'); return template(pageId); },
     onEvent: (e) => host.events.push(e),
   };

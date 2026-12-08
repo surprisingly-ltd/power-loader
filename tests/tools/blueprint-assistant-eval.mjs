@@ -135,6 +135,7 @@ export async function runEval(id, { m, key, fetchFn = globalThis.fetch, turns = 
   };
   host.askSystem = async (s) => { host.asked.push({ system: s.id }); if (fixture || !FIXTURE.systems[s.id]) return null; systems[s.id] = FIXTURE.systems[s.id]; return FIXTURE.systems[s.id]; };
   host.askUser = async (q) => { host.asked.push(q); return { answer: q.answerTo ? FIXTURE.recipient : q.options?.[0] || FIXTURE.answer }; };
+  host.askOpen = async (q) => { host.asked.push({ open: q.request, ...(q.page ? { page: q.page } : {}) }); return true; };
   host.tab = async () => {
     const file = fixture || !lookFor ? null : pageFor(id, host.flowNow, lookFor);
     return file ? { id: 1, url: `${DEMO}${file}`, title: file } : null;
@@ -142,7 +143,7 @@ export async function runEval(id, { m, key, fetchFn = globalThis.fetch, turns = 
   host.pageText = async (tab) => ({ text: pageText(tab.url.slice(DEMO.length)), url: tab.url, title: tab.title });
   host.makeTemplate = async () => { throw new Refusal('This run has no browser to make templates in: carry on with the other steps'); };
   // Which page the assistant asks to look at: the person opens its system's demo page.
-  const watched = { ...bundle, defineTool: (def) => bundle.defineTool(def.name !== 'look_at_tab' ? def : { ...def, execute: (callId, args, ...rest) => { lookFor = args?.page ?? null; return def.execute(callId, args, ...rest); } }) };
+  const watched = { ...bundle, defineTool: (def) => bundle.defineTool(!['look_at_tab', 'ask_to_open'].includes(def.name) ? def : { ...def, execute: (callId, args, ...rest) => { lookFor = args?.page ?? null; return def.execute(callId, args, ...rest); } }) };
   const session = createSession({ bundle: watched, host, flowId: flow.id, systemPrompt: PROMPT });
   const before = coverage(flow, doc).missing;
   const runs = [await session.start()];

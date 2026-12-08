@@ -74,6 +74,8 @@ export function validateValue(def, raw) {
       if (/^(no|false|n)$/i.test(s)) return { ok: true, value: 'No' };
       return bad('Not yes or no');
     case 'choice': {
+      // No options to choose from (a procedure's value says it is a choice, and only its note says of what): as written.
+      if (!def.options?.length) return { ok: true, value: s };
       const hit = (def.options || []).find((o) => o.toLowerCase() === s.toLowerCase());
       return hit ? { ok: true, value: hit } : bad(`Choose one of: ${(def.options || []).join(', ')}`);
     }

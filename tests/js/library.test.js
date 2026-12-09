@@ -82,7 +82,7 @@ test('the demo library’s procedures and context note are indexed: procedures r
   const lib = demoLibrary();
   assert.deepEqual([lib.problems, lib.procedureProblems], [[], []]);
   assert.deepEqual(lib.procedures.map((b) => [b.path, b.id, b.name, b.version, b.warnings]), [
-    ['procedures/northshire-handbook/change-of-circumstances.json', 'change-of-circumstances', 'Change of circumstances', '3', []],
+    ['procedures/northshire-handbook/change-of-circumstances.json', 'change-of-circumstances', 'Change of circumstances', '4', []],
     ['procedures/northshire-handbook/rent-support-review.json', 'rent-support-review', 'Rent support review', '2026-12-02', []],
   ]);
   const rsr = lib.procedures[1];

@@ -36,7 +36,7 @@
 <header class="topbar">Northshire Council · Housing support (fictional)</header>
 <span id="main-content"></span>
 <main>
-<form id="coc" class="panel" action="coc-submitted.html" method="get" autocomplete="off">
+<form id="coc" class="panel" action="coc-submitted.html" autocomplete="off">
   <h1>Change of circumstances</h1>
   <p>Tell us about a change to a client’s income or home. Fill in every part from the case, then submit it.</p>
   <h2>Client</h2>
@@ -52,9 +52,19 @@
   <p><label for="c-pay">Weekly pay (£)</label><br><input id="c-pay" name="pay"></p>
   <h2>The change</h2>
   <p><label for="c-reason">What changed, and when</label><br><textarea id="c-reason" name="reason" rows="5"></textarea></p>
-  <input type="hidden" name="ref" value="COC-30186">
   <p><button type="submit">Submit the change</button></p>
 </form>
+<script>
+// The demo has no server: the confirmation page is given only the reference, made from what was typed (so each
+// client gets their own, and the same one each time), never the client's details.
+document.getElementById('coc').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const typed = [...e.target.elements].map((el) => el.value || '').join('|');
+  let h = 7;
+  for (const ch of typed) h = (h * 31 + ch.charCodeAt(0)) % 90000;
+  location.href = `coc-submitted.html?ref=COC-${10000 + h}`;
+});
+</script>
 </main>
 </body>
 </html>

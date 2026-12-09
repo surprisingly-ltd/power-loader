@@ -1,6 +1,6 @@
 {
   "schema": "powerloader-library/1",
-  "commit": "e4056d5",
+  "commit": "bca0311",
   "message": "Demo library for the fictional Northshire pages",
   "approvedHosts": [
     "localhost:8787",
@@ -70,7 +70,7 @@
     },
     {
       "path": "procedures/northshire-handbook/change-of-circumstances.json",
-      "sha256": "cc493b0715c0e9aa76a7bd5daa3202cdadb1ad45385cea3e04ffc1d78efc60c8"
+      "sha256": "b3fe23a39c971577d005b677bcbde7950125b2cc8dca49e3d1ae0a991b9005ff"
     },
     {
       "path": "procedures/northshire-handbook/rent-support-review.json",

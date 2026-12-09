@@ -366,7 +366,11 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     }
     // Which fields it finds, by the keys the model may be told (the others counted), so it can tell what is missing.
     const finds = keysOf(pageOf(await host.flow(), p.id) || {});
-    return `Template made for ${tag(p.id)}: ${out.found} field${out.found === 1 ? '' : 's'} found${finds.length ? ` (it finds ${keysSaid(flow, finds)})` : ''}. ${out.test?.ok ? 'The test passed.' : `The test failed${failed.size ? ` for ${keysSaid(flow, [...failed])}` : ''}.`}${unbound.length ? ` Unbound: ${keysSaid(flow, unbound)}.` : ''}`;
+    // Words from the page in the template: the page's name, which the assistant can change, or the template itself.
+    const leak = !out.test?.leaks ? '' : out.test.inName
+      ? ` Words on the page are in ${tag(p.id)}’s name, which its template carries and must not: give it a name of other words with name_page (not the page’s heading or anything it shows), then make_template again.`
+      : ' Words on the page are in its template: make_template again.';
+    return `Template made for ${tag(p.id)}: ${out.found} field${out.found === 1 ? '' : 's'} found${finds.length ? ` (it finds ${keysSaid(flow, finds)})` : ''}. ${out.test?.ok ? 'The test passed.' : `The test failed${failed.size ? ` for ${keysSaid(flow, [...failed])}` : ''}.`}${unbound.length ? ` Unbound: ${keysSaid(flow, unbound)}.` : ''}${leak}`;
   }
   // Field keys the model may be told: a procedure value's, or one in a line of /flow/flow.md the person let in. Any
   // other (a field the person added since, whose key may be their words) is only counted.

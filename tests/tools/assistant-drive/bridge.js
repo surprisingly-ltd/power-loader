@@ -82,6 +82,26 @@ const ops = {
     await new Promise((r2) => setTimeout(r2, 500));
     return `clicked ${r.result}`;
   },
+  // The boxes of the form in the person's tab, by their labels' words, as they are now.
+  async formvalues() {
+    const tab = await demoTab();
+    const [r] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: () => [...document.querySelectorAll('input, textarea, select')]
+      .filter((el) => el.type !== 'hidden' && el.labels?.length)
+      .map((el) => ({ label: el.labels[0].textContent.trim(), value: el.type === 'checkbox' || el.type === 'radio' ? (el.checked ? el.value : '') : el.value })) });
+    return r.result || [];
+  },
+  // The words of the page in the person's tab.
+  async pagetext() {
+    const tab = await demoTab();
+    const [r] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: () => document.body.innerText });
+    return { url: tab.url, text: r.result || '' };
+  },
+  // The email step the sidebar shows: its Open in your email app link (null when it can't open) and its words.
+  async email() {
+    const open = document.querySelector('[data-key="step-email-open"]');
+    if (!open) return null;
+    return { mailto: open.getAttribute('href') || null, title: open.title || '', body: txt(document.querySelector('[data-key="step-email-body"]')) };
+  },
   async stored(c) { return browser.storage.local.get(c.keys || null); },
 };
 

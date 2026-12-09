@@ -34,6 +34,8 @@ AMO rejects `update_url` for listed add-ons: always submit as **unlisted** ("On 
    `amo-metadata.json` to AMO (unlisted) with `web-ext sign` and waits for the signed XPI. If AMO already
    has the version (a re-run after a timeout), it downloads that instead. Either way,
    `tools/amo-signed.mjs` checks the signed XPI is this build plus Mozilla's `META-INF/` signature.
+   AMO refuses the whole submission if `approval_notes` is over 3000 characters (1.4.0 was tagged but never
+   signed for that reason); a unit test checks it.
 5. **Draft release:** the workflow drafts a GitHub Release with the signed XPI, both zips, a CycloneDX
    SBOM, `SHA256SUMS` and build provenance attestations.
 6. **Publish the draft.** That starts `pages.yml`, which redeploys the site from `main` (GitHub Pages only

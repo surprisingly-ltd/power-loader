@@ -282,9 +282,13 @@ async function build(s, report) {
         const d = await decide(s, l, 'question', report.transcript);
         say(`  ? ${l.pending.text.split('\n')[1]?.slice(0, 100) || ''}  → ${JSON.stringify(d)}`);
         await pace();
-        if (Number.isInteger(d.option)) await cmd({ op: 'click', key: `as-option-${d.option}` });
-        else if (d.answer) await cmd({ op: 'type', key: 'as-answer', value: d.answer, enter: true });
-        else await cmd({ op: 'click', key: 'as-pending-skip' });
+        // The card's GOV.UK choices: an option, then Answer; or Something else, its box, then Answer (a question
+        // without options is the box alone).
+        if (Number.isInteger(d.option)) { await cmd({ op: 'click', key: `as-option-${d.option}` }); await cmd({ op: 'click', key: 'as-answer-send' }); } else if (d.answer) {
+          if (keys.includes('as-option-other')) { await cmd({ op: 'click', key: 'as-option-other' }); await sleep(200); }
+          await cmd({ op: 'type', key: keys.includes('as-answer') ? 'as-answer' : 'as-other', value: d.answer });
+          await cmd({ op: 'click', key: 'as-answer-send' });
+        } else await cmd({ op: 'click', key: 'as-pending-skip' });
       }
       await sleep(1500);
       continue;

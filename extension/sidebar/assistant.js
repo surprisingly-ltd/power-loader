@@ -8,14 +8,15 @@
 // new conversation that starts from the flow as it is now. Every word from the model or a procedure reaches the
 // page as text, never HTML.
 /* global browser */
-import { h, plural, announce, describeError } from '../ui/dom.js';
+import { h, plural, announce, describeError, quietly } from '../ui/dom.js';
 import { tabList, tabPanel } from '../ui/tabs.js';
+import { markdown } from '../ui/markdown.js';
 import { confirmDialog } from '../ui/dialog.js';
 import { allowed } from '../lib/access.js';
 import { getPolicy } from '../lib/policy.js';
 import { approveUnseen, previewBeforeSend } from '../lib/ai/boundary.js';
 import { ASSISTANT_OFF_TEXT, aiReady, assistantAllowed, assistantConfig, assistantOffered, getSettings, saveSettings, toolCallingCheck } from '../lib/ai/settings.js';
-import { coverage, setSystemAddress, systemAddressFromTab } from '../lib/procedures.js';
+import { DESCRIBED, coverage, flattenSteps, setSystemAddress, systemAddressFromTab } from '../lib/procedures.js';
 import { pageValues, pageTextOf, setProcedureSystem, updateFlow } from '../lib/core.js';
 import { validateFlow } from '../lib/flows.js';
 import { modelReady, scanText } from '../lib/privacy-client.js';
@@ -45,8 +46,8 @@ let heard = 0; // the last log entry announced
 // A log entry, said once through announce(): the entries since the last, together, once the current task is done
 // (several can arrive at once, and a second announcement would cut off the first). What the person did themselves
 // isn't said back to them, nor is a question once answered ({ quiet }: it was said as the question card).
-const say = (who, text, { quiet = false } = {}) => {
-  asUi.log.push({ n: ++n, who, text: String(text), quiet });
+const say = (who, text, { quiet = false, page = null } = {}) => {
+  asUi.log.push({ n: ++n, who, text: String(text), quiet, page });
   if (n === heard + 1) queueMicrotask(sayNew);
   setTimeout(toLatest);
 };
@@ -60,7 +61,8 @@ function toLatest() {
 function sayNew() {
   const fresh = asUi.log.filter((x) => x.n > heard && x.who !== 'you' && !x.quiet);
   heard = n;
-  if (fresh.length) announce(fresh.map((x) => `${WHO[x.who]}: ${x.text}`).join('\n'), { error: fresh.some((x) => x.who === 'refused' || x.who === 'error') });
+  // Said to screen readers only: the conversation shows them, so a toast would only cover it.
+  if (fresh.length) announce(fresh.map((x) => `${WHO[x.who]}: ${x.text}`).join('\n'), { toast: false });
 }
 // Focus on what to do next, once the pane is drawn (render() draws synchronously).
 const focusKey = (key) => { const el = document.querySelector(`[data-key="${key}"]`); el?.focus(); return !!el; };
@@ -95,6 +97,7 @@ function hostFor(start, flowId) {
     // A question waits for the person, so it is shown, on the assistant's tab.
     showTab(flowId, 'assistant');
     live().act.render();
+    void live().act.syncPage?.();
     focusKey('as-pending-title');
     setTimeout(toLatest);
   });
@@ -138,7 +141,9 @@ function hostFor(start, flowId) {
     pageText: (tab) => pageTextOf(tab.id),
     readAllowed: (url) => allowed(live().data.access, url, 'read').ok,
     askSystem: (system, known) => ask({ kind: 'system', system, known }),
-    askUser: ({ question, options, answerTo }) => ask({ kind: 'ask', question, options, answerTo }).then((v) => (v == null ? null : { answer: v })),
+    askUser: ({ question, options, multiple, answerTo }) => ask({ kind: 'ask', question, options, multiple, answerTo }),
+    // Offered in the conversation, with a button to the flow builder; nothing waits for it.
+    offerReview: ({ message, page }) => { say('review', message, { page }); live().act.render(); },
     askOpen: ({ request, page }) => ask({ kind: 'open', request, page }).then((v) => v || null),
     makeTemplate: (pageId) => templateForAssistant(live(), flowId, pageId),
     // Each entry is said once, by say().
@@ -191,6 +196,7 @@ async function openAssistant(context, flow, { resumed = false } = {}) {
   Object.assign(asUi, { flowId: flow.id, starting: true });
   showTab(flow.id, 'assistant');
   context.act.render();
+  void context.act.syncPage?.();
   focusKey('as-title');
   // A start that is cancelled or fails ends the conversation (session.js closes it): the pane goes, saying why,
   // and focus goes back to the button.
@@ -209,7 +215,7 @@ async function openAssistant(context, flow, { resumed = false } = {}) {
     const session = createSession({ bundle, host: hostFor(context, flow.id), flowId: flow.id, systemPrompt: prompt, resumed });
     asUi.session = session;
     say('you', resumed ? 'Carried on with the assistant on this flow.' : 'Started the assistant on this flow.');
-    const r = await session.start();
+    const r = await quietly(() => session.start());
     if (asUi.session !== session) return;
     if (!session.started) { ended(r.why || 'The assistant didn’t start', !!r.noTools); return; }
   } catch (e) {
@@ -228,7 +234,7 @@ async function sendMessage(context) {
   asUi.message = '';
   context.act.render();
   try {
-    const r = await asUi.session.send(words);
+    const r = await quietly(() => asUi.session.send(words));
     if (r.ok === false && r.why) { asUi.log.pop(); asUi.message = words; announce(r.why); }
   } catch (e) { say('error', describeError(e)); }
   context.act.render();
@@ -271,6 +277,17 @@ function answered(p, answer) {
   say('you', answer);
 }
 
+// A page as the person knows it: drafted from a procedure step and not renamed, the step's own words, whole (its
+// name was cut from them); otherwise its name.
+function pageWords(context, page) {
+  const flow = (context.data.flows || []).find((f) => f.id === asUi.flowId);
+  const doc = flow?.procedure?.doc;
+  const id = Array.isArray(page.procedure) ? page.procedure[0] : null;
+  const step = doc && id ? flattenSteps(doc).find((x) => x.step.id === id)?.step : null;
+  const name = String(page.name || '').replace(/…$/, '').trim();
+  return step && name && String(step.text).replace(/\s+/g, ' ').trim().startsWith(name) ? step.text : page.name;
+}
+
 // The tab, for a question that needs it: its title, or that it isn't a web page.
 const tabLine = (context, here) => (here ? h('span', { class: 'small' }, 'This tab: ', h('b', {}, context.ui.page.title || context.ui.page.url)) : h('span', { class: 'small muted' }, 'This tab isn’t showing a web page.'));
 
@@ -293,8 +310,10 @@ function pendingCard(context) {
       title,
       h('p', { class: 'as-ask-text' }, p.request),
       tabLine(context, here),
+      // The page it becomes is said here, by its name, never on the button.
+      make ? h('p', { class: 'small', 'data-key': 'as-open-for' }, 'It becomes the page for: ', h('b', { style: 'white-space:pre-wrap' }, pageWords(context, make))) : null,
       h('div', { class: 'row' },
-        h('button', { type: 'button', class: 'sm magic', 'data-key': 'as-open-done', disabled: !here, onclick: open }, make ? `It’s open: use it for “${make.name}”` : 'It’s open'),
+        h('button', { type: 'button', class: 'sm magic', 'data-key': 'as-open-done', disabled: !here, onclick: open }, make ? 'It’s open: use this tab' : 'It’s open'),
         skip('Skip')),
       h('span', { class: 'small muted' }, make ? `This tab becomes the ${make.role === 'output' ? 'form' : 'page'} the flow uses for that step, as Use the current ${make.role === 'output' ? 'form' : 'page'} does. Then you see what the assistant will see of it, before it does.` : 'Then you see what the assistant will see of it, before it does.'));
   }
@@ -316,30 +335,113 @@ function pendingCard(context) {
         h('button', { type: 'button', class: 'sm', 'data-key': 'as-system-save', onclick: () => answerSystem(context, p.system, document.getElementById('as-system-url')?.value) }, 'Save')),
       skip('Skip'));
   }
-  const answer = (v) => { answered(p, p.answerTo ? `Answered (kept on this computer).` : v); p.resolve(v); };
-  return card(
-    title,
-    h('p', { class: 'as-ask-text' }, p.question),
-    p.answerTo ? h('span', { class: 'small muted' }, `Your answer goes into the email’s ${p.answerTo.part === 'to' ? 'recipient' : 'copy'} on this computer. The assistant is told only that it was set.`) : null,
-    p.options?.length ? h('div', { class: 'row' }, p.options.map((o, i) => h('button', { type: 'button', class: 'sm', 'data-key': `as-option-${i}`, onclick: () => answer(o) }, o))) : null,
-    h('label', { class: 'small', for: 'as-answer' }, p.options?.length ? 'Or answer in your own words' : 'Your answer'),
-    h('div', { class: 'row', style: 'flex-wrap:nowrap' },
-      h('input', { type: p.answerTo ? 'email' : 'text', id: 'as-answer', 'data-key': 'as-answer', multiple: !!p.answerTo, onkeydown: (e) => { if (e.key === 'Enter' && e.target.value.trim()) { e.preventDefault(); answer(e.target.value.trim()); } } }),
-      h('button', { type: 'button', class: 'sm', 'data-key': 'as-answer-send', onclick: () => { const v = document.getElementById('as-answer')?.value.trim(); if (v) answer(v); else announce('Type an answer, or choose not to answer', { error: true }); } }, 'Answer')),
-    skip('Don’t answer'));
+  if (p.answerTo) {
+    // An email's recipient: typed, kept on this computer, and the assistant is told only that it was set.
+    const send = () => { const v = document.getElementById('as-answer')?.value.trim(); if (!v) { announce('Type the address, or choose not to answer', { error: true }); return; } answered(p, 'Answered (kept on this computer).'); p.resolve({ answer: v }); };
+    return card(
+      title,
+      h('p', { class: 'as-ask-text' }, p.question),
+      h('span', { class: 'small muted' }, `Your answer goes into the email’s ${p.answerTo.part === 'to' ? 'recipient' : 'copy'} on this computer. The assistant is told only that it was set.`),
+      h('label', { class: 'small', for: 'as-answer' }, 'Email address'),
+      h('input', { type: 'email', id: 'as-answer', 'data-key': 'as-answer', multiple: true, onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } } }),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'sm primary', 'data-key': 'as-answer-send', onclick: send }, 'Answer'), skip('Don’t answer')));
+  }
+  return card(title, choices(context, p), h('div', { class: 'row' },
+    h('button', { type: 'button', class: 'sm primary', 'data-key': 'as-answer-send', onclick: () => sendChoice(p) }, 'Answer'),
+    skip('Don’t answer')));
+}
+
+// The assistant's question as GOV.UK radios (one answer) or checkboxes (multiple), the last choice always
+// "Something else", which opens a box under it for the person's own words. With no options, just the box.
+const OTHER = 'Something else';
+function choices(context, p) {
+  p.chosen ||= [];
+  const options = p.options || [];
+  const type = p.multiple ? 'checkbox' : 'radio';
+  const pick = (i, on) => {
+    if (!p.multiple) { p.chosen = i === 'other' ? [] : [options[i]]; p.other = i === 'other'; } else if (i === 'other') p.other = on;
+    else p.chosen = on ? [...new Set([...p.chosen, options[i]])] : p.chosen.filter((o) => o !== options[i]);
+    context.act.render();
+    if (i === 'other' && p.other) setTimeout(() => focusKey('as-other'));
+  };
+  const box = () => h('textarea', {
+    id: 'as-other', 'data-key': 'as-other', rows: 2, class: 'as-grow', value: p.otherText || '',
+    oninput: (e) => { p.otherText = e.target.value; grow(e.target); },
+    onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendChoice(p); } },
+  });
+  if (!options.length) {
+    p.other = true;
+    return [h('p', { class: 'as-ask-text', id: 'as-question' }, p.question), h('label', { class: 'sr', for: 'as-other' }, 'Your answer'), box()];
+  }
+  const item = (i, label) => {
+    const id = `as-option-${i}`;
+    const on = i === 'other' ? !!p.other : p.chosen.includes(options[i]);
+    return h('div', { class: 'pl-choice' },
+      h('input', { type, id, name: 'as-choice', 'data-key': id, checked: on, 'aria-controls': i === 'other' ? 'as-reveal' : undefined, 'aria-expanded': i === 'other' ? String(on) : undefined, onchange: (e) => pick(i, e.target.checked) }),
+      h('label', { for: id }, label));
+  };
+  return h('fieldset', { class: 'pl-choices', 'aria-describedby': p.multiple ? 'as-choice-hint' : undefined },
+    h('legend', { class: 'as-ask-text' }, p.question),
+    p.multiple ? h('span', { class: 'small muted', id: 'as-choice-hint' }, 'Select all that apply.') : null,
+    options.map((o, i) => item(i, o)),
+    item('other', OTHER),
+    p.other ? h('div', { class: 'pl-reveal', id: 'as-reveal' }, h('label', { class: 'small', for: 'as-other' }, 'Your answer'), box()) : null);
+}
+// A box that grows with its words, so a long answer wraps in view rather than scrolling inside it.
+function grow(el) { el.style.height = 'auto'; el.style.height = `${el.scrollHeight + 2}px`; }
+
+function sendChoice(p) {
+  const own = p.other ? String(p.otherText || '').trim() : '';
+  if (p.other && !own) { announce(p.options?.length ? 'Type your answer under Something else, or choose another answer' : 'Type an answer, or choose not to answer', { error: true }); focusKey('as-other'); return; }
+  const chosen = p.chosen || [];
+  if (!chosen.length && !own) { announce('Choose an answer, or choose not to answer', { error: true }); focusKey('as-option-0'); return; }
+  answered(p, [...chosen, own].filter(Boolean).join('; '));
+  p.resolve({ chosen, answer: own });
 }
 
 // One entry of the conversation: the person's and the assistant's words as speech bubbles, the assistant's changes
 // as lines between them, and what went wrong as a notice. The speaker is said, and shown where there's no bubble.
-function bubble(x) {
+function bubble(x, context) {
+  if (x.who === 'review') return reviewOffer(x, context);
   const kind = x.who === 'you' ? 'as-you' : x.who === 'assistant' ? 'as-them' : x.who === 'refused' || x.who === 'error' ? 'as-bad notice bad small' : 'as-event small muted';
   const label = x.who === 'you' || x.who === 'assistant' || x.who === 'tool';
   return h('li', { class: kind, 'data-key': `as-log-${x.n}` },
     x.who === 'tool' ? h('span', { 'aria-hidden': 'true' }, '✓ ') : null,
-    h(label ? 'span' : 'b', { class: label ? 'sr' : undefined }, `${WHO[x.who]}: `), h('span', { class: 'as-text' }, x.text));
+    h(label ? 'span' : 'b', { class: label ? 'sr' : undefined }, `${WHO[x.who]}: `),
+    // The assistant's words as Markdown, drawn as text nodes (ui/markdown.js): never HTML.
+    x.who === 'assistant' ? h('div', { class: 'as-md' }, markdown(x.text)) : h('span', { class: 'as-text' }, x.text));
 }
 
-const WHO = { assistant: 'Assistant', you: 'You', tool: 'Assistant’s change', couldnt: 'The assistant couldn’t', refused: 'Refused', error: 'Problem' };
+// The assistant's offer of the flow to check (offer_review): its words, and a way to the flow builder, at the page
+// it names. The page's name is said beside the button, never on it.
+function reviewOffer(x, context) {
+  const flowId = asUi.flowId;
+  const flow = (context.data.flows || []).find((f) => f.id === flowId);
+  const page = x.page && flow?.pages.find((p) => p.id === x.page);
+  const go = async () => {
+    showTab(flowId, 'manual');
+    if (page) await openFlowAt(context, { flowId, pageId: page.id });
+    else context.act.render();
+    void context.act.syncPage?.();
+    focusKey('fv-tab-manual');
+  };
+  return h('li', { class: 'as-offer stack', 'data-key': `as-log-${x.n}` },
+    h('span', { class: 'sr' }, `${WHO.assistant}: `),
+    h('div', { class: 'as-md' }, markdown(x.text)),
+    page ? h('p', { class: 'small', 'data-key': 'as-review-page' }, 'It opens at: ', h('b', { style: 'white-space:pre-wrap' }, pageWords(context, page))) : null,
+    h('button', { type: 'button', class: 'sm primary', 'data-key': 'as-review', style: 'align-self:flex-start', onclick: go }, 'Open the flow builder'));
+}
+
+const WHO = { review: 'Assistant', assistant: 'Assistant', you: 'You', tool: 'Assistant’s change', couldnt: 'The assistant couldn’t', refused: 'Refused', error: 'Problem' };
+
+// How long the conversation is, as the AI measured it, and whether old page reads are being trimmed to keep it under
+// the limit (Settings' assistantContextTokens).
+const tokens = (n) => (n >= 10000 ? Math.round(n / 1000) * 1000 : n).toLocaleString('en-GB');
+function sizeLine(u) {
+  if (!u?.requests) return null;
+  return h('p', { class: 'small muted', 'data-key': 'as-size' }, `This conversation is about ${tokens(u.context)} tokens long.`,
+    u.trimming ? ` It passed ${tokens(u.limit)}, so older page reads are trimmed${u.trimmed ? ` (${plural(u.trimmed, 'read')} now)` : ''}: the assistant reads a page again if it needs it.` : '');
+}
 
 function seenList() {
   const entries = asUi.session?.ledger.entries || [];
@@ -372,10 +474,10 @@ export function assistantPane(context, flow) {
     h('div', { class: 'row between' },
       h('h3', { id: 'as-title', 'data-key': 'as-title', tabindex: '-1', style: 'margin:0' }, '✦ Assistant'),
       h('button', { type: 'button', class: 'link sm', 'data-key': 'as-close', onclick: () => { closeAssistant(); announce('The assistant is closed. Nothing of the conversation is kept; its notes are.'); context.act.render(); focusKey('proc-assistant') || focusKey('fl-back') || focusKey('fv-tab-manual'); } }, 'Close the assistant')),
-    h('p', { class: 'small muted', 'data-key': 'as-about' }, `Work with the assistant to build a flow from the ${flow.procedure?.name || flow.procedure?.id || ''} procedure. This conversation is lost when the sidebar closes.`),
+    h('p', { class: 'small muted', 'data-key': 'as-about' }, `Work with the assistant to build a flow from ${fromWhat(flow)}. This conversation is lost when the sidebar closes.`),
     h('h4', { id: 'as-log-title', class: 'sr' }, 'Conversation with the assistant'),
     h('div', { class: 'as-chat', 'data-key': 'as-chat' },
-      h('ol', { class: 'plain as-log', 'aria-labelledby': 'as-log-title', 'data-key': 'as-log' }, asUi.log.map(bubble)),
+      h('ol', { class: 'plain as-log', 'aria-labelledby': 'as-log-title', 'data-key': 'as-log' }, asUi.log.map((x) => bubble(x, context))),
       busy && !asUi.pending ? h('p', { class: 'as-typing', role: 'status' }, h('span', { class: 'as-dots', 'aria-hidden': 'true' }, h('span'), h('span'), h('span')), h('span', { class: 'sr' }, asUi.starting ? 'Starting…' : 'Waiting for the assistant…')) : null),
     pendingCard(context),
     s?.started ? [
@@ -389,6 +491,7 @@ export function assistantPane(context, flow) {
         s.changes.length ? h('button', { type: 'button', class: 'sm', 'data-key': 'as-undo', disabled: busy || !!undoWhy, 'aria-describedby': undoWhy ? 'as-undo-why' : undefined, onclick: () => undoLast(context) }, 'Undo the assistant’s last change') : null) : null,
       undoWhy ? h('p', { class: 'small muted', id: 'as-undo-why', 'data-key': 'as-undo-why' }, `Undo isn’t available: ${undoWhy}.`) : null,
       s.changes.length ? h('p', { class: 'small muted' }, `It has made ${plural(s.changes.length, 'change')} in this conversation.`) : null,
+      sizeLine(s.usage),
       seenList(),
     ] : null);
 }
@@ -400,6 +503,9 @@ const showTab = (flowId, tab) => { asUi.view = { flowId, tab }; };
 // the assistant is offered, or while it is open on it.
 const tabbed = (context, flow) => asUi.flowId === flow.id || asUi.interrupted?.flowId === flow.id || (assistantHere(context) && isObj(flow.procedure));
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+// A flow drafted from steps the ✦ request wrote from the person's description, not from a written procedure.
+const described = (flow) => flow.procedure?.from === DESCRIBED;
+const fromWhat = (flow) => (described(flow) ? 'the steps from your description' : `the ${flow.procedure?.name || flow.procedure?.id || ''} procedure`);
 
 // What is left to do on a flow from a procedure, in words, as its checks say: its pages not made and tested yet, and
 // the procedure's steps not in it. null when there's nothing.
@@ -428,11 +534,21 @@ export function flowTabs(context, flow, manual, above = null) {
     above,
     tabList({
       id: 'fv', label: 'How you build this flow', selected,
-      tabs: [{ key: 'assistant', label: '✦ Assistant', badge: selected === 'assistant' ? null : asUi.pending ? 'asks you' : open && asUi.session?.busy ? 'working' : null }, { key: 'manual', label: 'Build by hand' }],
-      onSelect: (tab) => { showTab(flow.id, tab); context.act.render(); },
+      tabs: [{ key: 'assistant', label: '✦ Assistant', badge: selected === 'assistant' ? null : asUi.pending ? 'asks you' : open && asUi.session?.busy ? 'working' : null }, { key: 'manual', label: 'Flow builder' }],
+      onSelect: (tab) => { showTab(flow.id, tab); context.act.render(); void context.act.syncPage?.(); },
     }),
     tabPanel('fv', selected, h('div', { class: 'stack' }, selected === 'assistant' ? assistantTab(context, flow) : manual())),
   ];
+}
+
+/**
+ * Is the flow's ✦ Assistant tab the one showing? The page's outlines and pick mode are the flow builder's: while the
+ * assistant's tab shows, they are taken off the page, so what the assistant read or tested isn't left marked.
+ */
+export function assistantTabShown(context, flow) {
+  if (!flow || !tabbed(context, flow)) return false;
+  const selected = asUi.view?.flowId === flow.id ? asUi.view.tab : asUi.flowId === flow.id ? 'assistant' : 'manual';
+  return selected === 'assistant';
 }
 
 // The assistant's tab: the conversation while it is open, otherwise what it does and how to start it.
@@ -442,10 +558,10 @@ function assistantTab(context, flow) {
   if (asUi.interrupted?.flowId === flow.id) return interruptedCard(context, flow, why);
   return h('section', { class: 'card stack', 'aria-labelledby': 'as-intro-title', 'data-key': 'as-intro' },
     h('h3', { id: 'as-intro-title', style: 'margin:0' }, '✦ Build it with the assistant'),
-    h('p', { class: 'small' }, 'The assistant works through the procedure with you, a step at a time: it asks where each system is and which page to open, finds the label that holds each value, and asks about what the procedure leaves out. You see everything before it does; it never clicks or types on a page.'),
+    h('p', { class: 'small' }, `The assistant works through ${described(flow) ? 'the steps from your description' : 'the procedure'} with you, a step at a time: it asks where each system is and which page to open, finds the label that holds each value, and asks about what ${described(flow) ? 'they leave' : 'the procedure leaves'} out. You see everything before it does; it never clicks or types on a page.`),
     stillToDo(flow) ? h('p', { class: 'small', 'data-key': 'as-intro-todo' }, stillToDo(flow)) : null,
     why ? h('p', { class: 'small muted', 'data-key': 'as-intro-why' }, `${why.why}.`) : h('button', { type: 'button', class: 'magic', 'data-key': 'as-start', style: 'align-self:flex-start', onclick: () => openAssistant(context, flow) }, '✦ Start the assistant'),
-    h('span', { class: 'small muted' }, 'You see what it starts from before anything is sent: the procedure, this draft and its notes on these systems. To build the flow yourself, use Build by hand.'));
+    h('span', { class: 'small muted' }, `You see what it starts from before anything is sent: ${described(flow) ? 'the steps' : 'the procedure'}, this draft and its notes on these systems. To build the flow yourself, use the Flow builder.`));
 }
 
 // A conversation that ended when the sidebar closed: what is kept and what isn't, and a way to carry on.

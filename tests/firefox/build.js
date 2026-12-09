@@ -22,6 +22,7 @@ export async function build() {
     await click('mode-build');
     await until(() => document.querySelector('.sb-head.mode-build'), 'Build mode');
     await click('fl-new');
+    await click('fl-start-manual');
     const name = await until(() => query('fl-name'), 'new flow');
     name.value = 'Firefox build';
     name.dispatchEvent(new Event('change', { bubbles: true }));

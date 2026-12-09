@@ -16,7 +16,8 @@ async function demoTab() {
   const windowId = browserWindow() || (await browser.windows.getCurrent()).id;
   return (await browser.tabs.query({ windowId })).find((t) => !t.url.startsWith('moz-extension:'));
 }
-const control = (el) => ({ key: el.dataset.key || '', text: txt(el).slice(0, 200) || el.value || el.placeholder || '', disabled: !!el.disabled });
+// A radio or checkbox is known by its label's words.
+const control = (el) => ({ key: el.dataset.key || '', text: (el.labels?.[0] ? txt(el.labels[0]) : txt(el)).slice(0, 200) || el.value || el.placeholder || '', disabled: !!el.disabled });
 const controlsIn = (scope) => [...scope.querySelectorAll('button, input, textarea, a[href], summary')].filter(shown).map(control);
 
 function find(c) {

@@ -127,6 +127,16 @@ test('with no library, a flow is authored: the form by hand, the page with the A
   await until(() => doc.querySelector('.sb-head.mode-build'), 'Build');
   await until(() => local.settings.mode === 'build', 'the mode is kept');
   (await until(() => byKey('fl-new'), 'flows list')).click();
+  // New flow: no procedures here, so it starts at the name; the remote AI is off, so describing it to the
+  // assistant says why; building it manually is always there.
+  await until(() => byKey('fl-start'), 'the first step');
+  assert.equal(byKey('fl-start-title').textContent, 'Step 1 of 2: Name the flow');
+  assert.equal(doc.activeElement, byKey('fl-start-name'));
+  assert.equal(byKey('fl-start-step-library'), null, 'nothing to start from, so no step for it');
+  assert.equal(byKey('fl-start-step-name').getAttribute('aria-current'), 'step');
+  assert.equal(byKey('fl-start-describe-go').disabled, true);
+  assert.match(byKey('fl-start-ai').textContent, /Remote AI is off/);
+  byKey('fl-start-manual').click();
   const name = await until(() => byKey('fl-name'), 'new flow');
   assert.equal(doc.querySelector('[role=tab][aria-selected=true]').textContent, 'Flows');
   // Typed, then straight to Edit without leaving the box: the guidance is saved and still there on return.

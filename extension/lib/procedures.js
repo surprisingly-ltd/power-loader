@@ -397,7 +397,7 @@ export function flattenSteps(procedure) {
 
 // ------------------------------------------------------------------ drafting by rule
 
-const PAGE_NAME = 60; // a page's name, as renamePage() keeps it
+const PAGE_NAME = 120; // a page's name, as renamePage() keeps it (PAGE_NAME_MAX)
 const LABEL = 80; // a field's label
 const TEXT = 5000; // a step's instructions, and a flow's guidance
 // Text cut to at most n UTF-16 units (the flow's own limits count them), never splitting a character.
@@ -409,6 +409,8 @@ const cutTo = (s, n) => {
 };
 // A name or label from a step's text: one line, cut to n, ending … when it was longer.
 const nameFrom = (s, n) => { const one = s.trim().replace(/\s+/g, ' '); return one.length <= n ? one : `${cutTo(one, n - 1).trimEnd()}…`; };
+/** A page's name drafted from a step's words, as the draft names it. */
+export const pageNameFrom = (text) => nameFrom(String(text), PAGE_NAME);
 const pathKey = (path) => JSON.stringify(path.map((p) => [p.step, p.answer]));
 // Is inner the same path as outer, or under it?
 const within = (outer, inner) => outer.length <= inner.length && outer.every((p, i) => p.step === inner[i].step && p.answer === inner[i].answer);
@@ -970,6 +972,27 @@ export function tabName(library, imported) {
   return !imported && ids.size === 1 && !ids.has(null) ? library[0].source.name : PROCEDURES;
 }
 
+// How many sources the start card names before it says "a written procedure" and lists them underneath.
+const NAMED_SOURCES = 3;
+const SOURCE_CHARS = 40;
+const orList = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`);
+
+/**
+ * The words that offer a procedure when a flow is started, from where the procedures are: { label, more }. The
+ * sources are named after "in", so no article has to suit a name nobody here chose: "Start from a procedure in
+ * Ocelot or Leopard". With more sources than NAMED_SOURCES, or none named, "Start from a written procedure",
+ * and more lists them. library: lib.procedures (each with its source); imported: how many are imported.
+ */
+export function startLabel(library, imported) {
+  const names = bySource(library).filter((g) => g.source).map((g) => [...String(g.source.name).trim()].slice(0, SOURCE_CHARS).join('')).filter(Boolean);
+  const unnamed = library.some((b) => !b.source);
+  if (!names.length || names.length > NAMED_SOURCES || unnamed) {
+    const more = names.length > NAMED_SOURCES ? `From ${names.slice(0, NAMED_SOURCES).join(', ')} and ${names.length - NAMED_SOURCES} more` : '';
+    return { label: 'Start from a written procedure', more };
+  }
+  return { label: `Start from a procedure in ${orList(names)}${imported ? ', or one you imported' : ''}`, more: '' };
+}
+
 /**
  * Library procedures grouped by source, in order of the sources' names, then those with no source:
  * [{ source: { id, name } | null, items }]. items: the list's own entries, each with its `source`.
@@ -1060,3 +1083,40 @@ export function systemAddressFromTab(address) {
 
 /** The address kept for a system, or null. */
 export const systemAddress = (map, systemId) => (Object.hasOwn(map || {}, systemId) ? map[systemId] : null);
+
+// ------------------------------------------------------------------ written from a description
+
+/** Where a procedure the ✦ request wrote from the person's description came from, as flow.procedure.from keeps it. */
+export const DESCRIBED = 'described';
+// A placeholder for a value the redaction hid, in the AI's answer: the procedure gets what kind of value it was,
+// never the value. A procedure must have no personal data in it.
+const PLACEHOLDER = /<redacted:([a-z_]+)\|[^<>]*>/g;
+const unhide = (s) => s.replace(PLACEHOLDER, (m, cat) => `[${cat.replace(/_/g, ' ')}]`);
+const scrubbed = (v) => (typeof v === 'string' ? unhide(v) : Array.isArray(v) ? v.map(scrubbed) : isObj(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrubbed(x)])) : v);
+
+/** An id for a procedure written from a description, from the flow's name: `described-rent-arrears-help`. */
+export function describedId(name) {
+  const slug = String(name || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return `${DESCRIBED}-${slug || 'flow'}`.slice(0, 40).replace(/-+$/, '');
+}
+
+/**
+ * The procedure the ✦ request wrote from a description (lib/ai/tasks.js, 'procedure'), as a procedure file has
+ * it: the answer's systems, values and steps, with the person's name for the flow, an id from it, and a
+ * placeholder the AI copied becoming the kind of value it hid. Then validateProcedure(), as an imported file is
+ * checked: { doc, errors, warnings }; a doc with errors is never used.
+ */
+export function procedureFromAnswer(answer, { name }) {
+  const a = isObj(answer) ? scrubbed(answer) : {};
+  const title = nameFrom(String(name || a.name || 'Described flow'), LIMITS.name);
+  const doc = {
+    schema: SCHEMA, id: describedId(title), name: title, version: '',
+    ...(isText(a.summary) ? { summary: nameFrom(a.summary, 200) } : {}),
+    ...(isText(a.intro) ? { intro: cutTo(a.intro.trim(), LIMITS.intro) } : {}),
+    ...(Array.isArray(a.systems) && a.systems.length ? { systems: a.systems } : {}),
+    ...(Array.isArray(a.values) && a.values.length ? { values: a.values } : {}),
+    steps: Array.isArray(a.steps) ? a.steps : [],
+  };
+  const { errors, warnings } = validateProcedure(doc);
+  return { doc, errors, warnings };
+}

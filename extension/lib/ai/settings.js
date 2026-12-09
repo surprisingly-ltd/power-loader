@@ -6,6 +6,9 @@ import { assistantFetch } from './assistant-fetch.js';
 export const AI_DEFAULTS = Object.freeze({
   baseUrl: '', model: 'fast', api: 'openai-completions', auth: 'bearer', maxIterations: 3,
   maxHtmlChars: 120000, requestTimeoutMs: 120000, operationDeadlineMs: 300000,
+  // The assistant: past this many tokens, its conversation's old page reads are trimmed; a page reaches it in
+  // parts of about this many.
+  assistantContextTokens: 200000, assistantPageTokens: 8000,
 });
 // How this AI is called (policy gateway.api). The ✦ requests always use chat completions; the assistant
 // uses the one chosen: chat completions, or the Anthropic Messages API at the same /v1 address.
@@ -53,6 +56,7 @@ export function validateAI(input) {
   for (const [key, min, max] of [
     ['maxIterations', 1, 6], ['maxHtmlChars', 1000, 500000],
     ['requestTimeoutMs', 100, 300000], ['operationDeadlineMs', 100, 900000],
+    ['assistantContextTokens', 10000, 2000000], ['assistantPageTokens', 1000, 200000],
   ]) {
     ai[key] = Number(ai[key]);
     if (!Number.isInteger(ai[key]) || ai[key] < min || ai[key] > max) throw new Error(`${key} must be between ${min} and ${max}`);

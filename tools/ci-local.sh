@@ -249,7 +249,7 @@ job_reproducible() {
 }
 # Organisation builds (docs/organisation-builds.md): every sample policy file builds, and the package lints
 # clean against the same baseline; then the locked-down sample runs in Firefox ESR, installed as a normal add-on
-# (tests/tools/firefox-org-build.mjs). Local only: it isn't a GitHub Actions job.
+# (tests/tools/firefox-org-build.mjs), which CI's firefox (latest-esr) job also runs.
 job_policy() {
   local ff; ff=$(tool_firefox esr) || return 1
   setup || return 1
@@ -280,7 +280,11 @@ job_site() {
   fi
   pnpm build:site && pnpm check:site
 }
-job_firefox() { local ff; ff=$(tool_firefox "$1") || return 1; setup && "$ff" --version && POWERLOADER_FIREFOX=$ff pnpm test:firefox; }
+job_firefox() { # on ESR, the organisation build too, as CI's firefox (latest-esr) job does
+  local ff; ff=$(tool_firefox "$1") || return 1
+  setup && "$ff" --version && POWERLOADER_FIREFOX=$ff pnpm test:firefox || return 1
+  [ "$1" != esr ] || POWERLOADER_FIREFOX=$ff pnpm test:firefox:org
+}
 job_firefox-esr()    { job_firefox esr; }
 job_firefox-latest() { job_firefox latest; }
 

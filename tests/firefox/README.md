@@ -101,9 +101,14 @@ which an ESR or unbranded Firefox accepts with `xpinstall.signatures.required` o
 It checks that `build.hosts` are granted at install with nothing else grantable, that `connect-src` applies to
 the background, a page and a worker, that Transformers.js, tesseract.js and pdf.js run under it, that managed
 storage is ignored, that the library syncs by itself and is read with cookies, what `storage.session` holds,
-and that a case open when Firefox closes is gone at the next start. It writes one file outside its temporary
+and that a case open when Firefox closes is gone at the next start. With a tab on a site in `build.hosts` and one
+outside it, it checks that no script runs in the tab outside, that fetch steps start only from a tab on
+`build.hosts` and reach only that tab's own site, and that the site rules refuse to open an address outside
+`build.hosts`. It reports two things Firefox doesn't stop, which Power Loader's own code does: a plain `fetch`
+in the page to another site, and sending a tab to an address outside `build.hosts`. It writes one file outside its temporary
 folder, `~/.mozilla/managed-storage/powerloader-orgtest@example.gov.uk.json`, and deletes it afterwards. The
-report is `dist/test-results/firefox-org-build.json`. `tools/ci-local.sh --only policy` runs it.
+report is `dist/test-results/firefox-org-build.json`. CI's `firefox (latest-esr)` job runs it, and so do
+`tools/ci-local.sh --only firefox-esr` and `--only policy`.
 
 The suite pre-grants loopback origins, so native installation and permission prompts still need manual
 checks. Restart tests inject precise persisted failure checkpoints and restart Firefox; they do not

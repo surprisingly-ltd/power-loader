@@ -61,6 +61,54 @@ if (phase === 'install') {
     assert(out[`${base}/cors`] === 200 && String(out[`${other}/cors`]).startsWith('blocked'), `worker ${JSON.stringify(out)}`);
     return `page ${JSON.stringify(page)}; worker ${JSON.stringify(out)}`;
   });
+  // Tabs on a site in build.hosts and on one outside it (the same server under 127.0.0.1), for the checks below.
+  const openTab = async (url) => {
+    const t = await browser.tabs.create({ url, active: false });
+    // A new tab is a complete about:blank before the page starts loading: wait for the page itself.
+    await until(async () => { const x = await browser.tabs.get(t.id); return x.status === 'complete' && x.url !== 'about:blank'; }, `${url} to load`);
+    return browser.tabs.get(t.id);
+  };
+  const inside = await openTab(`${base}/demo/client-1042.html`);
+  const outside = await openTab(`${other}/demo/client-1042.html`);
+  const runIn = (tabId, func, args = []) => browser.scripting.executeScript({ target: { tabId }, func, args }).then(([r]) => ({ ok: r?.result }), (e) => ({ error: e.message }));
+  await check('a tab outside build.hosts: its address is visible (tabs), but no script runs in it', async () => {
+    assert(outside.url === `${other}/demo/client-1042.html`, `tabs gives the address as ${outside.url}`);
+    const title = () => document.title;
+    const yes = await runIn(inside.id, title);
+    assert(yes.ok, `a script in the tab on build.hosts: ${JSON.stringify(yes)}`);
+    const no = await runIn(outside.id, title);
+    assert(no.error && !no.ok, `a script in the tab outside build.hosts: ${JSON.stringify(no)}`);
+    return `address visible: ${outside.url}; in build.hosts: read “${yes.ok}”; outside: refused (${no.error})`;
+  });
+  await check('fetch steps: only from a tab on build.hosts, and only to that tab’s own site', async () => {
+    const { fetchFromTab } = await import('../lib/core.js');
+    const opts = (tab) => ({ atUrl: tab.url, accept: '*/*', timeoutMs: 10000, maxBytes: 1 << 20 });
+    const same = await fetchFromTab(inside.id, `${base}/cors`, opts(inside));
+    assert(same.status === 200 && same.bytes, `same site, from a tab on build.hosts: ${JSON.stringify({ ...same, bytes: !!same.bytes })}`);
+    const cross = await fetchFromTab(inside.id, `${other}/cors`, opts(inside));
+    assert(cross.error === 'origin', `another site, from a tab on build.hosts: ${JSON.stringify(cross)}`);
+    const from = await fetchFromTab(outside.id, `${other}/cors`, opts(outside));
+    assert(from.error && !from.status, `from a tab outside build.hosts: ${JSON.stringify(from)}`);
+    // What stops a cross-site request in the tab is Power Loader's own check (fetchInPage), not Firefox: the
+    // extension's connect-src doesn't cover a script in the page. Reported, so a change in Firefox shows here.
+    const raw = await runIn(inside.id, (u) => fetch(u).then((r) => r.status, (e) => `blocked: ${e.message}`), [`${other}/cors`]);
+    return `same site: ${same.status}; another site: refused (${cross.error}); from a tab outside: ${from.error}; a plain fetch in the page to another site, without the check: ${JSON.stringify(raw.ok ?? raw.error)}`;
+  });
+  await check('opening an address outside build.hosts: the site rules refuse it (Firefox would not)', async () => {
+    const { currentAccess } = await import('../lib/core.js');
+    const { allowed } = await import('../lib/access.js');
+    const layers = await currentAccess();
+    const there = `${other}/demo/client-1042.html?leak=SYNTHETIC`;
+    assert(allowed(layers, `${base}/demo/client-1042.html`, 'navigate').ok, 'a page on build.hosts can be opened');
+    const v = allowed(layers, there, 'navigate');
+    assert(!v.ok, `the site rules allow opening ${there}`);
+    // Firefox itself lets an extension send a tab anywhere: the site rules are what keep the address in.
+    await browser.tabs.update(inside.id, { url: there });
+    const went = await until(async () => { const t = await browser.tabs.get(inside.id); return t.status === 'complete' && t.url === there && t.url; }, 'the tab to move');
+    const seen = (await journal()).some((r) => r.host.startsWith('127.0.0.1') && r.path === '/demo/client-1042.html');
+    return `site rules: refused (${v.rule?.layer || 'no rule allows it'}); Firefox, asked directly: went to ${went}${seen ? ', and the server saw the request' : ''}`;
+  });
+  await Promise.all([inside.id, outside.id].map((id) => browser.tabs.remove(id).catch(() => {})));
   await check('the library synced by itself at install', async () => {
     const { library } = await until(async () => { const s = await browser.storage.local.get('library'); return s.library?.current ? s : null; }, 'library synced at install');
     return `commit ${library.current}, lastSync ${JSON.stringify(library.lastSync)}`;

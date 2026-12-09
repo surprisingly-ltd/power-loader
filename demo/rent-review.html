@@ -13,7 +13,7 @@
 <span class="user">Logged in as <b>A. Worker (Housing Support Team)</b></span></header>
 <span id="main-content"></span>
 <main>
-<form id="rent-review" class="panel" action="rent-review-submitted.html" method="get" autocomplete="off">
+<form id="rent-review" class="panel" action="rent-review-submitted.html" autocomplete="off">
   <h1>Rent support review</h1>
   <p id="for-case">Open this form from a case.</p>
   <fieldset>
@@ -31,10 +31,13 @@
     <p><label for="r-tenancy">Landlord reference</label><br><input id="r-tenancy" name="tenancy"></p>
     <p><label for="r-rent">Monthly rent (£)</label><br><input id="r-rent" name="rent"></p>
     <p><label for="r-arrears">Arrears (£)</label><br><input id="r-arrears" name="arrears"></p>
+    <p><label for="r-start">Tenancy start date</label><br><input id="r-start" name="tenancy_start" type="date"></p>
+    <p><label for="r-type">Tenancy type</label><br><input id="r-type" name="tenancy_type"></p>
     <p><label for="r-end">Tenancy end date, if the client is moving</label><br><input id="r-end" name="tenancy_end" type="date"></p>
   </fieldset>
   <fieldset>
     <legend>Income</legend>
+    <p><label for="r-status">Employment status</label><br><input id="r-status" name="employment"></p>
     <p><label for="r-employer">Current employer</label><br><input id="r-employer" name="employer"></p>
     <p><label for="r-income">Weekly income on record (£)</label><br><input id="r-income" name="income"></p>
     <p><label for="r-change">Change of circumstances: effective date</label><br><input id="r-change" name="change_date" type="date"></p>

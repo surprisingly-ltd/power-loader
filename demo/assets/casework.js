@@ -116,7 +116,7 @@
   function submitted(box) {
     const q = new URLSearchParams(location.search);
     const no = /^\d{4}$/.test(q.get('case') || '') ? q.get('case') : null;
-    if (q.get('ref')) document.getElementById('ref').textContent = q.get('ref');
+    if (/^RSR-\d{5}$/.test(q.get('ref') || '')) document.getElementById('ref').textContent = q.get('ref');
     if (!no) return;
     const a = document.createElement('a');
     a.href = `cm/case-${no}.html`;
@@ -124,8 +124,15 @@
     box.replaceChildren(a);
   }
 
-  // The review form: the case it's for, from its address, and a reference made from it.
+  // The review form: the case it's for, from its address, and a reference made from it. The demo has no server:
+  // submitting gives the confirmation only the case and the reference, never the client's details.
   function reviewForm(form) {
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = new URLSearchParams({ ref: form.elements.ref.value });
+      if (form.elements.case.value) q.set('case', form.elements.case.value);
+      location.href = `rent-review-submitted.html?${q}`;
+    });
     const no = new URLSearchParams(location.search).get('case');
     if (!/^\d{4}$/.test(no || '')) return;
     form.elements.case.value = no;

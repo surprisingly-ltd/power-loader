@@ -586,7 +586,7 @@
       "version": "v4",
       "basedOn": {
         "version": "v4",
-        "commit": "04a0505"
+        "commit": "87bbe8e"
       },
       "form": {
         "id": "hsr",
@@ -623,7 +623,7 @@
       "version": "v3",
       "basedOn": {
         "version": "v3",
-        "commit": "04a0505"
+        "commit": "87bbe8e"
       },
       "match": [
         "http://localhost:8787/demo/client-*.html*"

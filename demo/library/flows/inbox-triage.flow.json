@@ -167,7 +167,7 @@
       "version": "v1",
       "basedOn": {
         "version": "v1",
-        "commit": "04a0505"
+        "commit": "87bbe8e"
       },
       "match": [
         "http://localhost:8787/demo/messages/index*"
@@ -194,7 +194,7 @@
       "version": "v1",
       "basedOn": {
         "version": "v1",
-        "commit": "04a0505"
+        "commit": "87bbe8e"
       },
       "match": [
         "http://localhost:8787/demo/messages/message/*"

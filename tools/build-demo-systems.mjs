@@ -883,7 +883,7 @@ function intranetHome() {
   <table>
     <thead><tr><th scope="col">Procedure</th><th scope="col">For</th><th scope="col">Last reviewed</th></tr></thead>
     <tbody>
-      <tr><td><a href="rent-support-review.html">Rent support review</a></td><td>Caseworkers in the Housing Support Team</td><td>${uk('2026-12-02')}</td></tr>
+      <tr><td><a href="rent-support-review.html">Rent support review</a></td><td>Caseworkers in the Housing Support Team</td><td>${uk('2026-12-09')}</td></tr>
     </tbody>
   </table>
   <p>Other procedures (discretionary housing payments, homelessness prevention) are kept by the team leader and aren’t on this site yet.</p>
@@ -900,7 +900,7 @@ function intranetReview(cases) {
   const body = `<nav aria-label="Breadcrumb"><p class="breadcrumbs"><a href="index.html">Procedures</a> › Rent support review</p></nav>
 <section class="panel" id="top">
   <h1>Housing Support Team procedures: Rent support review</h1>
-  <p class="meta">Owner: Housing Support Team leader · Last reviewed ${uk('2026-12-02')} · Next review May 2027</p>
+  <p class="meta">Owner: Housing Support Team leader · Last reviewed ${uk('2026-12-09')} · Next review May 2027</p>
   <h2>Purpose</h2>
   <p>A rent support review decides whether a tenant of Harbour Homes needs help with their rent, and how much. It brings together what four systems hold about the client, so the decision rests on the current facts: their tenancy and arrears, their income, and any change they have told us about.</p>
   <h2>Who this applies to</h2>
@@ -939,7 +939,7 @@ ${step(1, 'Choose a case', `  <ol>
   <p>For an urgent open referral: call the referrer on the number given, accept the referral in your own system, and start a review for the client if they have a case in the queue.</p>
   <p><b>Training example:</b> the urgent referral for the client of ${caseLink(T.urgent)}, on the first page of the inbox.</p>`)}
   ${why('Referrals are often about someone losing their home within days. A queue is oldest first, so an urgent referral could wait behind weeks of other work if nobody looked at the inbox.')}`)}
-${step(2, 'Open the case', `  <p>Open the case from the queue. On the case page, note from <b>Client</b>: the client ID, the name, the date of birth, the NI number, the address and postcode, the email address, and the <b>Landlord reference</b> (the Harbour Homes tenancy reference, which starts HH-).</p>
+${step(2, 'Open the case', `  <p>Open the case from the queue. On the case page, note the case reference from <b>Case summary</b>, and from <b>Client</b>: the client ID, the name, the date of birth, the NI number, the address and postcode, the email address, and the <b>Landlord reference</b> (the Harbour Homes tenancy reference, which starts HH-).</p>
   <p><strong>If</strong> there is no landlord reference, ${go(3)}. <strong>Otherwise</strong> ${go(4, 'continue to step 4')}.</p>
   ${why('The case is the council’s record of who the client is. Every other system is checked against it, so it comes first.')}`)}
 ${step(3, 'Ask the client for their tenancy reference', `  <p>Without the tenancy reference you can’t open the right rent account. Email the client at the address on the case, using these words:</p>
@@ -950,7 +950,7 @@ ${step(3, 'Ask the client for their tenancy reference', `  <p>Without the tenanc
   <p>Add a case note saying you have asked, and leave the case until they reply. When they do, add the reference to the case and ${go(4, 'continue from step 4')}.</p>
   ${example('When this happens', `<p>Cases created from a phone call sometimes have no tenancy reference, because the client didn’t have it to hand. In the training set, ${QUIRKS.noTenancyRef.map((n) => caseLink(n)).join(', ')} have none.</p>`)}
   ${why('Guessing the rent account from the name and address risks opening someone else’s. Asking the client takes one email.')}`)}
-${step(4, 'Check the rent account in Harbour Homes', `  <p>Open the <b>Rent account</b> link on the case, or find the tenancy in the <a href="../harbour/index.html">Harbour Homes list of tenancies</a>. Note the monthly rent, the arrears, the tenancy start date and the tenancy type, and compare the tenant’s name and address with the case.</p>
+${step(4, 'Check the rent account in Harbour Homes', `  <p>Open the <b>Rent account</b> link on the case, or find the tenancy in the <a href="../harbour/index.html">Harbour Homes list of tenancies</a>. Note the monthly rent, the arrears, the tenancy start date and the tenancy type (Assured, Assured shorthold or Starter), and compare the tenant’s name and address with the case.</p>
   <p>Check the monthly rent is less than £${RENT_LIMIT}. A higher rent is for your team leader to review, not you: give them the case, then go back to the work queue and ${go(1, 'pick up the next case')}.</p>
   <p><strong>If</strong> the address differs from the case, see <i>A different address</i> below before you go on. <strong>Otherwise</strong> ${go(5, 'continue to step 5')}.</p>
   ${example('A different address', `<p>Harbour Homes sometimes still holds a tenant’s previous address. Check the client’s messages and the case notes for a move. Use the address the client most recently gave us, and say in your recommendation that Harbour Homes holds a different one so they can update it.</p>
@@ -989,16 +989,16 @@ ${step(7, 'Read every message in Customer Messages', `  <p>Open the client’s m
 ${step(8, 'Fill in the review form', `  <p>Open <b>Start a rent support review</b> from the case’s <b>Forms</b>. Fill in each part from your notes:</p>
   <ul>
     <li><b>Client</b>: from the case (step 2).</li>
-    <li><b>Tenancy</b>: the landlord reference, monthly rent and arrears from Harbour Homes (step 4), and the tenancy end date if the client is moving (step 7).</li>
-    <li><b>Income</b>: the current employer and weekly income on record (step 5), and any change with its effective date and new weekly income (step 7).</li>
+    <li><b>Tenancy</b>: the landlord reference, monthly rent, arrears, tenancy start date and tenancy type from Harbour Homes (step 4), and the tenancy end date if the client is moving (step 7).</li>
+    <li><b>Income</b>: the employment status, current employer and weekly income on record (step 5), and any change with its effective date and new weekly income (step 7).</li>
     <li><b>Your recommendation</b>: write it yourself. Say what you recommend and why, and anything another system needs to correct.</li>
   </ul>
-  <p><strong>If</strong> the client has no arrears and no change that will put them behind, recommend no payment. <strong>Otherwise</strong> recommend the support the arrears and income show they need. Check every box, then submit, and ${go(9, 'continue to step 9')}.</p>
+  <p><strong>If</strong> the client has no arrears and no change that will put them behind, recommend no payment. <strong>Otherwise</strong> recommend the support the arrears and income show they need. Check every box, then submit. The screen that follows gives the review’s reference (RSR- and five digits): note it for the email, and ${go(9, 'continue to step 9')}.</p>
   ${why('The form is what the income team pays from. A review copied carefully from the systems needs no second look.')}`)}
 ${step(9, 'Tell the income team', `  <p>Email the income team at ${emailIncome} so they can act on the review:</p>
   <div class="template" id="tell-income-team">
     <p><b>Subject:</b> Rent support review for [client ID]</p>
-    <p>Case [case reference]: a rent support review has been submitted for [first name] [last name] ([client ID]), tenancy [tenancy reference]. Arrears are £[arrears].</p>
+    <p>Case [case reference]: rent support review [review reference] has been submitted for [first name] [last name] ([client ID]), tenancy [tenancy reference]. Arrears are £[arrears].</p>
   </div>
   <p>Then ${go(10)}.</p>`)}
 ${step(10, 'Mark the case done', `  <p>Back on the case page, press <b>Mark as done</b>. The page offers the next case. Note your finish time if you are timing yourself.</p>`)}
@@ -1010,7 +1010,7 @@ ${step(10, 'Mark the case done', `  <p>Back on the case page, press <b>Mark as d
     <li>The weekly income on record, from an income record whose date of birth and NI number match the case</li>
     <li>Any change the client reported, with its effective date, and the new weekly income or the tenancy end date</li>
     <li>A recommendation in your own words, mentioning any address or spelling another system should correct</li>
-    <li>An email to the income team, and the case marked done</li>
+    <li>An email to the income team with the review’s reference, and the case marked done</li>
   </ul>
   <p>Started at ______ · Finished at ______</p>
 </section>`;

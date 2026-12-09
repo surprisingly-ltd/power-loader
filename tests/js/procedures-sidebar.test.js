@@ -89,7 +89,7 @@ test('the Procedures tab lists the library’s procedures, says which were skipp
   assert.deepEqual(all('[role=tab]').map((t) => t.textContent), ['Flows', 'Templates', 'Northshire Handbook', 'Privacy', 'Settings']);
   await until(() => byKey('proc-library'), 'the library’s procedures');
   assert.deepEqual(all('[data-key="proc-library"] .fcard').map((r) => r.dataset.key), ['proc-library-change-of-circumstances', 'proc-library-rent-support-review']);
-  assert.match(text('proc-library-rent-support-review'), new RegExp(`version 2026-12-02 · ${stepCount} steps`));
+  assert.match(text('proc-library-rent-support-review'), new RegExp(`version 2026-12-09 · ${stepCount} steps`));
   assert.match(doc.querySelector('main').textContent, new RegExp(`Northshire Handbook · 2commit ${set.commit} · read-only`));
   // Named after the one source the library's procedures come from, with nothing imported.
   assert.equal(text('proc-title'), 'Northshire Handbook');
@@ -204,7 +204,7 @@ test('a procedure reads as its numbered steps, kinds and branches, values and wa
   assert.match(byKey('proc-s-s45').textContent, /Monthly rent is less than 885/);
   assert.match(byKey('proc-s-s41').textContent, /To: income\.team@example\.org/);
   assert.equal(all('[data-key="proc-values"] li').length, RSR.values.length);
-  assert.match(text('proc-source'), /http:\/\/localhost:8787\/demo\/intranet\/rent-support-review\.html, updated 2026-12-02/);
+  assert.match(text('proc-source'), /http:\/\/localhost:8787\/demo\/intranet\/rent-support-review\.html, updated 2026-12-09/);
   assert.equal(byKey('proc-warnings'), null, 'no warnings');
   byKey('proc-back').click();
   await until(() => byKey('proc-library'), 'back');
@@ -232,9 +232,9 @@ test('Make a flow from this procedure drafts it by rule, keeps its notes, and op
   await until(() => flowOf() && byKey('proc-panel'), 'the flow, open');
   const flow = flowOf();
   assert.equal(flow.id, 'f-rent-support-review');
-  assert.deepEqual({ ...flow.procedure, doc: undefined, notes: undefined }, { id: 'rent-support-review', version: '2026-12-02', name: 'Rent support review', from: 'library', notNeeded: [], doc: undefined, notes: undefined });
+  assert.deepEqual({ ...flow.procedure, doc: undefined, notes: undefined }, { id: 'rent-support-review', version: '2026-12-09', name: 'Rent support review', from: 'library', notNeeded: [], doc: undefined, notes: undefined });
   assert.deepEqual(flow.procedure.doc, RSR);
-  assert.deepEqual(flow.procedure.notes.map((n) => n.code).sort(), ['clash', 'clash', 'email-blank', 'email-blank', 'email-recipient', 'email-who']);
+  assert.deepEqual(flow.procedure.notes.map((n) => n.code).sort(), ['clash', 'clash', 'email-placeholder', 'email-placeholder', 'email-recipient', 'email-recipient']);
   assert.equal(doc.querySelector('[role=tab][aria-selected=true]').textContent, 'Flows');
   assert.equal(doc.activeElement, byKey('proc-panel-title'), 'focus on the panel');
   // The systems known before it was made gave its pages their addresses.
@@ -284,10 +284,11 @@ test('the panel: every step’s place, every value’s state, the draft’s note
   await updateFlow(flow.id, (f) => { delete f.pages.find((p) => p.id === 'p-s15').draft; f.fields.tenancyType = tenancyType; });
   await until(() => /Not found on a page yet/.test(text('proc-value-arrears')), 'as it was');
   // The notes: the email's first, with a way to its page, where the email editor says it too.
-  const first = all('[data-key="proc-notes"] li')[0];
+  const [first, second] = all('[data-key="proc-notes"] li');
   assert.equal(first.dataset.code, 'email-recipient');
-  assert.match(first.textContent, /income\.team@example\.org.*check it is who it should go to/);
-  byKey('proc-note-0-open').click();
+  assert.match(first.textContent, /goes to \{email\}, as the procedure says: check it is who it should go to/);
+  assert.match(second.textContent, /income\.team@example\.org.*check it is who it should go to/);
+  byKey('proc-note-1-open').click();
   await until(() => byKey('fl-em-procedure'), 'the email’s editor');
   assert.match(text('fl-em-procedure'), /From the procedure: check before you use it.*income\.team@example\.org/);
   // A part set from the person's answer to the assistant: its mark and Keep it sit outside the box's label, so the
@@ -496,7 +497,7 @@ test('What changed, between the copy the flow keeps and the library’s; Use thi
     for (const p of f.pages) if (Array.isArray(p.procedure)) p.procedure = p.procedure.filter((x) => x !== 's46');
   });
   await until(() => byKey('proc-newer'), 'a newer version');
-  assert.match(text('proc-newer'), /Your library has version 2026-12-02 of this procedure; this flow keeps version 2026-11-02\./);
+  assert.match(text('proc-newer'), /Your library has version 2026-12-09 of this procedure; this flow keeps version 2026-11-02\./);
   assert.match(text('proc-newer'), /Nothing in the flow changes by itself/);
   // The imported copy, from another source, is a choice of its own.
   assert.match(text('proc-newer-text-file'), /^Also: This computer, imported from a file, has version 2027-01-05 of a procedure with this id\. The flow’s procedure came from your library: use this one only if it is the same procedure\.$/);
@@ -513,7 +514,7 @@ test('What changed, between the copy the flow keeps and the library’s; Use thi
   byKey('proc-use-version').click();
   await until(() => !byKey('proc-newer'), 'used: the flow’s own source matches, so the imported one isn’t offered');
   assert.deepEqual(flowOf().procedure.doc, RSR);
-  assert.equal(flowOf().procedure.version, '2026-12-02');
+  assert.equal(flowOf().procedure.version, '2026-12-09');
   await until(() => /Not in the flow yet/.test(text('proc-step-s46')), 'its new step isn’t in the flow yet');
   assert.equal(doc.activeElement, byKey('proc-panel-title'));
   await browser.storage.local.set({ procedures: imported });
@@ -532,7 +533,7 @@ test('a flow from a file keeps no copy: the panel says so, and the library’s c
   assert.match(text(`fl-procedure-${fromFile.id}`), /From the procedure Rent support review/);
   byKey(`fl-open-${fromFile.id}`).click();
   await until(() => byKey('proc-no-copy'), 'no copy');
-  assert.match(text('proc-newer'), /Your library has version 2026-12-02 of this procedure; this flow keeps no copy of it/);
+  assert.match(text('proc-newer'), /Your library has version 2026-12-09 of this procedure; this flow keeps no copy of it/);
   assert.equal(byKey('proc-changes'), null, 'nothing to compare');
   byKey('proc-use-version').click();
   await until(() => local.flows.find((f) => f.id === fromFile.id).procedure.doc, 'the copy kept');

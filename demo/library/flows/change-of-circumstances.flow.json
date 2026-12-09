@@ -351,7 +351,7 @@
       "version": "v2",
       "basedOn": {
         "version": "v2",
-        "commit": "04a0505"
+        "commit": "87bbe8e"
       },
       "match": [
         "http://localhost:8787/demo/employment-*.html*"
@@ -383,7 +383,7 @@
       "version": "v3",
       "basedOn": {
         "version": "v3",
-        "commit": "04a0505"
+        "commit": "87bbe8e"
       },
       "match": [
         "http://localhost:8787/demo/client-*.html*"

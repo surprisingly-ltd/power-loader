@@ -468,8 +468,8 @@ test('the demo’s Rent support review drafts its decisions, its monthly-rent ru
     ['a choice for “Is there a landlord reference on the case?”', () => fieldFrom(flow, 's10').options, ['No', 'Yes']],
     ['the email to the client only when there is no landlord reference', () => byStep('s11').step.when.value, 'No'],
     ['the email to the income team, with its address, noted', () => [byStep('s41').email.to, notes.some((n) => n.code === 'email-recipient' && n.step === 's41')], ['income.team@example.org', true]],
-    ['the client’s words in the email, not an address', () => byStep('s11').email.to, ''],
-    ['the email’s subject and body copied', () => [byStep('s11').email.subject, byStep('s11').email.body.startsWith('Dear [first name] [last name],')], ['Your rent support review: case [case number]', true]],
+    ['the client’s address, a value of the procedure, kept', () => byStep('s11').email.to, '{email}'],
+    ['the email’s subject and body copied', () => [byStep('s11').email.subject, byStep('s11').email.body.startsWith('Dear {firstName} {lastName},')], ['Your rent support review: case {caseRef}', true]],
     ['a decision of three answers, each on its own page', () => ['s23', 's26', 's27'].map((sid) => byStep(sid).step.when.value), ['The date of birth or the NI number differs', 'Only the spelling of the name differs', 'Otherwise']],
     ['an answer with no steps has no page', () => flow.pages.filter((p) => p.step.when?.field === fieldKeyOf(flow, 's3') && p.step.when.value === 'No'), []],
     ['visits on the case’s system join its page', () => ['s6', 's7', 's8'].map((sid) => byStep(sid).id), ['p-s9', 'p-s9', 'p-s9']],
@@ -477,8 +477,8 @@ test('the demo’s Rent support review drafts its decisions, its monthly-rent ru
     ['the review form, filled with the library’s fields, requiring what is read', () => [byStep('s36').role, byStep('s36').required.includes('monthlyRent'), byStep('s36').required.includes('recommendation')], ['output', true, false]],
     ['the recommendation typed by the caseworker, its words on the page before', () => [flow.fields.recommendation.manual, linesOf(byStep('s34')).includes(doc.steps.find((s) => s.id === 's35').text)], [true, true]],
     ['a check with no constant is a yes/no the caseworker confirms', () => [fieldFrom(flow, 's16').type, fieldFrom(flow, 's16').manual], ['boolean', true]],
-    ['a choice type hint where the procedure lists the answers', () => flow.fields.referralStatus.type, 'choice'],
-    ['the library’s field where the procedure’s type differs, noted', () => notes.filter((n) => n.code === 'clash').map((n) => n.value), ['referralUrgency', 'address']],
+    ['a choice type hint where the procedure lists the answers, the library’s field used', () => [doc.values.find((v) => v.id === 'tenancyType').type, flow.fields.tenancyType.type], ['choice', undefined]],
+    ['the library’s field where the procedure’s type differs, noted', () => notes.filter((n) => n.code === 'clash').map((n) => n.value), ['address', 'tenancyType']],
   ]);
   // Every system given an address: each page on it gets it.
   const systems = { cm: 'http://localhost:8787/demo/cm/queue.html', harbourHomes: 'http://localhost:8787/demo/harbour/index.html' };

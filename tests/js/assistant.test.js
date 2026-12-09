@@ -228,7 +228,7 @@ test('the eval’s scoring: a binding is right only with the reviewed label on t
   assert.equal(pageFor('rent-support-review', flow, pageOfStep('s15')), 'harbour/tenancy-HH-44191.html');
   flow.fields.tenancyRef.bound = { page: pageOfStep('s9'), label: 'Landlord reference' };
   flow.fields.monthlyRent.bound = { page: pageOfStep('s9'), label: 'Monthly rent' };
-  flow.fields.referralUrgency.bound = { page: pageOfStep('s2'), label: 'Urgency' };
+  flow.fields.caseRef.bound = { page: pageOfStep('s9'), label: 'Case reference' };
   flow.fields.postcode.bound = 'typed';
   flow.fields.tenancyEndDate.bound = { page: pageOfStep('s15'), label: 'Tenancy start' };
   assert.deepEqual(scoreValues(flow), { bound: 4, correct: 2, incorrect: ['monthlyRent', 'tenancyEndDate'], typed: 1, notOnPage: { tenancyEndDate: 'bound (wrong)', postcode: 'typed' } });

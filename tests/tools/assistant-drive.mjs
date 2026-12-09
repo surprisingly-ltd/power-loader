@@ -7,13 +7,14 @@
 // model plays the caseworker, from the scenario's facts (tests/tools/assistant-drive/scenarios/<procedure>.json).
 // Not a CI test: the answers vary from run to run. It never sends anything but the demo's fictional records.
 //
-//   pnpm drive:assistant [procedure…] [--watch] [--pace ms] [--no-case] [--headful] [--keep] [--out dir]
+//   pnpm drive:assistant [procedure…] [--watch] [--pace ms] [--no-case] [--headful] [--keep] [--out dir] [--port n]
 //
 //   procedure   rent-support-review, change-of-circumstances (both when none is named)
 //   --watch     Firefox's own sidebar (as when opened from its sidebar menu), a pause between actions, and Firefox
 //               left open at the end (closing it, or Ctrl+C, finishes): to see it work, hands off
 //   --pace ms   the pause between actions (0; 1500 with --watch)
 //   --no-case   make the flow only, without running a case through it
+//   --port n    the driver's own port, which the sidebar polls (8799): another for a second run at the same time
 //   --headful   Firefox's window shown (without --watch it runs headless, as the Firefox suites do: headless
 //               Firefox still has WebGPU for the on-device privacy model)
 //   --keep      keep the Firefox profile and the copy of the extension (their folder is printed)
@@ -36,7 +37,6 @@ import { buildData } from '../../tools/build-demo-systems.mjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const here = path.join(root, 'tests/tools/assistant-drive');
 const DEMO = 'http://localhost:8787/demo/';
-const CTL_PORT = 8799; // as tests/tools/assistant-drive/bridge.js has it
 const ALL = ['rent-support-review', 'change-of-circumstances'];
 
 // ------------------------------------------------------------------ arguments
@@ -44,6 +44,8 @@ const ALL = ['rent-support-review', 'change-of-circumstances'];
 const argv = process.argv.slice(2);
 const flag = (name) => argv.includes(name);
 const value = (name, d) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : d; };
+// The driver's own server, which the sidebar's bridge polls: --port for a second run beside another.
+const CTL_PORT = Number(value('--port', 8799));
 const opts = {
   watch: flag('--watch'),
   headless: !flag('--watch') && !flag('--headful'),
@@ -52,7 +54,7 @@ const opts = {
   pace: Number(value('--pace', flag('--watch') ? 1500 : 0)),
   out: value('--out', fs.mkdtempSync(path.join(os.tmpdir(), 'power-loader-drive-'))),
 };
-const named = argv.filter((a, i) => !a.startsWith('--') && !['--pace', '--out'].includes(argv[i - 1]));
+const named = argv.filter((a, i) => !a.startsWith('--') && !['--pace', '--out', '--port'].includes(argv[i - 1]));
 const procedures = named.length ? named : ALL;
 for (const p of procedures) if (!fs.existsSync(path.join(here, 'scenarios', `${p}.json`))) { console.error(`No scenario for ${p}: tests/tools/assistant-drive/scenarios/${p}.json`); process.exit(2); }
 
@@ -111,7 +113,15 @@ async function startDemo() {
     say('Building the demo systems (tools/build-demo-systems.mjs)…');
     spawnSync(process.execPath, ['tools/build-demo-systems.mjs'], { cwd: root, stdio: 'inherit' });
   }
-  if (await serving()) { say('Using the demo already served on http://localhost:8787'); return; }
+  if (await serving()) {
+    // Another checkout's server (another worktree, another run) serves its own demo: never test against that.
+    const same = async (file) => (await fetch(`${DEMO}${file}`).then((r) => r.text(), () => '')) === fs.readFileSync(path.join(root, 'demo', file), 'utf8');
+    if (!(await same('assets/casework.js')) || !(await same('library/library.json'))) {
+      throw new Error('Port 8787 serves a different copy of the demo (another checkout?): wait until it stops, then run this again');
+    }
+    say('Using the demo already served on http://localhost:8787');
+    return;
+  }
   demoServer = spawn(process.execPath, ['tools/serve-demo.mjs'], {
     cwd: root, stdio: 'ignore',
     env: { ...process.env, POWERLOADER_MODEL_CACHE: process.env.POWERLOADER_MODEL_CACHE || path.join(os.homedir(), '.cache/power-loader/models') },
@@ -151,7 +161,7 @@ function makeCopy(dir) {
   if (!fs.existsSync(aiFile)) throw new Error('No remote AI for the assistant: set a provider’s key (see tools/try-local-ai.mjs)');
   const ai = JSON.parse(fs.readFileSync(aiFile, 'utf8'));
   fs.writeFileSync(path.join(dev, 'try-local.js'), backgroundScript(opts.watch));
-  fs.copyFileSync(path.join(here, 'bridge.js'), path.join(dev, 'sidebar/drive-bridge.js'));
+  fs.writeFileSync(path.join(dev, 'sidebar/drive-bridge.js'), fs.readFileSync(path.join(here, 'bridge.js'), 'utf8').replace("'http://127.0.0.1:8799'", `'http://127.0.0.1:${CTL_PORT}'`));
   const html = path.join(dev, 'sidebar/sidebar.html');
   fs.writeFileSync(html, fs.readFileSync(html, 'utf8').replace('</body>', '<script type="module" src="drive-bridge.js"></script></body>'));
   // The sidebar in a window of its own works on the browser window it is given, as the real sidebar does on its own.
@@ -433,9 +443,11 @@ async function runCase(s, flow, report) {
   }
   // The email: it opens in an email app only once every {name} in it is filled, and it has each expected value.
   if (c.email) {
-    const page = flow.pages.find((p) => p.role === 'email');
-    let e = await cmd({ op: 'email' });
-    if (!e && page) { await cmd({ op: 'click', key: `step-go-${page.id}` }).catch(() => {}); await sleep(800); e = await cmd({ op: 'email' }); }
+    // The email the scenario means: the one that names every value it should have (a flow may have more than one).
+    const emails = flow.pages.filter((p) => p.role === 'email');
+    const page = emails.find((p) => c.email.has.every((k) => Object.values(p.email || {}).some((t) => String(t).includes(`{${k}}`)))) || emails[0];
+    if (page) { await cmd({ op: 'click', key: `step-go-${page.id}` }).catch(() => {}); await sleep(800); }
+    const e = await cmd({ op: 'email' });
     if (!e) { report.case.push({ url: 'Email', ok: false, said: 'the email step isn’t shown' }); report.problems.push('Case: the email step isn’t shown'); }
     else {
       const q = new URLSearchParams((e.mailto || '').split('?')[1] || '');

@@ -1119,16 +1119,16 @@ depend on it.
    | `decide` with 3 answers | RSR s22, s30; CoC s7 |
    | `decide` nested: a list of conditions, the question on the page before it on its branch | CoC s18 under s7 "income" (asked on s8's page; s9 and s10's pages) |
    | `fill` on a system; on none | RSR s36; CoC s15 |
-   | `read` on no system: a page to clip, its address from the person | CoC s24 (the confirmation screen after s15) |
-   | `email` `to` an address (kept, noted); in words (left out) | RSR s41, CoC s17; RSR s11 |
+   | `read` on no system: a page to clip, its address from the person | CoC s24, RSR s47 (the confirmation screen after the form) |
+   | `email` `to` an address (kept, noted); a value that holds one, `{email}` (kept, noted); `cc` in words (left out) | RSR s41, CoC s17; RSR s11; CoC s17 |
    | `email` `cc` (in words), `subject`, `body` | CoC s17; RSR s11, s41, CoC s17 |
-   | `email` with `{placeholder}`s (copied, noted, each the case reference or a field) | CoC s17 (`{cocRef}`, `{arrears}`: fields) |
-   | `other`: a line on a page; a page of its own on a branch | RSR s46 (Harbour Homes page), CoC s13, s22 (the form's); RSR s4–s5, s23–s25, CoC s12 |
+   | `email` with `{placeholder}`s (copied, noted, each the case reference or a field) | CoC s17 (`{cocRef}`, `{arrears}`: fields); RSR s11, s41 (`{caseRef}`, `{reviewRef}`, …) |
+   | `other`: a line on a page; a page of its own on a branch | RSR s2 (the inbox's page), s46 (Harbour Homes page), CoC s13, s22 (the form's); RSR s4–s5, s23–s25, CoC s12 |
    | Values: type `money`, `date`, `nino`, `postcode`, `email`, `longtext` | RSR monthlyRent, dob, nino, postcode, email, recommendation (and CoC's) |
-   | Values: type `phone`, `number`, `boolean`; `choice` | CoC phone, bedrooms, toldLandlord; RSR referralStatus |
-   | Values: no type (`text`, by default), a `note`, a library key, a new id | RSR tenancyType, arrears' note, monthlyRent, recommendation; CoC caseType |
+   | Values: type `phone`, `number`, `boolean`; `choice` | CoC phone, bedrooms, toldLandlord; RSR tenancyType ("Assured, Assured shorthold or Starter") |
+   | Values: no type (`text`, by default), a `note`, a library key, a new id | RSR employmentStatus, arrears' note, monthlyRent, recommendation; CoC caseType |
    | A value only noted or only checked: typed by the caseworker | RSR recommendation; CoC bedrooms, toldLandlord, caseType |
-   | A value whose type differs from the library's: the library's field, noted (`clash`) | RSR referralUrgency, address; CoC address, reason |
+   | A value whose type differs from the library's: the library's field, noted (`clash`) | RSR tenancyType, address; CoC address, reason |
    | `systems` with a `hint`; without | RSR messages, harbourHomes, biv, CoC cm, harbourHomes, biv; RSR cm, CoC messages |
    | The same system id in both | cm, harbourHomes, biv, messages |
    | `tags`, `summary`, `intro`, `version` | both (RSR version a date, CoC a number) |

@@ -40,6 +40,7 @@ import { accessLayers, allowed, backgroundReading, blockedHere, originVerdict } 
 import { cancelFetches, runAgain, syncLists } from './fetch-ui.js';
 import { recordFailure } from '../lib/diagnostics.js';
 import { resetFilter, startFilter } from './filter.js';
+import { Button, Paragraph } from '../ui/components.js';
 
 const E = globalThis.PowerLoaderExtract;
 const isWebPage = (url) => /^https?:/.test(url || '');
@@ -51,6 +52,8 @@ export const MODES = {
   casework: ['case', 'tools', 'privacy', 'settings'],
   build: ['flows', 'templates', 'procedures', 'privacy', 'settings'],
 };
+// Privacy and Settings are in the header, in both modes; the rest are the mode's tabs.
+const HEAD_TABS = ['privacy', 'settings'];
 export const modeOf = (settings) => (settings?.mode === 'build' ? 'build' : 'casework');
 
 export const ui = {
@@ -236,7 +239,7 @@ export const act = {
     ui.tab = tab || MODES[want][0];
     render();
     await saveSettings({ mode: want }).catch(() => {});
-    announce(want === 'build' ? 'Build: making and mending flows' : 'Casework: working a case');
+    announce(want === 'build' ? 'Build: making and mending flows' : 'Casework: working a case', { toast: false });
     await refreshPage();
   },
   // Build → Casework with a case of this flow: the only way from Build to a case.
@@ -402,24 +405,35 @@ async function syncPages() {
 // The two modes, always in the header: the border under it is blue in Casework and purple in Build.
 function modeSwitch() {
   const mode = modeOf(data.settings);
-  const b = (m, label) => h('button', { type: 'button', class: 'sm', 'data-key': `mode-${m}`, 'aria-pressed': String(mode === m), onclick: () => { if (mode !== m) act.setMode(m); } }, label);
+  const b = (m, label) => Button({ size: 's', 'data-key': `mode-${m}`, 'aria-pressed': String(mode === m), onclick: () => { if (mode !== m) act.setMode(m); } }, label);
   return h('span', { class: 'mode-switch', role: 'group', 'aria-label': 'Mode' }, b('casework', 'Casework'), b('build', 'Build'));
 }
 
-function header() {
+// Privacy and Settings are the whole sidebar's, in either mode: icons in the header, so the mode's own tabs fit on
+// one line. Each is pressed while its panel shows, and names that panel (aria-labelledby).
+function headerTab(key, label) {
+  const on = ui.tab === key;
+  return Button({
+    variant: 'icon', icon: key, label, class: 'head-icon', id: `sb-tab-${key}`, 'data-key': `sb-tab-${key}`, 'aria-pressed': String(on), 'aria-controls': on ? `sb-panel-${key}` : undefined,
+    onclick: () => act.setTab(key),
+  });
+}
+
+function header(tabs) {
   const c = data.case;
   const lib = data.caseLib;
   // No name to see here: Firefox's own sidebar header, directly above, already says Power Loader. A screen
-  // reader gets it as the page's one h1. The standing line about deleting the case is part of the header.
-  return h('header', {},
+  // reader gets it as the page's one h1. The header stays at the top as the sidebar scrolls, its tabs with it.
+  return h('header', { class: 'sb-top', 'data-key': 'sb-top' },
     h('h1', { class: 'sr' }, 'Power Loader'),
     h('div', { class: `sb-head mode-${modeOf(data.settings)}` },
       modeSwitch(),
-      h('span', { class: 'case-chip' }, c && lib
-        ? [h('span', { class: 'dot', 'aria-hidden': 'true' }), h('span', { class: 'sr' }, 'Active case: '), h('b', { title: caseLabel(c, lib) }, caseLabel(c, lib))]
-        : [h('span', { class: 'dot off', 'aria-hidden': 'true' }), 'No active case']),
-      c && lib ? h('button', { type: 'button', class: 'icon', 'data-key': 'open-full', 'aria-label': 'Open the case as a full page', title: 'Open the case as a full page', onclick: () => act.openPage('case') }, '⤢') : null),
-    closeNote(data));
+      h('span', { class: 'spacer' }),
+      c && lib ? h('span', { class: 'case-chip' }, h('span', { class: 'dot', 'aria-hidden': 'true' }), h('span', { class: 'sr' }, 'Active case: '), h('b', { title: caseLabel(c, lib) }, caseLabel(c, lib))) : null,
+      c && lib ? Button({ variant: 'icon', icon: 'expand', label: 'Open the case as a full page', class: 'head-icon', 'data-key': 'open-full', onclick: () => act.openPage('case') }) : null,
+      headerTab('privacy', 'Privacy'),
+      headerTab('settings', 'Settings')),
+    h('nav', { class: 'sb-tabs', 'aria-label': 'Sidebar' }, tabList({ id: 'sb', label: 'Power Loader', tabs, selected: ui.tab, onSelect: (t) => act.setTab(t) })));
 }
 
 function footer() {
@@ -427,10 +441,11 @@ function footer() {
   if (!c || !data.caseLib || ui.tab === 'settings' || modeOf(data.settings) !== 'casework') return null;
   const onForm = ['form', 'confirm'].includes(ui.info?.kind) && c.forms.some((f) => f.id === ui.info.formId);
   const allSubmitted = c.forms.every((f) => c.submitted[f.id]);
+  // One row: Finish case, then Discard drawn as a link (it asks first), then how many clips.
   return h('footer', { class: 'sb-foot' },
-    h('span', { class: 'grow small muted' }, `Stored only in this browser · ${plural(c.clips.length, 'clip')}`),
-    h('button', { type: 'button', class: 'sm', 'data-key': 'discard', onclick: () => act.discard() }, 'Discard'),
-    h('button', { type: 'button', class: onForm || allSubmitted ? 'primary' : '', 'data-key': 'finish', onclick: () => act.finish() }, 'Finish case'));
+    Button({ icon: 'check', variant: onForm || allSubmitted ? 'primary' : 'secondary', 'data-key': 'finish', onclick: () => act.finish() }, 'Finish case'),
+    Button({ icon: 'trash', variant: 'link-warning', 'data-key': 'discard', onclick: () => act.discard() }, 'Discard'),
+    h('span', { class: 'grow muted' }, plural(c.clips.length, 'clip')));
 }
 
 // A full page replaces the sidebar: if someone reopens the sidebar over it, point there instead of repeating it.
@@ -439,9 +454,9 @@ function fullPagePointer() {
   const title = { case: 'The case is open as a full page', library: 'The library is open', log: 'The activity log is open', ready: 'The readiness check is open' }[kind] || 'A Power Loader page is open in this tab';
   return h('div', { class: 'card' },
     h('h2', {}, title),
-    h('p', { class: 'muted' }, 'Everything from the sidebar is on that page, so it isn’t repeated here.'),
-    h('button', {
-      type: 'button', class: 'primary', 'data-key': 'back-from-full', style: 'align-self:flex-start',
+    Paragraph({ muted: true }, 'Everything from the sidebar is on that page, so it isn’t repeated here.'),
+    Button({
+      variant: 'primary', 'data-key': 'back-from-full', style: 'align-self:flex-start',
       onclick: async () => { const r = await returnToSidebar({ pageTabId: ui.page?.id }); if (!r.ok) announce(r.reason); },
     }, 'Back to the page you were on'));
 }
@@ -458,10 +473,10 @@ function idleCard() {
   const last = c?.touchedAt || c?.createdAt;
   if (!c || !minutes || ui.idleConfirmed === c.id || Date.now() - Date.parse(last) < minutes * 60000) return null;
   return h('div', { class: 'notice warn', role: 'alert' },
-    h('p', {}, h('b', {}, 'This case has been open with nothing done since '), new Date(last).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }), '. Is it still the case you’re working on?'),
+    Paragraph({}, h('b', {}, 'This case has been open with nothing done since '), new Date(last).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }), '. Is it still the case you’re working on?'),
     h('div', { class: 'row' },
-      h('button', { type: 'button', class: 'sm primary', 'data-key': 'idle-ok', onclick: () => { ui.idleConfirmed = c.id; act.update(() => {}, 'Carrying on with this case'); } }, 'Yes, carry on'),
-      h('button', { type: 'button', class: 'sm', 'data-key': 'idle-discard', onclick: () => act.discard() }, 'No, discard it')));
+      Button({ variant: 'primary', size: 's', 'data-key': 'idle-ok', onclick: () => { ui.idleConfirmed = c.id; act.update(() => {}, 'Carrying on with this case'); } }, 'Yes, carry on'),
+      Button({ size: 's', 'data-key': 'idle-discard', onclick: () => act.discard() }, 'No, discard it')));
 }
 
 
@@ -471,23 +486,24 @@ function render() {
   const n = c && data.caseLib ? conflictKeys(c, data.caseLib).length : 0;
   const mode = modeOf(data.settings);
   const labels = { case: 'Case', tools: 'Tools', privacy: 'Privacy', settings: 'Settings', flows: 'Flows', templates: 'Templates', procedures: proceduresTabName(data) };
-  const tabs = MODES[mode].map((key) => ({ key, label: labels[key], ...(key === 'case' && n ? { badge: String(n) } : {}) }));
+  const tabs = MODES[mode].filter((key) => !HEAD_TABS.includes(key)).map((key) => ({ key, label: labels[key], ...(key === 'case' && n ? { badge: String(n) } : {}) }));
   if (!MODES[mode].includes(ui.tab)) ui.tab = MODES[mode][0];
   errorPlaced(); // the open step puts the last error in itself; anywhere else it goes at the top
   let panel;
   if (ui.info?.kind === 'fullpage' && ui.tab !== 'settings') panel = fullPagePointer();
-  else if (ui.tab === 'settings') panel = renderSettings(ctx());
-  else if (ui.tab === 'privacy') panel = renderPrivacy(ctx());
+  else if (ui.tab === 'settings') panel = [h('h2', { class: 'start-title' }, 'Settings'), renderSettings(ctx())];
+  else if (ui.tab === 'privacy') panel = [h('h2', { class: 'start-title' }, 'Privacy'), renderPrivacy(ctx())];
   else if (ui.tab === 'flows') panel = renderFlows(ctx());
   else if (ui.tab === 'templates') panel = renderTemplates(ctx());
   else if (ui.tab === 'procedures') panel = renderProcedures(ctx());
   else if (ui.tab === 'tools') panel = renderTools(ctx());
-  else if (c && data.caseError) panel = [h('div', { class: 'notice bad' }, data.caseError), h('p', {}, 'You can still finish or discard this case.')];
-  else if (c) panel = [readOnlyBanner(), expiryNotice(data, () => act.update((cs) => { logEvent(cs, 'keep_case'); }, 'Case kept: it isn’t deleted yet')), idleCard(), renderCaseTab(ctx())];
+  else if (c && data.caseError) panel = [h('div', { class: 'notice bad' }, data.caseError), Paragraph({}, 'You can still finish or discard this case.')];
+  else if (c) panel = [readOnlyBanner(), expiryNotice(data, () => act.update((cs) => { logEvent(cs, 'keep_case'); }, 'Case kept: it isn’t deleted yet')), idleCard(), renderCaseTab(ctx()),
+    // How long the case is kept: a standing line, at the end of the case, where it scrolls away with it.
+    closeNote(data)];
   else panel = renderStart(ctx());
   rerender(app,
-    header(),
-    h('nav', { class: 'sb-tabs' }, tabList({ id: 'sb', label: 'Power Loader', tabs, selected: ui.tab, onSelect: (t) => act.setTab(t) })),
+    header(tabs),
     h('main', { class: 'sb-body', 'data-scroll': 'body' }, tabPanel('sb', ui.tab, errorPlaced() ? null : errorNotice(), panel)),
     footer());
   // An action's focus that the steps didn't take (no case, another tab): forgotten, not used later.
@@ -516,6 +532,11 @@ async function init() {
   // Focus is never lost after an action: when the control that had it goes, the next thing to do takes it.
   // Someone who has gone back to the web page meanwhile is left there.
   focusFallback(document.getElementById('app'), mainControl);
+  // The sticky header's height, so a control Tab scrolls to is never under it (sidebar.css, scroll-padding-top).
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => {
+    const top = document.querySelector('.sb-top');
+    if (top) document.documentElement.style.setProperty('--top', `${top.offsetHeight}px`);
+  }).observe(document.getElementById('app'));
   window.addEventListener('blur', () => { ui.focusMain = false; });
   // An error stays on screen until the next action: any button or link pressed in the sidebar but Dismiss.
   watchErrors(() => render());

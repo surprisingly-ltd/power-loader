@@ -17,6 +17,7 @@ import { runAi } from './privacy.js';
 import { assistantWhyNot } from './assistant.js';
 import { makeFlowFrom, proceduresHere, stepsList } from './procedures.js';
 import { makeFlowFromForm, startNewFlow } from './flows.js';
+import { Button, Paragraph } from '../ui/components.js';
 
 // step: 'library' | 'name' | 'describe'; null when New flow hasn't been pressed. skipped: step 1 was skipped.
 export const startUi = { step: null, name: '', description: '', filter: '', skipped: false };
@@ -65,7 +66,7 @@ export function startView(context) {
   return h('section', { class: 'stack', 'aria-labelledby': 'fl-start-head', 'data-key': 'fl-start' },
     h('div', { class: 'row between' },
       h('h2', { class: 'start-title', id: 'fl-start-head', style: 'margin:0' }, 'New flow'),
-      h('button', { type: 'button', class: 'link sm', 'data-key': 'fl-start-cancel', onclick: () => cancel(context) }, 'Cancel')),
+      Button({ variant: 'link', size: 's', 'data-key': 'fl-start-cancel', onclick: () => cancel(context) }, 'Cancel')),
     h('ol', { class: 'pl-stepper', 'data-key': 'fl-start-steps-list' }, steps.map((step, i) => {
       const state = i < at ? 'done' : i === at ? 'current' : 'todo';
       const where = `Step ${i + 1} of ${steps.length}${state === 'done' ? ', done' : state === 'todo' ? ', to come' : ''}: `;
@@ -77,9 +78,9 @@ export function startView(context) {
             : h('h3', { class: 'pl-step-title' }, h('span', { class: 'sr' }, where), titles[step]),
           state === 'current' ? (step === 'library' ? libraryStep(context) : step === 'name' ? nameStep(context) : describeStep(context)) : null,
           state === 'done' ? h('div', { class: 'row between' },
-            h('span', { class: 'small muted', 'data-key': `fl-start-done-${step}` }, done[step] || ''),
-            h('button', { type: 'button', class: 'link sm', 'data-key': `fl-start-change-${step}`, 'aria-label': `Change: ${titles[step]}`, onclick: () => go(context, step) }, 'Change')) : null,
-          state === 'todo' && step === 'describe' ? h('span', { class: 'small muted' }, 'If you choose the assistant') : null));
+            h('span', { class: 'muted', 'data-key': `fl-start-done-${step}` }, done[step] || ''),
+            Button({ variant: 'link', size: 's', 'data-key': `fl-start-change-${step}`, 'aria-label': `Change: ${titles[step]}`, onclick: () => go(context, step) }, 'Change')) : null,
+          state === 'todo' && step === 'describe' ? h('span', { class: 'muted' }, 'If you choose the assistant') : null));
     })));
 }
 
@@ -110,26 +111,26 @@ function libraryStep(context) {
   ];
   const found = groups.reduce((n, g) => n + g.items.length, 0) + formsShown.length;
   return [
-    h('p', { class: 'small' }, all.length && forms.length ? 'Start from a written procedure or a form your library has, or skip this to start from nothing.'
+    Paragraph({}, all.length && forms.length ? 'Start from a written procedure or a form your library has, or skip this to start from nothing.'
       : all.length ? 'If there’s a written procedure for this work, start from it, or skip this to start from nothing.'
         : 'Start from a form your library has, or skip this to start from nothing.'),
-    h('button', { type: 'button', class: 'primary', 'data-key': 'fl-start-skip', style: 'align-self:flex-start', onclick: () => { startUi.skipped = true; go(context, 'name'); } }, 'Skip: start from nothing'),
+    Button({ variant: 'primary', 'data-key': 'fl-start-skip', style: 'align-self:flex-start', onclick: () => { startUi.skipped = true; go(context, 'name'); } }, 'Skip: start from nothing'),
     all.length + forms.length > FILTER_FROM ? [
       h('label', { class: 'sr', for: 'fl-start-filter' }, 'Narrow the list'),
       h('input', { type: 'search', id: 'fl-start-filter', 'data-key': 'fl-start-filter', placeholder: 'Narrow the list', value: startUi.filter, oninput: (e) => { startUi.filter = e.target.value; context.act.render(); } }),
-      q ? h('p', { class: 'small muted', 'data-key': 'fl-start-found' }, found ? `${plural(found, 'match', 'matches')}` : `Nothing matches “${cut(q, 60)}”`) : null,
+      q ? Paragraph({ muted: true, 'data-key': 'fl-start-found' }, found ? `${plural(found, 'match', 'matches')}` : `Nothing matches “${cut(q, 60)}”`) : null,
     ] : null,
     all.length ? h('div', { class: 'stack', style: 'gap:8px', 'data-key': 'fl-start-procedures' },
       h('h4', { style: 'margin:0' }, 'A written procedure'),
-      h('p', { class: 'small muted', style: 'margin:0' }, whyNot
+      Paragraph({ muted: true, style: 'margin:0' }, whyNot
         ? `The flow’s pages are drafted from its steps. ${whyNot.why}, so the assistant won’t help with the rest.`
         : 'The flow’s pages are drafted from its steps, then the ✦ assistant helps you find each one on your systems.'),
       groups.map((g) => (g.items.length ? h('div', { class: 'stack', style: 'gap:6px', 'data-key': `fl-start-group-${g.key}` },
-        h('div', { class: 'row between small' }, h('b', {}, g.title), h('span', { class: 'muted' }, plural(g.items.length, 'procedure'))),
+        h('div', { class: 'row between' }, h('b', {}, g.title), h('span', { class: 'muted' }, plural(g.items.length, 'procedure'))),
         h('ul', { class: 'plain stack', style: 'gap:6px' }, g.items.map((b) => procedureRow(context, b, whyNot)))) : null))) : null,
     forms.length ? h('div', { class: 'stack', style: 'gap:8px', 'data-key': 'fl-start-forms' },
       h('h4', { style: 'margin:0' }, 'A library form'),
-      h('p', { class: 'small muted', style: 'margin:0' }, 'Copies the form, its template and the templates of the pages that read its fields. Change it here; the library isn’t changed.'),
+      Paragraph({ muted: true, style: 'margin:0' }, 'Copies the form, its template and the templates of the pages that read its fields. Change it here; the library isn’t changed.'),
       formsShown.length ? h('ul', { class: 'plain stack', style: 'gap:6px' }, formsShown.map((f) => formRow(context, f))) : null) : null,
   ];
 }
@@ -138,11 +139,11 @@ function procedureRow(context, item, whyNot) {
   const key = `${item.from}-${item.id}`;
   return h('li', { class: 'card stack', style: 'gap:4px;padding:10px 12px', 'data-key': `fl-start-proc-${key}` },
     h('b', {}, item.doc.name),
-    typeof item.doc.summary === 'string' && item.doc.summary ? h('span', { class: 'small' }, item.doc.summary) : null,
+    typeof item.doc.summary === 'string' && item.doc.summary ? h('span', {}, item.doc.summary) : null,
     h('div', { class: 'row between' },
-      h('span', { class: 'small muted' }, plural(flattenSteps(item.doc).length, 'step')),
-      h('button', {
-        type: 'button', class: 'sm', 'data-key': `fl-start-use-${key}`, 'aria-label': `Start from ${item.doc.name}`,
+      h('span', { class: 'muted' }, plural(flattenSteps(item.doc).length, 'step')),
+      Button({
+        size: 's', 'data-key': `fl-start-use-${key}`, 'aria-label': `Start from ${item.doc.name}`,
         onclick: async () => { if (await makeFlowFrom(context, item, { assistant: !whyNot })) reset(); },
       }, 'Use this')));
 }
@@ -151,9 +152,9 @@ function formRow(context, form) {
   return h('li', { class: 'card stack', style: 'gap:4px;padding:10px 12px', 'data-key': `fl-start-form-${form.id}` },
     h('b', {}, form.name),
     h('div', { class: 'row between' },
-      h('span', { class: 'small muted' }, `Version ${form.version}`),
-      h('button', {
-        type: 'button', class: 'sm', 'data-key': `fl-start-use-form-${form.id}`, 'aria-label': `Start from the form ${form.name}`,
+      h('span', { class: 'muted' }, `Version ${form.version}`),
+      Button({
+        size: 's', 'data-key': `fl-start-use-form-${form.id}`, 'aria-label': `Start from the form ${form.name}`,
         onclick: async () => { if (await makeFlowFromForm(context, form.id)) reset(); },
       }, 'Use this')));
 }
@@ -170,14 +171,14 @@ function nameStep(context) {
       draftInput('fl-start-name', { id: 'fl-start-name', maxlength: 80, value: startUi.name, oninput: (e) => { const was = !!startUi.name.trim(); startUi.name = e.target.value; if (was !== !!e.target.value.trim()) context.act.render(); } })),
     h('h4', { style: 'margin:4px 0 0' }, 'How do you want to build it?'),
     h('div', { class: 'card stack', style: 'gap:6px', 'data-key': 'fl-start-ai' },
-      h('button', { type: 'button', class: 'magic', 'data-key': 'fl-start-describe-go', style: 'align-self:flex-start', disabled: !!whyNot || !named, 'aria-describedby': 'fl-start-ai-what', onclick: () => go(context, 'describe') }, '✦ Describe it to the assistant'),
-      h('p', { class: 'small muted', id: 'fl-start-ai-what', style: 'margin:0' }, whyNot
-        ? [`${whyNot.why}. `, whyNot.settings ? h('button', { type: 'button', class: 'link sm', 'data-key': 'fl-start-settings', onclick: toSettings }, 'Open Settings') : null]
+      Button({ variant: 'magic', 'data-key': 'fl-start-describe-go', style: 'align-self:flex-start', disabled: !!whyNot || !named, 'aria-describedby': 'fl-start-ai-what', onclick: () => go(context, 'describe') }, '✦ Describe it to the assistant'),
+      Paragraph({ muted: true, id: 'fl-start-ai-what', style: 'margin:0' }, whyNot
+        ? [`${whyNot.why}. `, whyNot.settings ? Button({ variant: 'link', size: 's', 'data-key': 'fl-start-settings', onclick: toSettings }, 'Open Settings') : null]
         : named ? 'Tell it how the work is done, in your own words. It drafts the flow’s steps for you to check, then helps you find each one on your systems.'
           : 'Name the flow first.')),
     h('div', { class: 'card stack', style: 'gap:6px', 'data-key': 'fl-start-manual-box' },
-      h('button', { type: 'button', 'data-key': 'fl-start-manual', style: 'align-self:flex-start', 'aria-describedby': 'fl-start-manual-what', onclick: () => manually(context) }, 'Build it manually'),
-      h('p', { class: 'small muted', id: 'fl-start-manual-what', style: 'margin:0' }, 'Start with an empty flow and add its forms and pages yourself.')),
+      Button({ 'data-key': 'fl-start-manual', style: 'align-self:flex-start', 'aria-describedby': 'fl-start-manual-what', onclick: () => manually(context) }, 'Build it manually'),
+      Paragraph({ muted: true, id: 'fl-start-manual-what', style: 'margin:0' }, 'Start with an empty flow and add its forms and pages yourself.')),
   ];
 }
 
@@ -195,9 +196,9 @@ function describeStep(context) {
     h('label', { class: 'field', for: 'fl-start-describe' }, 'How is the work done?',
       h('span', { class: 'hint' }, 'In your own words, in order: the systems you use, what you look up on each, the checks and decisions you make, and the form or email at the end.')),
     draftInput('fl-start-describe', { id: 'fl-start-describe', rows: 10, maxlength: DESCRIPTION_CHARS, value: startUi.description, oninput: (e) => { const was = !!startUi.description.trim(); startUi.description = e.target.value; if (was !== !!e.target.value.trim()) context.act.render(); } }, 'textarea'),
-    h('button', { type: 'button', class: 'magic primary', 'data-key': 'fl-start-send', style: 'align-self:flex-start', disabled: !ready, 'aria-describedby': 'fl-start-send-what', onclick: () => describe(context) },
+    Button({ variant: 'magic', 'data-key': 'fl-start-send', style: 'align-self:flex-start', disabled: !ready, 'aria-describedby': 'fl-start-send-what', onclick: () => describe(context) },
       context.aiBusy ? [h('span', { class: 'spinner' }), ' Waiting for the assistant…'] : '✦ Send to the assistant'),
-    h('p', { class: 'small muted', id: 'fl-start-send-what', style: 'margin:0' }, 'Sends the name and your description. You see exactly what will be sent first, and check the steps it drafts before anything is made.'),
+    Paragraph({ muted: true, id: 'fl-start-send-what', style: 'margin:0' }, 'Sends the name and your description. You see exactly what will be sent first, and check the steps it drafts before anything is made.'),
   ];
 }
 
@@ -219,21 +220,21 @@ function review(context, out, { description }) {
     title: errors.length ? '✦ The assistant couldn’t draft usable steps' : `✦ Check the steps for ${doc.name}`,
     wide: true,
     body: (dlg) => (errors.length ? [
-      h('p', {}, 'What came back can’t be made into a flow, so nothing was made:'),
-      h('ul', { class: 'small', 'data-key': 'fl-start-errors' }, errors.slice(0, 5).map((e) => h('li', {}, e))),
-      h('p', { class: 'small muted' }, 'Try again, perhaps with one step a line, or build the flow manually.'),
+      Paragraph({}, 'What came back can’t be made into a flow, so nothing was made:'),
+      h('ul', { 'data-key': 'fl-start-errors' }, errors.slice(0, 5).map((e) => h('li', {}, e))),
+      Paragraph({ muted: true }, 'Try again, perhaps with one step a line, or build the flow manually.'),
       h('div', { class: 'actions' },
-        h('button', { type: 'button', 'data-key': 'fl-start-review-manual', onclick: () => { dlg.close(); manually(context); } }, 'Build it manually'),
-        h('button', { type: 'button', class: 'primary', 'data-key': 'fl-start-review-edit', onclick: () => { dlg.close(); focusKey('fl-start-describe'); } }, 'Change the description')),
+        Button({ 'data-key': 'fl-start-review-manual', onclick: () => { dlg.close(); manually(context); } }, 'Build it manually'),
+        Button({ variant: 'primary', 'data-key': 'fl-start-review-edit', onclick: () => { dlg.close(); focusKey('fl-start-describe'); } }, 'Change the description')),
     ] : [
-      h('p', {}, `The assistant drafted ${plural(count, 'step')} from your description${doc.systems?.length ? `, on ${doc.systems.map((s) => s.name).join(', ')}` : ''}. Check they’re right: the flow’s pages are drafted from them.`),
-      notes ? h('p', { class: 'small muted', 'data-key': 'fl-start-notes' }, `The assistant noted: ${notes}`) : null,
-      warnings.length ? h('details', { class: 'small', 'data-key': 'fl-start-warnings' }, h('summary', {}, plural(warnings.length, 'warning')), h('ul', {}, warnings.slice(0, 20).map((w) => h('li', {}, w)))) : null,
+      Paragraph({}, `The assistant drafted ${plural(count, 'step')} from your description${doc.systems?.length ? `, on ${doc.systems.map((s) => s.name).join(', ')}` : ''}. Check they’re right: the flow’s pages are drafted from them.`),
+      notes ? Paragraph({ muted: true, 'data-key': 'fl-start-notes' }, `The assistant noted: ${notes}`) : null,
+      warnings.length ? h('details', { 'data-key': 'fl-start-warnings' }, h('summary', {}, plural(warnings.length, 'warning')), h('ul', {}, warnings.slice(0, 20).map((w) => h('li', {}, w)))) : null,
       h('div', { class: 'stack', 'data-key': 'fl-start-steps' }, stepsList(doc)),
       h('div', { class: 'actions' },
-        h('button', { type: 'button', 'data-key': 'fl-start-review-edit', onclick: () => { dlg.close(); announce('Nothing was made. Change the description and send it again.'); focusKey('fl-start-describe'); } }, 'Change the description'),
-        h('button', {
-          type: 'button', class: 'primary magic', 'data-key': 'fl-start-review-use',
+        Button({ 'data-key': 'fl-start-review-edit', onclick: () => { dlg.close(); announce('Nothing was made. Change the description and send it again.'); focusKey('fl-start-describe'); } }, 'Change the description'),
+        Button({
+          variant: 'magic', 'data-key': 'fl-start-review-use',
           onclick: async () => {
             dlg.close();
             const whyNot = assistantWhyNot(context);

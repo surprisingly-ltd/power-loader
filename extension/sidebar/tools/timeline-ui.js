@@ -8,6 +8,7 @@ import { addWorking } from '../../lib/case.js';
 import { logEvent } from '../../lib/activity.js';
 import { caseNotes, enhancedGate, modeSeg, tools } from './tools.js';
 import { runAi } from '../privacy.js';
+import { Button, Paragraph } from '../../ui/components.js';
 
 // show: 'ticked' (the periods and dates ticked below), 'all' (every date in the case), or 'def:<id>' (a timeline
 // the flow or library defines, with its own series, colours and shapes).
@@ -133,10 +134,10 @@ function suggestion({ act }, p) {
     h('div', { class: 'row between' }, h('b', {}, p.label), h('span', { class: 'pill magic' }, 'Suggested')),
     h('span', { class: 'num' }, `${fmtDay(p.start)} – ${p.end ? fmtDay(p.end) : 'now'} · ${p.cat}${p.approx ? ' · approximate' : ''}`),
     p.quote ? h('q', {}, p.quote) : null,
-    h('span', { class: 'small muted' }, `${p.why ? `${p.why} ` : ''}${p.noteDate ? `From the note of ${fmtDay(p.noteDate)}.` : ''}`),
+    h('span', { class: 'muted' }, `${p.why ? `${p.why} ` : ''}${p.noteDate ? `From the note of ${fmtDay(p.noteDate)}.` : ''}`),
     h('div', { class: 'row' },
-      h('button', { type: 'button', class: 'sm primary', 'data-key': `tl-add-${p.id}`, onclick: () => act.update((cs) => { const x = cs.aiPeriods.find((q) => q.id === p.id); if (x) x.accepted = true; logEvent(cs, 'ai_timeline_accept', { detail: p.cat }); }, `${p.label} added to the timeline`) }, 'Add to timeline'),
-      h('button', { type: 'button', class: 'sm', 'data-key': `tl-dismiss-${p.id}`, onclick: () => act.update((cs) => { const x = cs.aiPeriods.find((q) => q.id === p.id); if (x) x.dismissed = true; }, 'Dismissed') }, 'Dismiss')));
+      Button({ variant: 'primary', size: 's', 'data-key': `tl-add-${p.id}`, onclick: () => act.update((cs) => { const x = cs.aiPeriods.find((q) => q.id === p.id); if (x) x.accepted = true; logEvent(cs, 'ai_timeline_accept', { detail: p.cat }); }, `${p.label} added to the timeline`) }, 'Add to timeline'),
+      Button({ icon: 'close', size: 's', 'data-key': `tl-dismiss-${p.id}`, onclick: () => act.update((cs) => { const x = cs.aiPeriods.find((q) => q.id === p.id); if (x) x.dismissed = true; }, 'Dismissed') }, 'Dismiss')));
 }
 
 // The lanes to draw and the bars whose gaps are measured, for what's shown.
@@ -193,26 +194,26 @@ export function timelineBlock(context, { wide = false } = {}) {
     if (gate) enh.push(gate);
     else {
       enh.push(h('div', { class: 'disclose' }, '✦ Sends the case notes and the timeline summary to your organisation’s AI gateway. You check a redacted preview first.'));
-      if (!notes.length) enh.push(h('div', { class: 'card' }, h('p', {}, 'Enhanced timeline reads dates written in case notes. Clip a case notes page first.')));
+      if (!notes.length) enh.push(h('div', { class: 'card' }, Paragraph({}, 'Enhanced timeline reads dates written in case notes. Clip a case notes page first.')));
       else {
         enh.push(h('div', { class: 'row' },
-          h('button', { type: 'button', class: 'magic', 'data-key': 'tl-find', disabled: !!tl.busy, onclick: () => findPeriods(context, notes) }, tl.busy === 'find' ? [h('span', { class: 'spinner' }), ' Reading notes…'] : '✦ Find dates in notes'),
-          m.empty ? null : h('button', { type: 'button', class: 'magic', 'data-key': 'tl-explain', disabled: !!tl.busy, onclick: () => explain(context, m, notes) }, tl.busy === 'explain' ? [h('span', { class: 'spinner' }), ' Writing…'] : '✦ Explain the gaps')));
+          Button({ variant: 'magic', 'data-key': 'tl-find', disabled: !!tl.busy, onclick: () => findPeriods(context, notes) }, tl.busy === 'find' ? [h('span', { class: 'spinner' }), ' Reading notes…'] : '✦ Find dates in notes'),
+          m.empty ? null : Button({ variant: 'magic', 'data-key': 'tl-explain', disabled: !!tl.busy, onclick: () => explain(context, m, notes) }, tl.busy === 'explain' ? [h('span', { class: 'spinner' }), ' Writing…'] : '✦ Explain the gaps')));
       }
       for (const p of (c.aiPeriods || []).filter((x) => !x.accepted && !x.dismissed)) enh.push(suggestion(context, p));
       if (tl.explain) {
         enh.push(h('div', { class: 'ai-card', role: 'region', 'aria-label': 'Explanation from the AI' },
           h('h4', {}, '✦ What the notes say about the gaps'),
-          tl.explain.text ? h('p', {}, tl.explain.text) : h('p', { class: 'error-text' }, 'The explanation couldn’t be restored exactly, so it isn’t shown.'),
+          tl.explain.text ? Paragraph({}, tl.explain.text) : Paragraph({ class: 'error-text' }, 'The explanation couldn’t be restored exactly, so it isn’t shown.'),
           h('div', { class: 'row' },
-            h('button', { type: 'button', class: 'sm', 'data-key': 'tl-ex-save', onclick: () => act.update((cs) => addWorking(cs, { title: '✦ Timeline explanation', text: `${text}\n\nExplanation (AI, checked by the caseworker):\n${tl.explain.text}`, uses: tl.explain.uses }), 'Saved to the case’s workings') }, 'Save to case'),
-            h('button', { type: 'button', class: 'link sm', 'data-key': 'tl-ex-clear', onclick: () => { tl.explain = null; act.render(); } }, 'Clear'))));
+            Button({ size: 's', 'data-key': 'tl-ex-save', onclick: () => act.update((cs) => addWorking(cs, { title: '✦ Timeline explanation', text: `${text}\n\nExplanation (AI, checked by the caseworker):\n${tl.explain.text}`, uses: tl.explain.uses }), 'Saved to the case’s workings') }, 'Save to case'),
+            Button({ variant: 'link', size: 's', 'data-key': 'tl-ex-clear', onclick: () => { tl.explain = null; act.render(); } }, 'Clear'))));
       }
     }
   }
   const anything = all.length || defs.length || v.items.length || v.lanes.length;
   if (!anything) {
-    return [head, h('div', { class: 'card' }, h('h3', {}, 'No dates yet'), h('p', { class: 'muted' }, 'Clip a page with dated history, such as employment and income, and its periods appear here.')), ...enh];
+    return [head, h('div', { class: 'card' }, h('h3', {}, 'No dates yet'), Paragraph({ muted: true }, 'Clip a page with dated history, such as employment and income, and its periods appear here.')), ...enh];
   }
 
   const showSel = h('label', { class: 'field' }, 'Show',
@@ -220,45 +221,45 @@ export function timelineBlock(context, { wide = false } = {}) {
       defs.length ? h('optgroup', { label: showLabel(c) }, defs.map((d) => h('option', { value: `def:${d.id}`, selected: tl.show === `def:${d.id}` }, d.name))) : null,
       h('option', { value: 'ticked', selected: tl.show === 'ticked' }, 'Only the ticked dates'),
       h('option', { value: 'all', selected: tl.show === 'all' }, 'All dates in the case')));
-  const legend = h('ul', { class: 'plain stack', style: 'gap:2px', 'aria-label': 'Key' }, v.lanes.map((l) => h('li', { class: 'row small', style: 'gap:6px;flex-wrap:nowrap' },
+  const legend = h('ul', { class: 'plain stack', style: 'gap:2px', 'aria-label': 'Key' }, v.lanes.map((l) => h('li', { class: 'row', style: 'gap:6px;flex-wrap:nowrap' },
     h('span', { class: 'sw', style: `--g:${l.colour};margin-top:0${l.bars.length ? '' : ';border-radius:50%'}` }),
     h('span', {}, l.label), h('span', { class: 'muted' }, [l.bars.length ? plural(l.bars.length, 'period') : '', l.points.length ? plural(l.points.length, 'date') : ''].filter(Boolean).join(', '))), ));
   const ticks = tl.show === 'ticked' ? [
-    cats.length ? h('div', { class: 'chips', role: 'group', 'aria-label': 'Kinds of period' }, cats.map((cat) => h('button', {
-      type: 'button', 'data-key': `tl-cat-${cat}`, 'aria-pressed': String(tl.cats.has(cat)),
+    cats.length ? h('div', { class: 'chips', role: 'group', 'aria-label': 'Kinds of period' }, cats.map((cat) => Button({
+      'data-key': `tl-cat-${cat}`, 'aria-pressed': String(tl.cats.has(cat)),
       onclick: () => { if (tl.cats.has(cat)) tl.cats.delete(cat); else tl.cats.add(cat); act.render(); },
     }, h('span', { class: 'sw', style: `--g:${COLOURS[cat]};width:9px;height:9px;margin-top:0` }), cat))) : null,
     h('div', { class: 'tl-items', role: 'group', 'aria-label': 'Periods and dates' }, v.items.map((p) => h('label', { class: `tl-item${!p.off && !tl.off.has(p.id) ? '' : ' off'}` },
       h('input', { type: 'checkbox', 'data-key': `tl-${p.id}`, checked: !tl.off.has(p.id), disabled: !!p.off, onchange: (e) => { if (e.target.checked) tl.off.delete(p.id); else tl.off.add(p.id); act.render(); } }),
       h('span', { class: 'sw', style: `--g:${p.colour};margin-top:0${p.at ? ';border-radius:50%' : ''}` }),
-      h('span', {}, p.at ? `${p.lane}: ${p.label}` : p.label, String(p.id).startsWith('ai:') ? h('span', { class: 'pill magic', style: 'margin-left:4px' }, '✦') : null, p.approx ? h('span', { class: 'small muted' }, ' (approximate)') : null),
+      h('span', {}, p.at ? `${p.lane}: ${p.label}` : p.label, String(p.id).startsWith('ai:') ? h('span', { class: 'pill magic', style: 'margin-left:4px' }, '✦') : null, p.approx ? h('span', { class: 'muted' }, ' (approximate)') : null),
       h('span', { class: 'd' }, p.at ? fmtDay(p.at) : `${monthYear(p.start)} – ${p.end ? monthYear(p.end) : 'now'}`)))),
-  ] : [legend, h('p', { class: 'small muted' }, v.def ? 'The flow sets this timeline’s series, colours and shapes.' : 'Every period and date in the case. Choose “Only the ticked dates” to leave some out.')];
+  ] : [legend, Paragraph({ muted: true }, v.def ? 'The flow sets this timeline’s series, colours and shapes.' : 'Every period and date in the case. Choose “Only the ticked dates” to leave some out.')];
   const controls = h('div', { class: 'stack' }, showSel, ...ticks,
     h('div', { class: 'row', style: 'flex-wrap:nowrap' },
       h('label', { class: 'field', style: 'flex:1' }, 'From', h('input', { type: 'date', 'data-key': 'tl-from', value: tl.from || range.from || '', onchange: (e) => { tl.from = e.target.value; act.render(); } })),
       h('label', { class: 'field', style: 'flex:1' }, 'To', h('input', { type: 'date', 'data-key': 'tl-to', value: tl.to || range.to || '', onchange: (e) => { tl.to = e.target.value; act.render(); } }))),
     v.gapBars.length ? h('label', { class: 'field' }, 'Ignore short gaps',
       h('select', { 'data-key': 'tl-min', onchange: (e) => { tl.minGap = Number(e.target.value); act.render(); } }, MIN_GAPS.map(([val, l]) => h('option', { value: String(val), selected: val === Number(tl.minGap) }, l)))) : null,
-    tl.from || tl.to ? h('button', { type: 'button', class: 'link sm', 'data-key': 'tl-reset', onclick: () => { tl.from = ''; tl.to = ''; act.render(); } }, 'Reset dates to what’s shown') : null);
+    tl.from || tl.to ? Button({ variant: 'link', size: 's', 'data-key': 'tl-reset', onclick: () => { tl.from = ''; tl.to = ''; act.render(); } }, 'Reset dates to what’s shown') : null);
   const uses = [...new Set(v.lanes.flatMap((l) => [...l.bars, ...l.points]).map((p) => p.clipId).filter(Boolean))];
   const actions = h('div', { class: 'row' },
-    h('button', { type: 'button', class: 'sm', 'data-key': 'tl-save', onclick: async () => { try { await assertTool('timeline'); } catch (e) { announce(e.message); return; } act.update((cs) => {
+    Button({ size: 's', 'data-key': 'tl-save', onclick: async () => { try { await assertTool('timeline'); } catch (e) { announce(e.message); return; } act.update((cs) => {
       addWorking(cs, { title: v.def ? `Timeline: ${v.def.name}` : 'Timeline', text, uses });
       logEvent(cs, 'save_timeline', { detail: `${m.empty ? 0 : m.gaps.length} gaps` });
     }, 'Timeline saved to the case’s workings'); } }, 'Save summary to case'),
-    h('button', { type: 'button', class: 'sm', 'data-key': 'tl-copy', onclick: () => copyText(text, 'Summary') }, 'Copy summary'));
-  const dateList = shownPoints.length ? h('ul', { class: 'plain stack small', style: 'gap:2px', 'aria-label': 'Dates' }, shownPoints.map((p) => h('li', {}, h('b', {}, fmtDay(p.at)), ` · ${p.lane === p.label ? p.label : `${p.lane}: ${p.label}`}`))) : null;
+    Button({ size: 's', 'data-key': 'tl-copy', onclick: () => copyText(text, 'Summary') }, 'Copy summary'));
+  const dateList = shownPoints.length ? h('ul', { class: 'plain stack', style: 'gap:2px', 'aria-label': 'Dates' }, shownPoints.map((p) => h('li', {}, h('b', {}, fmtDay(p.at)), ` · ${p.lane === p.label ? p.label : `${p.lane}: ${p.label}`}`))) : null;
   const bad = tl.from && tl.to && tl.from > tl.to;
-  const viz = bad || !range.from || !v.lanes.length ? [h('div', { class: 'card' }, h('p', { class: 'muted' }, bad ? 'The From date must be before the To date.' : tl.show === 'ticked' ? 'Tick at least one period or date to draw the timeline.' : 'Nothing to draw yet: clip the pages this timeline reads.'))] : [
+  const viz = bad || !range.from || !v.lanes.length ? [h('div', { class: 'card' }, Paragraph({ muted: true }, bad ? 'The From date must be before the To date.' : tl.show === 'ticked' ? 'Tick at least one period or date to draw the timeline.' : 'Nothing to draw yet: clip the pages this timeline reads.'))] : [
     m.empty ? null : h('div', { class: 'stats' },
       stat('Including gaps', dur(m.span), `${m.span.toLocaleString('en-GB')} days`),
       stat('Excluding gaps', dur(m.covered), `${m.covered.toLocaleString('en-GB')} days${m.ignored.days ? `, after taking out ${plural(m.ignored.days, 'day')} in short gaps` : ''}`),
       stat('Gaps', String(shown.length), `${m.gapDays.toLocaleString('en-GB')} days in total`, shown.length ? 'bad' : ''),
       stat('Longest gap', m.longest ? dur(m.longest.days) : '–', m.longest ? fmtDay(m.longest.start) : 'none')),
     picture(range, v.lanes, wide ? 560 : 352, m.empty ? null : m, shown),
-    h('p', { class: 'small muted' }, m.empty ? `${fmtDay(range.from)} to ${fmtDay(range.to)}. No periods here count towards gaps.` : `${fmtDay(m.from)} to ${fmtDay(m.to)}. Overlapping periods count once. Days are exact and include both ends; months and years are approximate.`),
-    m.approx?.length ? h('p', { class: 'notice warn small' }, `${plural(m.approx.length, 'period')} with approximate dates ${m.approx.length === 1 ? 'is' : 'are'} drawn faded and left out of these totals until a date is confirmed.`) : null,
+    Paragraph({ muted: true }, m.empty ? `${fmtDay(range.from)} to ${fmtDay(range.to)}. No periods here count towards gaps.` : `${fmtDay(m.from)} to ${fmtDay(m.to)}. Overlapping periods count once. Days are exact and include both ends; months and years are approximate.`),
+    m.approx?.length ? Paragraph({ class: 'notice warn' }, `${plural(m.approx.length, 'period')} with approximate dates ${m.approx.length === 1 ? 'is' : 'are'} drawn faded and left out of these totals until a date is confirmed.`) : null,
     m.empty ? null : changes(m),
     dateList,
     actions,

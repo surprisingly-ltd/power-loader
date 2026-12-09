@@ -7,6 +7,7 @@ import { h, plural } from '../ui/dom.js';
 import { ask } from '../lib/core.js';
 import { display } from '../lib/fields.js';
 import { caseKeys, clipValueState } from '../lib/case.js';
+import { Button, Paragraph } from '../ui/components.js';
 
 export const gatherUi = {
   shown: '', // what the page is showing now: tab, address, template and state
@@ -70,12 +71,12 @@ export function valueList(context, profile, clip, { live }) {
     // Before the clip the row is a label and a dashed line: a screen reader hears that it is waiting.
     h('span', { class: 'gv-value' }, clip ? (value ?? 'not on this page') : absent ? 'not on this page' : h('span', { class: 'sr' }, 'not clipped yet')),
     WHAT[now] ? (now === 'conflict'
-      ? h('button', {
-        type: 'button', class: 'link sm gv-what', 'data-key': `gv-cf-${row.key}`, 'aria-label': `Conflict: decide ${row.label}`,
+      ? Button({
+        variant: 'link', size: 's', class: 'gv-what', 'data-key': `gv-cf-${row.key}`, 'aria-label': `Conflict: decide ${row.label}`,
         onclick: (e) => { e.stopPropagation(); goToCard(row.key); },
       }, WHAT[now])
-      : h('span', { class: 'gv-what small' }, WHAT[now])) : null,
-    closed && !absent ? h('span', { class: 'gv-closed small', 'data-key': `gv-closed-${row.key}` }, closedText(closed)) : null);
+      : h('span', { class: 'gv-what' }, WHAT[now])) : null,
+    closed && !absent ? h('span', { class: 'gv-closed', 'data-key': `gv-closed-${row.key}` }, closedText(closed)) : null);
   }));
 }
 
@@ -115,7 +116,7 @@ export function tallyLine(context, t, { key = 'clip-tally' } = {}) {
     t.used.length ? `${t.used.length} used` : null,
     t.overridden.length ? `${t.overridden.length} overridden` : null,
     t.conflicts.length ? h('span', { class: 'tally-cf' }, h('span', { 'aria-hidden': 'true' }, '⚠ '), `${plural(t.conflicts.length, 'conflict')}: `,
-      t.conflicts.map((k, i) => [i ? ', ' : null, h('button', { type: 'button', class: 'link sm', 'data-key': `${key}-cf-${k}`, onclick: () => goToCard(k) }, name(k))])) : null,
+      t.conflicts.map((k, i) => [i ? ', ' : null, Button({ variant: 'link', size: 's', 'data-key': `${key}-cf-${k}`, onclick: () => goToCard(k) }, name(k))])) : null,
     t.records ? `${plural(t.records, 'row')} for tools` : null,
     t.extra.length ? `${t.extra.length} extra kept` : null,
   ].filter(Boolean);
@@ -208,7 +209,7 @@ export function followNotice(context) {
   const n = gatherUi.notHere;
   if (!n || !ui.page || !sameAddress(ui.page.url, n.url)) return null;
   const name = lib.fields[n.key]?.label || n.key;
-  return h('p', { class: 'notice warn small', role: 'status', 'data-key': 'follow-not-here' },
+  return Paragraph({ class: 'notice warn', role: 'status', 'data-key': 'follow-not-here' },
     n.closed ? `${name} is on this page, ${closedText(n.closed).replace(/^In/, 'in')}.`
       : n.unknown ? `Power Loader doesn’t recognise this page now, so it can’t show ${name}. It read ${n.value} at ${n.at}.`
         : `${name} isn’t on this page now. It read ${n.value} at ${n.at}.`);

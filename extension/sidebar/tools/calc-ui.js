@@ -8,6 +8,7 @@ import { logEvent } from '../../lib/activity.js';
 import { fmtDay } from '../../lib/timeline.js';
 import { caseNotes, enhancedGate, modeSeg, tools } from './tools.js';
 import { runAi } from '../privacy.js';
+import { Button, Paragraph } from '../../ui/components.js';
 
 const money = (n) => `£${Number(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const signed = (n) => `${n > 0 ? '+' : '−'}${money(Math.abs(n))}`;
@@ -67,13 +68,13 @@ function aiCard({ act }, all) {
   const text = [`Question: ${a.question}`, `Answer (AI, checked by the caseworker): ${a.answer}`, ...items.map((x) => `  ${x.date || ''} ${x.label} ${money(x.amount)} [${x.source}]`)].join('\n');
   return h('div', { class: 'ai-card', role: 'region', 'aria-label': 'Answer from the AI' },
     h('h4', {}, '✦ Answer'),
-    a.answer ? h('p', {}, a.answer) : h('p', { class: 'error-text' }, 'The answer couldn’t be restored exactly, so it isn’t shown.'),
+    a.answer ? Paragraph({}, a.answer) : Paragraph({ class: 'error-text' }, 'The answer couldn’t be restored exactly, so it isn’t shown.'),
     items.length ? h('ul', {}, items.map((x) => h('li', {}, `${x.label}${x.date ? ` · ${fmtDay(x.date)}` : ''} · ${money(x.amount)}`))) : null,
-    h('p', { class: 'small muted' }, 'Check the sums yourself before you rely on them. Standard search below finds exact combinations on this computer.'),
+    Paragraph({ muted: true }, 'Check the sums yourself before you rely on them. Standard search below finds exact combinations on this computer.'),
     h('div', { class: 'row' },
-      h('button', { type: 'button', class: 'sm', 'data-key': 'calc-ai-save', onclick: () => act.update((cs) => addWorking(cs, { title: `✦ ${a.question}`, text, uses: a.uses }), 'Saved to the case’s workings') }, 'Save to case'),
-      h('button', { type: 'button', class: 'sm', 'data-key': 'calc-ai-copy', onclick: () => copyText(text, 'Answer') }, 'Copy'),
-      h('button', { type: 'button', class: 'link sm', 'data-key': 'calc-ai-clear', onclick: () => { calc.ai = null; act.render(); } }, 'Clear')));
+      Button({ size: 's', 'data-key': 'calc-ai-save', onclick: () => act.update((cs) => addWorking(cs, { title: `✦ ${a.question}`, text, uses: a.uses }), 'Saved to the case’s workings') }, 'Save to case'),
+      Button({ icon: 'copy', size: 's', 'data-key': 'calc-ai-copy', onclick: () => copyText(text, 'Answer') }, 'Copy'),
+      Button({ variant: 'link', size: 's', 'data-key': 'calc-ai-clear', onclick: () => { calc.ai = null; act.render(); } }, 'Clear')));
 }
 
 export function calcBlock(context, { wide = false } = {}) {
@@ -86,7 +87,7 @@ export function calcBlock(context, { wide = false } = {}) {
   if (calc.target == null) calc.target = arrears || '';
   const head = h('div', { class: 'row between' }, modeSeg(context, 'calc'));
   if (!all.length) {
-    return [head, h('div', { class: 'card' }, h('h3', {}, 'No amounts yet'), h('p', { class: 'muted' }, 'Clip a page with money on it, such as a rent account, and its amounts appear here.'))];
+    return [head, h('div', { class: 'card' }, h('h3', {}, 'No amounts yet'), Paragraph({ muted: true }, 'Clip a page with money on it, such as a rent account, and its amounts appear here.'))];
   }
   const chosen = all.filter((a) => calc.on.has(a.id));
   const sig = inputSignature({ target: figure(), chosen, maxK: calc.maxK, tol: Number(calc.tol) || 0 });
@@ -111,13 +112,13 @@ export function calcBlock(context, { wide = false } = {}) {
   const left = h('div', { class: 'stack' },
     h('label', { class: 'field', for: 'calc-target' }, 'Find amounts that add up to'),
     h('div', { class: 'row', style: 'flex-wrap:nowrap' },
-      h('input', { type: 'text', inputmode: 'decimal', id: 'calc-target', 'data-key': 'calc-target', class: 'num', style: 'font-size:15px;font-weight:700', value: calc.target, oninput: (e) => { calc.target = e.target.value; } }),
-      arrears ? h('button', { type: 'button', class: 'sm', 'data-key': 'calc-arrears', title: 'Use the rent arrears from the case', onclick: () => { calc.target = arrears; act.render(); } }, 'Use arrears') : null),
+      h('input', { type: 'text', inputmode: 'decimal', id: 'calc-target', 'data-key': 'calc-target', class: 'num', style: 'font-weight:700', value: calc.target, oninput: (e) => { calc.target = e.target.value; } }),
+      arrears ? Button({ size: 's', 'data-key': 'calc-arrears', title: 'Use the rent arrears from the case', onclick: () => { calc.target = arrears; act.render(); } }, 'Use arrears') : null),
     h('div', { class: 'row between' },
-      h('span', { class: 'small muted' }, `Search ${chosen.length} of ${all.length} amounts`),
+      h('span', { class: 'muted' }, `Search ${chosen.length} of ${all.length} amounts`),
       h('span', { class: 'row' },
-        h('button', { type: 'button', class: 'link sm', 'data-key': 'calc-all', onclick: () => { calc.on = new Set(all.map((a) => a.id)); act.render(); } }, 'All'),
-        h('button', { type: 'button', class: 'link sm', 'data-key': 'calc-none', onclick: () => { calc.on = new Set(); act.render(); } }, 'None'))),
+        Button({ variant: 'link', size: 's', 'data-key': 'calc-all', onclick: () => { calc.on = new Set(all.map((a) => a.id)); act.render(); } }, 'All'),
+        Button({ variant: 'link', size: 's', 'data-key': 'calc-none', onclick: () => { calc.on = new Set(); act.render(); } }, 'None'))),
     h('div', { class: 'numlist', role: 'group', 'aria-label': 'Amounts to search', style: wide ? 'max-height:420px' : '' }, all.map((a) => h('label', { class: `numrow${calc.on.has(a.id) ? '' : ' off'}${hit.has(a.id) || aiHit.has(a.id) ? ' hit' : ''}` },
       h('input', { type: 'checkbox', 'data-key': `calc-${a.id}`, checked: calc.on.has(a.id), onchange: (e) => toggle(a.id, e.target.checked) }),
       h('span', { class: 'l' }, a.label, a.frequency ? h('span', { class: 'pill warn', style: 'margin-left:4px' }, a.frequency) : null, h('small', {}, `${a.date ? `${fmtDay(a.date)} · ` : 'case value · '}${a.source}`)),
@@ -127,8 +128,8 @@ export function calcBlock(context, { wide = false } = {}) {
         h('select', { 'data-key': 'calc-k', onchange: (e) => { calc.maxK = Number(e.target.value); act.render(); } }, [2, 3, 4, 5, 6].map((n) => h('option', { value: String(n), selected: n === calc.maxK }, `${n} amounts`)))),
       h('label', { class: 'field', style: 'flex:1' }, 'Allow a difference of',
         h('select', { 'data-key': 'calc-tol', onchange: (e) => { calc.tol = e.target.value; act.render(); } }, TOLERANCES.map(([v, l]) => h('option', { value: v, selected: v === String(calc.tol) }, l))))),
-    h('button', { type: 'button', class: 'primary', 'data-key': 'calc-run', disabled: calc.busy || !chosen.length, onclick: run }, calc.busy ? [h('span', { class: 'spinner' }), ' Searching…'] : 'Find combinations'),
-    calc.busy ? h('button', { type: 'button', class: 'sm', 'data-key': 'calc-cancel', style: 'align-self:flex-start', onclick: () => { stopCalc(); announce('Search cancelled'); act.render(); } }, 'Cancel') : null);
+    Button({ variant: 'primary', 'data-key': 'calc-run', disabled: calc.busy || !chosen.length, onclick: run }, calc.busy ? [h('span', { class: 'spinner' }), ' Searching…'] : 'Find combinations'),
+    calc.busy ? Button({ size: 's', 'data-key': 'calc-cancel', style: 'align-self:flex-start', onclick: () => { stopCalc(); announce('Search cancelled'); act.render(); } }, 'Cancel') : null);
 
   const right = [];
   if (tools.mode.calc === 'enhanced') {
@@ -138,27 +139,27 @@ export function calcBlock(context, { wide = false } = {}) {
       right.push(h('div', { class: 'disclose' }, '✦ Sends the ticked amounts, their labels and dates, and the case notes to your organisation’s AI gateway. You check a redacted preview first.'),
         h('label', { class: 'field' }, 'What are you trying to work out?',
           h('textarea', { rows: 2, 'data-key': 'calc-q', oninput: (e) => { calc.question = e.target.value; } }, calc.question)),
-        h('button', { type: 'button', class: 'magic', 'data-key': 'calc-ask', style: 'align-self:flex-start', disabled: !!calc.ai?.busy || !chosen.length, onclick: () => ask(context, chosen) },
+        Button({ variant: 'magic', 'data-key': 'calc-ask', style: 'align-self:flex-start', disabled: !!calc.ai?.busy || !chosen.length, onclick: () => ask(context, chosen) },
           calc.ai?.busy ? [h('span', { class: 'spinner' }), ' Thinking…'] : '✦ Ask'),
         aiCard(context, all));
     }
   }
-  if (stale) right.push(h('div', { class: 'notice warn', role: 'status' }, h('b', {}, 'Inputs changed. '), 'These results are for an earlier search. ', h('button', { type: 'button', class: 'link sm', 'data-key': 'calc-again', onclick: run }, 'Search again')));
+  if (stale) right.push(h('div', { class: 'notice warn', role: 'status' }, h('b', {}, 'Inputs changed. '), 'These results are for an earlier search. ', Button({ icon: 'refresh', variant: 'link', size: 's', 'data-key': 'calc-again', onclick: run }, 'Search again')));
   if (calc.result) {
     const r = calc.result;
     right.push(h('div', { class: 'row between' },
       h('b', {}, r.list.length ? `${plural(r.list.length, 'combination')} found` : 'No combinations found'),
-      h('span', { class: 'small muted num' }, `target ${money(r.target)}`)));
-    if (!r.list.length) right.push(h('p', { class: 'muted' }, `No combination of up to ${r.limits.maxK} amounts makes it. Try allowing more amounts, a small difference, or ticking more rows.`));
-    if (r.truncated) right.push(h('p', { class: 'small muted' }, `The search stopped at its limit (${LIMITS.results} answers or ${(LIMITS.nodes / 1e6).toFixed(0)} million steps), so there may be more.`));
+      h('span', { class: 'muted num' }, `target ${money(r.target)}`)));
+    if (!r.list.length) right.push(Paragraph({ muted: true }, `No combination of up to ${r.limits.maxK} amounts makes it. Try allowing more amounts, a small difference, or ticking more rows.`));
+    if (r.truncated) right.push(Paragraph({ muted: true }, `The search stopped at its limit (${LIMITS.results} answers or ${(LIMITS.nodes / 1e6).toFixed(0)} million steps), so there may be more.`));
     right.push(r.list.slice(0, 10).map((x, i) => h('div', { class: 'stack', style: 'gap:6px' },
-      h('button', { type: 'button', class: 'combo', 'data-key': `calc-pick-${i}`, 'aria-pressed': String(i === calc.picked), onclick: () => { calc.picked = i; act.render(); } },
-        h('span', { class: 'row between' }, h('span', { class: `pill ${x.diff === 0 ? 'ok' : 'warn'}` }, x.diff === 0 ? 'Exact' : signed(x.diff)), h('span', { class: 'small muted' }, plural(x.items.length, 'amount'))),
+      Button({ class: 'combo', 'data-key': `calc-pick-${i}`, 'aria-pressed': String(i === calc.picked), onclick: () => { calc.picked = i; act.render(); } },
+        h('span', { class: 'row between' }, h('span', { class: `pill ${x.diff === 0 ? 'ok' : 'warn'}` }, x.diff === 0 ? 'Exact' : signed(x.diff)), h('span', { class: 'muted' }, plural(x.items.length, 'amount'))),
         x.items.map((a) => h('span', { class: 'ln' }, h('span', {}, `${a.label}${a.date ? ` · ${fmtDay(a.date)}` : ''}`), h('span', {}, money(a.amount)))),
         h('span', { class: 'ln tot' }, h('span', {}, 'Total'), h('span', {}, money(x.total)))),
       i === calc.picked && !stale ? h('div', { class: 'row' },
-        h('button', { type: 'button', class: 'sm', 'data-key': 'calc-save', onclick: save }, 'Save to case'),
-        h('button', { type: 'button', class: 'sm', 'data-key': 'calc-copy', onclick: () => copyText(workingText(combo, r.target), 'Working') }, 'Copy')) : null)));
-  } else if (tools.mode.calc === 'standard') right.push(h('p', { class: 'small muted' }, 'Runs in this browser. Nothing is sent anywhere.'));
+        Button({ size: 's', 'data-key': 'calc-save', onclick: save }, 'Save to case'),
+        Button({ icon: 'copy', size: 's', 'data-key': 'calc-copy', onclick: () => copyText(workingText(combo, r.target), 'Working') }, 'Copy')) : null)));
+  } else if (tools.mode.calc === 'standard') right.push(Paragraph({ muted: true }, 'Runs in this browser. Nothing is sent anywhere.'));
   return [head, h('div', { class: wide ? 'tool-grid wide' : 'tool-grid' }, left, h('div', { class: 'stack' }, right))];
 }

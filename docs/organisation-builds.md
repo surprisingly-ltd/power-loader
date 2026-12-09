@@ -49,7 +49,7 @@ key is listed, with its default, on [How it works](https://powerloader.surprisin
   query included (the Anthropic SDK sends `…/v1/messages?beta=true`), so write them for the whole `/v1` folder,
   such as `https://ai.example.gov.uk/v1/*`, rather than for one endpoint.
 - **`policy.gateway.assistant: false`** turns the assistant off (any value but `true` does). Procedures
-  still draft flows by rule. On, it is hidden once **Test the connection** in Settings finds the gateway has no
+  still draft flows by rule. On, it is hidden once **Test connection** in Settings finds the gateway has no
   tool calling for the chosen api; a connection never tested is offered, and the assistant checks before its
   first request.
 - **No secrets.** Anyone with the package can read the file. The checker refuses a token. A private GitLab library

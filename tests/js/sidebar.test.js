@@ -128,7 +128,7 @@ const key = (el, k) => el.dispatchEvent(new window.KeyboardEvent('keydown', { ke
 test('tabs are real tabs with panels and arrow keys', async () => {
   await until(() => button('Start'), 'start view');
   const tabs = [...doc.querySelectorAll('[role=tab]')];
-  assert.deepEqual(tabs.map((t) => t.textContent), ['Case', 'Tools', 'Privacy', 'Settings']);
+  assert.deepEqual(tabs.map((t) => t.textContent), ['Case', 'Tools']);
   assert.equal(tabs[0].getAttribute('aria-selected'), 'true');
   const panel = doc.getElementById(tabs[0].getAttribute('aria-controls'));
   assert.equal(panel.getAttribute('role'), 'tabpanel');
@@ -157,7 +157,7 @@ test('two modes, Casework and Build: their own tabs, kept when the sidebar opens
   assert.equal(doc.querySelector('[data-key="mode-casework"]').getAttribute('aria-pressed'), 'true');
   doc.querySelector('[data-key="mode-build"]').click();
   await until(() => doc.querySelector('.sb-head.mode-build'), 'Build');
-  assert.deepEqual([...doc.querySelectorAll('[role=tab]')].map((t) => t.textContent), ['Flows', 'Templates', 'Northshire Handbook', 'Privacy', 'Settings']);
+  assert.deepEqual([...doc.querySelectorAll('[role=tab]')].map((t) => t.textContent), ['Flows', 'Templates', 'Northshire Handbook']);
   await until(() => local.settings.mode === 'build', 'kept in the settings');
   // Opened again (the settings read again): still Build.
   await browser.storage.local.set({ settings: { ...local.settings } });
@@ -174,7 +174,7 @@ test('two modes, Casework and Build: their own tabs, kept when the sidebar opens
   Object.assign(p.values, saved);
   doc.querySelector('[data-key="mode-casework"]').click();
   await until(() => doc.querySelector('.sb-head.mode-casework') && local.settings.mode === 'casework', 'Casework again');
-  assert.deepEqual([...doc.querySelectorAll('[role=tab]')].map((t) => t.textContent), ['Case', 'Tools', 'Privacy', 'Settings']);
+  assert.deepEqual([...doc.querySelectorAll('[role=tab]')].map((t) => t.textContent), ['Case', 'Tools']);
   await noBuildingIn('Casework, with no case');
   await go('client-1042.html');
 });
@@ -413,7 +413,7 @@ test('✦ Extract with AI is blocked while the required model isn’t ready, the
 
 test('the remote AI asks for an acknowledgement, in the words the caseworker agrees to', async () => {
   // Settings: the acknowledgement is required, in the words the caseworker agrees to.
-  [...doc.querySelectorAll('[role=tab]')].find((t) => t.textContent === 'Settings').click();
+  doc.querySelector('[data-key="sb-tab-settings"]').click();
   const consent = await until(() => doc.querySelector('[data-key="ai-consent"]'), 'acknowledgement');
   const words = consent.closest('label').textContent;
   assert.match(words, /contents of the anonymised page/);
@@ -457,7 +457,7 @@ test('the calculator finds the arrears payments, marks results stale when inputs
 });
 
 test('the privacy model comes from Hugging Face unless the caseworker or policy sets another server', async () => {
-  [...doc.querySelectorAll('[role=tab]')].find((t) => t.textContent === 'Privacy').click();
+  doc.querySelector('[data-key="sb-tab-privacy"]').click();
   (await until(() => doc.querySelector('[data-key=px-src-mirror]'), 'model server choice')).click();
   const input = await until(() => doc.querySelector('[data-key=px-model-url]'), 'model server field');
   assert.match(doc.body.textContent, /Model server \(Hugging Face, the default\): https:\/\/huggingface\.co\//);
@@ -479,15 +479,15 @@ test('the privacy model comes from Hugging Face unless the caseworker or policy 
   const { getPolicy } = await import('../../extension/lib/policy.js');
   const pm = (await getPolicy()).values.privacyModel;
   pm.baseUrl = 'https://mirror.example/hf/';
-  [...doc.querySelectorAll('[role=tab]')].find((t) => t.textContent === 'Settings').click();
-  [...doc.querySelectorAll('[role=tab]')].find((t) => t.textContent === 'Privacy').click();
+  doc.querySelector('[data-key="sb-tab-settings"]').click();
+  doc.querySelector('[data-key="sb-tab-privacy"]').click();
   await until(() => /🔒 set by your organisation\): https:\/\/mirror\.example\/hf\//.test(doc.body.textContent), 'locked');
   assert.equal(doc.querySelector('[data-key=px-model-url]'), null);
   pm.baseUrl = null;
 });
 
 test('a folder with the model’s files is saved, and Test connection says what it found and what is missing', async () => {
-  [...doc.querySelectorAll('[role=tab]')].find((t) => t.textContent === 'Privacy').click();
+  doc.querySelector('[data-key="sb-tab-privacy"]').click();
   (await until(() => doc.querySelector('[data-key=px-src-folder]'), 'folder choice')).click();
   await until(() => /Folder address/.test(doc.body.textContent) && /onnx\/model_q4\.onnx_data/.test(doc.body.textContent), 'folder field and its files');
   const type = (v) => { const el = doc.querySelector('[data-key=px-model-url]'); el.value = v; el.dispatchEvent(new window.Event('input', { bubbles: true })); };
@@ -534,12 +534,12 @@ test('settings set by policy are listed and shown locked', async () => {
   p.values.library.baseUrl = 'http://localhost:8787/demo/library/';
   // A storage change makes the sidebar read the policy again.
   await browser.storage.local.set({ starred: [...local.starred] });
-  [...doc.querySelectorAll('[role=tab]')].find((t) => t.textContent === 'Settings').click();
+  doc.querySelector('[data-key="sb-tab-settings"]').click();
   await until(() => /Set by your organisation/.test(doc.body.textContent), 'policy card');
   assert.match(doc.body.textContent, /library\.baseUrl/);
   assert.match(doc.body.textContent, /takes effect after Firefox restarts/);
   await until(() => doc.querySelector('[data-key=lib-url]')?.disabled, 'locked address');
-  assert.ok(button('Check Power Loader is ready') && button('Copy diagnostics') && button('Back up settings and flows'));
+  assert.ok(button('Readiness check') && button('Copy diagnostics') && button('Back up'));
 });
 
 test('site rules: a blocked page gets one card and no Allow button or auto-clip; links and clips are refused and logged without the address', async () => {
@@ -588,7 +588,7 @@ test('site rules: a blocked page gets one card and no Allow button or auto-clip;
   await go('rent-account-1042.html');
   await until(() => !/Power Loader doesn’t work on this page/.test(doc.body.textContent), 'works again');
   // Settings lists the rule as the caseworker's own, and Try an address says what it blocks.
-  [...doc.querySelectorAll('[role=tab]')].find((t) => t.textContent === 'Settings').click();
+  doc.querySelector('[data-key="sb-tab-settings"]').click();
   const row = await until(() => doc.querySelector('[data-key="sa-own-deny"] [data-source=mine]'), 'own rule listed');
   assert.match(row.textContent, /http:\/\/localhost:8787\/demo\/client-\*.*Yours.*localhost, port 8787, pages \/demo\/client-\* \(http only\)/);
   // The only locked rules are the demo library's: background fetching only from the messages service.

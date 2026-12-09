@@ -10,6 +10,7 @@ import { ACTIVITIES, allRows, applyRetention, exportRows, noteKept, removeEvents
 import { getPolicy } from '../lib/policy.js';
 import { returnToSidebar } from '../lib/pages.js';
 import { updateCase } from '../lib/core.js';
+import { Button, Paragraph } from '../ui/components.js';
 
 const ui = { q: '', caseF: '', actF: '', typeF: '', notesOnly: false, selected: new Set(), editing: null, noteDraft: {} };
 let data = { rows: [] };
@@ -63,14 +64,14 @@ function downloadDialog(format) {
   openDialog({
     title: `Download ${format.toUpperCase()}`, wide: true,
     body: (dlg) => [
-      h('p', {}, `${plural(rows.length, 'item')}${rows.length !== data.rows.length ? ' matching your filters' : ''}. Links are patterns, not real addresses. Saved as `, h('b', {}, name), '.'),
+      Paragraph({}, `${plural(rows.length, 'item')}${rows.length !== data.rows.length ? ' matching your filters' : ''}. Links are patterns, not real addresses. Saved as `, h('b', {}, name), '.'),
       data.policy.values.activityLog.notes === false ? null : h('label', { class: 'check' },
         h('input', { type: 'checkbox', checked: state.notes, onchange: (e) => { state.notes = e.target.checked; dlg.refresh(); } }),
         h('span', {}, `Include notes (${plural(withNotes, 'item')} ${withNotes === 1 ? 'has' : 'have'} one). Notes are free text, so read them for client details before you share the file.`)),
       h('pre', { class: 'json', tabindex: '0', 'aria-label': 'File contents' }, text().slice(0, 20000)),
       h('div', { class: 'actions' },
-        h('button', { type: 'button', onclick: () => dlg.close() }, 'Close'),
-        h('button', { type: 'button', class: 'primary', onclick: async () => { await saveFile(name, text(), format === 'csv' ? 'text/csv' : 'application/json'); dlg.close(); announce(`Saved ${name}`); } }, 'Save file')),
+        Button({ icon: 'close', onclick: () => dlg.close() }, 'Close'),
+        Button({ icon: 'download', variant: 'primary', onclick: async () => { await saveFile(name, text(), format === 'csv' ? 'text/csv' : 'application/json'); dlg.close(); announce(`Saved ${name}`); } }, 'Save file')),
     ],
   });
 }
@@ -87,10 +88,10 @@ function render() {
       h('div', {}, h('div', { class: 'eyebrow' }, 'All cases on this computer'), h('h1', {}, 'Activity log'),
         h('div', { class: 'meta' }, `${plural(data.rows.length, 'event')} from ${plural(cases.length, 'case')}${data.policy.values.activityLog.retentionDays ? ` · kept logs are deleted after ${data.policy.values.activityLog.retentionDays} days` : ''}`)),
       h('div', { class: 'row' },
-        h('button', { type: 'button', 'data-key': 'back', onclick: async () => { const r = await returnToSidebar(); if (!r.ok) announce(r.reason); } }, 'Back to the sidebar'),
-        h('button', { type: 'button', 'data-key': 'json', disabled: !rows.length, onclick: () => downloadDialog('json') }, 'Download JSON'),
-        h('button', { type: 'button', class: 'primary', 'data-key': 'csv', disabled: !rows.length, onclick: () => downloadDialog('csv') }, 'Download CSV'))),
-    h('p', { class: 'notice small' }, 'The log records how cases move through approved systems, for process improvement: page types, link patterns, field labels and counts, never field values. Other browsing is not recorded. Notes stay on this computer and are left out of downloads unless you include them.'),
+        Button({ icon: 'back', 'data-key': 'back', onclick: async () => { const r = await returnToSidebar(); if (!r.ok) announce(r.reason); } }, 'Back to the sidebar'),
+        Button({ icon: 'download', 'data-key': 'json', disabled: !rows.length, onclick: () => downloadDialog('json') }, 'Download JSON'),
+        Button({ icon: 'download', variant: 'primary', 'data-key': 'csv', disabled: !rows.length, onclick: () => downloadDialog('csv') }, 'Download CSV'))),
+    Paragraph({ class: 'notice' }, 'The log records how cases move through approved systems, for process improvement: page types, link patterns, field labels and counts, never field values. Other browsing is not recorded. Notes stay on this computer and are left out of downloads unless you include them.'),
     h('div', { class: 'lg-filters' },
       h('label', { class: 'field', style: 'flex:2 1 240px' }, 'Search', h('input', { type: 'search', 'data-key': 'q', value: ui.q, oninput: (e) => { ui.q = e.target.value; render(); } })),
       sel('caseF', 'Case', ui.caseF, cases.map((c) => [c, c]), (v) => { ui.caseF = v; }),
@@ -99,7 +100,7 @@ function render() {
       h('label', { class: 'check', style: 'padding-bottom:7px' }, h('input', { type: 'checkbox', 'data-key': 'notesOnly', checked: ui.notesOnly, onchange: (e) => { ui.notesOnly = e.target.checked; render(); } }), h('span', {}, 'Only items with a note'))),
     h('div', { class: 'row between' },
       h('span', { class: 'grow', role: 'status' }, `${plural(rows.length, 'item')} shown`),
-      h('button', { type: 'button', 'data-key': 'remove', class: 'sm danger', disabled: !ui.selected.size, onclick: removeSelected }, ui.selected.size ? `Remove ${plural(ui.selected.size, 'item')}` : 'Remove selected')),
+      Button({ 'data-key': 'remove', variant: 'warning', size: 's', disabled: !ui.selected.size, onclick: removeSelected }, ui.selected.size ? `Remove ${plural(ui.selected.size, 'item')}` : 'Remove selected')),
     logTable({
       rows, showCase: true, selected: ui.selected, editing: ui.editing, noteDraft: ui.noteDraft,
       onSelect: (id, on) => { if (on) ui.selected.add(id); else ui.selected.delete(id); render(); },

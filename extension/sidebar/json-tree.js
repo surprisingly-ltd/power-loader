@@ -4,6 +4,7 @@
 // with Show more. Clicking a value calls onPick(el); what it can pick is decided by lib/json-dom.js pickFor().
 // See docs/plans/json-clips.md, Authoring.
 import { h, plural } from '../ui/dom.js';
+import { Button, Paragraph } from '../ui/components.js';
 
 const J = () => globalThis.PowerLoaderJson;
 const NAME_LIKE = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -21,8 +22,8 @@ const keyText = (k) => (NAME_LIKE.test(k) ? k : JSON.stringify(k));
  */
 export function jsonTree(doc, { state, picked = new Map(), selected = null, isPersonal = null, onPick, onChange }) {
   const root = doc.documentElement;
-  if (!root) return h('p', { class: 'small muted' }, 'The sample is empty.');
-  return h('ul', { class: 'plain json-tree', role: 'tree', 'aria-label': 'Sample response', 'data-key': 'jt-tree', style: 'font-family:var(--mono, monospace);font-size:12px' },
+  if (!root) return Paragraph({ muted: true }, 'The sample is empty.');
+  return h('ul', { class: 'plain json-tree', role: 'tree', 'aria-label': 'Sample response', 'data-key': 'jt-tree', style: 'font-family:var(--mono, monospace);font-size:16px' },
     node(root, { state, picked, selected, isPersonal, onPick, onChange, depth: 0, alike: new Set() }));
 }
 
@@ -51,8 +52,8 @@ function node(el, ctx) {
     const isSel = ctx.selected === path;
     return h('li', { role: 'treeitem', 'aria-selected': String(isSel), style: `padding-left:${ctx.depth ? 14 : 0}px` },
       label(el, ctx),
-      h('button', {
-        type: 'button', class: `link sm${isSel ? ' on' : ''}`, 'data-key': `jt-${path}`, title: `Pick ${path}`,
+      Button({
+        class: `link sm${isSel ? ' on' : ''}`, 'data-key': `jt-${path}`, title: `Pick ${path}`,
         onclick: () => ctx.onPick(el),
       }, cut(raw, VALUE_CHARS)),
       h('span', { class: 'muted' }, ` ${type}`),
@@ -65,13 +66,13 @@ function node(el, ctx) {
   const toggle = () => { if (ctx.state.open.has(path)) ctx.state.open.delete(path); else ctx.state.open.add(path); ctx.onChange(); };
   const alike = type === 'object' ? J_.lookAlikeKeys(el) : new Set();
   return h('li', { role: 'treeitem', 'aria-expanded': String(open), style: `padding-left:${ctx.depth ? 14 : 0}px` },
-    ctx.depth ? h('button', { type: 'button', class: 'link sm', 'data-key': `jt-fold-${path}`, 'aria-expanded': String(open), onclick: toggle }, open ? '▾ ' : '▸ ') : null,
+    ctx.depth ? Button({ variant: 'link', size: 's', 'data-key': `jt-fold-${path}`, 'aria-expanded': String(open), onclick: toggle }, open ? '▾ ' : '▸ ') : null,
     label(el, ctx),
     h('span', { class: 'muted' }, type === 'array' ? `list of ${plural(kids.length, 'item')}` : `${plural(kids.length, 'key')}`),
-    alike.size ? h('span', { class: 'small warn', style: 'margin-left:6px' }, 'Two keys look the same here') : null,
+    alike.size ? h('span', { class: 'warn', style: 'margin-left:6px' }, 'Two keys look the same here') : null,
     open && kids.length ? h('ul', { class: 'plain', role: 'group' },
       kids.slice(0, shown).map((k) => node(k, { ...ctx, depth: ctx.depth + 1, alike })),
-      kids.length > shown ? h('li', {}, h('button', {
-        type: 'button', class: 'link sm', 'data-key': `jt-more-${path}`, onclick: () => { ctx.state.more[path] = shown + PAGE; ctx.onChange(); },
+      kids.length > shown ? h('li', {}, Button({
+        variant: 'link', size: 's', 'data-key': `jt-more-${path}`, onclick: () => { ctx.state.more[path] = shown + PAGE; ctx.onChange(); },
       }, `Show more (${kids.length - shown} left)`)) : null) : null);
 }

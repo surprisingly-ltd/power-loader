@@ -6,6 +6,7 @@ import { approvedItems, buildFillPlan, fillProfileForCase, fillRecord } from '..
 import { fillStale } from '../lib/case.js';
 import { logEvent } from '../lib/activity.js';
 import { recordFailure } from '../lib/diagnostics.js';
+import { Button, Paragraph } from '../ui/components.js';
 
 const STATUS = { conflict: 'Conflict', missing: 'Missing', invalid: 'Needs fixing', unknown: 'Unknown field' };
 
@@ -13,19 +14,19 @@ function reportView(record, stale) {
   const r = record.report;
   const list = (title, items, render, open = false) => (items.length ? h('details', { open },
     h('summary', {}, `${title} (${items.length})`),
-    h('ul', { class: 'impact small' }, items.map((x) => h('li', {}, render(x))))) : null);
+    h('ul', { class: 'impact' }, items.map((x) => h('li', {}, render(x))))) : null);
   return h('div', { class: 'stack', style: 'gap:6px' },
     h('div', { class: 'diff' },
       h('span', { class: 'pill ok' }, `✓ ${r.filled.length} filled`),
       r.skipped.length ? h('span', { class: 'pill warn' }, `${r.skipped.length} left empty`) : null,
       r.failed.length ? h('span', { class: 'pill bad' }, `✕ ${r.failed.length} failed`) : null,
       r.unmatched.length ? h('span', { class: 'pill' }, `${r.unmatched.length} not in the template`) : null),
-    h('p', { class: 'small' }, `Filled at ${time(record.at)} with ${record.profile.id} ${record.profile.version}${record.profile.draft ? ' (your draft)' : ''}.`),
+    Paragraph({}, `Filled at ${time(record.at)} with ${record.profile.id} ${record.profile.version}${record.profile.draft ? ' (your draft)' : ''}.`),
     list('Filled', r.filled, (x) => [h('b', {}, x.label), `: ${x.display}`], stale),
     list('Left empty', r.skipped, (x) => [h('b', {}, x.label), `: ${x.reason}`], true),
     list('Failed', r.failed, (x) => [h('b', {}, x.label), `: ${x.reason}`], true),
     list('Boxes the template doesn’t fill', r.unmatched, (x) => x.label),
-    h('p', { class: 'small' }, h('b', {}, 'Next: '), 'check the form, complete anything empty, then submit it yourself. Power Loader never submits.'));
+    Paragraph({}, h('b', {}, 'Next: '), 'check the form, complete anything empty, then submit it yourself. Power Loader never submits.'));
 }
 
 export function fillBlock(context, form, { main = true } = {}) {
@@ -35,7 +36,7 @@ export function fillBlock(context, form, { main = true } = {}) {
   const stale = fillStale(c, lib, form.id);
   return [
     record ? reportView(record, !!stale) : null,
-    h('button', { type: 'button', class: record || !main ? 'sm' : 'primary big', 'data-key': `fill-${form.id}`, onclick: () => openFillPlan(context, form) }, record ? 'Fill again' : 'Fill this form'),
+    Button({ class: record || !main ? 'sm' : 'primary big', 'data-key': `fill-${form.id}`, onclick: () => openFillPlan(context, form) }, record ? 'Fill again' : 'Fill this form'),
   ];
 }
 
@@ -63,19 +64,19 @@ async function openFillPlan(context, form) {
   openDialog({
     title: `Fill ${form.name}`, wide: true,
     body: (dlg) => [
-      h('p', {}, `Nothing is put into the page until you choose “Fill ${plural(fillRows.length, 'box', 'boxes')}”. Only values are set: Power Loader clicks nothing and never submits.`),
+      Paragraph({}, `Nothing is put into the page until you choose “Fill ${plural(fillRows.length, 'box', 'boxes')}”. Only values are set: Power Loader clicks nothing and never submits.`),
       plan.sideEffects.length ? h('div', { class: 'notice warn' }, h('b', {}, 'This form reacts when boxes change: '), plan.sideEffects.join(' ')) : null,
       fillRows.length ? h('table', { class: 'grid' },
         h('caption', { class: 'sr' }, 'Boxes that will be filled'),
         h('thead', {}, h('tr', {}, h('th', {}, 'Box'), h('th', {}, 'Value'), h('th', {}, 'From'))),
-        h('tbody', {}, fillRows.map((r) => h('tr', {}, h('td', {}, r.label), h('td', {}, r.display), h('td', { class: 'small' }, r.sources.join(', ') || '—')))))
-        : h('p', { class: 'notice warn' }, 'Nothing can be filled yet.'),
-      skipped.length ? h('div', {}, h('b', {}, `Left empty (${skipped.length})`), h('ul', { class: 'impact small' }, skipped.map((r) => h('li', {}, h('b', {}, r.label), `: ${STATUS[r.status]}. ${r.reason}`)))) : null,
-      plan.unmatched.length ? h('details', {}, h('summary', {}, `Boxes on the page the template doesn’t fill (${plan.unmatched.length})`), h('ul', { class: 'impact small' }, plan.unmatched.map((u) => h('li', {}, u.label)))) : null,
+        h('tbody', {}, fillRows.map((r) => h('tr', {}, h('td', {}, r.label), h('td', {}, r.display), h('td', {}, r.sources.join(', ') || '—')))))
+        : Paragraph({ class: 'notice warn' }, 'Nothing can be filled yet.'),
+      skipped.length ? h('div', {}, h('b', {}, `Left empty (${skipped.length})`), h('ul', { class: 'impact' }, skipped.map((r) => h('li', {}, h('b', {}, r.label), `: ${STATUS[r.status]}. ${r.reason}`)))) : null,
+      plan.unmatched.length ? h('details', {}, h('summary', {}, `Boxes on the page the template doesn’t fill (${plan.unmatched.length})`), h('ul', { class: 'impact' }, plan.unmatched.map((u) => h('li', {}, u.label)))) : null,
       h('div', { class: 'actions' },
-        h('button', { type: 'button', onclick: () => dlg.close() }, 'Cancel'),
-        h('button', {
-          type: 'button', class: 'primary', disabled: !fillRows.length,
+        Button({ onclick: () => dlg.close() }, 'Cancel'),
+        Button({
+          variant: 'primary', disabled: !fillRows.length,
           onclick: async () => {
             dlg.close();
             await applyPlan(form, plan, target, act);

@@ -454,3 +454,21 @@ test('a write to a field’s file: bound to a label or typed, a rule added; unbo
   assert.deepEqual(write('monthlyRent', { rules: ['s45'] }, files[fieldPath('monthlyRent')].replace('rules: ["s45"]', 'rules: []')), [{ name: 'set_rule', args: { step: 's45' } }]);
   refused(() => write('nope', { bound: 'typed' }, null), /no field with that key/);
 });
+
+test('a write to a page’s values: each value’s label on it bound, or "typed"; unbound refused; a key not a procedure value’s refused', async () => {
+  const { changesOf, flowFiles, pagePath, parseFile } = await import('../../extension/lib/assistant/flowfiles.js');
+  const flow = draftOf();
+  const files = flowFiles(flow);
+  const given = files[pagePath('p-s15')];
+  assert.deepEqual(parseFile(given).front.values.monthlyRent, null, 'not bound yet');
+  const write = (front, g = given) => changesOf(flow, pagePath('p-s15'), `---\n${Object.entries(front).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join('\n')}\n---\n`, g);
+  assert.deepEqual(write({ values: { monthlyRent: 'Monthly rent (£)', arrears: 'Arrears (£)', tenancyType: 'typed' } }), [
+    { name: 'bind_value', args: { value: 'monthlyRent', page: 'p-s15', label: 'Monthly rent (£)' } },
+    { name: 'bind_value', args: { value: 'arrears', page: 'p-s15', label: 'Arrears (£)' } },
+    { name: 'mark_typed', args: { value: 'tenancyType' } },
+  ]);
+  assert.deepEqual(write({ values: { monthlyRent: null } }), [], 'as it was');
+  refused(() => write({ values: { monthlyRent: null } }, given.replace('"monthlyRent":null', '"monthlyRent":"Rent"')), /never unbinds/);
+  refused(() => write({ values: { nope: 'x' } }), /isn’t a procedure value’s field/);
+  refused(() => write({ values: 'Monthly rent' }), /values is/);
+});

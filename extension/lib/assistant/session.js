@@ -324,15 +324,18 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     if (p.name === n) return `${tag(page)} is already called that`;
     return apply('name_page', (f) => {
       const q = pageOf(f, page);
+      const drafted = q.drafted;
       renamePage(q, n);
       q.nameBy = 'ai';
+      // A drafted page the assistant names is still as drafted: it can still be merged.
+      if (drafted) q.drafted = true;
       return `${tag(page)} is now called “${n}”`;
     }, { named: 'before' });
   }
 
   // A write to a page's or a field's file: the operations its changed keys stand for (flowfiles.js), run in turn,
-  // each saved and kept for Undo under its own name. The first refused stops the rest, and is said with what was
-  // done; when nothing was done, the write is refused. Returns what was done, for the write's result.
+  // each saved and kept for Undo under its own name. A refused binding is said and the others go on; any other
+  // refused stops the rest. When nothing was done, the write is refused. Returns what was done, for its result.
   async function writeFlowFile(path, text) {
     const flow = await host.flow();
     const at = flowPathOf(path);
@@ -341,6 +344,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const ops = changesOf(flow, path, text, given);
     if (!ops.length) return 'Nothing changed: the keys you can set are as they were';
     const said = [];
+    const notDone = [];
     let made = null;
     for (const op of ops) {
       const args = JSON.parse(JSON.stringify(op.args).replaceAll('"<new>"', JSON.stringify(made)));
@@ -350,13 +354,15 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
       } catch (e) {
         if (!(e instanceof Refusal)) throw e;
         emit({ type: 'tool', name: op.name, said: e.message, plain: plainWords(e.message, await host.flow().catch(() => ({}))), refused: true });
-        if (!said.length) throw e;
-        said.push(`Not done: ${e.message}`);
+        if (['bind_value', 'mark_typed'].includes(op.name)) { notDone.push(`${tag(op.args.value)}: ${e.message}`); continue; }
+        if (!said.length && !notDone.length) throw e;
+        notDone.push(e.message);
         break;
       }
       made ||= (await host.flow()).pages.find((p) => !ids.has(p.id))?.id || null;
     }
-    return `${said.join('.\n')}.${made && at.kind === 'page' && !pageOf(flow, at.id) && made !== at.id ? `\nThe new page is ${tag(made)}: its file is ${pagePath(made)}.` : ''}`;
+    if (!said.length) throw new Refusal(notDone.length === 1 ? notDone[0] : `Nothing was done:\n${notDone.map((x) => `- ${x}`).join('\n')}`);
+    return `${said.join('.\n')}.${notDone.length ? `\nNot done:\n${notDone.map((x) => `- ${x}`).join('\n')}` : ''}${made && at.kind === 'page' && !pageOf(flow, at.id) && made !== at.id ? `\nThe new page is ${tag(made)}: its file is ${pagePath(made)}.` : ''}`;
   }
 
   async function makeTemplate({ page }) {

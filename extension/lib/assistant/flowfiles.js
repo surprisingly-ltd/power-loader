@@ -47,6 +47,18 @@ function pageFields(flow, p) {
   for (const sid of p.procedure || []) for (const v of [...(steps.get(sid)?.step.reads || []), ...(steps.get(sid)?.step.fills || [])]) if (Object.hasOwn(flow.fields, v)) keys.add(v);
   return [...keys];
 }
+// A page's values in its front matter: each procedure value it reads or fills, with the label it is bound to on this
+// page, "typed", or null (not bound here).
+function pageValues(flow, p) {
+  const ids = new Set((docOf(flow)?.values || []).map((v) => v.id));
+  const out = {};
+  for (const k of pageFields(flow, p)) {
+    const f = flow.fields[k];
+    if (!ids.has(k) || f.procedure !== k) continue;
+    out[k] = isObj(f.bound) && f.bound.page === p.id ? f.bound.label : f.bound === 'typed' ? 'typed' : null;
+  }
+  return out;
+}
 const boundText = (f) => (f.bound === 'typed' || (!f.bound && f.manual) ? 'typed by the caseworker' : isObj(f.bound) ? `bound to ${quote(f.bound.label)} on ${f.bound.page}` : 'not bound yet');
 // The check steps that are rules on a field, on its forms.
 const rulesOn = (flow, key) => [...new Set(flow.pages.flatMap((p) => (p.form?.rules || []).filter((r) => r.field === key && r.procedure).map((r) => r.procedure)))];
@@ -86,7 +98,7 @@ export function pageFile(flow, p, { snapshot = false } = {}) {
   const system = sys ? (doc.systems || []).find((s) => s.id === sys) : null;
   const steps = stepsOf(flow);
   const lines = [
-    front([['name', p.name], ['when', when.length ? p.step.when : null], ['steps', Array.isArray(p.procedure) ? p.procedure : []]]),
+    front([['name', p.name], ['when', when.length ? p.step.when : null], ['steps', Array.isArray(p.procedure) ? p.procedure : []], ['values', pageValues(flow, p)]]),
     `# Page ${p.id} · ${ROLES[p.role] || p.role}`,
     '',
   ];
@@ -173,7 +185,7 @@ export function changesOf(flow, path, text, given) {
   const next = parseFile(text);
   const was = given === null ? null : parseFile(given);
   if (was && squash(next.body) && squash(next.body) !== squash(was.body)) refuse('Only the front matter can be changed: the rest of the file is read-only');
-  const allowed = at.kind === 'page' ? ['name', 'when', 'steps'] : ['bound', 'rules'];
+  const allowed = at.kind === 'page' ? ['name', 'when', 'steps', 'values'] : ['bound', 'rules'];
   for (const k of next.keys) if (!allowed.includes(k)) refuse(`${k} isn’t a key you can set: a ${at.kind}’s are ${allowed.join(', ')}`);
   const changed = (k) => next.keys.includes(k) && (!was || !same(next.front[k], was.front[k]));
   return at.kind === 'page' ? (was ? pageChanges(flow, at.id, next.front, was.front, changed) : newPage(flow, next.front)) : fieldChanges(flow, at.id, next.front, was, changed);
@@ -205,6 +217,20 @@ function pageChanges(flow, id, now, was, changed) {
   if (changed('when')) {
     if (now.when === null) refuse('The assistant never takes a condition away: the person does, in the flow builder');
     ops.push({ name: 'set_condition', args: { step: id, when: now.when } });
+  }
+  // values: each value's label on this page (bind_value), or "typed" (mark_typed); a key left out is unchanged.
+  if (changed('values')) {
+    if (!isObj(now.values)) refuse('values is { "a value’s key": "the page’s words next to it", … }, or "typed" for one no page shows');
+    const before = isObj(was.values) ? was.values : {};
+    const ids = new Set((docOf(flow)?.values || []).map((v) => v.id));
+    for (const [key, v] of Object.entries(now.values)) {
+      if (same(v, before[key])) continue;
+      if (!ids.has(key) || flow.fields[key]?.procedure !== key) refuse(`${tag(key)} isn’t a procedure value’s field: only those can be bound`);
+      if (v === 'typed') ops.push({ name: 'mark_typed', args: { value: key } });
+      else if (typeof v === 'string' && v.trim()) ops.push({ name: 'bind_value', args: { value: key, page: id, label: v } });
+      else if (v === null) refuse(`The assistant never unbinds a value: bind ${tag(key)} to another label, or mark it "typed"`);
+      else refuse(`${tag(key)}: give the page’s words next to it, or "typed"`);
+    }
   }
   return ops;
 }

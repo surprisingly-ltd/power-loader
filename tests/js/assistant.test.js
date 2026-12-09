@@ -415,6 +415,35 @@ test('a procedure’s group, with the library’s other procedures in it, is in 
   assert.doesNotMatch(plain.host.previews[0].parts.find((p) => p.id === 'procedure').text, /^Group:/m);
 });
 
+test('a page’s values in one write: each bound, a refused one said while the others are; a page the assistant named can still be merged', async () => {
+  const flow = draftOf(RSR, { harbourHomes: HARBOUR });
+  const two = flow.pages.find((p) => p.drafted && !p.draft && (p.procedure || []).length >= 2);
+  const script = [
+    { calls: [call('open_page', { page: 'p-s15', request: 'Open a tenancy.' })] },
+    { calls: [call('write_file', { file_path: '/flow/pages/p-s15.md', content: '---\nname: "Tenancy details"\nvalues: {"monthlyRent": "Monthly rent (£)", "arrears": "Not on the page", "tenancyType": "typed"}\n---\n' })] },
+    { calls: [pageWrite(two.id, { name: 'Named first' })] },
+    { calls: [pageWrite('p-new', { steps: [two.procedure.at(-1)] })] },
+    { text: 'Done.' },
+  ];
+  const { gw, host, session } = conversation('openai-completions', script, { flow, tab, answers: [true] });
+  assert.equal((await session.start()).ok, true);
+  const said = told(gw, 2);
+  assert.match(said, /`monthlyRent` is bound/);
+  assert.match(said, /Not done:\\n- `arrears`: That label isn’t in what the person let in/);
+  assert.equal(host.flowNow.fields.monthlyRent.bound.label, 'Monthly rent (£)');
+  assert.equal(host.flowNow.fields.tenancyType.bound, 'typed');
+  assert.equal(host.flowNow.fields.arrears.bound, undefined);
+  assert.equal(pageOf(host.flowNow, 'p-s15').name, 'Tenancy details');
+  // Named by the assistant, still as drafted: split, then merged back.
+  assert.equal(pageOf(host.flowNow, two.id).drafted, true);
+  assert.match(told(gw, 4), /now on a new page/);
+  const made = host.flowNow.pages.find((p) => !flow.pages.some((q) => q.id === p.id));
+  const back = conversation('openai-completions', [{ calls: [pageWrite(two.id, { steps: two.procedure })] }, { text: 'ok' }], { flow: host.flowNow });
+  await back.session.start();
+  assert.deepEqual(back.session.changes.map((c) => c.tool), ['merge_pages']);
+  assert.equal(pageOf(back.host.flowNow, made.id), null);
+});
+
 test('the flow’s index lists its checks, as the flow builder does, without words that could hold a person’s details', async () => {
   const { flowIndex: flowView } = await import('../../extension/lib/assistant/flowfiles.js');
   const flow = draftOf(COC);

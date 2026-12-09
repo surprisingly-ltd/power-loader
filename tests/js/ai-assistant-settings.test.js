@@ -19,6 +19,7 @@ import { checkPolicy, explainPolicy } from '../../tools/policy.mjs';
 const dom = new JSDOM('<!doctype html><body></body>', { url: 'moz-extension://x/sidebar/sidebar.html' });
 Object.assign(globalThis, { window: dom.window, document: dom.window.document, Node: dom.window.Node });
 const { aiSettingsCard } = await import('../../extension/sidebar/ai-settings.js');
+const { draw } = await import('./helpers/draw.js');
 
 const org = (policy) => ({ schema: 'powerloader-policy/1', name: 'Example Council', build: { id: 'powerloader@example.gov.uk', updateUrl: 'https://addons.example.gov.uk/u.json' }, policy });
 const BASE = 'https://ai.example.gov.uk/v1';
@@ -207,18 +208,18 @@ test('a check is kept with its connection: one that found no tool calling stops 
 });
 
 test('Settings: the choice of api beside the model, locked by policy, gone with the assistant off', () => {
-  const card = aiSettingsCard({ data: { policy: resolvePolicy(org({})), settings: saved({ api: 'anthropic-messages' }) }, act: {} });
+  const card = draw(aiSettingsCard({ data: { policy: resolvePolicy(org({})), settings: saved({ api: 'anthropic-messages' }) }, act: {} }));
   const select = card.querySelector('[data-key=ai-api]');
   assert.deepEqual([...select.options].map((o) => [o.value, o.selected]), [['openai-completions', false], ['anthropic-messages', true]]);
   assert.equal(select.disabled, false);
   assert.match(card.textContent, /How this AI is called/);
-  const locked = aiSettingsCard({ data: { policy: resolvePolicy(org({ gateway: { api: 'anthropic-messages' } })), settings: saved() }, act: {} });
+  const locked = draw(aiSettingsCard({ data: { policy: resolvePolicy(org({ gateway: { api: 'anthropic-messages' } })), settings: saved() }, act: {} }));
   assert.equal(locked.querySelector('[data-key=ai-api]').disabled, true);
   assert.equal(locked.querySelector('[data-key=ai-api]').value, 'anthropic-messages');
-  const off = aiSettingsCard({ data: { policy: resolvePolicy(org({ gateway: { assistant: false } })), settings: saved() }, act: {} });
+  const off = draw(aiSettingsCard({ data: { policy: resolvePolicy(org({ gateway: { assistant: false } })), settings: saved() }, act: {} }));
   assert.equal(off.querySelector('[data-key=ai-api]'), null);
   const check = { baseUrl: BASE, model: 'fast', api: 'openai-completions', ok: false, why: 'The model answered without calling the tool' };
-  const said = aiSettingsCard({ data: { policy: resolvePolicy(org({})), settings: saved({}, { toolCalling: check }) }, act: {} });
+  const said = draw(aiSettingsCard({ data: { policy: resolvePolicy(org({})), settings: saved({}, { toolCalling: check }) }, act: {} }));
   assert.match(said.querySelector('[data-key=ai-tool-calling]').textContent, /No tool calling with this connection \(The model answered without calling the tool\): the assistant isn’t offered/);
 });
 
@@ -232,7 +233,7 @@ async function testConnection(policyDoc, settings, gateway) {
   const data = { policy, settings };
   let refreshed;
   const done = new Promise((resolve) => { refreshed = resolve; });
-  aiSettingsCard({ data, act: { refresh: refreshed } }).querySelector('[data-key=ai-test]').click();
+  draw(aiSettingsCard({ data, act: { refresh: refreshed } })).querySelector('[data-key=ai-test]').click();
   await done;
   return { status: data.aiStatus, kept: local.settings.toolCalling, requests: gateway.requests };
 }
@@ -272,10 +273,10 @@ test('Settings: saving the Messages API needs the /v1 address, unless the assist
     useBuiltInPolicy(org(policyDoc));
     browserWith(saved());
     const data = { policy: await getPolicy({ fresh: true }), settings: saved() };
-    const card = aiSettingsCard({ data, act: { refresh() {} } });
+    const card = draw(aiSettingsCard({ data, act: { refresh() {} } }));
     Object.assign(data.aiForm, { baseUrl, api: 'anthropic-messages', consent: true });
     card.querySelector('[data-key=ai-save]').click();
-    return card.querySelector('[role=status]').textContent;
+    return (data.aiStatus || '');
   };
   assert.match(await save({}, 'https://ai.example.gov.uk/anthropic'), /must end in \/v1/);
   assert.doesNotMatch(await save({ gateway: { assistant: false } }, 'https://ai.example.gov.uk/anthropic'), /must end in \/v1/);
@@ -310,10 +311,10 @@ test('Settings: saving with the assistant on refuses an address the chosen api w
   useBuiltInPolicy(org({ allowed: { 'gateway.baseUrl': ['https://ai.example.gov.uk/v1/chat/*'] } }));
   browserWith(saved());
   const data = { policy: await getPolicy({ fresh: true }), settings: saved() };
-  const card = aiSettingsCard({ data, act: { refresh() {} } });
+  const card = draw(aiSettingsCard({ data, act: { refresh() {} } }));
   Object.assign(data.aiForm, { api: 'anthropic-messages', consent: true });
   card.querySelector('[data-key=ai-save]').click();
-  assert.match(card.querySelector('[role=status]').textContent, /doesn’t allow this address/);
+  assert.match((data.aiStatus || ''), /doesn’t allow this address/);
 });
 
 // An exact pattern for …/v1/messages refuses what the assistant really sends (…/v1/messages?beta=true): each check
@@ -325,10 +326,10 @@ test('an allowed pattern for …/messages without the query is refused by every 
   useBuiltInPolicy(org(exact));
   browserWith(saved());
   const data = { policy: await getPolicy({ fresh: true }), settings: saved() };
-  const card = aiSettingsCard({ data, act: { refresh() {} } });
+  const card = draw(aiSettingsCard({ data, act: { refresh() {} } }));
   Object.assign(data.aiForm, { api: 'anthropic-messages', consent: true });
   card.querySelector('[data-key=ai-save]').click();
-  assert.match(card.querySelector('[role=status]').textContent, /doesn’t allow this address/);
+  assert.match((data.aiStatus || ''), /doesn’t allow this address/);
   // assistantConfig()
   browserWith(saved({ api: 'anthropic-messages' }));
   await assert.rejects(assistantConfig(), /doesn’t allow this address/);
@@ -350,13 +351,13 @@ test('Settings: a policy gateway.api Power Loader doesn’t know is not shown lo
   useBuiltInPolicy(org({ gateway: { api: 'openai' } }));
   browserWith(saved());
   const data = { policy: await getPolicy({ fresh: true }), settings: saved() };
-  const card = aiSettingsCard({ data, act: { refresh() {} } });
+  const card = draw(aiSettingsCard({ data, act: { refresh() {} } }));
   const select = card.querySelector('[data-key=ai-api]');
   assert.equal(select.disabled, false);
   assert.equal(select.value, 'openai-completions');
   Object.assign(data.aiForm, { consent: true });
   card.querySelector('[data-key=ai-save]').click();
-  assert.doesNotMatch(card.querySelector('[role=status]').textContent, /Choose how this AI is called/);
+  assert.doesNotMatch((data.aiStatus || ''), /Choose how this AI is called/);
 });
 
 // Two local servers on different ports, so different origins: the gateway, and where its redirect points.

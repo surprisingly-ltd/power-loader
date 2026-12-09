@@ -304,7 +304,9 @@ test('the card: off until turned on; on, it says what this page is to the filter
     runtime: { id: 'x', getURL: (p) => p, getManifest: () => ({ version: 't' }), sendMessage: async (m) => { if (m?.patch || m?.type) saved.push(m); return {}; }, onMessage: { addListener() {} } },
     tabs: { query: async () => [], sendMessage: async () => {} },
   };
-  const { filterCard } = await import('../../extension/sidebar/filter.js');
+  const { filterCard: card } = await import('../../extension/sidebar/filter.js');
+  const { draw } = await import('./helpers/draw.js');
+  const filterCard = (ctx) => draw(card(ctx));
   const context = (privacyFilter, info = { access: true, blocked: {} }, privacy = { useModel: false }) => ({
     data: { settings: { privacyFilter, privacy }, policy: null }, lib: null, act: { refresh() {}, requestAccess() {} },
     ui: { page: { url: 'https://records.example.gov.uk/client/7' }, info },

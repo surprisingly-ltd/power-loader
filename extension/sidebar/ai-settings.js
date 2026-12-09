@@ -29,7 +29,8 @@ export function aiSettingsCard({ data, act }) {
   // The assistant is the only thing that uses the api: with it off by the organisation, there's no choice.
   const assistant = assistantAllowed(data.policy);
   const form = data.aiForm || (data.aiForm = { baseUrl: ai.baseUrl || '', model: ai.model || 'fast', api: ai.api || AI_DEFAULTS.api, key: '', remember: false, consent: aiAcknowledged(settings) });
-  const status = h('p', { class: 'small', role: 'status', 'aria-live': 'polite' }, data.aiStatus || '');
+  const status = h('p', { class: 'small', role: 'status', 'aria-live': 'polite', 'data-key': 'ai-status' }, data.aiStatus || '');
+  const say = (text) => { data.aiStatus = text; act.render?.(); };
   const field = (label, key, attrs = {}) => h('label', { class: 'field' }, label, h('input', { ...attrs, 'data-key': `ai-${key}`, value: form[key], oninput: (e) => { form[key] = e.target.value; } }));
   const save = () => {
     let next;
@@ -42,7 +43,7 @@ export function aiSettingsCard({ data, act }) {
       }
       refuseOutside(data.policy, 'gateway.baseUrl', apiEndpoint(next.baseUrl, 'openai-completions'));
       refuseOutside(data.policy, 'gateway.model', next.model);
-    } catch (e) { status.textContent = describeError(e); return; }
+    } catch (e) { say(describeError(e)); return; }
     // The permission request must happen during the click itself.
     const permission = browser.permissions.request({ origins: [endpointPattern(next.baseUrl)] });
     void (async () => {
@@ -65,7 +66,7 @@ export function aiSettingsCard({ data, act }) {
   const synthetic = (text) => approve(prepare({ purpose: 'test', parts: [{ id: 't', kind: 'text', text }], compose: (s) => [{ role: 'user', content: s.t }] },
     { known: [], patterns: [], settings: effectiveSettings(), model: { ready: true, required: false } }));
   const testGateway = async () => {
-    status.textContent = 'Testing the gateway…';
+    say('Testing the gateway…');
     try {
       const config = await connectionConfig();
       await complete(synthetic('Reply with OK.'), config);

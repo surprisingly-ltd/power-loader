@@ -8,24 +8,23 @@ import { h } from './dom.js';
  * Panels must be rendered with tabPanel(id, key) so the ids line up.
  */
 export function tabList({ id, label, tabs, selected, onSelect, className = 'tabs' }) {
-  const list = h('div', { class: className, role: 'tablist', 'aria-label': label });
   const buttons = tabs.map((t) => h('button', {
     type: 'button', role: 'tab', id: `${id}-tab-${t.key}`, 'data-key': `${id}-tab-${t.key}`, 'aria-controls': `${id}-panel-${t.key}`,
     'aria-selected': String(t.key === selected), tabindex: t.key === selected ? '0' : '-1',
     onclick: () => onSelect(t.key),
   }, t.label, t.badge ? h('span', { class: 'badge' }, t.badge) : null));
-  list.addEventListener('keydown', (e) => {
-    const i = buttons.indexOf(document.activeElement);
+  const onkeydown = (e) => {
+    const all = [...e.currentTarget.querySelectorAll(':scope > [role="tab"]')];
+    const i = all.indexOf(document.activeElement);
     if (i < 0) return;
-    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: buttons.length - 1 }[e.key];
+    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
     if (next === undefined) return;
     e.preventDefault();
-    const b = buttons[(next + buttons.length) % buttons.length];
-    b.focus();
-    onSelect(tabs[buttons.indexOf(b)].key);
-  });
-  list.append(...buttons);
-  return list;
+    const n = (next + all.length) % all.length;
+    all[n].focus();
+    onSelect(tabs[n].key);
+  };
+  return h('div', { class: className, role: 'tablist', 'aria-label': label, onkeydown }, buttons);
 }
 
 export function tabPanel(id, key, ...children) {

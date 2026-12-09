@@ -50,18 +50,18 @@ test('off, it isn’t offered: the Tools tab, the reader, a scan step and Settin
   const { readerBlock, stepReader } = await import('../../extension/sidebar/tools/reader-ui.js');
   const policy = resolvePolicy(org({ tools: { calculator: false, capture: false } }));
   const context = (settings = {}) => ({ data: { case: { clips: [], log: [], resolved: {}, manual: {}, workings: [], forms: [] }, policy, settings }, ui: { page: { url: 'https://records.example.gov.uk/' }, info: { access: true, blocked: {} } }, act: { render() {}, setTab() {} }, lib: { fields: {} } });
-  const tabs = [renderTools(context())].flat().map((n) => n.textContent).join(' ');
+  const { draw, drawBox, texts } = await import('./helpers/draw.js');
+  const tabs = texts(renderTools(context()));
   assert.ok(!/Calculator/.test(tabs) && /Timeline/.test(tabs) && /Reader/.test(tabs));
-  assert.match(toolBlock(context(), 'calc').textContent, /Calculator is turned off by your organisation/);
-  const reader = readerBlock(context()).flat().filter(Boolean);
-  assert.ok(!reader.some((n) => n.querySelector?.('[data-key=rd-region]') || n.getAttribute?.('data-key') === 'rd-region'), 'no ⬚ Select a region');
-  assert.ok(reader.some((n) => n.querySelector?.('[data-key=rd-choose]')), 'the reader itself is on');
-  assert.match(readerBlock(context({ tools: { reader: false } })).textContent, /Reader is turned off\./);
-  assert.match(stepReader(context({ tools: { reader: false } }), { id: 's', name: 'Scan' }).textContent, /Reader is turned off/);
+  assert.match(draw(toolBlock(context(), 'calc')).textContent, /Calculator is turned off by your organisation/);
+  const reader = drawBox(readerBlock(context()));
+  assert.equal(reader.querySelector('[data-key=rd-region]'), null, 'no ⬚ Select a region');
+  assert.ok(reader.querySelector('[data-key=rd-choose]'), 'the reader itself is on');
+  assert.match(draw(readerBlock(context({ tools: { reader: false } }))).textContent, /Reader is turned off\./);
+  assert.match(draw(stepReader(context({ tools: { reader: false } }), { id: 's', name: 'Scan' })).textContent, /Reader is turned off/);
   {
     const { renderSettings } = await import('../../extension/sidebar/settings.js');
-    const root = document.createElement('div');
-    root.append(...renderSettings({ data: { policy, settings: {}, access: [] }, ui: {}, act: { refresh() {} } }).flat().filter(Boolean));
+    const root = drawBox(renderSettings({ data: { policy, settings: {}, access: [] }, ui: {}, act: { refresh() {} } }));
     const cap = root.querySelector('[data-key=tool-capture]');
     assert.equal(cap.checked, false);
     assert.equal(cap.disabled, true, 'locked by the organisation');

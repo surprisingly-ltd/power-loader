@@ -11,10 +11,11 @@ const { window } = new JSDOM('<!DOCTYPE html><body></body>', { url: 'https://ext
 Object.assign(globalThis, { window, document: window.document, Node: window.Node });
 globalThis.browser = { runtime: { getURL: (p) => p } };
 const { readerBlock, rd } = await import('../../extension/sidebar/tools/reader-ui.js');
+const { drawBox } = await import('./helpers/draw.js');
 
 const lib = demoLibrary();
 const settings = { schemaVersion: 1, aiConsent: '2026-11-24', ai: { baseUrl: 'https://gateway.invalid/v1', model: 'fast' } };
-const render = (context) => { document.body.replaceChildren(...[readerBlock(context)].flat(Infinity).filter(Boolean)); return document.body; };
+const render = (context) => drawBox(readerBlock(context), document.body);
 const contextFor = (c, { policy = {} } = {}) => ({
   data: { case: c, settings, policy: { values: { redaction: policy } } }, lib, ui: { page: { url: 'about:blank' } },
   act: { render: () => {}, update: async (fn) => fn(c, lib), setTab: () => {} },

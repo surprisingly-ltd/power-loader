@@ -11,6 +11,7 @@ const dom = new JSDOM('<!doctype html><body></body>', { url: 'moz-extension://x/
 Object.assign(globalThis, { window: dom.window, document: dom.window.document, Node: dom.window.Node });
 const { allowedNote, policyCard, refuseOutside } = await import('../../extension/sidebar/org-policy.js');
 const { aiSettingsCard } = await import('../../extension/sidebar/ai-settings.js');
+const { draw } = await import('./helpers/draw.js');
 
 const org = (policy) => resolvePolicy({ schema: 'powerloader-policy/1', name: 'Example Council', build: { id: 'powerloader@example.gov.uk' }, policy });
 const publicManifest = { optional_host_permissions: ['<all_urls>'] };
@@ -28,23 +29,23 @@ test('which sites a build can ever be granted', () => {
 
 test('Settings: rules built in, the keys set and those constrained by pattern, never their values', () => {
   const policy = org({ gateway: { model: 'fast' }, allowed: { 'library.baseUrl': ['https://gitlab.example.gov.uk/casework/*'] } });
-  const card = policyCard({ data: { policy } });
+  const card = draw(policyCard({ data: { policy } }));
   assert.match(card.querySelector('h2').textContent, /Rules built in by Example Council/);
   assert.match(card.textContent, /gateway\.model/);
   assert.match(card.textContent, /library\.baseUrl/);
   assert.ok(!card.textContent.includes('fast'));
   assert.equal(policyCard({ data: { policy: resolvePolicy({ schema: 'powerloader-policy/1', name: null, policy: {} }) } }), null);
-  assert.match(allowedNote(['https://gitlab.example.gov.uk/casework/*']).textContent, /Your organisation allows https:\/\/gitlab\.example\.gov\.uk\/casework\/\*/);
+  assert.match(draw(allowedNote(['https://gitlab.example.gov.uk/casework/*'])).textContent, /Your organisation allows https:\/\/gitlab\.example\.gov\.uk\/casework\/\*/);
   assert.equal(allowedNote(null), null);
   assert.throws(() => refuseOutside(policy, 'library.baseUrl', 'https://gitlab.example.gov.uk/finance/lib/'), /doesn’t allow this address\. It allows https:\/\/gitlab\.example\.gov\.uk\/casework\/\*/);
   assert.doesNotThrow(() => refuseOutside(policy, 'library.baseUrl', 'https://gitlab.example.gov.uk/casework/a/-/raw/main/'));
 });
 
 test('the remote AI card: off by the organisation, or the patterns beside its boxes', () => {
-  const off = aiSettingsCard({ data: { policy: org({ gateway: { enabled: false } }), settings: {} }, act: {} });
+  const off = draw(aiSettingsCard({ data: { policy: org({ gateway: { enabled: false } }), settings: {} }, act: {} }));
   assert.match(off.textContent, /Your organisation has turned off the remote AI/);
   assert.equal(off.querySelector('input'), null);
-  const by = aiSettingsCard({ data: { policy: org({ allowed: { 'gateway.baseUrl': ['https://ai.example.gov.uk/*'], 'gateway.model': ['gpt-*'] } }), settings: {} }, act: {} });
+  const by = draw(aiSettingsCard({ data: { policy: org({ allowed: { 'gateway.baseUrl': ['https://ai.example.gov.uk/*'], 'gateway.model': ['gpt-*'] } }), settings: {} }, act: {} }));
   assert.ok(by.querySelector('[data-key=ai-allowed-url]').textContent.includes('https://ai.example.gov.uk/*'));
   assert.match(by.querySelector('[data-key=ai-allowed-model]').textContent, /gpt-\*/);
 });

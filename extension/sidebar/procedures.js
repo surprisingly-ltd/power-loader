@@ -194,6 +194,7 @@ export async function makeFlowFrom(context, item, { assistant = false, guidance 
     if (notes.length) flow.procedure.notes = notes;
     if (typeof guidance === 'string' && guidance.trim()) flow.guidance = guidance.slice(0, 5000);
     await updateFlows((list) => { list.push(flow); });
+    await context.act.reload();
     Object.assign(procUi, { open: null, imported: null }, PANEL_STATE);
     const check = notes.filter((n) => n.code.startsWith('email-')).length;
     announce(`Made the flow ${flow.name} from ${item.from === DESCRIBED ? 'your description' : 'the procedure'}: ${plural(flow.pages.length, 'page')} and ${plural(Object.keys(flow.fields).length, 'field')}, none of it tested yet.${check ? ` Check ${check === 1 ? 'its email' : 'its emails'}: the panel says what.` : ''}`);

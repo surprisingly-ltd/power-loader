@@ -223,6 +223,9 @@ async function recordObservedSubmission(info) {
 export const act = {
   render: () => render(),
   refresh: () => refreshPage(),
+  // Read storage again after a write here: its onChanged listener reloads too, but later, so a redraw before it
+  // (a slow CPU) would draw what was there before.
+  reload: () => load(),
   setTab(tab) { ui.tab = tab; render(); syncPages().then(render); },
   // The page's outlines and notes again, as the view now wants them (the flow's tabs: the assistant's or the builder).
   syncPage: () => syncPages().then(render),

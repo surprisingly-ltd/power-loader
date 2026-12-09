@@ -70,7 +70,10 @@ Do these in order, for each procedure.
    they need, rules that hold at every step. Plain text, no HTML or Markdown, at most 20 000 characters. Take
    `name` from its title, `version` from its own version or last-changed date, `summary` as one line, and
    `source` (`url`, `updated`) when the source gives them. `id`: the name in lower case with hyphens
-   (`rent-support-review`), or the previous procedure's id.
+   (`rent-support-review`), or the previous procedure's id. When the source files it with related procedures (a
+   section, a service, a folder of its own), give it `group`: the group's id (`"claims"`, its name in lower case
+   with hyphens), the same in every procedure of that group. Reuse the id in the library's `library.json` `groups`
+   when the group is there; a new group needs adding there (*Publishing*). Leave `group` out when it has none.
 2. **Take out personal data** before writing anything. A procedure must not have any: it is published in a
    library and its words reach the AI unscanned. Look for names of real people, National Insurance numbers, case
    references, addresses, phone numbers and personal email addresses, wherever they are (worked examples and
@@ -140,6 +143,11 @@ any other folder have no source. Tell the maintainer to add the source
 to `sources` the first time they publish from it. Use the source's own name for it, as people know it; in this
 repository, say "the source" or a made-up name.
 
+Groups are named the same way, once, in `library.json`: `"groups": { "claims": { "name": "Claims" } }`, the key the
+id the procedures give as `group`, the name (at most 80 characters, each group its own) what the group's row on the
+tab is called. A group not named there is shown by its id. When a procedure you converted has a group that isn't
+in `groups` yet, tell the maintainer to add it, with its name as the source gives it, and say so in the report.
+
 ## Re-converting
 
 When the procedure was converted before, read the previous procedure file **before** converting, and keep its ids:
@@ -197,6 +205,7 @@ A short procedure, "Claim review", converted. Every `json` example in this skill
   "version": "4",
   "summary": "Review a new claim and refer it to the right team",
   "source": { "url": "https://intranet.example/procedures/claim-review", "updated": "2026-11-30" },
+  "group": "claims",
   "systems": [{ "id": "cms", "name": "Case management system", "hint": "Open it from the intranet's Systems menu" }],
   "intro": "For caseworkers reviewing a new claim. Review claims in the order they arrive.",
   "values": [

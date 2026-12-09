@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { KINDS, LIMITS, PROCEDURES, SCHEMA, procedureMatches, bySource, draftFromProcedure, flattenSteps, kindOf, readProcedure, searchText, tabName, validateProcedure } from '../../extension/lib/procedures.js';
+import { KINDS, LIMITS, PROCEDURES, SCHEMA, procedureMatches, byGroup, bySource, draftFromProcedure, groupOf, isGroupId, MAX_GROUP_NAME, flattenSteps, kindOf, readProcedure, searchText, tabName, validateProcedure } from '../../extension/lib/procedures.js';
 import { TYPES } from '../../extension/lib/fields.js';
 
 const dir = new URL('../../fixtures/procedures/', import.meta.url);
@@ -47,6 +47,7 @@ const VALID_WARNINGS = {
   'claim-review.json': [],
   'demo-field-clash.json': [],
   'every-kind.json': [],
+  'grouped.json': [],
   'nested-5-deep.json': [],
   'no-fill.json': ['Value landlordContact isn\'t used by any step'],
   // Kept for the redaction tests: a procedure must not have personal data, so each is a warning.
@@ -449,6 +450,34 @@ test('library procedures are grouped by source, sources in order of their names,
   assert.deepEqual(bySource(list).map((g) => [g.source?.name ?? null, g.items.map((x) => x.id)]), [['Archive', ['c']], ['Policies Hub', ['a', 'd']], [null, ['b']]]);
   assert.deepEqual(bySource([{ id: 'x', source: null }]).map((g) => g.source), [null]);
   assert.deepEqual(bySource([]), []);
+});
+
+test('a group is optional, a group’s id, named by the library’s groups or else by its id', () => {
+  const doc = fixture('grouped.json');
+  const groups = { claims: { name: ' Claims ' }, long: { name: 'x'.repeat(MAX_GROUP_NAME + 1) } };
+  assert.deepEqual(groupOf(doc, groups), { id: 'claims', name: 'Claims' }, 'its name trimmed');
+  assert.deepEqual(groupOf(doc), { id: 'claims', name: 'claims' }, 'a group the library doesn’t name is its id');
+  assert.deepEqual(groupOf({ ...doc, group: 'long' }, groups), { id: 'long', name: 'long' }, 'as is one whose name it may not use');
+  for (const bad of [{ name: 3 }, { name: '  ' }, null, 'Claims']) assert.deepEqual(groupOf(doc, { claims: bad }), { id: 'claims', name: 'claims' }, JSON.stringify(bad));
+  assert.equal(groupOf(fixture('claim-review.json'), groups), null, 'none');
+  assert.equal(groupOf({ group: 'bad id' }), null, 'none it may use');
+  assert.equal(groupOf({ group: 'toString' }, {}).name, 'toString', 'only the map’s own keys');
+  assert.ok(isGroupId('claims') && !isGroupId('') && !isGroupId('x'.repeat(41)) && !isGroupId(3));
+});
+
+test('a list by group: the groups by name, each with its procedures by name, then those with none as they were', () => {
+  const p = (id, name, group) => ({ id, doc: { name }, group: group ?? null });
+  const claims = { id: 'claims', name: 'Claims' };
+  const appeals = { id: 'zz', name: 'Appeals' };
+  const list = [p('z', 'Zebra'), p('c2', 'Review', claims), p('a1', 'Lodge', appeals), p('y', 'Yak'), p('c1', 'Intake', claims)];
+  const out = byGroup(list).map((e) => (e.group ? [e.group.name, e.items.map((b) => b.id)] : e.item.id));
+  assert.deepEqual(out, [['Appeals', ['a1']], ['Claims', ['c1', 'c2']], 'z', 'y']);
+  assert.deepEqual(byGroup([]), []);
+});
+
+test('search looks in the group’s name, as the library names it', () => {
+  assert.ok(procedureMatches(fixture('grouped.json'), 'claims handling', 'Claims handling'));
+  assert.ok(!procedureMatches(fixture('grouped.json'), 'handling'), 'not without it');
 });
 
 test('a procedure that isn’t an object is refused', () => {

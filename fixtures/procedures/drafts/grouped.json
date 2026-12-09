@@ -1,0 +1,211 @@
+{
+  "about": "The flow draftFromProcedure() must give for valid/grouped.json (claim-review.json in a group, which changes nothing drafted) with the inputs below (fields: a library fields.json; systems: this computer’s addresses). flow.procedure.doc, the copy of the procedure, is left out here and checked by the test.",
+  "input": {
+    "systems": {
+      "cms": "https://cms.example/cases"
+    }
+  },
+  "flow": {
+    "schema": "powerloader-flow/1",
+    "id": "f-claim-review-grouped",
+    "name": "Claim review",
+    "guidance": "Plain text: what the procedure is for, who does it, anything that applies throughout.",
+    "created": "",
+    "updated": "",
+    "fields": {
+      "claimAmount": {
+        "label": "Claim amount",
+        "type": "money",
+        "procedure": "claimAmount",
+        "drafted": true
+      },
+      "dateReceived": {
+        "label": "Date received",
+        "type": "date",
+        "procedure": "dateReceived",
+        "drafted": true
+      },
+      "claimantName": {
+        "label": "Claimant's name",
+        "procedure": "claimantName",
+        "drafted": true
+      },
+      "claimBasis": {
+        "label": "Basis of the claim",
+        "type": "longtext",
+        "manual": true,
+        "procedure": "claimBasis",
+        "drafted": true
+      },
+      "whoIsTheCaseFor": {
+        "label": "Who is the case for?",
+        "type": "choice",
+        "options": [
+          "A senior caseworker",
+          "The fraud team",
+          "Anyone else"
+        ],
+        "manual": true,
+        "procedure": "s6",
+        "drafted": true
+      }
+    },
+    "pages": [
+      {
+        "id": "p-s1",
+        "role": "guide",
+        "name": "Open the case from your work queue",
+        "url": "https://cms.example/cases",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Open the case from your work queue",
+          "links": []
+        },
+        "procedure": [
+          "s1"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-s3",
+        "role": "input",
+        "name": "Read the claim details",
+        "url": "https://cms.example/cases",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "Select Case summary from the left sidebar\nRead the claim details\nMake a note of the basis of this claim\nAnswer “Who is the case for?”",
+          "links": []
+        },
+        "procedure": [
+          "s2",
+          "s3"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-s7",
+        "role": "email",
+        "name": "Refer it to the senior team",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "email": {
+          "to": "",
+          "cc": "",
+          "subject": "Referral",
+          "body": "Plain text"
+        },
+        "step": {
+          "text": "Refer it to the senior team",
+          "links": [],
+          "when": {
+            "field": "whoIsTheCaseFor",
+            "is": "equals",
+            "value": "A senior caseworker"
+          }
+        },
+        "procedure": [
+          "s7"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-s8",
+        "role": "guide",
+        "name": "Follow the fraud referral procedure",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Follow the fraud referral procedure",
+          "links": [],
+          "when": {
+            "field": "whoIsTheCaseFor",
+            "is": "equals",
+            "value": "The fraud team"
+          }
+        },
+        "procedure": [
+          "s8"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-s9",
+        "role": "output",
+        "name": "Record your decision on the decision form",
+        "url": "https://cms.example/cases",
+        "required": [
+          "claimAmount"
+        ],
+        "draft": null,
+        "step": {
+          "text": "Record your decision on the decision form",
+          "links": [],
+          "when": {
+            "field": "whoIsTheCaseFor",
+            "is": "equals",
+            "value": "Anyone else"
+          }
+        },
+        "procedure": [
+          "s9"
+        ],
+        "drafted": true,
+        "form": {
+          "rules": [
+            {
+              "field": "claimAmount",
+              "below": 100000,
+              "procedure": "s5"
+            }
+          ]
+        }
+      },
+      {
+        "id": "p-s10",
+        "role": "guide",
+        "name": "File the case notes",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "File the case notes",
+          "links": []
+        },
+        "procedure": [
+          "s10"
+        ],
+        "drafted": true
+      }
+    ],
+    "journey": [
+      "p-s1",
+      "p-s3",
+      "p-s7",
+      "p-s8",
+      "p-s9",
+      "p-s10"
+    ],
+    "timelines": [],
+    "procedure": {
+      "id": "claim-review-grouped",
+      "version": "4",
+      "name": "Claim review",
+      "from": "library",
+      "notNeeded": []
+    }
+  },
+  "notes": [
+    {
+      "code": "email-who",
+      "step": "s7",
+      "text": "Step s7’s email goes to “the senior team”, as the procedure says, which isn’t one email address, so it is left out: put in the address, or the field that holds it (such as {email})"
+    }
+  ]
+}

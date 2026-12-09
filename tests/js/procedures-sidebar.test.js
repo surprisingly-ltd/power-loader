@@ -597,3 +597,45 @@ test('a mixed library: a named source’s group, then those with no source under
   await browser.storage.local.set({ library: was, procedures: imported });
   await until(() => tabNamed('Procedures') && byKey('proc-group-northshire-handbook') && !byKey('proc-ungrouped'), 'as it was');
 });
+
+test('a group of procedures is a row that opens to them, groups first; while searching, a group with a match is open', async () => {
+  const was = structuredClone(local.library);
+  const grouped = librarySet('9a0b000', {}, { 'northshire-handbook': { name: 'Northshire Handbook' } });
+  grouped.files[RSR_PATH] = JSON.stringify({ ...JSON.parse(grouped.files[RSR_PATH]), group: 'rent' });
+  grouped.manifest.groups = { rent: { name: 'Rent' } };
+  const imported = local.procedures;
+  await browser.storage.local.set({ library: { current: grouped.commit, sets: { [grouped.commit]: grouped } }, procedures: [] });
+  (await until(() => tabNamed('Northshire Handbook'), 'the source’s tab')).click();
+  const toggle = await until(() => byKey('proc-grp-lib-northshire-handbook-rent-toggle'), 'the group');
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.match(toggle.textContent, /Rent1 procedure/);
+  // The group first, then Change of circumstances, which has none, as it is; Rent support review is in the group, shut.
+  assert.deepEqual(all('[data-key="proc-library"] .fcard').map((r) => r.dataset.key), ['proc-grp-lib-northshire-handbook-rent-toggle', 'proc-library-change-of-circumstances']);
+  toggle.click();
+  await until(() => byKey('proc-library-rent-support-review'), 'opened');
+  assert.equal(byKey('proc-grp-lib-northshire-handbook-rent-toggle').getAttribute('aria-expanded'), 'true');
+  assert.equal(doc.activeElement, byKey('proc-grp-lib-northshire-handbook-rent-toggle'), 'focus stays on it');
+  assert.ok(byKey('proc-grp-lib-northshire-handbook-rent').contains(byKey('proc-library-rent-support-review')));
+  byKey('proc-grp-lib-northshire-handbook-rent-toggle').click();
+  await until(() => !byKey('proc-library-rent-support-review'), 'shut again');
+  // Searching opens it, by a step's words or the group's name.
+  type(byKey('proc-search'), 'rent');
+  await until(() => byKey('proc-library-rent-support-review') && byKey('proc-grp-lib-northshire-handbook-rent-head'), 'open while searching');
+  assert.match(text('proc-grp-lib-northshire-handbook-rent-head'), /Rent1 procedure found/);
+  type(byKey('proc-search'), '');
+  await until(() => !byKey('proc-library-rent-support-review'), 'shut once the search is cleared');
+  // A procedure's own view says its group.
+  byKey('proc-grp-lib-northshire-handbook-rent-toggle').click();
+  (await until(() => byKey('proc-open-library-rent-support-review'))).click();
+  assert.equal((await until(() => byKey('proc-group-name'))).textContent, 'In the group Rent');
+  byKey('proc-back').click();
+  // An imported procedure's group is named by the library too; one the library doesn't name, by its id.
+  const importedDoc = (id, group) => ({ ...structuredClone(RSR), id, name: `Imported ${id}`, group });
+  await browser.storage.local.set({ procedures: [{ id: 'i1', doc: importedDoc('i1', 'rent'), file: 'i1.json', importedAt: '2026-12-09T00:00:00.000Z' }, { id: 'i2', doc: importedDoc('i2', 'unnamed'), file: 'i2.json', importedAt: '2026-12-09T00:00:00.000Z' }] });
+  (await until(() => tabNamed('Procedures'), 'the tab with imported ones')).click();
+  await until(() => byKey('proc-grp-file-rent-toggle') && byKey('proc-grp-file-unnamed-toggle'), 'the imported ones’ groups');
+  assert.match(text('proc-grp-file-rent-toggle'), /^▸Rent1 procedure$/);
+  assert.match(text('proc-grp-file-unnamed-toggle'), /^▸unnamed1 procedure$/);
+  await browser.storage.local.set({ library: was, procedures: imported });
+  await until(() => tabNamed('Procedures') && byKey('proc-group-northshire-handbook'), 'as it was');
+});

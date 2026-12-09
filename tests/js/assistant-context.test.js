@@ -4,11 +4,14 @@ import assert from 'node:assert/strict';
 import { meteredFetch, partsOf, trimReads, usageOf } from '../../extension/lib/assistant/context.js';
 import { answerBody } from '../tools/fake-gateway.mjs';
 
-test('usage as each api streams it, and as a JSON answer', () => {
-  assert.deepEqual(usageOf(answerBody('openai-completions', { text: 'Hi', usage: { input: 1200, output: 30 } }, 1)), { input: 1200, output: 30 });
-  assert.deepEqual(usageOf(answerBody('anthropic-messages', { text: 'Hi', usage: { input: 900, output: 12 } }, 1)), { input: 900, output: 12 });
-  assert.deepEqual(usageOf('data: {"type":"message_start","message":{"usage":{"input_tokens":10,"cache_read_input_tokens":500,"cache_creation_input_tokens":40}}}\n'), { input: 550, output: 0 }, 'cached input counts');
-  assert.deepEqual(usageOf(JSON.stringify({ choices: [], usage: { prompt_tokens: 7, completion_tokens: 3 } })), { input: 7, output: 3 });
+test('usage as each api streams it, and as a JSON answer: cached input counted apart', () => {
+  assert.deepEqual(usageOf(answerBody('openai-completions', { text: 'Hi', usage: { input: 1200, output: 30 } }, 1)), { input: 1200, output: 30, cached: 0, cacheWrite: 0 });
+  assert.deepEqual(usageOf(answerBody('anthropic-messages', { text: 'Hi', usage: { input: 900, output: 12 } }, 1)), { input: 900, output: 12, cached: 0, cacheWrite: 0 });
+  assert.deepEqual(usageOf(answerBody('openai-completions', { text: 'Hi', usage: { input: 1200, output: 30, cached: 1000 } }, 1)), { input: 1200, output: 30, cached: 1000, cacheWrite: 0 });
+  assert.deepEqual(usageOf(answerBody('anthropic-messages', { text: 'Hi', usage: { input: 900, output: 12, cached: 800 } }, 1)), { input: 900, output: 12, cached: 800, cacheWrite: 0 });
+  assert.deepEqual(usageOf('data: {"type":"message_start","message":{"usage":{"input_tokens":10,"cache_read_input_tokens":500,"cache_creation_input_tokens":40}}}\n'),
+    { input: 550, output: 0, cached: 500, cacheWrite: 40 }, 'the whole input, cached parts counted within it and apart');
+  assert.deepEqual(usageOf(JSON.stringify({ choices: [], usage: { prompt_tokens: 7, completion_tokens: 3 } })), { input: 7, output: 3, cached: 0, cacheWrite: 0 });
   assert.equal(usageOf(answerBody('openai-completions', { text: 'Hi' }, 1)), null, 'none reported');
 });
 
@@ -18,7 +21,7 @@ test('the metered fetch hands the answer on untouched, and reports its usage', a
   const f = meteredFetch(async () => new Response(body, { headers: { 'content-type': 'text/event-stream' } }), (u) => seen.push(u));
   assert.equal(await (await f('https://x.test')).text(), body);
   await new Promise((r) => setTimeout(r, 10));
-  assert.deepEqual(seen, [{ input: 50, output: 5 }]);
+  assert.deepEqual(seen, [{ input: 50, output: 5, cached: 0, cacheWrite: 0 }]);
 });
 
 test('parts: between lines, each at most the size, a long line cut', () => {

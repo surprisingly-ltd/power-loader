@@ -154,7 +154,7 @@ function hostFor(start, flowId) {
       else if (e.type === 'refused') say('refused', e.why);
       else if (e.type === 'failure') say('error', `${e.name} didn’t work: ${describeError(e.error)}`);
       else if (e.type === 'error') say('error', `The assistant stopped: ${e.error}`);
-      if (e.type !== 'delta') live().act.render();
+      if (e.type !== 'delta' && e.type !== 'call') live().act.render();
     },
   };
 }

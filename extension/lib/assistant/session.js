@@ -131,7 +131,13 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   let endpoint = '';
   // The conversation's size, measured from each answer (context.js): the last request's tokens (what the next one
   // is at least), all sent and received, and whether old page reads are trimmed (once past the limit, for good).
-  const usage = { context: 0, input: 0, output: 0, requests: 0, trimming: false, trimmed: 0 };
+  const usage = { context: 0, input: 0, output: 0, cached: 0, cacheWrite: 0, requests: 0, trimming: false, trimmed: 0 };
+  // What the conversation cost, for the eval (tests/tools/assistant-drive.mjs): each request's tokens, and each tool
+  // call by its name (and a file tool's path) and whether it was refused. Never a call's arguments or result.
+  const perRequest = [];
+  const calls = [];
+  const callsById = new Map();
+  const refusedCall = (id, how) => { const c = callsById.get(id); if (c && !c.refused) c.refused = how; };
   let limits = { context: 200000, page: 8000 };
   const pageReads = new Map(); // page id (or '' for the tab) → { parts, page }: the page as the person let it in
   const approvedPages = new Map(); // a page's address and text → the text as the person let it in: not asked again
@@ -167,6 +173,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
         return text(ledger.add('tool', name, out));
       } catch (e) {
         const refused = e instanceof Refusal;
+        refusedCall(_id, refused ? 'tool' : 'failed');
         if (!refused) emit({ type: 'failure', name, error: e });
         else emit({ type: 'tool', name, said: e.message, plain: plainWords(e.message, await host.flow().catch(() => ({}))), refused: true });
         throw new Error(ledger.add('tool', name, refused ? e.message : `${name} didn’t work on this computer; the person has been told why`));
@@ -453,11 +460,19 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const replaces = Object.hasOwn(all, path) && notesWritten.get(path) !== all[path];
     if ((replaces || !(await host.modelReady?.())) && !(await host.confirmNote(path, t, { replaces }))) throw new Error('The person didn’t keep the note');
   };
+  // A note refused is said in the write's result, not as an error: counted as a refused call all the same.
+  const checkedNote = async (path, t) => {
+    try { await checkNote(path, t); } catch (e) {
+      const c = calls.findLast((x) => WRITES.includes(x.name) && x.path === norm(path) && !x.refused);
+      if (c) c.refused = 'tool';
+      throw e;
+    }
+  };
   const mounts = () => [
     { path: '/procedure', backend: filesBackend('/procedure', async () => ({ '/procedure/procedure.md': procedureSent })) },
     { path: '/flow', backend: filesBackend('/flow', async () => ({ '/flow/flow.md': flowSent })) },
     { path: '/library', backend: filesBackend('/library', libFiles, (p) => previewed.has(p)) },
-    { path: '/memory', backend: notesBackend(notesView, checkNote, (p) => notesSeen.has(p)) },
+    { path: '/memory', backend: notesBackend(notesView, checkedNote, (p) => notesSeen.has(p)) },
   ];
   const upper = () => closedBackend();
 
@@ -500,11 +515,16 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   // a library file or a note shown to the person the first time it is read; /flow/flow.md's new lines shown before
   // it is read; an argument with a placeholder this conversation didn't issue refused. Only a call let through here
   // has its result registered.
-  const block = (reason) => ({ block: true, reason: ledger.add('tool', 'refusal', reason) });
+  const blockCall = (id, reason) => { refusedCall(id, 'blocked'); return { block: true, reason: ledger.add('tool', 'refusal', reason) }; };
   async function beforeToolCall({ toolName, toolCallId, args }, signal) {
+    const call = { name: toolName, ...(FILE_TOOLS.includes(toolName) ? { path: norm(toolName === 'glob' ? '/' : args?.file_path ?? args?.path ?? '/') } : {}), refused: null };
+    calls.push(call);
+    callsById.set(toolCallId, call);
+    emit({ type: 'call', ...call });
     const strings = [];
     const walk = (v) => { if (typeof v === 'string') strings.push(v); else if (v && typeof v === 'object') Object.values(v).forEach(walk); };
     walk(args);
+    const block = (reason) => blockCall(toolCallId, reason);
     if (strings.some((x) => placeholdersIn(x).length && !ledger.restore(x).ok)) return block('That holds a placeholder this conversation didn’t issue');
     if (!FILE_TOOLS.includes(toolName)) return undefined;
     if (await host.caseOpen?.()) return block('A case is open: the assistant does nothing while a case runs');
@@ -536,7 +556,8 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   }
   // After a file tool the session let run: what it returned was read through the backends, which serve only what the
   // person let in, so it is registered, with what they redacted at the start kept out.
-  async function afterToolCall({ toolName, toolCallId, result }) {
+  async function afterToolCall({ toolName, toolCallId, result, isError }) {
+    if (isError) refusedCall(toolCallId, 'error');
     if (!FILE_TOOLS.includes(toolName) || !allowedCalls.delete(toolCallId)) return undefined;
     if ((result.content || []).some((c) => c.type !== 'text')) return { content: [{ type: 'text', text: ledger.add('tool', toolName, 'The assistant never reads pictures') }], isError: true };
     const t = (result.content || []).map((c) => c.text).join('');
@@ -570,8 +591,12 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
 
   // An answer's usage: the conversation is now at least this long. Past the limit, old page reads are trimmed from
   // then on.
-  function measured({ input, output }) {
-    Object.assign(usage, { context: input + output, input: usage.input + input, output: usage.output + output, requests: usage.requests + 1 });
+  function measured({ input, output, cached = 0, cacheWrite = 0 }) {
+    Object.assign(usage, {
+      context: input + output, input: usage.input + input, output: usage.output + output,
+      cached: usage.cached + cached, cacheWrite: usage.cacheWrite + cacheWrite, requests: usage.requests + 1,
+    });
+    perRequest.push({ input, cached, cacheWrite, output });
     if (usage.context >= limits.context) usage.trimming = true;
     emit({ type: 'usage', usage: { ...usage, limit: limits.context } });
   }
@@ -612,6 +637,8 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     ledger, history, changes, lookedAt,
     /** The conversation's size: { context, input, output, requests, trimming, trimmed, limit }. */
     get usage() { return { ...usage, limit: limits.context }; },
+    /** What the conversation cost: { usage, requests: [{ input, cached, cacheWrite, output }], calls: [{ name, path?, refused }] }. */
+    get metrics() { return { usage: { ...usage, limit: limits.context }, requests: perRequest.map((r) => ({ ...r })), calls: calls.map((c) => ({ ...c })) }; },
     get busy() { return !!controller; },
     get started() { return started; },
     get closed() { return closed; },

@@ -2,7 +2,7 @@
 // Loaded into the sidebar of the copy of the extension that tests/tools/assistant-drive.mjs runs (never into the
 // extension itself): takes the person's actions from the driver, which long-polls nothing itself but answers
 // /next with the next command. Each command is one thing a person would do: look, click, type, open a page.
-const CTL = 'http://127.0.0.1:8799'; // the driver's own server, on this computer only
+const CTL = 'http://127.0.0.1:8799'; // the driver's own server, on this computer only (its --port, put in the copy)
 const log = (s) => fetch(`${CTL}/log`, { method: 'POST', body: String(s) }).catch(() => {});
 addEventListener('error', (e) => log(`[error] ${e.error?.stack || e.message}`));
 addEventListener('unhandledrejection', (e) => log(`[rejection] ${e.reason?.stack || e.reason}`));
@@ -103,6 +103,9 @@ const ops = {
     return { mailto: open.getAttribute('href') || null, title: open.title || '', body: txt(document.querySelector('[data-key="step-email-body"]')) };
   },
   async stored(c) { return browser.storage.local.get(c.keys || null); },
+  // What the assistant's conversation cost (lib/assistant/session.js, metrics): the driver's copy of the sidebar
+  // keeps the session where this can read it. Tool names, paths and token counts: never what was said.
+  async metrics() { return globalThis.driveSession?.metrics || null; },
 };
 
 (async function loop() {

@@ -10,18 +10,28 @@ import { validateFlow } from '../flows.js';
 /** About this many characters to a token: for cutting a page into parts. The conversation's size is measured. */
 export const CHARS_PER_TOKEN = 4;
 
-/** Tokens from one answer's usage, as either api reports it: { input, output }, or null when there is none. */
+/**
+ * Tokens from one answer's usage, as either api reports it, or null when there is none: { input, output, cached,
+ * cacheWrite }. input is the whole request (what the conversation is at least); cached and cacheWrite are the parts
+ * of it read from and written to the provider's cache, counted apart so what a request cost can be told from its size.
+ */
 export function usageOf(body) {
-  const found = { input: 0, output: 0, seen: false };
+  const found = { input: 0, output: 0, cached: 0, cacheWrite: 0, seen: false };
   const take = (o) => {
     const u = o?.usage || o?.message?.usage;
     if (!u || typeof u !== 'object') return;
     found.seen = true;
-    // Chat completions: the prompt's tokens and the answer's, in the last chunk (stream_options.include_usage).
+    // Chat completions: the prompt's tokens (cached ones within them) and the answer's, in the last chunk
+    // (stream_options.include_usage).
     if (Number.isFinite(u.prompt_tokens)) found.input = u.prompt_tokens;
+    if (Number.isFinite(u.prompt_tokens_details?.cached_tokens)) found.cached = u.prompt_tokens_details.cached_tokens;
     if (Number.isFinite(u.completion_tokens)) found.output = u.completion_tokens;
     // The Messages API: the input in message_start, cached parts counted apart; the output in message_delta.
-    if (Number.isFinite(u.input_tokens)) found.input = u.input_tokens + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+    if (Number.isFinite(u.input_tokens)) {
+      found.cached = u.cache_read_input_tokens || 0;
+      found.cacheWrite = u.cache_creation_input_tokens || 0;
+      found.input = u.input_tokens + found.cached + found.cacheWrite;
+    }
     if (Number.isFinite(u.output_tokens)) found.output = u.output_tokens;
   };
   const text = String(body ?? '');
@@ -31,7 +41,7 @@ export function usageOf(body) {
       if (m) try { take(JSON.parse(m[1])); } catch { /* not JSON */ }
     }
   }
-  return found.seen ? { input: found.input, output: found.output } : null;
+  return found.seen ? { input: found.input, output: found.output, cached: found.cached, cacheWrite: found.cacheWrite } : null;
 }
 
 /** A fetch that measures: each answer's usage goes to onUsage once it has all arrived. The answer itself is untouched. */

@@ -2,7 +2,7 @@
 // from a script, streamed as the api the request was made for sends it: chat completions (…/chat/completions) or
 // the Anthropic Messages API (…/v1/messages). An answer is { text } or { calls: [{ name, args }] } (one or more
 // tool calls, with text before them if text is given too), or { json } for a plain JSON answer (the tool-calling
-// check), or a function of the request's body that returns one. An answer's usage: { input, output } tokens, reported
+// check), or a function of the request's body that returns one. An answer's usage: { input, output, cached? } tokens, reported
 // as the api reports it in its stream.
 // Used by tests/js/assistant*.test.js through scriptedGateway() and by the Firefox suite's server through
 // answerFor().
@@ -14,7 +14,7 @@ export function answerBody(api, step, n) {
   const calls = step.calls || [];
   if (api === 'anthropic-messages') {
     const blocks = [...(step.text ? [{ text: step.text }] : []), ...calls];
-    const events = [{ event: 'message_start', data: { type: 'message_start', message: { id: `msg_${n}`, type: 'message', role: 'assistant', content: [], model: 'test-model', stop_reason: null, stop_sequence: null, usage: { input_tokens: step.usage?.input ?? 1, output_tokens: 0 } } } }];
+    const events = [{ event: 'message_start', data: { type: 'message_start', message: { id: `msg_${n}`, type: 'message', role: 'assistant', content: [], model: 'test-model', stop_reason: null, stop_sequence: null, usage: { input_tokens: (step.usage?.input ?? 1) - (step.usage?.cached || 0), output_tokens: 0, ...(step.usage?.cached ? { cache_read_input_tokens: step.usage.cached } : {}) } } } }];
     blocks.forEach((b, i) => {
       const tool = 'name' in b;
       events.push({ event: 'content_block_start', data: { type: 'content_block_start', index: i, content_block: tool ? { type: 'tool_use', id: `toolu_${n}_${i}`, name: b.name, input: {} } : { type: 'text', text: '' } } });
@@ -30,7 +30,7 @@ export function answerBody(api, step, n) {
   if (step.text) events.push(chunk({ role: 'assistant', content: step.text }));
   if (calls.length) events.push(chunk({ role: 'assistant', tool_calls: calls.map((c, i) => ({ index: i, id: `call_${n}_${i}`, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } })) }));
   events.push(chunk({}, calls.length ? 'tool_calls' : 'stop'));
-  if (step.usage) events.push({ data: { id: `c${n}`, object: 'chat.completion.chunk', created: 0, model: 'test-model', choices: [], usage: { prompt_tokens: step.usage.input, completion_tokens: step.usage.output, total_tokens: step.usage.input + step.usage.output } } });
+  if (step.usage) events.push({ data: { id: `c${n}`, object: 'chat.completion.chunk', created: 0, model: 'test-model', choices: [], usage: { prompt_tokens: step.usage.input, completion_tokens: step.usage.output, total_tokens: step.usage.input + step.usage.output, ...(step.usage.cached ? { prompt_tokens_details: { cached_tokens: step.usage.cached } } : {}) } } });
   events.push({ data: '[DONE]' });
   return sse(events);
 }

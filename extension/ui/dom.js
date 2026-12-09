@@ -89,12 +89,36 @@ let shownError = null; // an error's words, kept on the page until the next acti
 let errorPut = false;
 let onErrorChange = null;
 
+// While the assistant works, what its tools do is in its conversation: the toasts they would show are only said.
+let quiet = 0;
+/** Run fn with toasts only said (errors still shown), for work whose result the page shows elsewhere. */
+export async function quietly(fn) {
+  quiet += 1;
+  try { return await fn(); } finally { quiet -= 1; }
+}
+
+// For words already on the page (a conversation's messages): said to screen readers, never shown as a toast.
+let quietTimer;
+function sayOnly(text) {
+  let region = document.getElementById('announce-quiet');
+  if (!region) {
+    region = Object.assign(document.createElement('div'), { id: 'announce-quiet', className: 'sr' });
+    region.setAttribute('role', 'status');
+    region.setAttribute('aria-live', 'polite');
+    document.body.append(region);
+  }
+  clearTimeout(quietTimer);
+  if (region.textContent === text) { region.textContent = ''; quietTimer = setTimeout(() => { region.textContent = text; }, 100); } else region.textContent = text;
+}
+
 /**
- * Announce a short message to screen readers and show it briefly. With { error: true } it also stays on the
+ * Announce a short message to screen readers and show it briefly. { toast: false }: only said, for words the page
+ * already shows where the work is. With { error: true } it also stays on the
  * page, in errorNotice(), until the next action or Dismiss: 4 seconds is too short to read for many, and a
  * screen reader user may want to hear it again.
  */
-export function announce(text, { error = false } = {}) {
+export function announce(text, { error = false, toast = true } = {}) {
+  if (!toast || (quiet > 0 && !error)) { sayOnly(text); return; }
   let region = document.getElementById('announce');
   if (!region) {
     region = Object.assign(document.createElement('div'), { id: 'announce', className: 'toast' });

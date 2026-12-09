@@ -25,11 +25,11 @@ export const draftOf = (doc = RSR, systems = { cm: 'http://localhost:8787/demo/c
  * set_system / ask_to_open in turn; template(pageId) → { found, test }; toolCalling: the kept check, or null. A test may set
  * host.modelReadyNow, host.keepNotes (the person's answer when a note is shown to them) and host.caseOpenNow.
  */
-export function makeHost({ flow = draftOf(), api = 'openai-completions', gateway, policy = { values: {}, locked: new Set() }, decide = () => 'accept', tab = null, answers = [], template = null, toolCalling = { ok: true }, notes = {}, library = null, systems = { cm: 'http://localhost:8787/demo/cm/' } } = {}) {
+export function makeHost({ flow = draftOf(), api = 'openai-completions', gateway, policy = { values: {}, locked: new Set() }, decide = () => 'accept', tab = null, answers = [], template = null, toolCalling = { ok: true }, notes = {}, library = null, systems = { cm: 'http://localhost:8787/demo/cm/' }, limits = {} } = {}) {
   let current = structuredClone(flow);
   const baseUrl = 'https://ai.example.test/v1';
   const host = {
-    previews: [], events: [], asked: [], saved: [], notesData: { ...notes }, policyNow: policy, toolCallingNow: toolCalling, templatesMade: [],
+    previews: [], events: [], asked: [], offered: [], saved: [], notesData: { ...notes }, policyNow: policy, toolCallingNow: toolCalling, templatesMade: [],
     // The on-device model: ready unless a test says not; without it, each note is shown to the person (confirmed).
     modelReadyNow: true, keepNotes: true, confirmed: [], caseOpenNow: false,
     modelReady: async () => host.modelReadyNow,
@@ -38,7 +38,7 @@ export function makeHost({ flow = draftOf(), api = 'openai-completions', gateway
     get flowNow() { return current; },
     async config() {
       if (host.policyNow.values?.gateway?.assistant === false) throw new Error('Your organisation has turned off the assistant');
-      const ai = { baseUrl, model: 'test-model', api, auth: 'bearer', requestTimeoutMs: 5000 };
+      const ai = { baseUrl, model: 'test-model', api, auth: 'bearer', requestTimeoutMs: 5000, ...(limits.context ? { assistantContextTokens: limits.context } : {}), ...(limits.page ? { assistantPageTokens: limits.page } : {}) };
       const endpoint = apiEndpoint(baseUrl, api);
       return { ...ai, apiKey: 'gateway-key', endpoint, apiBase: assistantBase(ai), fetch: assistantFetch(endpoint, host.policyNow, gateway) };
     },
@@ -68,7 +68,9 @@ export function makeHost({ flow = draftOf(), api = 'openai-completions', gateway
     readAllowed: (url) => !host.blocked?.includes(new URL(url).host),
     // known: the address this computer remembers, shown to the person to confirm.
     async askSystem(system, known) { host.asked.push({ system: system.id, ...(known ? { known } : {}) }); return answers.shift() ?? null; },
-    async askUser(q) { host.asked.push(q); const a = answers.shift(); return a == null ? null : { answer: a }; },
+    // An answer is the person's words, or { chosen: [options], answer } as the card gives them.
+    async askUser(q) { host.asked.push(q); const a = answers.shift(); return a == null ? null : typeof a === 'object' ? a : { answer: a }; },
+    offerReview(r) { host.offered.push(r); },
     // The person opens the page asked for (true) or skips it (null), from the answers in turn.
     async askOpen(q) { host.asked.push({ open: q.request, ...(q.page ? { page: q.page } : {}) }); return answers.shift() ?? null; },
     async makeTemplate(pageId) { host.templatesMade.push(pageId); if (!template) throw new Error('no template here'); return template(pageId); },

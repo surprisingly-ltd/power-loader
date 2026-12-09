@@ -259,11 +259,15 @@ test('the panel: every step’s place, every value’s state, the draft’s note
   const flow = flowOf();
   assert.equal(all('[data-key^="proc-step-"]').length, stepCount);
   assert.match(text('proc-steps-title'), /all in the flow/);
-  assert.match(text('proc-step-s1'), /Page to visit: Open the team inbox first/);
+  // The step's words whole; its page, drafted from them, isn't named again, and the button says Open (its name only
+  // in the button's label).
+  assert.match(text('proc-step-s1'), /Open the team inbox first\. Urgent referrals from partner organisations must be answered within 2 working days\.Page to visit: Open$/);
+  assert.match(doc.querySelector('[data-key^="proc-go-s1-"]').getAttribute('aria-label'), /^Open the page Open the team inbox first/);
   assert.match(text('proc-step-s6'), /In the instructions of On the case page/);
   assert.match(text('proc-step-s3'), /Field: Does the inbox have a referral/);
   assert.match(text('proc-step-s45'), /Rule on Monthly rent, on /);
-  assert.match(text('proc-step-s4'), /Only when “Does the inbox have a referral that is urgent and still ope…” is “Yes”/);
+  assert.match(text('proc-step-s4'), /Only when “Does the inbox have a referral that is urgent and still open[^”]*” is “Yes”/);
+  assert.doesNotMatch(text('proc-step-s4'), /…/, 'a procedure’s words are never cut');
   assert.equal(all('[data-key^="proc-value-"]').length, RSR.values.length);
   assert.match(text('proc-value-recommendation'), /✓ Typed by the caseworker/);
   assert.match(text('proc-value-monthlyRent'), /Not found on a page yet/);

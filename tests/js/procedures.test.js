@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { KINDS, LIMITS, PROCEDURES, SCHEMA, procedureMatches, byGroup, bySource, draftFromProcedure, groupOf, isGroupId, MAX_GROUP_NAME, flattenSteps, kindOf, readProcedure, searchText, tabName, validateProcedure } from '../../extension/lib/procedures.js';
+import { DESCRIBED, KINDS, LIMITS, PROCEDURES, SCHEMA, describedId, procedureFromAnswer, procedureMatches, byGroup, bySource, draftFromProcedure, groupOf, isGroupId, MAX_GROUP_NAME, flattenSteps, kindOf, readProcedure, searchText, startLabel, tabName, validateProcedure } from '../../extension/lib/procedures.js';
+import { procedureLink } from '../../extension/lib/flows.js';
 import { TYPES } from '../../extension/lib/fields.js';
 
 const dir = new URL('../../fixtures/procedures/', import.meta.url);
@@ -441,6 +442,55 @@ test('the tab is named after the library’s one source of procedures, else Proc
   assert.equal(tabName(from(hub, hub), 1), 'Procedures', 'an imported one too');
   assert.equal(tabName([], 0), 'Procedures', 'none at all');
   assert.equal(tabName([], 2), 'Procedures', 'only imported ones');
+});
+
+test('starting a flow names the sources of procedures after “in”, up to three, else a written procedure', () => {
+  const src = (name) => ({ id: name.toLowerCase(), name });
+  const from = (...sources) => sources.map((source, i) => ({ id: `b${i}`, source }));
+  const [ocelot, leopard, jaguar] = ['Ocelot', 'Leopard', 'Jaguar'].map(src);
+  assert.deepEqual(startLabel(from(ocelot, ocelot), 0), { label: 'Start from a procedure in Ocelot', more: '' });
+  assert.deepEqual(startLabel(from(ocelot, leopard), 0), { label: 'Start from a procedure in Leopard or Ocelot', more: '' }, 'in order of their names, as the tab groups them');
+  assert.deepEqual(startLabel(from(ocelot, leopard, jaguar), 0), { label: 'Start from a procedure in Jaguar, Leopard or Ocelot', more: '' });
+  assert.deepEqual(startLabel(from(ocelot, leopard), 2), { label: 'Start from a procedure in Leopard or Ocelot, or one you imported', more: '' });
+  assert.deepEqual(startLabel(from(...['A', 'B', 'C', 'D', 'E'].map(src)), 0), { label: 'Start from a written procedure', more: 'From A, B, C and 2 more' });
+  assert.deepEqual(startLabel(from(ocelot, null), 0), { label: 'Start from a written procedure', more: '' }, 'some with no source');
+  assert.deepEqual(startLabel([], 3), { label: 'Start from a written procedure', more: '' }, 'only imported');
+  assert.equal(startLabel(from(src('x'.repeat(100))), 0).label, `Start from a procedure in ${'x'.repeat(40)}`, 'a long name is cut');
+});
+
+test('a procedure the AI wrote from a description: the person’s name, an id from it, placeholders as the kind of value, then checked', () => {
+  const answer = {
+    summary: 'Help with rent arrears',
+    intro: 'Ask <redacted:first_name|ref:q7m2xa.3> in the rents team if unsure.',
+    systems: [{ id: 'crm', name: 'Harbour Homes' }],
+    values: [{ id: 'rentArrears', name: 'Rent arrears', type: 'money' }],
+    steps: [
+      { id: 's1', kind: 'read', text: 'Read the arrears on the rent account.', system: 'crm', reads: ['rentArrears'] },
+      { id: 's2', kind: 'check', text: 'The arrears are under £2,000.', check: { value: 'rentArrears', below: 2000 } },
+      { id: 's3', kind: 'email', text: 'Tell <redacted:full_name|ref:q7m2xa.4>.', email: { to: 'the rents team' } },
+    ],
+    name: 'Ignored: the person named it',
+  };
+  const { doc, errors, warnings } = procedureFromAnswer(answer, { name: '  Rent arrears help  ' });
+  assert.deepEqual(errors, []);
+  assert.deepEqual(warnings, []);
+  assert.equal(doc.schema, SCHEMA);
+  assert.equal(doc.id, 'described-rent-arrears-help');
+  assert.equal(doc.name, 'Rent arrears help');
+  assert.equal(doc.intro, 'Ask [first name] in the rents team if unsure.');
+  assert.equal(doc.steps[2].text, 'Tell [full name].');
+  assert.ok(!JSON.stringify(doc).includes('redacted'), 'no placeholder is kept');
+  // A draft from it keeps where it came from, and a flow file says so too.
+  const { flow } = draftFromProcedure(doc, { from: DESCRIBED });
+  assert.equal(flow.procedure.from, 'described');
+  assert.equal(procedureLink(flow.procedure).from, 'described');
+  assert.equal(procedureLink({ ...flow.procedure, from: 'somewhere' }).from, 'library', 'anything else is the library, as before');
+  // An answer that isn't a procedure is never used: its errors say why.
+  assert.deepEqual(procedureFromAnswer({ steps: [] }, { name: 'X' }).errors, ['The procedure has no steps']);
+  assert.match(procedureFromAnswer({ steps: [{ id: 's1', kind: 'read', text: 'Read it', reads: ['nope'] }] }, { name: 'X' }).errors[0], /isn't one of the procedure's values/);
+  assert.deepEqual(procedureFromAnswer('not an object', { name: 'X' }).errors, ['The procedure has no steps']);
+  assert.equal(describedId('Ça va? Über-großes Formular, with a very long name indeed'), 'described-ca-va-uber-gro-es-formular-wit', 'at most 40 characters');
+  assert.equal(describedId('!!!'), 'described-flow');
 });
 
 test('library procedures are grouped by source, sources in order of their names, those with none last', () => {

@@ -748,8 +748,13 @@ export function setRequired(page, key, on) {
   page.required = [...set];
 }
 
+/** A page's name: at most this many characters. */
+export const PAGE_NAME_MAX = 80; // a compiled step's name in steps.json is at most 80 (journey.js)
+
+/** Rename a page: the person's own name from then on (the assistant gives its own with name_page, and marks it). */
 export function renamePage(page, name) {
-  page.name = String(name).trim().slice(0, 60) || page.name;
+  page.name = String(name).trim().slice(0, PAGE_NAME_MAX) || page.name;
+  delete page.nameBy;
   changed(page);
   if (page.draft) editDraft(page.draft, (pr) => { pr.name = page.name; });
 }
@@ -1215,12 +1220,13 @@ function pageExtras(p) {
 
 /**
  * The procedure a flow was made from, as a flow file carries it: { id, version, name, from, notNeeded }, without
- * the copy of the procedure itself (doc), which the flow keeps on this computer. null when it isn't one.
+ * the copy of the procedure itself (doc), which the flow keeps on this computer. from: 'library', 'file', or
+ * 'described' (written by the ✦ request from the person's description). null when it isn't one.
  */
 export function procedureLink(b) {
   if (!isObj(b) || typeof b.id !== 'string' || !PROCEDURE_ID.test(b.id)) return null;
   return {
-    id: b.id, version: typeof b.version === 'string' ? b.version.slice(0, 200) : '', name: typeof b.name === 'string' ? b.name.slice(0, 80) : '', from: b.from === 'file' ? 'file' : 'library',
+    id: b.id, version: typeof b.version === 'string' ? b.version.slice(0, 200) : '', name: typeof b.name === 'string' ? b.name.slice(0, 80) : '', from: ['file', 'described'].includes(b.from) ? b.from : 'library',
     notNeeded: (Array.isArray(b.notNeeded) ? [...new Set(b.notNeeded.filter((x) => typeof x === 'string' && PROCEDURE_ID.test(x)))] : []).slice(0, 200),
   };
 }
@@ -1256,7 +1262,7 @@ export function importFlow(doc, { keepIds = false } = {}) {
   const ids = new Map();
   flow.pages = doc.pages.filter((p) => isObj(p) && ROLES[p.role]).map((p) => {
     const keep = keepIds && typeof p.id === 'string' && PAGE_ID.test(p.id) && ![...ids.values()].includes(p.id);
-    const page = { id: keep ? p.id : rid('p'), role: p.role, name: String(p.name || ROLES[p.role]).slice(0, 60), url: typeof p.url === 'string' ? p.url : '', required: Array.isArray(p.required) ? p.required.filter((k) => flow.fields[k]) : [], draft: null, ...pageExtras(p) };
+    const page = { id: keep ? p.id : rid('p'), role: p.role, name: String(p.name || ROLES[p.role]).slice(0, PAGE_NAME_MAX), url: typeof p.url === 'string' ? p.url : '', required: Array.isArray(p.required) ? p.required.filter((k) => flow.fields[k]) : [], draft: null, ...pageExtras(p) };
     if (typeof p.id === 'string') ids.set(p.id, page.id);
     if (isObj(p.profile) && ['input', 'output'].includes(p.role)) {
       const kind = p.role === 'output' ? 'fill' : 'extract';

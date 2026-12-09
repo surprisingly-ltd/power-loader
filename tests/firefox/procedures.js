@@ -179,7 +179,7 @@ export async function procedures() {
       if (!query('proc-panel')) await click(`fl-open-${made.id}`);
       await click('proc-assistant');
       await until(() => /Ready\./.test(query('as-log')?.textContent || ''), 'started');
-      // The form's page in the tab: Build opens its editor on Build by hand, and the conversation stays on its tab.
+      // The form's page in the tab: Build opens its editor in the Flow builder, and the conversation stays on its tab.
       await go('rent-review.html');
       await until(() => query('as-pane') && query('fv-tab-assistant')?.getAttribute('aria-selected') === 'true', 'the conversation, still in view');
       const box = query('as-message');

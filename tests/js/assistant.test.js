@@ -238,6 +238,86 @@ test('the eval’s scoring: a binding is right only with the reviewed label on t
   assert.deepEqual(scoreValues(flow), { bound: 4, correct: 3, incorrect: ['monthlyRent'], typed: 1, notOnPage: { postcode: 'typed' } });
 });
 
+test('ask_user: options chosen (several with multiple), or the person’s own words under Something else, which go through the preview', async () => {
+  const q = { question: 'Which teams get the referral?', options: ['Money advice', 'Tenancy sustainment', 'Housing officer'] };
+  const { gw, host } = conversation('openai-completions', [
+    { calls: [call('ask_user', { ...q, multiple: true })] },
+    { calls: [call('ask_user', q)] },
+    { calls: [call('ask_user', { ...q, multiple: true })] },
+    { text: 'OK' },
+  ], { answers: [{ chosen: ['Money advice', 'Housing officer'], answer: '' }, { chosen: [], answer: 'The north team, for postcodes NE1 to NE9' }, { chosen: ['Money advice'], answer: 'and the area team' }] });
+  const { createSession: make } = await import('../../extension/lib/assistant/session.js');
+  const session = make({ bundle, host, flowId: 'f', systemPrompt: PROMPT });
+  await session.start();
+  assert.equal(host.asked[0].multiple, true, 'checkboxes when the model says more than one can apply');
+  assert.equal(host.asked[1].multiple, false, 'radios otherwise');
+  assert.match(told(gw, 1), /The person chose “Money advice” and “Housing officer”/);
+  assert.match(told(gw, 2), /The person answered: The north team, for postcodes NE1 to NE9/);
+  assert.match(told(gw, 3), /The person chose “Money advice”, and answered: and the area team/);
+  assert.equal(host.previews.filter((p) => p.purpose === 'assistant-answer').length, 2, 'only their own words are previewed');
+});
+
+test('offer_review: the person is offered the flow, at a page of it; a page not in the flow is refused', async () => {
+  const { gw, host, session } = conversation('openai-completions', [
+    { calls: [call('offer_review', { message: 'Check **the referral form** first.', page: 'p-s15' })] },
+    { calls: [call('offer_review', { message: 'And this.', page: 'p-nope' })] },
+    { text: 'Over to you.' },
+  ]);
+  await session.start();
+  assert.deepEqual(host.offered, [{ message: 'Check **the referral form** first.', page: 'p-s15' }]);
+  assert.match(told(gw, 1), /offered the flow to check/);
+  assert.match(told(gw, 2), /There is no page with that id in the flow/);
+});
+
+test('a page in parts: let in once, the rest read with read_page and the same page looked at again without asking; past the limit, the earlier read is trimmed', async () => {
+  const script = [
+    { calls: [call('set_system', { system: 'harbourHomes' })], usage: { input: 5000, output: 20 } },
+    { calls: [call('look_at_tab', { page: 'p-s15' })] },
+    { calls: [call('read_page', { page: 'p-s15', part: 2 })] },
+    { calls: [call('read_page', { page: 'p-s15', part: 99 })] },
+    { calls: [call('look_at_tab', { page: 'p-s15' })] },
+    { text: 'That’s the tenancy page.' },
+  ];
+  const { gw, host, session } = conversation('openai-completions', script, { flow: draftOf(RSR, {}), tab, answers: [HARBOUR], systems: { harbourHomes: HARBOUR }, limits: { context: 1000, page: 10 } });
+  assert.equal((await session.start()).ok, true);
+  assert.deepEqual(host.previews.map((p) => p.purpose), ['assistant-start', 'assistant-system', 'assistant-look'], 'the page is let in once, whole');
+  assert.match(host.previews.at(-1).parts[0].text, /Monthly rent \(£\) 850\.00[\s\S]*Type Assured/, 'the whole page in the preview');
+  assert.match(told(gw, 2), /, part 1 of \d+:/);
+  assert.match(told(gw, 2), /Read another with read_page/);
+  assert.match(told(gw, 3), /, part 2 of \d+:/);
+  assert.match(told(gw, 4), /That page has parts 1 to \d+/);
+  // Measured: the first answer's usage passed the limit, so the read made before the page was looked at again is
+  // trimmed in the requests after it (only taken out: the ledger's check passed every request).
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(session.usage.trimming, true);
+  assert.ok(session.usage.context >= 5000);
+  const last = JSON.stringify(gw.requests.at(-1).body.messages);
+  assert.match(last, /Trimmed to keep the conversation short: what you read of `p-s15`, which you read again later/);
+  assert.ok(!host.events.some((e) => e.type === 'refused'), 'every request passed the check');
+});
+
+test('name_page: a drafted page gets a short name, kept for Undo; never one the person named', async () => {
+  const flow = draftOf(RSR, {});
+  renamePage(pageOf(flow, 'p-s9'), 'My own name');
+  const { gw, host, session } = conversation('openai-completions', [
+    { calls: [call('name_page', { page: 'p-s15', name: 'Tenancy details' })] },
+    { calls: [call('name_page', { page: 'p-s9', name: 'Case page' })] },
+    { calls: [call('name_page', { page: 'p-s15', name: 'x' })] },
+    { text: 'OK' },
+  ], { flow });
+  await session.start();
+  assert.equal(pageOf(host.flowNow, 'p-s15').name, 'Tenancy details');
+  assert.equal(pageOf(host.flowNow, 'p-s15').nameBy, 'ai');
+  const said = host.events.find((e) => e.type === 'change' && e.name === 'name_page').plain;
+  assert.match(said, /^“.+” is now called “Tenancy details”$/);
+  assert.doesNotMatch(said, /^“Tenancy details”/, 'the person reads it by the name it had');
+  assert.match(told(gw, 2), /The person named `p-s9` themselves: leave its name/);
+  assert.match(told(gw, 3), /2 to 60 characters/);
+  assert.equal(pageOf(host.flowNow, 'p-s9').name, 'My own name');
+  await session.undo();
+  assert.notEqual(pageOf(host.flowNow, 'p-s15').name, 'Tenancy details', 'undone');
+});
+
 test('a procedure’s group, with the library’s other procedures in it, is in what the assistant starts from', async () => {
   const group = 'rent';
   const rsr = { ...structuredClone(RSR), group };

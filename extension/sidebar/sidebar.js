@@ -227,6 +227,8 @@ export const act = {
   // (a slow CPU) would draw what was there before.
   reload: () => load(),
   setTab(tab) { ui.tab = tab; render(); syncPages().then(render); },
+  // The page's outlines and notes again, as the view now wants them (the flow's tabs: the assistant's or the builder).
+  syncPage: () => syncPages().then(render),
   // Change mode. A case stays open in both; Build never clips into it.
   async setMode(mode, { tab = null } = {}) {
     const want = mode === 'build' ? 'build' : 'casework';

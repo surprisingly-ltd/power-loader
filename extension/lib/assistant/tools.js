@@ -3,7 +3,7 @@
 // operations here change a copy of the flow; lib/assistant/session.js saves it, registers what the model is
 // told in the ledger, and keeps it for Undo. Never through a tool: a page's role being `scan` or `fetch`, removing
 // anything the person made, selectors, addresses, and sending email: no tool takes any of them.
-import { coverage, flattenSteps, kindOf, makeStep } from '../procedures.js';
+import { coverage, flattenSteps, kindOf, makeStep, pageNameFrom } from '../procedures.js';
 import { ROLES, cleanDef, journeyOf, keysOf, pageOf } from '../flows.js';
 import { conditionsOf, whenErrors } from '../journey.js';
 import { typeOf } from '../fields.js';
@@ -37,7 +37,7 @@ function stepInfo(flow, stepId) {
   return { flat, i, ...flat[i], kind: kindOf(flat[i].step), number: i + 1 };
 }
 // A drafted page's name: its first step's words, cut to 60 characters.
-const pageName = (text) => { const n = String(text).trim().replace(/\s+/g, ' '); return n.length <= 60 ? n : `${n.slice(0, 59).trimEnd()}…`; };
+const pageName = (text) => pageNameFrom(text);
 function pageNamed(flow, id) {
   const p = pageOf(flow, String(id));
   if (!p) refuse('There is no page with that id in the flow: the pages are in /flow/flow.md');

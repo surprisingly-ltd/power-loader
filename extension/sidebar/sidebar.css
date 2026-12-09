@@ -254,3 +254,53 @@ div.fcard.proc-grp-head { cursor: default; }
 .as-ask-text { margin: 0; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .as-compose { display: flex; gap: 6px; align-items: flex-end; }
 .as-compose textarea { flex: 1; min-width: 0; resize: vertical; border-radius: 10px; padding: 7px 10px; }
+
+/* New flow, the steps the assistant drafted: the list starts at the dialog's edge (answers still indent). */
+[data-key="fl-start-steps"] > ol { padding-left: 0; list-style: none; }
+
+/* Numbered steps (New flow): a number in a circle for each step, a line down from it to the next. The step in
+   hand is blue and open, those done green with what was chosen, those to come grey. */
+.pl-stepper { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.pl-step { display: grid; grid-template-columns: 36px 1fr; column-gap: 12px; position: relative; padding-bottom: 18px; }
+.pl-step:last-child { padding-bottom: 0; }
+.pl-step:not(:last-child)::before { content: ""; position: absolute; left: 17px; top: 40px; bottom: 4px; width: 2px; background: var(--border); }
+.pl-step.is-done:not(:last-child)::before { background: var(--ok); }
+.pl-step-num { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 700; background: var(--accent); color: #fff; }
+.pl-step.is-done .pl-step-num { background: var(--ok); }
+.pl-step.is-todo .pl-step-num { background: var(--surface); color: var(--muted); border: 2px solid var(--border); }
+.pl-step-body { min-width: 0; gap: 8px; }
+.pl-step-title { margin: 7px 0 0; font-size: 17px; line-height: 1.3; }
+.pl-step.is-todo .pl-step-title { color: var(--muted); font-weight: 600; }
+.pl-step.is-done .pl-step-title { font-size: 15px; }
+
+/* The assistant's messages, as Markdown (ui/markdown.js) */
+.as-md { overflow-wrap: anywhere; }
+.as-md > * { margin: 0; }
+.as-md > * + * { margin-top: 6px; }
+.as-md p { white-space: pre-wrap; }
+.as-md .md-list { padding-left: 20px; }
+.as-md .md-list li + li { margin-top: 2px; }
+.as-md code { font-size: 12px; background: rgba(0, 0, 0, .06); padding: 0 3px; border-radius: 3px; }
+.as-md .md-code { white-space: pre-wrap; background: rgba(0, 0, 0, .06); padding: 6px 8px; border-radius: 6px; font-size: 12px; }
+.as-md .md-code code { background: none; padding: 0; }
+.as-md .md-quote { border-left: 3px solid var(--border); padding-left: 8px; white-space: pre-wrap; }
+.as-md a { color: inherit; }
+
+/* The assistant's questions: GOV.UK radios and checkboxes (small), "Something else" opening a box under it */
+.pl-choices { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.pl-choices > legend { padding: 0; margin-bottom: 6px; float: left; width: 100%; }
+.pl-choices > legend + * { clear: both; }
+.pl-choice { display: flex; align-items: flex-start; gap: 10px; }
+.pl-choice > input { appearance: none; -moz-appearance: none; flex: none; width: 24px; height: 24px; margin: 0; border: 2px solid var(--text); background: #fff; cursor: pointer; display: grid; place-content: center; }
+.pl-choice > input[type="radio"] { border-radius: 50%; }
+.pl-choice > input[type="radio"]::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--text); opacity: 0; }
+.pl-choice > input[type="checkbox"]::before { content: ""; width: 11px; height: 5px; margin-top: -3px; border: solid var(--text); border-width: 0 0 3px 3px; transform: rotate(-45deg); opacity: 0; }
+.pl-choice > input:checked::before { opacity: 1; }
+.pl-choice > input:focus-visible { outline: 3px solid var(--focus); outline-offset: 0; box-shadow: 0 0 0 5px var(--text); }
+.pl-choice > label { padding-top: 2px; cursor: pointer; font-size: 13px; overflow-wrap: anywhere; min-width: 0; }
+.pl-reveal { margin-left: 10px; padding: 2px 0 2px 20px; border-left: 4px solid var(--border); display: flex; flex-direction: column; gap: 4px; }
+.as-ask textarea { width: 100%; box-sizing: border-box; resize: vertical; white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; font: inherit; font-size: 13px; }
+
+/* The assistant's offer of the flow to check */
+.as-offer { align-self: stretch; gap: 8px; padding: 10px 12px; border-radius: 14px; border-bottom-left-radius: 4px; background: var(--magic-soft); border-left: 4px solid var(--magic); }
+.proc-text { white-space: pre-wrap; overflow-wrap: anywhere; }

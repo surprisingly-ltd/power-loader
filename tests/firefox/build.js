@@ -21,7 +21,10 @@ export async function build() {
     assert(!(await state()).case, 'No case open before building');
     await click('mode-build');
     await until(() => document.querySelector('.sb-head.mode-build'), 'Build mode');
+    // New flow: the demo library has procedures and forms, so step 1 offers them first; this flow starts from nothing.
     await click('fl-new');
+    await click('fl-start-skip');
+    await click('fl-start-manual');
     const name = await until(() => query('fl-name'), 'new flow');
     name.value = 'Firefox build';
     name.dispatchEvent(new Event('change', { bubbles: true }));

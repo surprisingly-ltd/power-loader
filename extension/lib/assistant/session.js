@@ -11,8 +11,9 @@ import { checkAllowed } from '../policy.js';
 import { effectiveSettings } from '../privacy-detect.js';
 import { isAddress } from '../journey.js';
 import { escapeRe } from '../pii.js';
-import { keysOf, pageOf } from '../flows.js';
-import { groupOf, useSystemAddress } from '../procedures.js';
+import { ROLES, keysOf, pageOf, renamePage } from '../flows.js';
+import { CHARS_PER_TOKEN, donePages, meteredFetch, partsOf, trimReads } from './context.js';
+import { flattenSteps, groupOf, useSystemAddress } from '../procedures.js';
 import { createLedger, checkRequest, placeholdersIn, Refused } from './ledger.js';
 import { addressShape, procedureText, flowView, libraryFiles } from './view.js';
 import { closedBackend, filesBackend, norm, notesBackend } from './fs.js';
@@ -96,7 +97,8 @@ export async function ensureToolCalling(host, config) {
  *   askSystem(system, known)   the person sets or confirms where a system is (known: the address this computer
  *                         remembers, shown for them to confirm): the address (typed, confirmed or taken from the tab, whose
  *                         button says it shares the address), or null when they skip it
- *   askUser({ question, options, answerTo })         { answer } or null
+ *   askUser({ question, options, multiple, answerTo })   { chosen: [options as shown], answer: their own words } or null
+ *   offerReview({ message, page })   a way for the person to open the flow (at a page) in the flow builder
  *   askOpen({ request, page })   the person opens a page in their tab and says so: true, or null when they skip it
  *   makeTemplate(pageId)  the page's ✦ template request (its own preview) and test: { found, test: { ok, failed } }
  *   modelReady()          whether the on-device privacy model is ready; confirmNote(path, text): without it, the
@@ -127,6 +129,12 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   let closed = false;
   let started = false;
   let endpoint = '';
+  // The conversation's size, measured from each answer (context.js): the last request's tokens (what the next one
+  // is at least), all sent and received, and whether old page reads are trimmed (once past the limit, for good).
+  const usage = { context: 0, input: 0, output: 0, requests: 0, trimming: false, trimmed: 0 };
+  let limits = { context: 200000, page: 8000 };
+  const pageReads = new Map(); // page id (or '' for the tab) → { parts, page }: the page as the person let it in
+  const approvedPages = new Map(); // a page's address and text → the text as the person let it in: not asked again
   const threadId = `procedure-${flowId}-${Date.now()}`;
   const emit = (e) => { try { host.onEvent?.(e); } catch { /* the pane's drawing never stops the turn */ } };
 
@@ -187,7 +195,8 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   };
 
   // A change to the flow, saved and kept for Undo: fn(flow) changes it and says what it did.
-  const apply = async (name, fn) => {
+  // { named: 'before' }: the person reads the change with the pages' names as they were (a rename).
+  const apply = async (name, fn, { named = 'after' } = {}) => {
     let said;
     let before;
     let after;
@@ -196,7 +205,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
       said = fn(f);
       after = structuredClone(f);
     });
-    const plain = plainWords(said, after, before);
+    const plain = named === 'before' ? plainWords(said, before, after) : plainWords(said, after, before);
     changes.push({ tool: name, said, plain, before, after });
     emit({ type: 'change', name, said, plain });
     return said;
@@ -212,15 +221,28 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     flowTool('split_page', 'Move steps from a drafted page to a new page after it: for one drafted page that is really two.', Type.Object({ page: Type.String(), steps: Type.Array(Type.String(), { description: 'Procedure step ids on that page' }) })),
     tool('set_system', 'Ask the person where a system of the procedure is, before you first need it: the page in their tab, or an address they type. When this computer remembers one, the person confirms it or gives another. You get the address’s shape only, after the person sees it.', Type.Object({ system: Type.String({ description: 'The system’s id' }) }), setSystem),
     tool('ask_to_open', 'Ask the person to open a page in their tab, and wait until they say it is open; then you see it as with look_at_tab. Use this whenever you need a page the tab isn’t showing, rather than asking in a message. request: what to open and how to reach it, in a sentence or two. page: the drafted page you think it is.', Type.Object({ request: Type.String(), page: Type.Optional(Type.String({ description: 'The drafted page’s id' })) }, { additionalProperties: false }), askToOpen),
-    tool('look_at_tab', 'Read the page in the person’s tab, after they see what you will see and let it in. Name the drafted page you think it is, so you can bind values on it.', Type.Object({ page: Type.Optional(Type.String({ description: 'The drafted page’s id' })) }), lookAtTab),
+    tool('look_at_tab', 'Read the page in the person’s tab, after they see what you will see and let it in. Name the drafted page you think it is, so you can bind values on it. A long page comes in parts: you get the first, and read the others with read_page.', Type.Object({ page: Type.Optional(Type.String({ description: 'The drafted page’s id' })) }), lookAtTab),
+    tool('read_page', 'Read another part of a page you looked at with look_at_tab or ask_to_open. The person let the whole page in, so they aren’t asked again. page: the id you named when you looked (leave it out if you named none). part: from 1.', Type.Object({ page: Type.Optional(Type.String({ description: 'The drafted page’s id' })), part: Type.Integer({ minimum: 1 }) }, { additionalProperties: false }), readPage),
+    tool('name_page', 'Give a page drafted from the procedure a short, plain name the caseworker will see, in 2 to 6 words, such as "Tenancy details" or "Referral form": when you start on its step. Not a page the person has named themselves.', Type.Object({ page: Type.String(), name: Type.String() }, { additionalProperties: false }), namePage),
     flowTool('bind_value', 'Say which label on a page holds a procedure value: the page’s own words next to it, exactly as you saw them in look_at_tab.', Type.Object({ value: Type.String({ description: 'The value’s id' }), page: Type.String(), label: Type.String() })),
     flowTool('mark_typed', 'The caseworker types this value: it isn’t on a page.', Type.Object({ value: Type.String() })),
     tool('make_template', 'Make the template of a page that is open in the tab: the person checks the request, and the page is tested. You are told how many fields were found and whether the test passed.', Type.Object({ page: Type.String() }), makeTemplate),
     flowTool('set_rule', 'Make a check step a rule on the form that fills its value, from the procedure’s check.', Type.Object({ step: Type.String() })),
     flowTool('set_condition', 'Propose when a step is needed, for the person to review: step is a page id, or a procedure step with a page of its own. when is one condition, or a list of up to 5 that must all hold: { field, is: "missing" | "present" } or { field, is: "equals", value: one of the field’s options }.', Type.Object({ step: Type.String(), when: Type.Union([condition, Type.Array(condition)]) })),
-    tool('ask_user', 'Ask the person something the procedure leaves out. options: answers to choose from. answerTo: where an email’s recipient goes, { page: an email page’s id, part: "to" or "cc" }, for a part the draft left empty: the person types the address, it stays on this computer and you are told only that it was set (no options with answerTo).',
-      Type.Object({ question: Type.String(), options: Type.Optional(Type.Array(Type.String())), answerTo: Type.Optional(Type.Object({ page: Type.String(), part: Type.String() }, { additionalProperties: false })) }, { additionalProperties: false }), askUser),
+    tool('ask_user', 'Ask the person something the procedure leaves out. options: answers to choose from (the person can always answer in their own words too). multiple: true when they may choose more than one. answerTo: where an email’s recipient goes, { page: an email page’s id, part: "to" or "cc" }, for a part the draft left empty: the person types the address, it stays on this computer and you are told only that it was set (no options with answerTo).',
+      Type.Object({ question: Type.String(), options: Type.Optional(Type.Array(Type.String())), multiple: Type.Optional(Type.Boolean()), answerTo: Type.Optional(Type.Object({ page: Type.String(), part: Type.String() }, { additionalProperties: false })) }, { additionalProperties: false }), askUser),
+    tool('offer_review', 'When you have done what you can for now and the person should check or change the flow themselves, offer them a way to open it in the flow builder. message: one sentence on what to check first. page: a page id to open at, if one needs them most.',
+      Type.Object({ message: Type.String(), page: Type.Optional(Type.String({ description: 'A page id from /flow/flow.md' })) }, { additionalProperties: false }), offerReview),
   ];
+
+  async function offerReview({ message, page }) {
+    const m = ledger.restore(message);
+    if (!m.ok) throw new Refusal('The message holds a placeholder this conversation didn’t issue');
+    const flow = await host.flow();
+    if (page !== undefined && !pageOf(flow, page)) throw new Refusal('There is no page with that id in the flow');
+    host.offerReview({ message: plainWords(m.value, flow, { pages: true }), page: page ?? null });
+    return 'The person was offered the flow to check, with a button that opens it. End your turn: they will write when they want more.';
+  }
 
   async function setSystem({ system }) {
     const flow = await host.flow();
@@ -268,11 +290,61 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     if (typeof read?.text !== 'string') throw new Refusal('Power Loader couldn’t read the page in the tab: ask the person to reload it, then ask again');
     // Its address's shape is the first line of what the person sees: nothing of it goes outside the preview.
     const original = `The page at ${addressShape(tab.url)}\n\n${read.text}`;
-    const payload = await host.preview({ purpose: 'assistant-look', title: 'What the assistant will see of this page', parts: [{ id: 'page', label: 'The page in the tab', kind: 'text', text: original }], compose: (s) => [{ role: 'user', content: s.page }] }, { tab, browser: true });
-    if (!payload) throw new Refusal('The person didn’t let you see the page');
-    const seen = admitOne(payload, original, 'look', 'A page in the tab');
+    // The whole page is let in once. The same page, unchanged, isn't asked about again.
+    const known = `${tab.url}\u0000${original}`;
+    let seen = approvedPages.get(known);
+    if (seen === undefined) {
+      const payload = await host.preview({ purpose: 'assistant-look', title: 'What the assistant will see of this page', parts: [{ id: 'page', label: 'The page in the tab', kind: 'text', text: original }], compose: (s) => [{ role: 'user', content: s.page }] }, { tab, browser: true });
+      if (!payload) throw new Refusal('The person didn’t let you see the page');
+      seen = admitOne(payload, original, 'look', 'A page in the tab');
+      approvedPages.set(known, seen);
+    }
     if (page !== undefined) lookedAt.set(page, seen);
-    return `The page in the tab, as the person let you see it${page !== undefined ? `, for ${tag(page)}` : ''}:\n\n${seen}`;
+    // A long page in parts, the first now and the rest with read_page: each is part of what the person let in.
+    pageReads.set(page ?? '', { parts: partsOf(seen, limits.page * CHARS_PER_TOKEN), page });
+    return pagePart(page ?? '', 1);
+  }
+
+  // A part of a page the person let in, as the model reads it.
+  function pagePart(key, n) {
+    const { parts, page } = pageReads.get(key);
+    const many = parts.length > 1;
+    return `The page in the tab, as the person let you see it${page !== undefined ? `, for ${tag(page)}` : ''}${many ? `, part ${n} of ${parts.length}` : ''}:\n\n${parts[n - 1]}${many ? `\n\n(Part ${n} of ${parts.length}. Read another with read_page.)` : ''}`;
+  }
+
+  async function readPage({ page, part }) {
+    const key = page ?? '';
+    if (!pageReads.has(key)) throw new Refusal(page !== undefined ? `You haven’t looked at ${tag(page)} in this conversation: use look_at_tab` : 'You haven’t looked at a page without naming it: use look_at_tab');
+    const { parts } = pageReads.get(key);
+    if (!Number.isInteger(part) || part < 1 || part > parts.length) throw new Refusal(`That page has ${parts.length === 1 ? '1 part' : `parts 1 to ${parts.length}`}`);
+    return pagePart(key, part);
+  }
+
+  // A page's name as drafted: from its step's words (cut), or its kind's name. Only those, or a name the assistant
+  // gave, are the assistant's to change: never one the person typed.
+  function draftedName(flow, p) {
+    if (p.nameBy === 'ai') return true;
+    const name = String(p.name || '').replace(/…$/, '').trim();
+    const steps = doc(flow) ? flattenSteps(doc(flow)) : [];
+    const ids = Array.isArray(p.procedure) ? p.procedure : [];
+    return !name || Object.values(ROLES).includes(name)
+      || steps.some(({ step }) => ids.includes(step.id) && String(step.text).replace(/\s+/g, ' ').trim().startsWith(name));
+  }
+
+  async function namePage({ page, name }) {
+    const flow = await host.flow();
+    const p = pageOf(flow, page);
+    if (!p) throw new Refusal('There is no page with that id in the flow');
+    const n = String(name).replace(/\s+/g, ' ').trim();
+    if (placeholdersIn(n).length || /redacted:/i.test(n)) throw new Refusal('A page’s name holds no redacted value');
+    if (n.length < 2 || n.length > 60) throw new Refusal('A page’s name is 2 to 60 characters: a few plain words');
+    if (!draftedName(flow, p)) throw new Refusal(`The person named ${tag(p.id)} themselves: leave its name`);
+    return apply('name_page', (f) => {
+      const q = pageOf(f, page);
+      renamePage(q, n);
+      q.nameBy = 'ai';
+      return `${tag(page)} is now called “${n}”`;
+    }, { named: 'before' });
   }
 
   async function makeTemplate({ page }) {
@@ -306,7 +378,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     return [...named.map(tag), ...(others ? [`${others} other field${others === 1 ? '' : 's'}`] : [])].join(', ');
   }
 
-  async function askUser({ question, options, answerTo }) {
+  async function askUser({ question, options, multiple = false, answerTo }) {
     const q = ledger.restore(question);
     if (!q.ok) throw new Refusal('The question holds a placeholder this conversation didn’t issue');
     let target = null;
@@ -326,10 +398,15 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const shown = plainWords(q.value, now, { pages: true });
     const offered = target ? [] : options || [];
     const plain = offered.map((o) => plainWords(o, now, { pages: true }));
-    const reply = await host.askUser({ question: shown, options: plain, answerTo: target });
-    if (!reply || typeof reply.answer !== 'string' || !reply.answer.trim()) throw new Refusal('The person didn’t answer');
-    const picked = plain.indexOf(reply.answer.trim());
-    const answer = picked >= 0 ? offered[picked] : reply.answer.trim();
+    const reply = await host.askUser({ question: shown, options: plain, multiple: !!multiple && !target && offered.length > 1, answerTo: target });
+    // { chosen: the options chosen, as shown; answer: their own words }. An answer that is an option's words is
+    // that option.
+    const own = typeof reply?.answer === 'string' ? reply.answer.trim() : '';
+    const said = [...new Set([...(Array.isArray(reply?.chosen) ? reply.chosen : []), ...(plain.includes(own) ? [own] : [])])];
+    const picked = said.map((c) => offered[plain.indexOf(c)]).filter((o) => o !== undefined);
+    const words = plain.includes(own) ? '' : own;
+    if (!picked.length && !words) throw new Refusal('The person didn’t answer');
+    const answer = words || picked[0];
     if (target) {
       const list = answer.split(/[,;]\s*/).filter(Boolean);
       if (!list.length || !list.every(isAddress)) throw new Refusal('The answer isn’t email addresses');
@@ -341,10 +418,11 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
       });
       return `Set: the person gave the ${target.part === 'to' ? 'recipient' : 'copy'} of ${tag(target.page)}. It stays on this computer.`;
     }
-    if ((options || []).includes(answer)) return `The person chose “${answer}”`;
-    const payload = await host.preview({ purpose: 'assistant-answer', title: 'Your answer, as the assistant will see it', parts: [{ id: 'answer', label: 'Your answer', kind: 'text', text: answer }], compose: (s) => [{ role: 'user', content: s.answer }] });
+    const chose = picked.length ? `The person chose ${picked.map((o) => `“${o}”`).join(' and ')}` : '';
+    if (!words) return chose;
+    const payload = await host.preview({ purpose: 'assistant-answer', title: 'Your answer, as the assistant will see it', parts: [{ id: 'answer', label: 'Your answer', kind: 'text', text: words }], compose: (s) => [{ role: 'user', content: s.answer }] });
     if (!payload) throw new Refusal('The person didn’t send their answer');
-    return `The person answered: ${admitOne(payload, answer, 'answer', 'Your answer')}`;
+    return `${chose ? `${chose}, and answered` : 'The person answered'}: ${admitOne(payload, words, 'answer', 'Your answer')}`;
   }
 
   // ---------------------------------------------------------------- the filesystem
@@ -469,6 +547,13 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
       const policy = await host.policy();
       if (!assistantAllowed(policy)) throw new Refused(ASSISTANT_OFF_TEXT.toLowerCase());
       try { checkAllowed(policy, 'gateway.baseUrl', endpoint); } catch (e) { throw new Refused(e.message); }
+      // Past the limit: old page reads trimmed before the check (only words taken out), in this request only.
+      if (usage.trimming) {
+        const done = donePages(await host.flow().catch(() => null));
+        const { messages, trimmed } = trimReads(context.messages, done, (page, why) => ledger.add('tool', 'trimmed', `[Trimmed to keep the conversation short: what you read of ${tag(page)}, ${why === 'done' ? 'whose page is made and tested' : 'which you read again later'}. Use read_page or look_at_tab if you need it again.]`));
+        context.messages = messages;
+        if (trimmed !== usage.trimmed) { usage.trimmed = trimmed; emit({ type: 'usage', usage: { ...usage } }); }
+      }
       checkRequest(ledger, context.messages, { pinned, role: systemPrompt });
     } catch (e) {
       const refused = e instanceof Refused ? e : new Refused('the check before sending failed');
@@ -479,13 +564,22 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
 
   // ---------------------------------------------------------------- turns
 
+  // An answer's usage: the conversation is now at least this long. Past the limit, old page reads are trimmed from
+  // then on.
+  function measured({ input, output }) {
+    Object.assign(usage, { context: input + output, input: usage.input + input, output: usage.output + output, requests: usage.requests + 1 });
+    if (usage.context >= limits.context) usage.trimming = true;
+    emit({ type: 'usage', usage: { ...usage, limit: limits.context } });
+  }
+
   async function turn(message) {
     // The connection and the policy afresh for every turn: Settings or the organisation may have changed them.
     const config = await host.config();
     endpoint = config.endpoint;
+    limits = { context: Number(config.assistantContextTokens) || 200000, page: Number(config.assistantPageTokens) || 8000 };
     resetAgent();
     configureAgent({
-      model: config.model, api: config.api, apiBase: config.apiBase, apiKey: config.apiKey || undefined, fetch: config.fetch,
+      model: config.model, api: config.api, apiBase: config.apiBase, apiKey: config.apiKey || undefined, fetch: meteredFetch(config.fetch, measured),
       builtinTools: BUILTINS, systemPrompt, tools: tools(), mounts, upperBackend: upper,
       beforeRequest, beforeToolCall, afterToolCall,
     });
@@ -512,6 +606,8 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
 
   const session = {
     ledger, history, changes, lookedAt,
+    /** The conversation's size: { context, input, output, requests, trimming, trimmed, limit }. */
+    get usage() { return { ...usage, limit: limits.context }; },
     get busy() { return !!controller; },
     get started() { return started; },
     get closed() { return closed; },

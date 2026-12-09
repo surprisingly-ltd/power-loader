@@ -399,7 +399,7 @@ test('a draft with no fill or read step gets an empty form and page, and says so
   const long = draft(bp([{ id: 'r', kind: 'read', text: 'R '.repeat(999).trim() }, ...Array.from({ length: 3 }, (_, i) => ({ id: `o${i}`, kind: 'other', text: 'y'.repeat(2000) }))]));
   assert.equal(pageWith(long.flow, 'r').step.text.length, 5000);
   assert.ok(long.notes.some((n) => n.code === 'text-cut'));
-  assert.equal(pageWith(long.flow, 'r').name.length, 60, 'a page’s name is cut to 60');
+  assert.equal(pageWith(long.flow, 'r').name.length, 80, 'a page’s name is cut to 80');
   assert.ok(pageWith(long.flow, 'r').name.endsWith('…'));
 });
 

@@ -44,6 +44,7 @@ const area = (data, name) => ({
   remove: async (keys) => { for (const k of [keys].flat()) delete data[k]; },
   clear: async () => { for (const k of Object.keys(data)) delete data[k]; },
 });
+const sentToPage = []; // the messages to the page, by type: pick mode on and off
 const page = { id: 1, windowId: 1, active: true, url: 'http://localhost:8787/demo/harbour/tenancy-HH-10234.html', title: 'Tenancy HH-10234' };
 globalThis.browser = {
   storage: { local: area(local, 'local'), session: area(session, 'session'), onChanged: changed },
@@ -54,9 +55,10 @@ globalThis.browser = {
   downloads: { download: async () => 1, onChanged: events() },
   tabs: {
     query: async () => [page], get: async () => page, onUpdated: events(), onActivated: events(), update: async () => {},
-    sendMessage: async (id, msg) => ({
+    sendMessage: async (id, msg) => (sentToPage.push(msg.type), {
       'powerloader:ping': true, 'powerloader:values': [], 'powerloader:capture': { html: '<main><h1>Tenancy</h1><p>Monthly rent (£) 850.00</p></main>', url: page.url, title: page.title },
       'powerloader:pageText': { text: 'Tenancy\nMonthly rent (£) 850.00', url: page.url, title: page.title },
+      'powerloader:pickStart': { candidates: [] },
     }[msg.type] ?? (msg.type === 'powerloader:applies' ? msg.profiles.map(() => false) : null)),
   },
 };
@@ -131,7 +133,8 @@ test('a conversation: the check, the start preview, a question about a system, a
   ]);
   // Every announcement, as a screen reader would hear it.
   const heard = [];
-  const ear = new dom.window.MutationObserver(() => { const t = doc.getElementById('announce')?.textContent; if (t && t !== heard.at(-1)) heard.push(t); });
+  // The conversation is said only (#announce-quiet): it is on the page, so it is never a toast.
+  const ear = new dom.window.MutationObserver(() => { const t = doc.getElementById('announce-quiet')?.textContent; if (t && t !== heard.at(-1)) heard.push(t); });
   ear.observe(doc.body, { subtree: true, childList: true, characterData: true });
   byKey('proc-assistant').click();
   await until(() => byKey('as-pane'), 'the pane');
@@ -167,6 +170,7 @@ test('a conversation: the check, the start preview, a question about a system, a
   assert.equal(said(/Assistant’s change: Tenancy type is typed by the caseworker/), 1, heard.join(' | '));
   assert.equal(said(/Assistant: Tenancy type is typed by the caseworker\./), 1, heard.join(' | '));
   assert.equal(said(/You: /), 0, 'what the person did isn’t said back');
+  assert.ok(!/Assistant/.test(doc.getElementById('announce')?.textContent || ''), 'no toast for the conversation');
   assert.match(byKey('as-log').textContent, /Assistant’s change: Tenancy type is typed by the caseworker/);
   assert.match(byKey('as-undo').textContent, /^Undo the assistant’s last change$/);
   // What it has seen: each entry with its text.
@@ -203,17 +207,26 @@ test('make_template through the pane: the page’s editor opens and the pane sta
   // The page's own ✦ template request, with its own preview: cancelled here.
   const dlg = await until(() => { const d = doc.querySelector('[role=dialog]'); return d && /Reduced page HTML/.test(d.textContent) && d; }, 'the template request’s preview');
   [...dlg.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').click();
-  // The conversation stays on its tab, with the question; the page's editor is open on Build by hand.
+  // The conversation stays on its tab, with the question; the page's editor is open in the Flow builder.
   await until(() => byKey('as-pending'), 'the question, on the assistant’s tab');
   assert.ok(byKey('as-pane'));
   assert.equal(doc.activeElement, byKey('as-pending-title'));
+  // Under the assistant's tab the page isn't marked: pick mode (the builder's outlines) is off.
+  const picking = () => sentToPage.filter((t) => /^powerloader:pick(Start|Stop)$/.test(t)).at(-1) === 'powerloader:pickStart';
+  assert.equal(picking(), false, 'no outlines on the page under the assistant’s tab');
   byKey('fv-tab-manual').click();
-  await until(() => byKey('fl-back'), 'the page’s editor, by hand');
+  await until(() => byKey('fl-back'), 'the page’s editor, in the Flow builder');
+  await until(() => picking(), 'the outlines on, in the Flow builder');
   assert.ok(!byKey('proc-panel') && !byKey('as-pane'), 'not the overview, and not the conversation');
   assert.match(byKey('fv-tab-assistant').textContent, /asks you/, 'the assistant’s tab says it is waiting');
   byKey('fv-tab-assistant').click();
   await until(() => byKey('as-option-0'), 'back to the question');
+  await until(() => !picking(), 'the outlines off again under the assistant’s tab');
+  // GOV.UK radios, one answer, the last always Something else.
+  assert.deepEqual(all('[data-key="as-pending"] input').map((i) => [i.type, i.labels[0]?.textContent]), [['radio', 'Yes'], ['radio', 'No'], ['radio', 'Something else']]);
+  assert.equal(byKey('as-pending').querySelector('legend').textContent, 'Is the tenancy page the one in your tab?');
   byKey('as-option-0').click();
+  byKey('as-answer-send').click();
   await until(() => /Thanks\./.test(byKey('as-log').textContent), 'the conversation goes on');
   assert.match(byKey('as-log').textContent, /The assistant couldn’t: The person didn’t send the template request/);
   assert.equal(gateway.requests.length, 3, 'nothing for the cancelled template request');
@@ -341,6 +354,46 @@ test('the assistant asks for a page and waits: It’s open shows the person what
   await until(() => !byKey('as-pane'), 'closed');
 });
 
+test('a question with several answers: GOV.UK checkboxes, Something else opening a box; then the flow offered, opened in the Flow builder', async () => {
+  gateway = scriptedGateway([
+    { calls: [{ name: 'ask_user', args: { question: 'Which teams get the referral?', options: ['Money advice', 'Tenancy sustainment'], multiple: true } }], usage: { input: 23456, output: 100 } },
+    { text: 'Done for now.\n\n- **Two** pages made', calls: [{ name: 'offer_review', args: { message: 'Check the tenancy page first.', page: 'p-s15' } }] },
+    { text: 'Over to you.' },
+  ]);
+  (await until(() => byKey('proc-assistant'), 'offered')).click();
+  await startSent();
+  await until(() => byKey('as-option-other'), 'the question');
+  assert.deepEqual(all('[data-key="as-pending"] input').map((i) => i.type), ['checkbox', 'checkbox', 'checkbox']);
+  assert.match(byKey('as-pending').textContent, /Select all that apply\./);
+  assert.equal(byKey('as-other'), null, 'no box until Something else is ticked');
+  byKey('as-option-1').click();
+  byKey('as-option-other').click();
+  const box = await until(() => byKey('as-other'), 'the box under Something else');
+  assert.equal(box.localName, 'textarea', 'a long answer wraps');
+  assert.equal(byKey('as-option-other').getAttribute('aria-expanded'), 'true');
+  byKey('as-answer-send').click();
+  assert.ok(byKey('as-pending'), 'not sent with the box empty');
+  type(box, 'And the area team');
+  byKey('as-answer-send').click();
+  await until(() => byKey('as-review'), 'the flow offered');
+  assert.match(lastBody(1), /The person chose “Tenancy sustainment”, and answered: And the area team/);
+  // The assistant's words as Markdown, as text nodes.
+  assert.equal(byKey('as-log').querySelector('.as-md li b')?.textContent, 'Two');
+  assert.match(byKey('as-review-page').textContent, /It opens at: /);
+  assert.equal(byKey('as-review').textContent, 'Open the flow builder', 'the page’s name is beside the button, not on it');
+  // How long the conversation is, as the AI measured it.
+  assert.match(byKey('as-size').textContent, /^This conversation is about \d{2},000 tokens long\.$/);
+  await until(() => /Over to you\./.test(byKey('as-log').textContent), 'the turn ended');
+  byKey('as-review').click();
+  await until(() => byKey('fv-tab-manual')?.getAttribute('aria-selected') === 'true' && byKey('fl-back'), 'the page, in the Flow builder');
+  byKey('fv-tab-assistant').click();
+  await until(() => byKey('as-close'), 'the conversation again');
+  byKey('as-close').click();
+  await until(() => !byKey('as-pane'), 'closed');
+  byKey('fl-back').click();
+  await until(() => byKey('proc-panel'), 'the overview');
+});
+
 test('a start that can’t go as the settings redact it (the privacy model required, not ready) is shown; cancelled, nothing is sent', async () => {
   gateway = scriptedGateway([{ text: 'never' }]);
   await setSettings({ toolCalling: { baseUrl: AI.baseUrl, model: AI.model, api: AI.api, ok: true, at: '2026-12-04T09:00:00.000Z' } });
@@ -419,4 +472,125 @@ test('✦ Make a flow from this procedure says why when the assistant isn’t of
   byKey('proc-make-by-rule').click();
   await until(() => byKey('proc-panel') && doc.activeElement === byKey('proc-panel-title'), 'the flow, at its panel');
   assert.equal(byKey('as-pane'), null, 'no assistant');
+});
+
+// New flow's steps (extension/sidebar/start-flow.js), from the list of flows.
+async function newFlow() {
+  (await until(() => tabNamed('Flows'), 'the sidebar')).click();
+  const away = await until(() => byKey('fl-back-list') || byKey('fl-start-cancel') || byKey('fl-new'), 'a flow, the steps or the list');
+  if (away !== byKey('fl-new')) away.click();
+  (await until(() => byKey('fl-new'), 'the list')).click();
+  await until(() => byKey('fl-start'), 'the first step');
+}
+const gatewayJson = (reply) => ({ json: { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify(reply) } }] } });
+
+test('New flow, step 1: the library’s procedures by source and its forms, to pick without searching; a procedure picked, the assistant starts on it', async () => {
+  await setSettings({ toolCalling: { baseUrl: AI.baseUrl, model: AI.model, api: AI.api, ok: true, at: '2026-12-04T09:00:00.000Z' } });
+  gateway = scriptedGateway([{ text: 'Step 1 is on Case Manager. Where is it?' }]);
+  await newFlow();
+  assert.equal(byKey('fl-start-title').textContent, 'Step 1 of 3: Start from your library?');
+  assert.equal(doc.activeElement, byKey('fl-start-title'));
+  assert.equal(byKey('fl-start-step-library').getAttribute('aria-current'), 'step');
+  assert.match(byKey('fl-start-step-describe').textContent, /Step 3 of 3, to come/);
+  assert.match(byKey('fl-start-group-northshire-handbook').textContent, /^Northshire Handbook2 procedures/);
+  assert.ok(byKey('fl-start-form-dhp'), 'the library’s forms too');
+  assert.ok(byKey('fl-start-proc-library-rent-support-review'), 'every procedure listed, with no search');
+  assert.equal(byKey('fl-start-filter'), null, 'too few to need narrowing');
+  byKey('fl-start-use-library-change-of-circumstances').click();
+  assert.match(await startSent(), /# Change of circumstances/);
+  await until(() => /Step 1 is on Case Manager/.test(byKey('as-log')?.textContent || ''), 'the assistant’s first message');
+  const made = local.flows.find((f) => f.procedure?.id === 'change-of-circumstances');
+  assert.ok(made && made.procedure.from === 'library');
+  byKey('as-close').click();
+  await until(() => !byKey('as-pane'), 'closed');
+  await browser.storage.local.set({ flows: local.flows.filter((f) => f !== made) });
+});
+
+test('New flow, skipped to the name, ✦ described: the steps drafted, previewed first and checked before use; the assistant starts on them', async () => {
+  const description = 'Read the arrears from the Harbour Homes rent account. Check they are under £2,000. Then fill the DHP form.';
+  const reply = {
+    summary: 'Help with rent arrears',
+    systems: [{ id: 'hh', name: 'Harbour Homes' }],
+    values: [{ id: 'rentArrears', name: 'Rent arrears', type: 'money' }],
+    steps: [
+      { id: 's1', kind: 'read', text: 'Read the arrears from the rent account.', system: 'hh', reads: ['rentArrears'] },
+      { id: 's2', kind: 'check', text: 'Check the arrears are under £2,000.', check: { value: 'rentArrears', below: 2000 } },
+      { id: 's3', kind: 'fill', text: 'Fill the DHP form.', fills: ['rentArrears'] },
+    ],
+    notes: 'The DHP form’s system isn’t named.',
+  };
+  gateway = scriptedGateway([gatewayJson({ steps: [{ id: 's1', kind: 'read', text: 'Read it.', reads: ['missing'] }] }), gatewayJson(reply), { text: 'Where is Harbour Homes?' }]);
+  await newFlow();
+  byKey('fl-start-skip').click();
+  await until(() => byKey('fl-start-title')?.textContent === 'Step 2 of 3: Name the flow', 'the name');
+  assert.equal(doc.activeElement, byKey('fl-start-name'));
+  assert.equal(byKey('fl-start-done-library').textContent, 'Skipped');
+  assert.equal(byKey('fl-start-describe-go').disabled, true, 'named first');
+  type(byKey('fl-start-name'), 'Arrears help');
+  await until(() => !byKey('fl-start-describe-go').disabled, 'named');
+  byKey('fl-start-describe-go').click();
+  await until(() => byKey('fl-start-title')?.textContent === 'Step 3 of 3: ✦ Describe it to the assistant', 'the description');
+  assert.equal(byKey('fl-start-done-name').textContent, 'Arrears help');
+  assert.doesNotMatch(byKey('fl-start-step-describe').textContent + byKey('fl-start-step-name').textContent, /procedure/i, 'the person asked for a flow');
+  assert.equal(byKey('fl-start-send').disabled, true, 'nothing to send yet');
+  type(byKey('fl-start-describe'), description);
+  await until(() => !byKey('fl-start-send').disabled, 'ready');
+  // An answer that can't be used: nothing is made, and it says why.
+  byKey('fl-start-send').click();
+  const preview = await sendPreview('the description');
+  assert.match(preview.textContent, /Draft the flow’s steps from your description/);
+  assert.match(preview.textContent, /Your description of the work/);
+  await until(() => byKey('fl-start-errors'), 'the errors');
+  byKey('fl-start-review-edit').click();
+  await until(() => !doc.querySelector('[role=dialog]') && doc.activeElement === byKey('fl-start-describe'), 'back to the description');
+  assert.equal(byKey('fl-start-describe').value, description, 'kept');
+  assert.ok(!local.flows.some((f) => f.name === 'Arrears help'), 'nothing made');
+  // Again: steps, shown before anything is made.
+  byKey('fl-start-send').click();
+  await sendPreview('the description again');
+  await until(() => byKey('fl-start-steps'), 'the steps to check');
+  assert.match(byKey('fl-start-steps').textContent, /Read the arrears from the rent account/);
+  assert.match(byKey('fl-start-notes').textContent, /The DHP form’s system isn’t named/);
+  byKey('fl-start-review-use').click();
+  assert.match(await startSent(), /Arrears help/);
+  await until(() => /Where is Harbour Homes\?/.test(byKey('as-log')?.textContent || ''), 'the assistant’s first message');
+  assert.match(byKey('as-about').textContent, /build a flow from the steps from your description/);
+  const made = local.flows.find((f) => f.name === 'Arrears help');
+  assert.equal(made.procedure.from, 'described');
+  assert.equal(made.procedure.id, 'described-arrears-help');
+  assert.equal(made.guidance, description, 'the guidance is the person’s own words');
+  byKey('as-close').click();
+  await until(() => !byKey('as-pane'), 'closed');
+  byKey('fv-tab-manual')?.click();
+  await until(() => byKey('proc-save-described'), 'the steps can be saved as a procedure file');
+  assert.equal(byKey('proc-panel-title').textContent, 'Steps from your description');
+  await browser.storage.local.set({ flows: local.flows.filter((f) => f !== made) });
+});
+
+test('New flow, Change and Cancel; built manually: an empty flow with the name typed, as before', async () => {
+  await newFlow();
+  byKey('fl-start-skip').click();
+  await until(() => byKey('fl-start-change-library'), 'the name, with step 1 done');
+  byKey('fl-start-change-library').click();
+  await until(() => byKey('fl-start-title')?.textContent === 'Step 1 of 3: Start from your library?' && doc.activeElement === byKey('fl-start-title'), 'back');
+  byKey('fl-start-cancel').click();
+  await until(() => byKey('fl-new') && doc.activeElement === byKey('fl-new'), 'the list again');
+  await newFlow();
+  byKey('fl-start-skip').click();
+  type(await until(() => byKey('fl-start-name'), 'the name'), 'Manual');
+  byKey('fl-start-manual').click();
+  await until(() => byKey('fl-name')?.value === 'Manual', 'the new flow, named');
+  const made = local.flows.find((f) => f.name === 'Manual');
+  assert.ok(made && !made.procedure);
+  await browser.storage.local.set({ flows: local.flows.filter((f) => f !== made) });
+});
+
+test('New flow, step 1: a library form, copied with its templates, as Make a flow from a library form did', async () => {
+  await newFlow();
+  byKey('fl-start-use-form-dhp').click();
+  await until(() => byKey('fl-name') && local.flows.some((f) => f.name === 'Discretionary housing payment'), 'the flow, open');
+  const made = local.flows.find((f) => f.name === 'Discretionary housing payment');
+  assert.ok(made.pages.some((p) => p.role === 'output' && p.draft), 'the form, with its template');
+  assert.equal(byKey('fl-lib-form'), null, 'no other place to do it');
+  await browser.storage.local.set({ flows: local.flows.filter((f) => f !== made) });
 });

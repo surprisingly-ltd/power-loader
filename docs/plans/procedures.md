@@ -458,13 +458,16 @@ and undoable, as AI mappings are today.
 | `split_page(page, steps)` | Moves steps from a drafted page to a new page after it | unknown page or step; a step not on that page; the page has a profile |
 | `set_system(system, …)` | Asks the person for the system's address (current tab or typed); the model gets the address's shape only | the person refuses; site rules forbid the host |
 | `ask_to_open(request, page?)` | Asks the person to open a page in their tab and waits for *It's open* (or *Skip*), then looks at it as `look_at_tab` does: a request never ends the assistant's turn | the person skips; unknown page; as `look_at_tab` |
-| `look_at_tab()` | Reads the current tab, redacts it, shows the preview; returns what the person let in | the person refuses; the tab's host isn't one of the flow's systems' hosts or allowed by site rules |
+| `look_at_tab(page?)` | Reads the current tab, redacts it, shows the preview of the whole page; returns what the person let in, a long page as its first part (about `assistantPageTokens`, 8,000 by default). The same page, unchanged, isn't previewed again | the person refuses; the tab's host isn't one of the flow's systems' hosts or allowed by site rules |
+| `read_page(page?, part)` | Another part of a page already let in: no new preview | the page wasn't looked at; no such part |
+| `name_page(page, name)` | Gives a drafted page a short name (2 to 60 characters) in place of the procedure's words it was named from | unknown page; a placeholder in the name; the person named the page themselves (renaming it clears the assistant's mark) |
+| `offer_review(message, page?)` | Offers the person the flow to check, with a button to the Flow builder (at the page); nothing waits | unknown page |
 | `bind_value(value, page, label)` | Says which label on a page holds a value; the template request then finds its selector | unknown value or page; the label isn't in what the person let in from that page |
 | `mark_typed(value)` | The caseworker types this value | unknown value |
 | `make_template(page)` | Runs the existing `profile` or `flowForm` request for the page, with its own preview, then the page test | the page isn't open in the tab; the person refuses the preview |
 | `set_rule(step)` | Makes a `check` step a rule, from the procedure's `check` | the step has no `check`; the value's field isn't `money`/`number` (for `below`/`above`) or isn't gathered by the flow |
 | `set_condition(step, when)` | Proposes a step's condition (`missing`, `present`, `equals`, or a list of them), shown to the person as the assistant's change for them to review | unknown step; a condition `whenErrors()` refuses; the step already has a condition the person set |
-| `ask_user(question, options?, field?)` | Asks the person; a `field` answer stays on this computer and the model gets "set" | — |
+| `ask_user(question, options?, multiple?, answerTo?)` | Asks the person, as GOV.UK radios (or checkboxes with `multiple`), the last choice always *Something else* with a box for their own words, which go through the preview; an `answerTo` answer stays on this computer and the model gets "set" | — |
 | `read_file`, `write_file`, `ls`, `grep` (aquarium's) | The filesystem below | writes outside `/memory/`; a write to `/memory/` that contains a redaction placeholder or that the on-device privacy check finds personal data in |
 
 **Never through a tool**: a page's role being `scan` or `fetch`
@@ -493,6 +496,18 @@ backup like other settings. A maintainer may copy a file into the library's `con
 nothing does this by itself. **Pluggable context** is just more read-only files: a library adds a folder under
 `context/` and it appears under `/library/context/`; nothing in the code names its files. The system prompt says
 what each top-level folder is for.
+
+### The conversation's length
+
+Measured, not estimated: each answer's usage (tokens in and out), as the provider reports it in its stream, read
+from a copy of the response in the assistant's own fetch (`lib/assistant/context.js`). aquarium's tracer would
+give the same numbers, but it adds `traceparent` and `baggage` headers to every request, so it isn't used. The
+pane says how long the conversation is. Once an answer puts it past `assistantContextTokens` (AI settings, 200,000
+by default), every later request is trimmed in `beforeRequest`, before the ledger check: each read of a page that
+is made and tested, and each earlier read of a page read again, is replaced by a fixed line saying so, registered
+in the ledger. Only words come out, so the check holds as before; the conversation's own history is untouched,
+and each request is trimmed afresh. Nothing is summarised: a summary would be the model's words about what the
+person let in, which the ledger can't vouch for.
 
 ### The model and the gateway
 
@@ -1644,6 +1659,35 @@ depend on it.
    the model was sent said the internal name, and the eval's count of the model's messages saying it, went with
    it. Where both a written procedure and its file are meant, the file is a *procedure file*.
 
+12. **Starting a flow** (the owner, 2026-12-09). The assistant was only offered on a flow drafted from a procedure,
+   so a flow started from nothing had no way to it. *New flow* now opens numbered steps in place of the list of
+   flows (`sidebar/start-flow.js`, `.pl-stepper` in `sidebar.css`): every step is listed with its number in a
+   circle, the step in hand blue and open, those done green with what was chosen and *Change*, those to come grey.
+   *Cancel* goes back to the list.
+   1. **Start from your library?**, only when there is something to start from. *A written procedure*: every
+      procedure under where it comes from (its source, *Imported on this computer*), to pick without searching;
+      *Use this* is *Make a flow from this procedure* (drafted without the assistant when it isn't offered, saying
+      why). *A library form*: each form, *Use this* copying it with its templates, as the *Make a flow from a
+      library form* card on the list did (the card is gone: one place starts a flow). A box narrows the list past
+      eight. With procedures only, the title names their sources (`startLabel()`: *Start from a procedure in Ocelot
+      or Leopard?*). *Skip: start from nothing* goes on.
+   2. **Name the flow**, then *How do you want to build it?*: *✦ Describe it to the assistant* (once named; when the
+      assistant isn't offered it says why, with *Open Settings* where that fixes it) or *Build it manually* (an
+      empty flow with the name, as *New flow* made before).
+   3. **✦ Describe it to the assistant**: *How is the work done?*, then *✦ Send to the assistant*, previewed as any
+      ✦ request (`procedure`, titled *Draft the flow's steps from your description*;
+      `prompts/procedure-from-description.md`). The answer becomes a procedure (`procedureFromAnswer()`): the
+      person's name, an id `described-<name>`, and a placeholder the AI copied becoming the kind of value it hid
+      (`[first name]`), never the value; then `validateProcedure()`, as an imported file. One with errors is never
+      used: the dialog says why, with *Change the description* and *Build it manually*. A valid one is shown as its
+      steps (*Check the steps*); *✦ Use these steps* drafts the flow by rule and starts the assistant. Its `from` is
+      `described`; the flow's guidance is the person's own description.
+
+   Steps 2 and 3 never say *procedure*: the person asked for a flow. A flow from a description says *Steps from your
+   description* in its panel and the assistant's pane. A flow file carries no copy of a procedure, and a described
+   one is in no library, so the panel offers *Save these steps as a procedure file*. The existing ✦ requests don't
+   change.
+
 ## Decisions
 
 The owner's, 2026-12-03 and 2026-12-04:
@@ -1730,7 +1774,8 @@ Made in this plan, for the owner to change:
 ## Not in this version
 
 - Turning a flow back into a procedure.
-- Running the conversion inside the extension.
+- Running the conversion of a written procedure inside the extension (a description is written as one by the
+  ✦ request when a flow is started, phase 12).
 - Any AI or procedure while a case runs.
 - The assistant navigating, clicking or typing in a tab.
 - Keeping or resuming assistant conversations.
@@ -1752,6 +1797,8 @@ Made in this plan, for the owner to change:
 | 8 | The assistant | done | `33c96d4` |
 | 9 | Words | done | `c31ea68`; Firefox check `b9aa379` |
 | 10 | Named after the source (owner, 2026-12-05) | done | `9c5bfdf`; evals and their token count, the next commit |
+| 12 | Starting a flow: numbered steps; a procedure or a library form, or skip; then ✦ describe it or build it manually (owner, 2026-12-09) | built, not committed | |
+| 13 | The assistant's pane (owner, 2026-12-09): GOV.UK questions with *Something else*, Markdown, `offer_review`, no toasts for its work, no page outlines under its tab, *Flow builder*; procedure words never cut or on a button; page names to 80 and `name_page`; pages in parts with `read_page`; the conversation measured and trimmed | built, not committed | |
 
 ## Resuming this work
 

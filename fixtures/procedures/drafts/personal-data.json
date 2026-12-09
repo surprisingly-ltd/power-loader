@@ -27,7 +27,7 @@
       {
         "id": "p-s1",
         "role": "input",
-        "name": "Read the National Insurance number, written like QQ 12 34 5…",
+        "name": "Read the National Insurance number, written like QQ 12 34 56 C",
         "url": "",
         "required": [],
         "draft": null,

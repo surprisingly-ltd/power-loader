@@ -37,7 +37,8 @@ import { runAi } from './privacy.js';
 import { blockedCard } from './caseview.js';
 import { openTemplate } from './templates.js';
 import { procedurePanel, emailNotes, showMissingSteps } from './procedures.js';
-import { flowTabs } from './assistant.js';
+import { assistantTabShown, flowTabs } from './assistant.js';
+import { openStart, startView } from './start-flow.js';
 import { Refusal } from '../lib/assistant/tools.js';
 
 const E = globalThis.PowerLoaderExtract;
@@ -101,11 +102,12 @@ export const flowPicking = () => flowUi.picking;
 const onPage = (page, url) => !!url && (page.role === 'guide' || page.role === 'fetch' ? !!(page.match && E.matchUrl(page.match, url)) : pageMatches(page, url, E.matchUrl));
 
 /** The notes to preview on the tab: the page open in the editor, when the tab shows it. */
-export function flowNotePreview({ ui, data }) {
+export function flowNotePreview(context) {
+  const { ui, data } = context;
   if (ui.tab !== 'flows') return null;
   const flow = currentFlow(data);
   const page = currentPage(data);
-  if (!flow || !page || !notable(page) || !notesOf(page).length || !onPage(page, ui.page?.url)) return null;
+  if (!flow || assistantTabShown(context, flow) || !page || !notable(page) || !notesOf(page).length || !onPage(page, ui.page?.url)) return null;
   return { flow, notes: notesOf(page) };
 }
 
@@ -115,13 +117,26 @@ const badgesOf = (flow, page) => Object.fromEntries((page.draft ? picksOf(page.d
   .map((p) => [page.role === 'output' ? p.box : p.selector, flow.fields[p.key]?.label || p.key]));
 const selectorsOf = (page) => (page.draft ? picksOf(page.draft).map((p) => (page.role === 'output' ? p.box : p.selector)) : []);
 
-/** Keep the page's pick mode in step with the flow page being edited and the tab in view. */
+/**
+ * Keep the page's pick mode in step with the flow page being edited and the tab in view. A start still on its way
+ * when the view moves on (to the assistant's tab) is followed by a sync for the view as it is now, so pick mode
+ * isn't left on after it was left.
+ */
+let pickSync = 0;
+let pickLatest = null;
 export async function syncFlowPicking(context) {
+  const n = ++pickSync;
+  pickLatest = context;
+  await syncPicking(context);
+  if (n !== pickSync && flowUi.picking) await syncPicking(pickLatest);
+}
+async function syncPicking(context) {
   const { ui, data } = context;
   const flow = currentFlow(data);
   const page = currentPage(data);
   // A page that reads data is picked in the tree view of its sample, never on a tab.
-  const here = !!(flow && page && !readsJson(page) && ui.tab === 'flows' && ui.info?.access && pageMatches(page, ui.page?.url, E.matchUrl));
+  // Only while the flow builder shows the page: never under the assistant's tab (what it read or tested stays unmarked).
+  const here = !!(flow && page && !readsJson(page) && ui.tab === 'flows' && ui.info?.access && pageMatches(page, ui.page?.url, E.matchUrl) && !assistantTabShown(context, flow));
   const want = here ? ui.page.id : null;
   if (flowUi.picking && (flowUi.tabId !== want || flowUi.url !== ui.page?.url || flowUi.mode !== page?.role)) {
     await stopPicking(flowUi.tabId);
@@ -504,41 +519,32 @@ export async function startFromFlow(context, flow, { libraryPath = null } = {}) 
   await act.startFlow(flow.id, { libraryPath, flow });
 }
 
-export async function startNewFlow(context) {
-  const flow = newFlow();
+/** An empty flow, built by hand (Build it by hand, on the start card): name, the name typed there. */
+export async function startNewFlow(context, { name = '' } = {}) {
+  const flow = newFlow({ name: name.slice(0, 80) });
   await updateFlows((list) => { list.push(flow); });
   await context.act.reload();
   await openAt(flow.id);
   context.ui.tab = 'flows';
-  announce('New flow. Name it, add guidance if you like, then open the form to fill.');
+  announce(name ? `New flow ${flow.name}. Add guidance if you like, then open the form to fill.` : 'New flow. Name it, add guidance if you like, then open the form to fill.');
   await context.act.refresh();
   document.querySelector('[data-key="fl-name"]')?.focus();
 }
 
-// Make a flow from a library form: its fill profile and the page profiles that read its fields, to change
-// or to use as it is.
-function fromLibraryCard(context) {
-  const lib = context.data.lib;
-  if (!lib || !Object.keys(lib.forms).length) return null;
-  const forms = Object.values(lib.forms).sort((a, b) => a.name.localeCompare(b.name));
-  return h('div', { class: 'card stack', style: 'gap:6px' },
-    h('label', { class: 'field small', for: 'fl-lib-form' }, 'Make a flow from a library form',
-      h('span', { class: 'hint' }, 'Copies the form, its template and the templates of the pages that read its fields. Change it here; the library isn’t changed.')),
-    h('div', { class: 'row', style: 'flex-wrap:nowrap' },
-      h('select', { id: 'fl-lib-form', 'data-key': 'fl-lib-form' }, forms.map((f) => h('option', { value: f.id }, `${f.name} (${f.version})`))),
-      h('button', {
-        type: 'button', class: 'sm', 'data-key': 'fl-from-lib',
-        onclick: async () => {
-          try {
-            const flow = flowFromLibrary(lib, [document.getElementById('fl-lib-form').value]);
-            await updateFlows((list) => { list.push(flow); });
-            await context.act.reload();
-            await openAt(flow.id);
-            announce(`Made ${flow.name} from the library: ${plural(pagesOf(flow, 'input').length, 'page')} to clip`);
-          } catch (e) { announce(describeError(e)); }
-          context.act.refresh();
-        },
-      }, 'Make flow')));
+/**
+ * Make a flow from a library form (New flow, step 1): its fill profile and the page profiles that read its fields,
+ * to change or to use as it is. Resolves whether the flow was made.
+ */
+export async function makeFlowFromForm(context, formId) {
+  try {
+    const flow = flowFromLibrary(context.data.lib, [formId]);
+    await updateFlows((list) => { list.push(flow); });
+    await context.act.reload();
+    await openAt(flow.id);
+    announce(`Made ${flow.name} from the library: ${plural(pagesOf(flow, 'input').length, 'page')} to clip`);
+    await context.act.refresh();
+    return true;
+  } catch (e) { announce(describeError(e)); context.act.refresh(); return false; }
 }
 
 /** The connected library's flows, each opened as an import is: [{ path, flow }]. One that won't open is left out. */
@@ -577,6 +583,8 @@ function libraryFlowCard(context, { path, flow }) {
 }
 
 function listView(context) {
+  const starting = startView(context);
+  if (starting) return starting;
   const { data } = context;
   const flows = data.flows || [];
   return [
@@ -584,10 +592,9 @@ function listView(context) {
       h('h2', { class: 'start-title' }, 'Flows'),
       h('p', { class: 'muted' }, 'A flow is the forms a case fills, the pages it clips from, and the fields that go between them. Make one on the real pages, test it, and export it for your forms library. You don’t need a library connected.')),
     h('div', { class: 'row' },
-      h('button', { type: 'button', class: 'primary', 'data-key': 'fl-new', onclick: () => startNewFlow(context) }, 'New flow'),
+      h('button', { type: 'button', class: 'primary', 'data-key': 'fl-new', onclick: () => openStart(context) }, 'New flow'),
       h('button', { type: 'button', class: 'sm', 'data-key': 'fl-import-btn', onclick: () => document.getElementById('fl-import')?.click() }, 'Import a flow…'),
       h('input', { type: 'file', id: 'fl-import', accept: '.json,application/json', hidden: true, 'aria-label': 'Flow file to import', onchange: (e) => { const f = e.target.files?.[0]; if (f) importFile(context, f); } })),
-    fromLibraryCard(context),
     libraryFlows(context).length ? [
       h('div', { class: 'sec-title' }, h('span', {}, 'From your library'), h('span', { class: 'small' }, `commit ${data.lib.commit} · read-only`)),
       h('div', { class: 'stack', 'data-key': 'fl-library-flows' }, libraryFlows(context).map((x) => libraryFlowCard(context, x))),
@@ -599,7 +606,7 @@ function listView(context) {
       return h('div', { class: 'fcard flow' },
         h('span', { class: 'nm' }, f.name || 'Untitled flow'),
         f.copiedFrom ? h('span', { class: 'meta', 'data-key': `fl-copied-${f.id}` }, `Copied from your library (commit ${f.copiedFrom.commit})`) : null,
-        f.procedure ? h('span', { class: 'meta', 'data-key': `fl-procedure-${f.id}` }, `From the procedure ${f.procedure.name || f.procedure.id}`) : null,
+        f.procedure ? h('span', { class: 'meta', 'data-key': `fl-procedure-${f.id}` }, f.procedure.from === 'described' ? 'Drafted with the ✦ assistant from your description' : `From the procedure ${f.procedure.name || f.procedure.id}`) : null,
         h('span', { class: 'meta' }, `${plural(pagesOf(f, 'output').length, 'form')} to fill · ${plural(pagesOf(f, 'input').length, 'page')} to clip${pagesOf(f, 'guide').length ? ` · ${plural(pagesOf(f, 'guide').length, 'page')} to visit` : ''}${pagesOf(f, 'scan').length ? ` · ${plural(pagesOf(f, 'scan').length, 'screenshot')} to read` : ''}${pagesOf(f, 'email').length ? ` · ${plural(pagesOf(f, 'email').length, 'email')}` : ''}${pagesOf(f, 'fetch').length ? ` · ${plural(pagesOf(f, 'fetch').length, 'fetch step')}` : ''} · ${plural(Object.keys(f.fields).length, 'field')}`),
         h('span', { class: 'acts' },
           h('span', { class: `pill ${errors ? 'bad' : 'ok'}` }, errors ? plural(errors, 'problem') : exportedNow(f) ? '✓ Exported' : '✓ Ready'),

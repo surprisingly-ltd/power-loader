@@ -3,10 +3,11 @@
 // library or a file, is read-only here, and only ever becomes a draft flow, by rule (lib/procedures.js), with no
 // AI. Everything in a procedure is untrusted text: it reaches the page only as text nodes, never as HTML.
 import { h, plural, announce, describeError } from '../ui/dom.js';
+import { saveFile } from '../ui/download.js';
 import { confirmDialog } from '../ui/dialog.js';
 import { allowed } from '../lib/access.js';
 import {
-  KINDS, LIMITS, PROCEDURES, procedureChanges, procedureMatches, byGroup, bySource, coverage, groupOf, dismissNote, draftFromProcedure, flattenSteps, kindOf, makeOptions,
+  DESCRIBED, KINDS, LIMITS, PROCEDURES, procedureChanges, procedureMatches, byGroup, bySource, coverage, groupOf, dismissNote, draftFromProcedure, flattenSteps, kindOf, makeOptions,
   makeStep, setNotNeeded, setSystemAddress, systemAddress, systemAddressFromTab, tabName, useSystemAddress, validateProcedure,
 } from '../lib/procedures.js';
 import { ROLES, keysOf, pageOf, readsOf } from '../lib/flows.js';
@@ -180,8 +181,10 @@ async function removeImportedProcedure(context, item) {
 /**
  * Make a flow from a procedure: drafted by rule, saved on this computer and opened at its procedure panel. With
  * { assistant: true } the assistant starts on it at once, to ground it; without, focus goes to the panel.
+ * guidance: the flow's guidance instead of the procedure's intro (the person's own description, for a procedure
+ * written from it). Resolves whether the flow was made.
  */
-export async function makeFlowFrom(context, item, { assistant = false } = {}) {
+export async function makeFlowFrom(context, item, { assistant = false, guidance = null } = {}) {
   const { data } = context;
   try {
     const ids = new Set((data.flows || []).map((f) => f.id));
@@ -190,16 +193,18 @@ export async function makeFlowFrom(context, item, { assistant = false } = {}) {
     const { flow, notes } = draftFromProcedure(item.doc, { fields: data.lib?.fields || {}, systems: data.procedureSystems || {}, from: item.from, id, at: new Date().toISOString() });
     // What the panel says about the draft is kept with it: it is about the draft as it was made.
     if (notes.length) flow.procedure.notes = notes;
+    if (typeof guidance === 'string' && guidance.trim()) flow.guidance = guidance.slice(0, 5000);
     await updateFlows((list) => { list.push(flow); });
     await context.act.reload();
     Object.assign(procUi, { open: null, imported: null }, PANEL_STATE);
     const check = notes.filter((n) => n.code.startsWith('email-')).length;
-    announce(`Made the flow ${flow.name} from the procedure: ${plural(flow.pages.length, 'page')} and ${plural(Object.keys(flow.fields).length, 'field')}, none of it tested yet.${check ? ` Check ${check === 1 ? 'its email' : 'its emails'}: the panel says what.` : ''}`);
+    announce(`Made the flow ${flow.name} from ${item.from === DESCRIBED ? 'your description' : 'the procedure'}: ${plural(flow.pages.length, 'page')} and ${plural(Object.keys(flow.fields).length, 'field')}, none of it tested yet.${check ? ` Check ${check === 1 ? 'its email' : 'its emails'}: the panel says what.` : ''}`);
     await openFlowAt(context, { flowId: flow.id });
     await context.act.refresh();
     if (assistant) await startAssistant(context, flow);
     else document.querySelector('[data-key="proc-panel-title"]')?.focus();
-  } catch (e) { announce(`Couldn’t make a flow from it: ${describeError(e)}`, { error: true }); }
+    return true;
+  } catch (e) { announce(`Couldn’t make a flow from it: ${describeError(e)}`, { error: true }); return false; }
 }
 
 function row(context, item, made) {
@@ -336,12 +341,12 @@ function stepDetails(doc, step, names) {
     out.push(checkWords(step.check, names));
   }
   if (Object.hasOwn(own, 'email') && isObj(step.email)) {
-    for (const [k, label] of [['to', 'To'], ['cc', 'Cc'], ['subject', 'Subject']]) if (typeof step.email[k] === 'string' && step.email[k]) out.push(`${label}: ${cut(step.email[k], 120)}`);
+    for (const [k, label] of [['to', 'To'], ['cc', 'Cc'], ['subject', 'Subject']]) if (typeof step.email[k] === 'string' && step.email[k]) out.push(`${label}: ${step.email[k]}`);
   }
   return out;
 }
 
-function stepsList(doc) {
+export function stepsList(doc) {
   const names = valueNames(doc);
   const number = new Map(flattenSteps(doc).map(({ step }, i) => [step.id, i + 1]));
   const list = (steps, depth) => h('ol', { class: `plain stack${depth ? ' proc-branch' : ''}`, style: 'gap:8px' }, steps.map((s) => h('li', { class: 'stack', style: 'gap:2px', 'data-key': `proc-s-${s.id}` },
@@ -417,7 +422,7 @@ const canonical = (v) => (Array.isArray(v) ? `[${v.map(canonical).join(',')}]` :
 
 const checkWords = (c, names) => `${names.get(c.value) || c.value} ${'below' in c ? `is less than ${c.below}` : 'above' in c ? `is more than ${c.above}` : `is “${c.equals}”`}`;
 const valuesWords = (ids, names) => (Array.isArray(ids) && ids.length ? ids.map((id) => names.get(id) || id).join(', ') : 'none');
-const quoted = (list) => list.map((t) => `“${cut(t, 60)}”`).join(', ');
+const quoted = (list) => list.map((t) => `“${t}”`).join(', ');
 
 // One line for each part of a step that changed: the reader sees what a condition, rule or page may now be wrong about.
 function stepChangeLines({ was: a, now: b, what, answers }, was, now) {
@@ -426,7 +431,7 @@ function stepChangeLines({ was: a, now: b, what, answers }, was, now) {
   const sys = (doc, id) => (doc.systems || []).find((x) => x.id === id)?.name || (typeof id === 'string' ? id : 'none');
   const say = {
     kind: () => `${at} is now ${kindLabel(b)}, was ${kindLabel(a)}`,
-    text: () => `${at} has new words: “${cut(a.text, 100)}” is now “${cut(b.text, 100)}”`,
+    text: () => `${at} has new words: “${a.text}” is now “${b.text}”`,
     answers: () => `${at}’s question has new answers: conditions on its field may not match.${answers.added.length ? ` New: ${quoted(answers.added)}.` : ''}${answers.removed.length ? ` Gone: ${quoted(answers.removed)}.` : ''}`,
     check: () => `${at} checks something else: ${isObj(b.check) ? checkWords(b.check, nb) : 'nothing'}, was ${isObj(a.check) ? checkWords(a.check, na) : 'nothing'}. A rule made from it may not match`,
     system: () => `${at} is on another system: ${sys(now, b.system)}, was ${sys(was, a.system)}`,
@@ -444,8 +449,8 @@ function changesList(was, now) {
   const c = procedureChanges(was, now);
   if (!c.count) return h('p', { class: 'small', 'data-key': 'proc-changes-list' }, 'No step or value is different: only its other words are.');
   const lines = [
-    ...c.steps.added.map((s) => `Step ${s.id} is new: ${cut(s.text)}`),
-    ...c.steps.removed.map((s) => `Step ${s.id} is gone: ${cut(s.text)}`),
+    ...c.steps.added.map((s) => `Step ${s.id} is new: ${s.text}`),
+    ...c.steps.removed.map((s) => `Step ${s.id} is gone: ${s.text}`),
     ...c.steps.changed.flatMap((x) => stepChangeLines(x, was, now)),
     ...c.values.added.map((v) => `Value ${v.id} is new: ${v.name}`),
     ...c.values.removed.map((v) => `Value ${v.id} is gone: ${v.name}`),
@@ -455,6 +460,8 @@ function changesList(was, now) {
 }
 
 const SOURCE = { library: 'Your library', file: 'This computer, imported from a file,' };
+// Where the flow's own procedure came from, after "came from", and what is missing when no copy is here.
+const CAME = { library: ['your library', 'which doesn’t have it'], file: ['a file', 'which isn’t imported on this computer'], [DESCRIBED]: ['your description', ''] };
 function versionNotice(context, flow) {
   const b = flow.procedure;
   const { own, other } = otherCopies(context, flow);
@@ -475,7 +482,7 @@ function versionNotice(context, flow) {
     return [
       h('p', { 'data-key': `proc-newer-text${sfx}` }, first
         ? `${SOURCE[copy.from]} has ${versionOf(copy.doc)} of this procedure; this flow keeps ${keeps}.`
-        : `${own ? 'Also: ' : ''}${SOURCE[copy.from]} has ${versionOf(copy.doc)} of a procedure with this id. The flow’s procedure came from ${b.from === 'file' ? 'a file' : 'your library'}${own ? '' : `, which ${b.from === 'file' ? 'isn’t imported on this computer' : 'doesn’t have it'}`}: use this one only if it is the same procedure.`),
+        : `${own ? 'Also: ' : ''}${SOURCE[copy.from]} has ${versionOf(copy.doc)} of a procedure with this id. The flow’s procedure came from ${(CAME[b.from] || CAME.library)[0]}${own || !(CAME[b.from] || CAME.library)[1] ? '' : `, ${(CAME[b.from] || CAME.library)[1]}`}: use this one only if it is the same procedure.`),
       isObj(b.doc) ? h('button', { type: 'button', class: 'link sm', 'data-key': `proc-changes${sfx}`, 'aria-expanded': String(procUi.changes === k), style: 'align-self:flex-start', onclick: () => { procUi.changes = procUi.changes === k ? null : k; context.act.render(); } }, 'What changed') : null,
       isObj(b.doc) && procUi.changes === k ? changesList(b.doc, copy.doc) : null,
       h('button', { type: 'button', class: 'sm', 'data-key': `proc-use-version${sfx}`, style: 'align-self:flex-start', onclick: use(copy) }, first ? 'Use this version' : `Use ${copy.from === 'library' ? 'the library’s' : 'the imported one'}`),
@@ -485,6 +492,15 @@ function versionNotice(context, flow) {
     own ? block(own, true) : null,
     other ? block(other, false) : null,
     h('p', { class: 'small' }, 'Nothing in the flow changes by itself.'));
+}
+
+// A procedure written from a description is kept only in its flow (a flow file carries no copy of it): saved
+// as a file, it can be imported on another computer or given to whoever keeps the library.
+function saveProcedureButton(doc) {
+  return h('button', {
+    type: 'button', class: 'link sm', 'data-key': 'proc-save-described', style: 'align-self:flex-start',
+    onclick: () => saveFile(`${doc.id}.json`, JSON.stringify(doc, null, 2)).then(() => announce('Procedure saved'), (e) => announce(describeError(e), { error: true })),
+  }, 'Save these steps as a procedure file');
 }
 
 const ORDER = ['email-recipient', 'email-who', 'email-placeholder', 'email-blank'];
@@ -511,18 +527,24 @@ function notesSection(context, flow) {
       return h('li', { class: `notice ${ORDER.includes(n.code) ? 'warn' : ''} stack`, style: 'gap:4px', 'data-key': `proc-note-${i}`, 'data-code': n.code },
         h('span', {}, n.text),
         h('div', { class: 'row', style: 'gap:12px' },
-          p ? h('button', { type: 'button', class: 'link sm', 'data-key': `proc-note-${i}-open`, onclick: () => openFlowAt(context, { flowId: flow.id, pageId: p.id }) }, `Open ${p.name}`) : null,
+          p ? h('button', { type: 'button', class: 'link sm', 'data-key': `proc-note-${i}-open`, 'aria-label': `Open the page ${p.name}`, onclick: () => openFlowAt(context, { flowId: flow.id, pageId: p.id }) }, 'Open its page') : null,
           h('button', { type: 'button', class: 'link sm', 'data-key': `proc-note-${i}-dismiss`, 'aria-label': `Dismiss: ${cut(n.text, 80)}`, onclick: () => dismiss(n) }, 'Dismiss')));
     })));
 }
 
 // Where a step is in the flow, in words, with a link to its page.
-function placeLine(context, flow, stepId, place) {
+// A page drafted from a step is named from its words: that name isn't shown again under the step's own words (they
+// are shown whole above it). A page renamed since is shown by its name. Never in the button, which says Open.
+const drafted = (p, text) => { const name = String(p.name || '').replace(/…$/, '').trim(); return !!name && String(text || '').replace(/\s+/g, ' ').trim().startsWith(name); };
+function placeLine(context, flow, stepId, place, text) {
   const page = (id) => pageOf(flow, id);
-  const open = (p) => h('button', { type: 'button', class: 'link sm', 'data-key': `proc-go-${stepId}-${p.id}`, onclick: () => openFlowAt(context, { flowId: flow.id, pageId: p.id }) }, p.name);
+  const open = (p) => [
+    drafted(p, text) ? null : [h('b', {}, p.name), ' '],
+    h('button', { type: 'button', class: 'link sm', 'data-key': `proc-go-${stepId}-${p.id}`, 'aria-label': `Open the page ${p.name}`, onclick: () => openFlowAt(context, { flowId: flow.id, pageId: p.id }) }, 'Open'),
+  ];
   const label = (key) => flow.fields[key]?.label || key;
   if (place.type === 'page') return [`${ROLES[page(place.pageId).role]}: `, open(page(place.pageId)), place.condition ? h('span', { class: 'pill warn', 'data-key': `proc-condition-${stepId}` }, place.condition === 'lost' ? 'Always needed: its question’s field is gone' : 'Its condition isn’t the procedure’s answer') : null];
-  if (place.type === 'instructions') return ['In the instructions of ', open(page(place.pageId))];
+  if (place.type === 'instructions') return [drafted(page(place.pageId), text) ? 'In the instructions of its page ' : 'In the instructions of ', open(page(place.pageId))];
   if (place.type === 'field') return `Field: ${label(place.key)}`;
   if (place.type === 'rule') return `Rule on ${label(place.key)}, on ${place.pageIds.map((id) => page(id)?.name).filter(Boolean).join(', ')}`;
   return null;
@@ -563,7 +585,7 @@ function makeForm(context, flow, step, number) {
 
 function stepRow(context, flow, { s, step, number }, questions) {
   const making = procUi.making === s.id;
-  const when = s.path.map((x) => `“${cut(questions.get(x.step), 60)}” is “${x.answer}”`).join(' and ');
+  const when = s.path.map((x) => `“${questions.get(x.step)}” is “${x.answer}”`).join(' and ');
   const controls = !s.place ? [
     h('span', { class: 'pill warn' }, 'Not in the flow yet'),
     h('button', { type: 'button', class: 'link sm', 'data-key': `proc-make-open-${s.id}`, 'aria-expanded': String(making), onclick: () => { Object.assign(procUi, { making: making ? null : s.id, makeAs: null }); context.act.render(); } }, 'Make it…'),
@@ -571,9 +593,9 @@ function stepRow(context, flow, { s, step, number }, questions) {
   ] : s.place.type === 'notNeeded' ? [
     h('span', { class: 'pill' }, 'Not needed'),
     h('button', { type: 'button', class: 'link sm', 'data-key': `proc-needed-${s.id}`, onclick: () => changeFlow(context, flow, (f) => setNotNeeded(f, s.id, false), `Step ${number} is needed after all: it isn’t in the flow yet`, `proc-step-${s.id}`) }, 'Needed after all'),
-  ] : [h('span', { class: 'small' }, placeLine(context, flow, s.id, s.place))];
+  ] : [h('span', { class: 'small' }, placeLine(context, flow, s.id, s.place, step.text))];
   return h('li', { class: `stack${s.path.length ? ' proc-branch' : ''}`, style: `gap:2px;margin-left:${Math.min(s.path.length, 5) * 8}px`, 'data-key': `proc-step-${s.id}`, tabindex: '-1' },
-    h('span', {}, h('b', {}, `${number}. `), h('span', { class: 'pill' }, kindLabel(step)), ' ', cut(step.text)),
+    h('span', { class: 'proc-text' }, h('b', {}, `${number}. `), h('span', { class: 'pill' }, kindLabel(step)), ' ', step.text),
     when ? h('span', { class: 'small muted' }, `Only when ${when}`) : null,
     h('div', { class: 'row small', style: 'gap:8px' }, controls),
     making ? makeForm(context, flow, step, number) : null);
@@ -604,8 +626,11 @@ export function procedurePanel(context, flow) {
   if (procUi.flowId !== flow.id) Object.assign(procUi, PANEL_STATE, { flowId: flow.id });
   const doc = isObj(b.doc) ? b.doc : null;
   const head = [
-    h('h3', { id: 'proc-panel-title', 'data-key': 'proc-panel-title', tabindex: '-1', style: 'margin:0' }, `From the procedure ${b.name || b.id}`),
-    h('p', { class: 'small muted' }, `${b.version ? `Version ${b.version}, ` : ''}${b.from === 'file' ? 'imported from a file' : 'from your library'}. Drafted by rule: make each page on its real system and test it.`),
+    h('h3', { id: 'proc-panel-title', 'data-key': 'proc-panel-title', tabindex: '-1', style: 'margin:0' }, b.from === DESCRIBED ? 'Steps from your description' : `From the procedure ${b.name || b.id}`),
+    h('p', { class: 'small muted' }, b.from === DESCRIBED
+      ? 'The ✦ assistant drafted these steps from your description, and the flow’s pages from them: make each page on its real system and test it.'
+      : `${b.version ? `Version ${b.version}, ` : ''}${b.from === 'file' ? 'imported from a file' : 'from your library'}. Drafted by rule: make each page on its real system and test it.`),
+    b.from === DESCRIBED && isObj(b.doc) ? saveProcedureButton(b.doc) : null,
     versionNotice(context, flow),
     assistantButton(context, flow),
   ];

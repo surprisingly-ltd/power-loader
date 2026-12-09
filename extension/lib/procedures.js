@@ -397,7 +397,7 @@ export function flattenSteps(procedure) {
 
 // ------------------------------------------------------------------ drafting by rule
 
-const PAGE_NAME = 120; // a page's name, as renamePage() keeps it (PAGE_NAME_MAX)
+const PAGE_NAME = 80; // a page's name, as renamePage() keeps it (PAGE_NAME_MAX)
 const LABEL = 80; // a field's label
 const TEXT = 5000; // a step's instructions, and a flow's guidance
 // Text cut to at most n UTF-16 units (the flow's own limits count them), never splitting a character.

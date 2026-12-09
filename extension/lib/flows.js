@@ -749,7 +749,7 @@ export function setRequired(page, key, on) {
 }
 
 /** A page's name: at most this many characters. */
-export const PAGE_NAME_MAX = 120;
+export const PAGE_NAME_MAX = 80; // a compiled step's name in steps.json is at most 80 (journey.js)
 
 /** Rename a page: the person's own name from then on (the assistant gives its own with name_page, and marks it). */
 export function renamePage(page, name) {

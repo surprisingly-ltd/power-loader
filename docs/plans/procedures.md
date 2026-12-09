@@ -1771,7 +1771,7 @@ Made in this plan, for the owner to change:
 | 9 | Words | done | `c31ea68`; Firefox check `b9aa379` |
 | 10 | Named after the source (owner, 2026-12-05) | done | `9c5bfdf`; evals and their token count, the next commit |
 | 12 | Starting a flow: numbered steps; a procedure or a library form, or skip; then ✦ describe it or build it manually (owner, 2026-12-09) | built, not committed | |
-| 13 | The assistant's pane (owner, 2026-12-09): GOV.UK questions with *Something else*, Markdown, `offer_review`, no toasts for its work, no page outlines under its tab, *Flow builder*; procedure words never cut or on a button; page names to 120 and `name_page`; pages in parts with `read_page`; the conversation measured and trimmed | built, not committed | |
+| 13 | The assistant's pane (owner, 2026-12-09): GOV.UK questions with *Something else*, Markdown, `offer_review`, no toasts for its work, no page outlines under its tab, *Flow builder*; procedure words never cut or on a button; page names to 80 and `name_page`; pages in parts with `read_page`; the conversation measured and trimmed | built, not committed | |
 
 ## Resuming this work
 

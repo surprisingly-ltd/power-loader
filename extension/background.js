@@ -146,5 +146,14 @@ browser.commands?.onCommand.addListener((name, tab) => {
   else browser.tabs.query({ active: true, currentWindow: true }).then(([t]) => startRegion(t), () => {});
 });
 
-completeTeardown().catch((e) => console.warn('Power Loader could not finish deleting the last case', e.name));
+// Early in a start after Firefox was stopped mid-deletion, its storage can fail with "An unexpected error
+// occurred": try again, waiting longer each time (7.5 s in all), so the case is deleted on this start, not the next.
+(async () => {
+  for (let attempt = 0; ; attempt++) {
+    try { return await completeTeardown(); } catch (e) {
+      if (attempt === 4) throw e;
+      await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt));
+    }
+  }
+})().catch((e) => console.warn('Power Loader could not finish deleting the last case', e.name));
 retain().catch(() => {});

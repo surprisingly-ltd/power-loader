@@ -26,6 +26,9 @@ export { Refusal };
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const FILE_TOOLS = ['read_file', 'write_file', 'edit_file', 'ls', 'glob', 'grep'];
 const WRITES = ['write_file', 'edit_file'];
+// Calls that change the flow or the person's tab: run one at a time, in the order they were made, so a template is
+// made before the tab moves to the next page asked for in the same turn.
+const IN_ORDER = [...WRITES, 'open_page', 'make_template', 'ask_user'];
 const within = (dir, p) => p === dir || p.startsWith(`${dir}/`);
 const BUILTINS = { js: false, task: false, todos: false, files: true };
 // What a flow is, compared for Undo: without when it was last saved.
@@ -514,17 +517,17 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const replaces = Object.hasOwn(all, path) && notesWritten.get(path) !== all[path];
     if ((replaces || !(await host.modelReady?.())) && !(await host.confirmNote(path, t, { replaces }))) throw new Error('The person didn’t keep the note');
   };
-  // Writes run one at a time, so a backend's write knows the call it is for. Held around the tool's execution only:
-  // pi runs every call's beforeToolCall before it executes any of them.
+  // Writes, and the calls on the tab, run one at a time in the order made, so a backend's write knows the call it is
+  // for. Held around the tool's execution only: pi runs every call's beforeToolCall before it executes any of them.
   let writing = null; // the write call running now: its id
   let writeLock = Promise.resolve();
   const aroundToolCall = async ({ toolName, toolCallId }, run) => {
-    if (!WRITES.includes(toolName)) return run();
+    if (!IN_ORDER.includes(toolName)) return run();
     const before = writeLock;
     let release;
     writeLock = new Promise((r) => { release = r; });
     await before;
-    writing = toolCallId;
+    if (WRITES.includes(toolName)) writing = toolCallId;
     try { return await run(); } finally { writing = null; release(); }
   };
   // A write refused is said in the write's result, not as an error: counted as a refused call all the same.
@@ -825,10 +828,14 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     // The library's other procedures in its group, by name, so a library flow made from one is found as an example.
     const group = groupOf(proc, l?.lib?.groups);
     const others = group ? (l?.lib?.procedures || []).filter((b) => b.id !== proc.id && b.doc.group === group.id).map((b) => ({ id: b.id, name: b.name })) : [];
+    // The other files there are to read, by path, so the first turns aren't spent listing folders.
+    const given = new Set(systemNotes.map((n) => n.path));
+    const more = [...Object.keys(notes), ...Object.keys(l ? libraryFiles(l.lib, l.flows) : {})].filter((x) => !given.has(x)).sort();
     const parts = [
       { id: 'procedure', label: 'The procedure', kind: 'text', text: procedureText(proc, { source, group, others }) },
       { id: 'draft', label: 'The draft flow', kind: 'text', text: flowIndex(flow) },
       ...systemNotes.map((n, i) => ({ id: `note${i}`, label: `Notes: ${n.path}`, kind: 'text', text: n.text })),
+      { id: 'files', label: 'Other files the assistant can read', kind: 'text', text: [...(Object.keys(notes).length ? [] : ['- /memory/: no notes yet']), ...more.map((x) => `- ${x}`)].join('\n') || '- none' },
     ];
     let sent = null;
     const payload = await host.preview({
@@ -842,6 +849,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
           `## /procedure/procedure.md\n\n${s.procedure}`,
           `## /flow/flow.md\n\n${s.draft}`,
           ...systemNotes.map((n, i) => `## ${n.path}\n\n${s[`note${i}`]}`),
+          `## Other files you can read\n\n${s.files}`,
         ].join('\n\n') }];
       },
     });

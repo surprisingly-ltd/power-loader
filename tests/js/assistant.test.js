@@ -440,6 +440,35 @@ test('make_template names a page, binds its values and makes its template in one
   assert.deepEqual(session.changes.map((c) => c.tool), ['bind_value', 'name_page', 'bind_value', 'mark_typed']);
 });
 
+test('a template and the next page asked for in one turn: the template is made before the tab moves on', async () => {
+  const order = [];
+  let host;
+  const script = [
+    { calls: [call('open_page', { page: 'p-s15', request: 'Open a tenancy.' })] },
+    { calls: [call('make_template', { page: 'p-s15', values: { monthlyRent: 'Monthly rent (£)' } }), call('open_page', { page: 'p-s15', request: 'Open another tenancy.' })] },
+    { text: 'Done.' },
+  ];
+  const c = conversation('openai-completions', script, {
+    flow: draftOf(RSR, { harbourHomes: HARBOUR }), tab, answers: [true, true],
+    template: () => { order.push(`template after ${host.asked.filter((q) => q.open).length} open`); return { found: 1, test: { ok: true, failed: [] } }; },
+  });
+  host = c.host;
+  assert.equal((await c.session.start()).ok, true);
+  assert.deepEqual(order, ['template after 1 open']);
+  assert.equal(host.asked.filter((q) => q.open).length, 2);
+});
+
+test('the first message lists the other files there are to read: the library’s and the notes', async () => {
+  const lib = { fields: {}, context: [{ path: 'context/glossary.md', text: 'Words' }] };
+  const { gw, session } = conversation('openai-completions', [{ text: 'ok' }], { notes: { '/memory/notes.md': 'Hello' }, library: { lib, flows: [{ path: 'flows/example.flow.json', flow: draftOf() }] } });
+  assert.equal((await session.start()).ok, true);
+  const first = JSON.stringify(gw.requests[0].body.messages[1]);
+  assert.match(first, /## Other files you can read\\n\\n- \/library\/context\/glossary\.md\\n- \/library\/fields\.json\\n- \/library\/flows\/example\.md\\n- \/memory\/notes\.md/);
+  const none = conversation('openai-completions', [{ text: 'ok' }]);
+  await none.session.start();
+  assert.match(JSON.stringify(none.gw.requests[0].body.messages[1]), /## Other files you can read\\n\\n- \/memory\/: no notes yet"/);
+});
+
 test('a page’s values in one write: each bound, a refused one said while the others are; a page the assistant named can still be merged', async () => {
   const flow = draftOf(RSR, { harbourHomes: HARBOUR });
   const two = flow.pages.find((p) => p.drafted && !p.draft && (p.procedure || []).length >= 2);

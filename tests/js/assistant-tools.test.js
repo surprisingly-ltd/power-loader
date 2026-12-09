@@ -472,3 +472,15 @@ test('a write to a page’s values: each value’s label on it bound, or "typed"
   refused(() => write({ values: { nope: 'x' } }), /isn’t a procedure value’s field/);
   refused(() => write({ values: 'Monthly rent' }), /values is/);
 });
+
+test('a page’s values: one its template finds, bound since on a form, is "found by its template", not null', async () => {
+  const { flowFiles, pagePath, parseFile } = await import('../../extension/lib/assistant/flowfiles.js');
+  const { keysOf: keysOfPage } = await import('../../extension/lib/flows.js');
+  const flow = draftOf();
+  const p = flow.pages.find((x) => x.id === 'p-s9');
+  p.draft = { profile: { name: 'x', fields: { firstName: '#first' } } };
+  assert.ok(keysOfPage(p).includes('firstName'), 'its template finds it');
+  flow.fields.firstName.bound = { page: 'p-s36', label: 'First name', by: 'ai' };
+  const values = parseFile(flowFiles(flow)[pagePath('p-s9')]).front.values;
+  assert.equal(values.firstName, 'found by its template');
+});

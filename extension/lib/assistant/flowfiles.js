@@ -49,13 +49,17 @@ function pageFields(flow, p) {
 }
 // A page's values in its front matter: each procedure value it reads or fills, with the label it is bound to on this
 // page, "typed", or null (not bound here).
+const FOUND = 'found by its template';
 function pageValues(flow, p) {
   const ids = new Set((docOf(flow)?.values || []).map((v) => v.id));
   const out = {};
+  const finds = new Set(p.draft ? keysOf(p) : []);
   for (const k of pageFields(flow, p)) {
     const f = flow.fields[k];
     if (!ids.has(k) || f.procedure !== k) continue;
-    out[k] = isObj(f.bound) && f.bound.page === p.id ? f.bound.label : f.bound === 'typed' ? 'typed' : null;
+    // A value its template finds stays found when the field is bound elsewhere since (a form fills it): not null,
+    // which reads as not bound.
+    out[k] = isObj(f.bound) && f.bound.page === p.id ? f.bound.label : f.bound === 'typed' ? 'typed' : finds.has(k) ? FOUND : null;
   }
   return out;
 }

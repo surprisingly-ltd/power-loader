@@ -7,7 +7,7 @@ import { saveFile } from '../ui/download.js';
 import { confirmDialog } from '../ui/dialog.js';
 import { allowed } from '../lib/access.js';
 import {
-  DESCRIBED, KINDS, LIMITS, PROCEDURES, procedureChanges, procedureMatches, bySource, coverage, dismissNote, draftFromProcedure, flattenSteps, kindOf, makeOptions,
+  DESCRIBED, KINDS, LIMITS, PROCEDURES, procedureChanges, procedureMatches, byGroup, bySource, coverage, groupOf, dismissNote, draftFromProcedure, flattenSteps, kindOf, makeOptions,
   makeStep, setNotNeeded, setSystemAddress, systemAddress, systemAddressFromTab, tabName, useSystemAddress, validateProcedure,
 } from '../lib/procedures.js';
 import { ROLES, keysOf, pageOf, readsOf } from '../lib/flows.js';
@@ -18,6 +18,7 @@ import { assistantButton, assistantNotes, assistantWhyNot, startAssistant } from
 export const procUi = {
   open: null, // the procedure open on the tab: { from: 'library' | 'file', id }
   search: '',
+  groups: new Set(), // the groups open in the tab's lists, each `<list>-<group id>` (groupedRows())
   imported: null, // what the last import said, a line a file: [{ ok, text, warnings? }]
   editSystem: null, // a known system whose address is being changed
   making: null, // the step whose Make it… is open in the panel
@@ -46,11 +47,11 @@ const versionOf = (doc) => (doc.version ? `version ${doc.version}` : 'no version
 const warned = new WeakMap();
 const warningsOf = (doc) => { if (!warned.has(doc)) warned.set(doc, validateProcedure(doc).warnings); return warned.get(doc); };
 
-/** Every procedure on this computer: the library's, then the imported ones. [{ from, id, doc, warnings, source?, file?, importedAt? }] */
+/** Every procedure on this computer: the library's, then the imported ones, each with its group named by the library. [{ from, id, doc, warnings, group, source?, file?, importedAt? }] */
 export function proceduresHere({ data }) {
   return [
-    ...(data.lib?.procedures || []).map((e) => ({ from: 'library', id: e.id, doc: e.doc, warnings: e.warnings || [], path: e.path, source: e.source || null })),
-    ...(data.procedures || []).filter((e) => isObj(e?.doc)).map((e) => ({ from: 'file', id: e.id, doc: e.doc, warnings: warningsOf(e.doc), file: e.file, importedAt: e.importedAt })),
+    ...(data.lib?.procedures || []).map((e) => ({ from: 'library', id: e.id, doc: e.doc, warnings: e.warnings || [], path: e.path, source: e.source || null, group: groupOf(e.doc, data.lib.groups) })),
+    ...(data.procedures || []).filter((e) => isObj(e?.doc)).map((e) => ({ from: 'file', id: e.id, doc: e.doc, warnings: warningsOf(e.doc), file: e.file, importedAt: e.importedAt, group: groupOf(e.doc, data.lib?.groups) })),
   ];
 }
 
@@ -219,6 +220,33 @@ function row(context, item, made) {
       h('button', { type: 'button', class: 'link sm danger', 'data-key': `proc-remove-${item.id}`, 'aria-label': `Remove ${item.doc.name} from this computer`, onclick: () => removeImportedProcedure(context, item) }, 'Remove')) : null);
 }
 
+// A list of procedures with each group's together (byGroup()): a group is a row that opens to show its procedures,
+// and one with no group is a row as it is. While searching, a group with a match is open. scope tells the groups of
+// one list from another's with the same id (a source's, those imported).
+function groupedRows(context, items, made, scope) {
+  const searching = !!procUi.search.trim();
+  return byGroup(items).map((e) => {
+    if (!e.group) return row(context, e.item, made);
+    const key = `${scope}-${e.group.id}`;
+    const open = searching || procUi.groups.has(key);
+    const toggle = () => {
+      if (procUi.groups.has(key)) procUi.groups.delete(key); else procUi.groups.add(key);
+      context.act.render();
+      focusKey(`proc-grp-${key}-toggle`);
+    };
+    const head = [
+      h('span', { class: 'proc-grp-caret', 'aria-hidden': 'true' }, open ? '▾' : '▸'),
+      h('span', { class: 'nm' }, e.group.name),
+      h('span', { class: 'meta' }, searching ? `${plural(e.items.length, 'procedure')} found` : plural(e.items.length, 'procedure')),
+    ];
+    return h('div', { class: 'stack proc-grp', style: 'gap:6px', 'data-key': `proc-grp-${key}` },
+      // Searching shows every match, so a group can't be closed then.
+      searching ? h('div', { class: 'fcard proc-grp-head', 'data-key': `proc-grp-${key}-head` }, head)
+        : h('button', { type: 'button', class: 'fcard proc-grp-head', 'data-key': `proc-grp-${key}-toggle`, 'aria-expanded': String(open), 'aria-controls': `proc-grp-${key}-list`, onclick: toggle }, head),
+      open ? h('div', { class: 'stack proc-grp-list', style: 'gap:6px', id: `proc-grp-${key}-list` }, e.items.map((b) => row(context, b, made))) : null);
+  });
+}
+
 function skippedNotice(context) {
   const problems = context.data.lib?.procedureProblems || [];
   if (!problems.length) return null;
@@ -250,7 +278,7 @@ export function renderProcedures(context) {
   if (open) return detail(context, open);
   procUi.open = null;
   const q = procUi.search.trim();
-  const shown = all.filter((b) => !q || procedureMatches(b.doc, q));
+  const shown = all.filter((b) => !q || procedureMatches(b.doc, q, b.group?.name));
   const library = shown.filter((b) => b.from === 'library');
   const here = shown.filter((b) => b.from === 'file');
   const made = flowsByProcedure(context);
@@ -279,16 +307,16 @@ export function renderProcedures(context) {
         const items = g.items.filter((b) => library.includes(b));
         return h('div', { class: 'stack', style: 'gap:6px', 'data-key': g.source ? `proc-group-${g.source.id}` : 'proc-ungrouped' },
           libraryTitle(g.source?.name ?? PROCEDURES, items.length),
-          items.length ? items.map((b) => row(context, b, made)) : none('None of these match.'));
+          items.length ? groupedRows(context, items, made, `lib-${g.source?.id ?? 'none'}`) : none('None of these match.'));
       })),
     ] : [
       libraryTitle('From your library', library.length),
       skippedNotice(context),
-      library.length ? h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'proc-library' }, library.map((b) => row(context, b, made)))
+      library.length ? h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'proc-library' }, groupedRows(context, library, made, 'lib'))
         : none(!data.lib ? 'No library connected. Connect one in Settings, or import a procedure from a file.' : q ? 'None of your library’s match.' : 'Your library has no procedures.'),
     ],
     h('div', { class: 'sec-title' }, h('span', {}, `On this computer · ${here.length}`), h('span', { class: 'small' }, 'imported from files')),
-    here.length ? h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'proc-here' }, here.map((b) => row(context, b, made)))
+    here.length ? h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'proc-here' }, groupedRows(context, here, made, 'file'))
       : none(q ? 'None imported on this computer match.' : 'None imported. Import one to try it before it is in the library.'),
     assistantNotes(context),
   ];
@@ -355,6 +383,7 @@ function detail(context, item) {
     h('button', { type: 'button', class: 'link sm', 'data-key': 'proc-back', style: 'align-self:flex-start', onclick: () => { procUi.open = null; act.render(); document.querySelector(`[data-key="proc-open-${item.from}-${item.id}"]`)?.focus(); } }, '← All procedures'),
     h('div', { class: 'card stack', style: 'gap:8px', 'data-key': 'proc-detail' },
       h('div', { class: 'ctx-head' }, h('span', { class: 'pill' }, 'Procedure'), h('h3', { style: 'margin:0' }, doc.name)),
+      item.group ? h('p', { class: 'small muted', 'data-key': 'proc-group-name' }, `In the group ${item.group.name}`) : null,
       typeof doc.summary === 'string' && doc.summary ? h('p', {}, doc.summary) : null,
       typeof doc.intro === 'string' && doc.intro ? h('p', { class: 'small', style: 'white-space:pre-wrap', 'data-key': 'proc-intro' }, doc.intro) : null,
       item.warnings.length ? h('div', { class: 'notice warn stack', style: 'gap:4px', 'data-key': 'proc-warnings' },

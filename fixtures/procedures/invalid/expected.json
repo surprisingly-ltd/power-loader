@@ -129,6 +129,16 @@
       "Step s5: fills must be a list of value ids"
     ]
   },
+  "group-bad-id.json": {
+    "errors": [
+      "The procedure's group \"rent checks\" isn't allowed: a group's id, 1 to 40 letters, digits, - or _"
+    ]
+  },
+  "group-object.json": {
+    "errors": [
+      "The procedure's group isn't allowed (it is an object): a group's id, 1 to 40 letters, digits, - or _"
+    ]
+  },
   "id-deeply-nested.json": {
     "errors": [
       "The procedure's id isn't allowed (it is a list): 1 to 40 letters, digits, - or _"

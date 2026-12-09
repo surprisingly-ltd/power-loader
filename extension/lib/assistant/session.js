@@ -13,7 +13,7 @@ import { isAddress } from '../journey.js';
 import { escapeRe } from '../pii.js';
 import { ROLES, keysOf, pageOf, renamePage } from '../flows.js';
 import { CHARS_PER_TOKEN, donePages, meteredFetch, partsOf, trimReads } from './context.js';
-import { flattenSteps, useSystemAddress } from '../procedures.js';
+import { flattenSteps, groupOf, useSystemAddress } from '../procedures.js';
 import { createLedger, checkRequest, placeholdersIn, Refused } from './ledger.js';
 import { addressShape, procedureText, flowView, libraryFiles } from './view.js';
 import { closedBackend, filesBackend, norm, notesBackend } from './fs.js';
@@ -685,8 +685,11 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     });
     // Named by the library's source it comes from, when it has one.
     const source = flow.procedure.from === 'library' ? (l?.lib?.procedures || []).find((b) => b.id === proc.id)?.source?.name || '' : '';
+    // The library's other procedures in its group, by name, so a library flow made from one is found as an example.
+    const group = groupOf(proc, l?.lib?.groups);
+    const others = group ? (l?.lib?.procedures || []).filter((b) => b.id !== proc.id && b.doc.group === group.id).map((b) => ({ id: b.id, name: b.name })) : [];
     const parts = [
-      { id: 'procedure', label: 'The procedure', kind: 'text', text: procedureText(proc, { source }) },
+      { id: 'procedure', label: 'The procedure', kind: 'text', text: procedureText(proc, { source, group, others }) },
       { id: 'draft', label: 'The draft flow', kind: 'text', text: flowView(flow) },
       ...systemNotes.map((n, i) => ({ id: `note${i}`, label: `Notes: ${n.path}`, kind: 'text', text: n.text })),
     ];

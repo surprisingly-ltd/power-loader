@@ -113,6 +113,7 @@ Words not used: *template* is the sidebar's word for a page or form profile (`fl
   "summary": "Review a new claim and refer it to the right team",
   "tags": ["claims", "referrals"],
   "source": { "url": "https://intranet.example/procedures/claim-review", "updated": "2026-11-30" },
+  "group": "claims",                            // optional: the id of its group, named in library.json's groups
   "systems": [{ "id": "cms", "name": "Case management system", "hint": "Open it from the intranet's Systems menu" }],
   "intro": "Plain text: what the procedure is for, who does it, anything that applies throughout.",
   "values": [
@@ -148,6 +149,31 @@ Words not used: *template* is the sidebar's word for a page or form profile (`fl
 Needed: `schema`, `id`, `name`, `steps`, and on each step `id`, `kind` and `text`. Everything else is optional and
 helps drafting when it is there: a procedure whose steps are all plain text, with no `values`, is valid and still
 useful.
+
+### Groups
+
+Procedures in a library often come in sets (the steps of one service, say). A procedure's `group` (optional) is
+the group's id, as a procedure's id is (1 to 40 letters, digits, `-` or `_`). The library names its groups once,
+in `library.json`, as it names its sources:
+
+```jsonc
+"groups": { "claims": { "name": "Claims" }, "rent": { "name": "Rent and tenancy" } }
+```
+
+So a group is renamed in one place, and its procedures can't disagree about its name. `groups` is optional; the
+sync checks it as it checks `sources` (`groupsErrors()` in `lib/library-sync.js`): an object of objects, each
+key a group's id, each with a non-empty `name` of at most 80 characters, no two with the same name ignoring case
+and spaces. A group `library.json` doesn't name is shown by its id, as a source folder it doesn't name is by the
+folder's. `indexLibrary()` gives each library procedure its `group` (`{ id, name }` or `null`, `groupOf()` in
+`lib/procedures.js`) and keeps the names as `lib.groups`, which name an imported procedure's group too.
+
+- **On the Procedures tab**, each list (a source's, *From your library*, *On this computer*) shows its groups first,
+  in order of their names, each a row that opens (`aria-expanded`) to its procedures in order of their names; then
+  the procedures with no group, as they are. While searching, every group with a match is open. Search covers
+  the group's name. A procedure's own view says *In the group …*.
+- **The assistant** reads the group in `/procedure/procedure.md` (*Group: Claims (claims), … with* the library's
+  other procedures in it, by name and id), so a library flow made from one of them is a close example.
+- A draft flow keeps the whole procedure (`flow.procedure.doc`), its group with it.
 
 ### Values
 
@@ -639,7 +665,8 @@ storage           procedures: [{ id, doc, file, importedAt }]   imported procedu
                   assistant conversations: not kept; closing the assistant, or the sidebar, ends it
                   assistantOpen: { flowId }   storage.session: the flow a conversation is open on, so a
                                  sidebar opened after one closed mid-conversation offers to carry on
-lib.procedures    [{ path, id, name, version, summary, tags, doc, warnings }]   from indexLibrary()
+lib.procedures    [{ path, id, name, version, summary, tags, source, group, doc, warnings }]   from indexLibrary()
+lib.groups        { [id]: { name } }   library.json's groups, naming each procedure's group
 lib.context       [{ path, text }]   the library's context/ files
 ```
 

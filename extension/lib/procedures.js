@@ -207,7 +207,7 @@ export const KINDS = {
 const onSystem = (step) => Object.hasOwn(KINDS[kindOf(step)].keys, 'system') && isText(step.system);
 
 const STEP_KEYS = ['id', 'kind', 'text'];
-const TOP_KEYS = ['schema', 'id', 'name', 'version', 'summary', 'tags', 'source', 'systems', 'intro', 'values', 'steps'];
+const TOP_KEYS = ['schema', 'id', 'name', 'version', 'summary', 'tags', 'source', 'group', 'systems', 'intro', 'values', 'steps'];
 
 /** The kind a step is treated as: its own when this version knows it, otherwise `other`. */
 export const kindOf = (step) => (Object.hasOwn(KINDS, step.kind) ? step.kind : 'other');
@@ -253,6 +253,10 @@ export function validateProcedure(doc) {
   if (doc.source !== undefined) {
     if (!isObj(doc.source) || ['url', 'updated'].some((k) => k in doc.source && typeof doc.source[k] !== 'string')) errors.push("The procedure's source must be an object of text (url, updated)");
     else unused(doc.source, ['url', 'updated'], "The procedure's source");
+  }
+  // The id of the group it is listed in (optional): library.json's groups names it.
+  if (doc.group !== undefined && (typeof doc.group !== 'string' || !ID.test(doc.group))) {
+    errors.push(`The procedure's group ${typeof doc.group === 'string' ? `${show(doc.group)} isn't allowed` : `isn't allowed (it is ${typeName(doc.group)})`}: a group's id, ${ID_RULE}`);
   }
   unused(doc, TOP_KEYS, 'The procedure');
 
@@ -952,9 +956,12 @@ export function searchText(procedure) {
   return fold(parts.filter((p) => typeof p === 'string').join('\n'));
 }
 
-/** Whether a valid procedure matches a search: every word of the query, ignoring case and accents. No AI. */
-export function procedureMatches(procedure, query) {
-  const text = searchText(procedure);
+/**
+ * Whether a valid procedure matches a search: every word of the query, ignoring case and accents. No AI. group:
+ * the name of its group (groupOf()), which the library gives, searched too.
+ */
+export function procedureMatches(procedure, query, group = '') {
+  const text = group ? `${searchText(procedure)}\n${fold(group)}` : searchText(procedure);
   return fold(query).split(/\s+/).filter(Boolean).every((w) => text.includes(w));
 }
 
@@ -1000,6 +1007,45 @@ export function startLabel(library, imported) {
 export function bySource(list) {
   const groups = [...Map.groupBy(list, (b) => b.source?.id ?? null)].map(([id, items]) => ({ source: id === null ? null : items[0].source, items }));
   return groups.sort((a, b) => (!a.source) - (!b.source) || (a.source && b.source ? a.source.name.localeCompare(b.source.name) : 0));
+}
+
+// ------------------------------------------------------------------ groups: procedures listed together
+
+// A procedure names its group by id; the library names the groups once, in library.json's `groups`:
+// { [id]: { name } }, checked by the sync (lib/library-sync.js groupsErrors()).
+export const MAX_GROUP_NAME = 80;
+/** Is this an id a group may have? The same rule as a procedure's id. */
+export const isGroupId = (id) => typeof id === 'string' && ID.test(id);
+/** A group's name as library.json gives it, trimmed, or null when it has none it may use. */
+export const groupName = (g) => (isObj(g) && isText(g.name) && chars(g.name.trim()) <= MAX_GROUP_NAME ? g.name.trim() : null);
+
+/**
+ * A procedure's group, { id, name }, or null when it has none: named by groups (library.json's), or else by its
+ * id, as a source folder that isn't named is shown by the folder's name.
+ */
+export function groupOf(doc, groups = {}) {
+  if (!isObj(doc) || !isGroupId(doc.group)) return null;
+  const named = isObj(groups) && Object.hasOwn(groups, doc.group) ? groupName(groups[doc.group]) : null;
+  return { id: doc.group, name: named ?? doc.group };
+}
+
+/**
+ * A list of procedures with each group's together: the groups first, in order of their names, each with its
+ * procedures in order of theirs; then those with no group, in the list's order. Each entry of the list has its
+ * `group` (groupOf()) and its `doc`. [{ group: { id, name }, items } | { group: null, item }], items being the
+ * list's own entries.
+ */
+export function byGroup(list) {
+  const name = (b) => String(b.doc?.name ?? '');
+  const groups = new Map();
+  const rest = [];
+  for (const b of list) {
+    if (!b.group) rest.push({ group: null, item: b });
+    else groups.set(b.group.id, [...(groups.get(b.group.id) || []), b]);
+  }
+  const sorted = [...groups.values()].map((items) => ({ group: items[0].group, items: [...items].sort((a, b) => name(a).localeCompare(name(b))) }))
+    .sort((a, b) => a.group.name.localeCompare(b.group.name) || a.group.id.localeCompare(b.group.id));
+  return [...sorted, ...rest];
 }
 
 // ------------------------------------------------------------------ on this computer

@@ -218,6 +218,15 @@ button.step-jump:hover:not(:disabled) { background: var(--accent); border-color:
 /* Procedures: a step under a decision's answer is indented under it, with an edge (a border, so it shows in
    forced colours too). */
 .proc-branch { margin-left: 4px; padding-left: 10px; border-left: 3px solid var(--border); }
+/* A group of procedures: a row that opens to its procedures, set in under it. */
+.fcard.proc-grp-head { grid-template-columns: auto minmax(0, 1fr); width: 100%; margin: 0; text-align: left; font: inherit; color: inherit; box-shadow: none; cursor: pointer; }
+button.fcard.proc-grp-head:hover:not(:disabled) { background: var(--panel); border-color: var(--text); }
+button.fcard.proc-grp-head:hover .nm { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .15em; }
+button.fcard.proc-grp-head:active { transform: none; }
+div.fcard.proc-grp-head { cursor: default; }
+.proc-grp-head .proc-grp-caret { grid-row: 1 / span 2; grid-column: 1; font-size: 16px; line-height: 1; color: var(--muted); }
+.proc-grp-head .nm, .proc-grp-head .meta { grid-column: 2; }
+.proc-grp-list { margin-left: 4px; padding-left: 10px; border-left: 3px solid var(--border); }
 [data-key=proc-panel] h3, [data-key=proc-detail] h3 { font-size: 16px; overflow-wrap: anywhere; }
 
 /* The assistant's conversation, as a chat: the person's words on the right, the assistant's on the left,

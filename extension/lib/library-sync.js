@@ -4,6 +4,7 @@
 /* global browser */
 import { mutateStorage } from './storage.js';
 import { MAX_SOURCE_NAME, SOURCE_FOLDER, indexLibrary, isTextPath, sourceName } from './library.js';
+import { MAX_GROUP_NAME, groupName, isGroupId } from './procedures.js';
 import { allowedFor, checkAllowed, getPolicy } from './policy.js';
 import { sha256Hex } from './hash.js';
 import { recordFailure } from './diagnostics.js';
@@ -73,6 +74,26 @@ function sourcesErrors(sources) {
   return errors;
 }
 
+// groups: the groups a library's procedures are listed in, by the id a procedure gives as its `group`, { [id]: { name } }
+// (lib/procedures.js groupOf()). The name is what the group's row is called, so two groups can't share one.
+function groupsErrors(groups) {
+  if (!groups || typeof groups !== 'object' || Array.isArray(groups)) return ['library.json groups must map a group’s id to { name }'];
+  const errors = [];
+  const seen = new Map();
+  for (const [id, g] of Object.entries(groups)) {
+    const at = `library.json groups.${id.slice(0, 40)}`;
+    if (!isGroupId(id)) errors.push(`${at}: a group's id is 1 to 40 letters, digits, - or _`);
+    else if (!g || typeof g !== 'object' || Array.isArray(g) || typeof g.name !== 'string' || !g.name.trim()) errors.push(`${at} must have a name`);
+    else if (!groupName(g)) errors.push(`${at}'s name is over ${MAX_GROUP_NAME} characters`);
+    else {
+      const key = g.name.trim().toLowerCase();
+      if (seen.has(key)) errors.push(`${at} has the same name as groups.${seen.get(key)}, ${JSON.stringify(g.name.trim())}: each group needs its own`);
+      else seen.set(key, id);
+    }
+  }
+  return errors;
+}
+
 export function validateManifest(m) {
   const errors = [];
   if (!m || typeof m !== 'object') return ['library.json is not a JSON object'];
@@ -84,6 +105,7 @@ export function validateManifest(m) {
   if (m.history !== undefined && (typeof m.history !== 'object' || Array.isArray(m.history))) errors.push('library.json history must map paths to versions');
   if (m.approvedHosts !== undefined && !(Array.isArray(m.approvedHosts) && m.approvedHosts.every((h) => typeof h === 'string'))) errors.push('library.json approvedHosts must be a list of hosts');
   if (m.sources !== undefined) errors.push(...sourcesErrors(m.sources));
+  if (m.groups !== undefined) errors.push(...groupsErrors(m.groups));
   return errors;
 }
 

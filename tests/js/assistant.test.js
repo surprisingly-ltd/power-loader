@@ -317,3 +317,22 @@ test('name_page: a drafted page gets a short name, kept for Undo; never one the 
   await session.undo();
   assert.notEqual(pageOf(host.flowNow, 'p-s15').name, 'Tenancy details', 'undone');
 });
+
+test('a procedure’s group, with the library’s other procedures in it, is in what the assistant starts from', async () => {
+  const group = 'rent';
+  const rsr = { ...structuredClone(RSR), group };
+  const lib = { procedures: [
+    { id: rsr.id, name: rsr.name, doc: rsr, source: null },
+    { id: COC.id, name: COC.name, doc: { ...structuredClone(COC), group }, source: null },
+    { id: 'other', name: 'Not in it', doc: { ...structuredClone(COC), id: 'other', group: 'else' }, source: null },
+  ], groups: { rent: { name: 'Rent and tenancy' } } };
+  const { host, session } = conversation('openai-completions', [{ text: 'Hello' }], { flow: draftOf(rsr, {}), library: { lib } });
+  assert.equal((await session.start()).ok, true);
+  const text = host.previews[0].parts.find((p) => p.id === 'procedure').text;
+  assert.match(text, /^Group: Rent and tenancy \(rent\), the related procedures its library lists together, with Change of circumstances \(change-of-circumstances\)$/m);
+  assert.doesNotMatch(text, /Not in it/);
+  // With no group, no line.
+  const plain = conversation('openai-completions', [{ text: 'Hello' }], { flow: draftOf(RSR, {}), library: { lib } });
+  assert.equal((await plain.session.start()).ok, true);
+  assert.doesNotMatch(plain.host.previews[0].parts.find((p) => p.id === 'procedure').text, /^Group:/m);
+});

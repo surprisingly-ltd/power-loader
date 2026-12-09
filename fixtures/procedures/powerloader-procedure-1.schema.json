@@ -16,6 +16,10 @@
       "type": "object",
       "properties": { "url": { "type": "string" }, "updated": { "type": "string" } }
     },
+    "group": {
+      "description": "Optional: the id of the group of related procedures it is listed in. The library names its groups once, in library.json's groups ({ \"<id>\": { \"name\": \"…\" } }); a group it doesn't name is shown by its id.",
+      "$ref": "#/$defs/id"
+    },
     "intro": { "type": "string", "maxLength": 20000 },
     "systems": {
       "type": "array",

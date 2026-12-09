@@ -153,11 +153,12 @@ const draftFill = (step, d) => {
   d.join(page);
 };
 // An email step's parts as a page keeps them. Recipients are the procedure's words; only a string that is an email
-// address is kept, for the person to check.
-const emailOf = (step) => {
+// address, or one of the procedure's values that holds one ({email}), is kept, for the person to check.
+const emailOf = (step, values = new Set()) => {
   const e = isObj(step.email) ? step.email : {};
   const text = (k) => (typeof e[k] === 'string' ? e[k] : '');
-  const address = (k) => (isAddress(text(k).trim()) && text(k).trim().length <= EMAIL_LIMITS[k] ? text(k).trim() : '');
+  const named = (t) => /^\{[A-Za-z]\w*\}$/.test(t) && values.has(t.slice(1, -1));
+  const address = (k) => ((isAddress(text(k).trim()) || named(text(k).trim())) && text(k).trim().length <= EMAIL_LIMITS[k] ? text(k).trim() : '');
   return { to: address('to'), cc: address('cc'), subject: cutTo(text('subject'), EMAIL_LIMITS.subject), body: cutTo(text('body'), EMAIL_LIMITS.body) };
 };
 // What the person must check about an email drafted from a step: the recipients kept, and {names} copied.
@@ -179,7 +180,7 @@ const emailNotes = (step, email) => {
 };
 const draftEmail = (step, d) => {
   const page = d.newPage('email');
-  page.email = emailOf(step);
+  page.email = emailOf(step, d.valueIds);
   d.join(page);
   for (const n of emailNotes(step, page.email)) d.note(n.code, n.text);
 };
@@ -531,7 +532,7 @@ export function draftFromProcedure(procedure, { fields: library = {}, systems = 
     const { step } = flat[i];
     const sibling = (j) => (j >= 0 && j < flat.length && keys[j] === keys[i] ? { step: flat[j].step, index: j } : null);
     return {
-      index: i, first: i === 0, fields: flow.fields,
+      index: i, first: i === 0, fields: flow.fields, valueIds: new Set((procedure.values || []).map((v) => v?.id)),
       value, field: (def) => field(def, step.id),
       gathered: (vid) => !!uses.get(vid)?.has('reads'),
       fillers: (vid) => fillers.get(vid) || [],
@@ -800,7 +801,7 @@ export function makeStep(flow, stepId, as, { fields: library = {}, systems = {},
     for (const vid of step.fills || []) value(vid);
     p.required = [...new Set((step.fills || []).filter((vid) => uses.get(vid)?.has('reads') && Object.hasOwn(flow.fields, vid)))];
   }
-  if (as === 'email' && kind === 'email') { p.email = emailOf(step); notes.push(...emailNotes(step, p.email)); }
+  if (as === 'email' && kind === 'email') { p.email = emailOf(step, new Set(values.keys())); notes.push(...emailNotes(step, p.email)); }
   // A condition for each decision it is under, from the decision's field; one the flow no longer has can't be one,
   // so the page is always needed, which the notes keep saying until the step is made again.
   const when = path.map((x) => ({ field: stepFieldFor(flow, doc, x.step), is: 'equals', value: x.answer })).filter((w) => w.field);

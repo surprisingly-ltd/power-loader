@@ -87,6 +87,18 @@
       "type": "money",
       "section": "Housing"
     },
+    "tenancyStart": {
+      "label": "Tenancy start",
+      "type": "date",
+      "accepts": [
+        "date"
+      ],
+      "section": "Housing"
+    },
+    "tenancyType": {
+      "label": "Tenancy type",
+      "section": "Housing"
+    },
     "tenancyEndDate": {
       "label": "Tenancy end date",
       "type": "date",
@@ -94,6 +106,10 @@
         "date"
       ],
       "section": "Housing"
+    },
+    "employmentStatus": {
+      "label": "Employment status",
+      "section": "Income"
     },
     "currentEmployer": {
       "label": "Current employer",
@@ -219,7 +235,10 @@
           "#r-tenancy": "CaseData.tenancyRef",
           "#r-rent": "CaseData.monthlyRent",
           "#r-arrears": "CaseData.arrears",
+          "#r-start": "CaseData.tenancyStart",
+          "#r-type": "CaseData.tenancyType",
           "#r-end": "CaseData.tenancyEndDate",
+          "#r-status": "CaseData.employmentStatus",
           "#r-employer": "CaseData.currentEmployer",
           "#r-income": "CaseData.weeklyIncome",
           "#r-change": "CaseData.changeEffectiveDate",
@@ -269,8 +288,20 @@
           "key": "arrears"
         },
         {
+          "box": "#r-start",
+          "key": "tenancyStart"
+        },
+        {
+          "box": "#r-type",
+          "key": "tenancyType"
+        },
+        {
           "box": "#r-end",
           "key": "tenancyEndDate"
+        },
+        {
+          "box": "#r-status",
+          "key": "employmentStatus"
         },
         {
           "box": "#r-employer",
@@ -330,6 +361,7 @@
           "nino": "#person label(NI number)",
           "dob": "#person label(Date of birth) | date",
           "clientId": "#person label(Council reference)",
+          "employmentStatus": "#person label(Employment status)",
           "currentEmployer": "#person label(Current employer)",
           "weeklyIncome": "#person label(Weekly income) | number",
           "periods": [
@@ -368,6 +400,11 @@
         {
           "key": "clientId",
           "selector": "#person label(Council reference)",
+          "part": "all"
+        },
+        {
+          "key": "employmentStatus",
+          "selector": "#person label(Employment status)",
           "part": "all"
         },
         {
@@ -515,6 +552,8 @@
           "lastName": "dd.tenant | regex:(\\S+)$",
           "address": "#tenancy label(Property)",
           "postcode": "#tenancy label(Property) | regex:([A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2})$",
+          "tenancyStart": "#tenancy label(Tenancy start) | date",
+          "tenancyType": "#tenancy label(Tenancy type)",
           "monthlyRent": "#tenancy label(Monthly rent) | number",
           "arrears": "#tenancy label(Arrears) | number",
           "payments": [
@@ -552,6 +591,16 @@
         {
           "key": "postcode",
           "selector": "#tenancy label(Property) | regex:([A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2})$",
+          "part": "all"
+        },
+        {
+          "key": "tenancyStart",
+          "selector": "#tenancy label(Tenancy start) | date",
+          "part": "all"
+        },
+        {
+          "key": "tenancyType",
+          "selector": "#tenancy label(Tenancy type)",
           "part": "all"
         },
         {
@@ -1091,6 +1140,18 @@
           "label": "Rent arrears",
           "type": "money"
         },
+        "tenancyStart": {
+          "section": "Housing",
+          "label": "Tenancy start",
+          "type": "date",
+          "accepts": [
+            "date"
+          ]
+        },
+        "tenancyType": {
+          "section": "Housing",
+          "label": "Tenancy type"
+        },
         "tenancyEndDate": {
           "section": "Housing",
           "label": "Tenancy end date",
@@ -1098,6 +1159,10 @@
           "accepts": [
             "date"
           ]
+        },
+        "employmentStatus": {
+          "section": "Income",
+          "label": "Employment status"
         },
         "currentEmployer": {
           "section": "Income",
@@ -1188,7 +1253,16 @@
           "required": true
         },
         {
+          "key": "tenancyStart"
+        },
+        {
+          "key": "tenancyType"
+        },
+        {
           "key": "tenancyEndDate"
+        },
+        {
+          "key": "employmentStatus"
         },
         {
           "key": "currentEmployer"
@@ -1235,7 +1309,7 @@
       "version": "v1",
       "basedOn": {
         "version": "v1",
-        "commit": "04a0505"
+        "commit": "87bbe8e"
       },
       "form": {
         "id": "rsr",
@@ -1257,7 +1331,10 @@
         "#r-tenancy": "CaseData.tenancyRef",
         "#r-rent": "CaseData.monthlyRent",
         "#r-arrears": "CaseData.arrears",
+        "#r-start": "CaseData.tenancyStart",
+        "#r-type": "CaseData.tenancyType",
         "#r-end": "CaseData.tenancyEndDate",
+        "#r-status": "CaseData.employmentStatus",
         "#r-employer": "CaseData.currentEmployer",
         "#r-income": "CaseData.weeklyIncome",
         "#r-change": "CaseData.changeEffectiveDate",
@@ -1273,7 +1350,7 @@
       "version": "v1",
       "basedOn": {
         "version": "v1",
-        "commit": "04a0505"
+        "commit": "87bbe8e"
       },
       "match": [
         "http://localhost:8787/demo/biv/income-*.html*"
@@ -1286,6 +1363,7 @@
         "nino": "#person label(NI number)",
         "dob": "#person label(Date of birth) | date",
         "clientId": "#person label(Council reference)",
+        "employmentStatus": "#person label(Employment status)",
         "currentEmployer": "#person label(Current employer)",
         "weeklyIncome": "#person label(Weekly income) | number",
         "periods": [
@@ -1308,7 +1386,7 @@
       "version": "v1",
       "basedOn": {
         "version": "v1",
-        "commit": "04a0505"
+        "commit": "87bbe8e"
       },
       "match": [
         "http://localhost:8787/demo/cm/case-*.html*"
@@ -1335,7 +1413,7 @@
       "version": "v1",
       "basedOn": {
         "version": "v1",
-        "commit": "04a0505"
+        "commit": "87bbe8e"
       },
       "match": [
         "http://localhost:8787/demo/harbour/tenancy-*.html*"
@@ -1356,6 +1434,8 @@
         "lastName": "dd.tenant | regex:(\\S+)$",
         "address": "#tenancy label(Property)",
         "postcode": "#tenancy label(Property) | regex:([A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2})$",
+        "tenancyStart": "#tenancy label(Tenancy start) | date",
+        "tenancyType": "#tenancy label(Tenancy type)",
         "monthlyRent": "#tenancy label(Monthly rent) | number",
         "arrears": "#tenancy label(Arrears) | number",
         "payments": [
@@ -1377,7 +1457,7 @@
       "version": "v2",
       "basedOn": {
         "version": "v2",
-        "commit": "04a0505"
+        "commit": "87bbe8e"
       },
       "match": [
         "http://localhost:8787/demo/messages/message/*"
@@ -1399,7 +1479,7 @@
       "version": "v2",
       "basedOn": {
         "version": "v2",
-        "commit": "04a0505"
+        "commit": "87bbe8e"
       },
       "match": [
         "http://localhost:8787/demo/messages/message/*"
@@ -1421,7 +1501,7 @@
       "version": "v2",
       "basedOn": {
         "version": "v2",
-        "commit": "04a0505"
+        "commit": "87bbe8e"
       },
       "match": [
         "http://localhost:8787/demo/messages/message/*"
@@ -1443,7 +1523,7 @@
       "version": "v2",
       "basedOn": {
         "version": "v2",
-        "commit": "04a0505"
+        "commit": "87bbe8e"
       },
       "match": [
         "http://localhost:8787/demo/messages/message/*"
@@ -1465,7 +1545,7 @@
       "version": "v2",
       "basedOn": {
         "version": "v2",
-        "commit": "04a0505"
+        "commit": "87bbe8e"
       },
       "match": [
         "http://localhost:8787/demo/messages/message/*"
@@ -1487,7 +1567,7 @@
       "version": "v2",
       "basedOn": {
         "version": "v2",
-        "commit": "04a0505"
+        "commit": "87bbe8e"
       },
       "match": [
         "http://localhost:8787/demo/messages/message/*"

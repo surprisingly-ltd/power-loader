@@ -41,7 +41,7 @@ test('place_step refuses: an unknown step or page; mixing branches; a made page 
   refused(() => placeStep(made(flow, 'p-s34'), { step: 's15', page: 'p-s34' }), /template made, and step 15 needs a page to clip/);
   // A step to clip onto a form or an email, made or not: refused; onto a drafted page to go through: it switches.
   refused(() => placeStep(draftOf(), { step: 's15', page: 'p-s36' }), /`p-s36` is a form to fill, and step 15 needs a page to clip/);
-  refused(() => placeStep(draftOf(), { step: 's2', page: 'p-s41' }), /`p-s41` is an email to send, and step 2 needs a page to clip/);
+  refused(() => placeStep(draftOf(), { step: 's9', page: 'p-s41' }), /`p-s41` is an email to send, and step 9 needs a page to clip/);
   refused(() => placeStep(flow, { step: 's3', page: 'p-s9' }), /is the field `doesTheInboxHaveAReferralThatIsUrgentAnd`, not on a page/);
   renamePage(pageOf(flow, 'p-s15'), 'The rent account');
   refused(() => placeStep(flow, { step: 's46', page: 'p-s9' }), /which the person changed/);
@@ -173,7 +173,7 @@ test('set_condition: proposed for review on a page or a step’s page; replaces 
   setCondition(flow, { step: 'p-s20', when: [w, { field: 'tenancyRef', is: 'present' }] });
   assert.equal(pageOf(flow, 'p-s20').step.when.length, 2);
   assert.match(setCondition(flow, { step: 's9', when: { field: 'tenancyRef', is: 'missing' } }), /`p-s9` is now/);
-  setCondition(flow, { step: 'p-s4', when: { field: 'referralUrgency', is: 'present' } });
+  setCondition(flow, { step: 'p-s4', when: { field: 'caseRef', is: 'present' } });
   // Kept through export and import, and the person's own change takes the mark off.
   assert.equal(importFlow(exportFlow(flow)).pages.find((p) => p.name === pageOf(flow, 'p-s4').name).step.whenBy, 'ai');
   setStepWhen(pageOf(flow, 'p-s4'), { field: 'tenancyRef', is: 'present' });

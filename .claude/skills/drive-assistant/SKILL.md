@@ -27,8 +27,10 @@ at, and run it again before calling it a regression.
 
 - A provider's key in the environment or `.env.eval` (as for the evals; the same provider `tools/try-local.sh`
   gives the assistant: `POWERLOADER_AI_PROVIDER`, else the first of Anthropic, OpenRouter, OpenAI).
-- Port 8787 free, or serving the demo (`tools/try-local.sh` or `pnpm demo` already running is used as it is).
-  Port 8799 free (the driver's own, which the sidebar's bridge polls).
+- Port 8787 free, or serving this checkout's demo (`tools/try-local.sh` or `pnpm demo` already running is used
+  as it is). A server from another checkout (another worktree, another agent's run) is refused, not used: wait
+  for it to stop, and never stop someone else's. Port 8799 free (the driver's own, which the sidebar's bridge
+  polls), or give another with `--port`.
 - Firefox with WebGPU: the on-device privacy model must be ready before anything is sent. It runs headless
   (headless Firefox still uses the graphics card), unless `--watch` or `--headful`.
 - Each run uses a fresh profile and a copy of the extension in a temporary folder: the working copy is never
@@ -77,7 +79,7 @@ the case's `no` and what it should give, `expect`: each value's key and its path
 is opened `from`, its `link`, the boxes it should fill `atLeast`, and `boxes`: each box's label and the value it
 should hold; `submit`: the form's `button`, which the caseworker clicks, the `ref` pattern the confirmation screen
 shows and the value it goes `into`, clipped there; and `email`: the values it `has`, which it must hold and be
-ready to open in an email app).
+ready to open in an email app; with more than one email in the flow, it is the one that names them all).
 Build on one case and run the case on another, so a template that only fits the first fails. A new procedure
 needs a scenario; the demo's pages are made by `tools/build-demo-systems.mjs` (`demo/cm`, `biv`, `harbour`,
 `messages`), so look at them for addresses and words.

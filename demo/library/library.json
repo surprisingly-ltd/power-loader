@@ -1,6 +1,6 @@
 {
   "schema": "powerloader-library/1",
-  "commit": "bca0311",
+  "commit": "2fb5527",
   "message": "Demo library for the fictional Northshire pages",
   "approvedHosts": [
     "localhost:8787",
@@ -26,27 +26,27 @@
     },
     {
       "path": "flows/change-of-circumstances.flow.json",
-      "sha256": "b59f15851a00dab17b661ad37289346eab6885c1b3f36dd2b6af210cfdab8304"
+      "sha256": "dff7b5cd28ee678203e5881e7abcf28010fdee90559a84db30a694bc5661c537"
     },
     {
       "path": "flows/discretionary-housing-payment.flow.json",
-      "sha256": "f72a77550adb5600d3d0208877cc928c37aaff993760da9a3aaa388112a23aef"
+      "sha256": "6af76beb3a4abbb4dba6ea92d6fbeeac49329974044e76cd5a5a625311f91328"
     },
     {
       "path": "flows/housing-support-referral.flow.json",
-      "sha256": "28b2be913805e95f4975c8fc778d84169639fb2b79fb0c743d770d67e77c9e36"
+      "sha256": "f3340f6976027a5b02d56505f987d1a1863d105a80cf607e2526a3ffdb30d9a7"
     },
     {
       "path": "flows/inbox-triage.flow.json",
-      "sha256": "1e7a7f867b2edb6aaa1e2a7def0348d1339744a602f80d6929b6cde0da35d61d"
+      "sha256": "ac36cb0c7da65a37849fa76fe5f7f7406d496c187d44dc1c6f6b0db542744b64"
     },
     {
       "path": "flows/rent-support-review-messages-as-data.flow.json",
-      "sha256": "53cfcc77156cf32b249da9cd0c9c8b29d3d15cf066cf9bc74e4e80c602507372"
+      "sha256": "e1458464fd64902b4d36a0d4f040aa2dce01d152dbbfc52339ad49faebe419b8"
     },
     {
       "path": "flows/rent-support-review.flow.json",
-      "sha256": "c6de3443f17a0d385d363d5f35e7fd19fdadcd985397d7ba3c5bcbe162f905b5"
+      "sha256": "7b92ce4d5173344f4740352fd97c86d3f34884611c035a2e59d721323061dbba"
     },
     {
       "path": "forms/coc.json",
@@ -62,7 +62,7 @@
     },
     {
       "path": "forms/rsr.json",
-      "sha256": "99c68ff845e95e613024d7ac01642793c7a00e8ae1ad2c64ecbdb7fd1a98f907"
+      "sha256": "f780bf8f4019754f260c9645c6120ff478384f13bef6e607332a318f75a5d1f5"
     },
     {
       "path": "privacy.json",
@@ -74,7 +74,7 @@
     },
     {
       "path": "procedures/northshire-handbook/rent-support-review.json",
-      "sha256": "c22b4825cd8e2527bfa1d7baa352d01fb713df022566382b0565bf608a172475"
+      "sha256": "f3b92b62ce01d9afb84b172a90d0eabf32b24e0bcc7a69173cef8c35ef2f285f"
     },
     {
       "path": "profiles/documents/payslip.json",
@@ -94,7 +94,7 @@
     },
     {
       "path": "profiles/fill/rent-review.json",
-      "sha256": "145877218334c6c86a80d97b4ad0c10b18e4d072ce7a8c4b3939fa1e450cbad5"
+      "sha256": "8d70777139721c209f119b786a37c577d997c9d4a0aa4775c05a95e15e458d60"
     },
     {
       "path": "profiles/pages/biv/employment.json",

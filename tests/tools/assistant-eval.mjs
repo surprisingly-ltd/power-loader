@@ -39,7 +39,7 @@ export const FIXTURE = {
     'change-of-circumstances': { s10: 'messages/message/NC-5347-4.html' },
   },
   labels: {
-    cm: { clientId: 'Client ID', firstName: 'First name', lastName: 'Last name', dob: 'Date of birth', nino: 'NI number', address: 'Address', email: 'Email', tenancyRef: 'Landlord reference', phone: 'Telephone' },
+    cm: { caseRef: 'Case reference', clientId: 'Client ID', firstName: 'First name', lastName: 'Last name', dob: 'Date of birth', nino: 'NI number', address: 'Address', email: 'Email', tenancyRef: 'Landlord reference', phone: 'Telephone' },
     harbourHomes: { monthlyRent: 'Monthly rent', arrears: 'Arrears', tenancyStart: 'Tenancy start', tenancyType: 'Tenancy type' },
     biv: { employmentStatus: 'Employment status', currentEmployer: 'Current employer', weeklyIncome: 'Weekly income' },
     messages: { referralUrgency: 'Urgency', referralStatus: 'Referral status', referralRespondBy: 'Respond by', changeEffectiveDate: 'Effective date', newWeeklyIncome: 'New weekly income', weeklyIncome: 'New weekly income', tenancyEndDate: 'Tenancy end date' },

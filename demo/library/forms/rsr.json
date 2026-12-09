@@ -49,7 +49,16 @@
       "required": true
     },
     {
+      "key": "tenancyStart"
+    },
+    {
+      "key": "tenancyType"
+    },
+    {
       "key": "tenancyEndDate"
+    },
+    {
+      "key": "employmentStatus"
     },
     {
       "key": "currentEmployer"

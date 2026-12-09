@@ -2,7 +2,7 @@
   "schema": "powerloader-procedure/1",
   "id": "rent-support-review",
   "name": "Rent support review",
-  "version": "2026-12-02",
+  "version": "2026-12-09",
   "summary": "Decide whether a Harbour Homes tenant needs help with their rent, and how much",
   "tags": [
     "housing",
@@ -11,7 +11,7 @@
   ],
   "source": {
     "url": "http://localhost:8787/demo/intranet/rent-support-review.html",
-    "updated": "2026-12-02"
+    "updated": "2026-12-09"
   },
   "systems": [
     {
@@ -37,19 +37,8 @@
   "intro": "A rent support review decides whether a tenant of Harbour Homes needs help with their rent, and how much. It brings together what four systems hold about the client, so the decision rests on the current facts: their tenancy and arrears, their income, and any change they have told us about.\n\nWho this applies to: every caseworker in the Housing Support Team who picks up a case from the work queue. Team leaders use it to check reviews before they are paid.\n\nWhat you need before you start: access to Case Manager, the Harbour Homes partner portal, Benefits and Income Verification and Customer Messages; about 20 minutes for a case without complications; somewhere to note values as you go: a notepad, or a draft case note.\n\nTiming yourself? Note the time when you start step 1 and again when you finish step 10. Training groups compare times to find where reviews get stuck.",
   "values": [
     {
-      "id": "referralUrgency",
-      "name": "Urgency"
-    },
-    {
-      "id": "referralStatus",
-      "name": "Status",
-      "type": "choice",
-      "note": "Open, Accepted or Closed"
-    },
-    {
-      "id": "referralRespondBy",
-      "name": "Date to respond by",
-      "type": "date"
+      "id": "caseRef",
+      "name": "Case reference"
     },
     {
       "id": "clientId",
@@ -110,7 +99,9 @@
     },
     {
       "id": "tenancyType",
-      "name": "Tenancy type"
+      "name": "Tenancy type",
+      "type": "choice",
+      "note": "Assured, Assured shorthold or Starter"
     },
     {
       "id": "employmentStatus",
@@ -145,6 +136,11 @@
       "id": "recommendation",
       "name": "Recommendation",
       "type": "longtext"
+    },
+    {
+      "id": "reviewRef",
+      "name": "Review reference",
+      "note": "On the screen that follows once the review is submitted: RSR- and five digits"
     }
   ],
   "steps": [
@@ -156,14 +152,8 @@
     },
     {
       "id": "s2",
-      "kind": "read",
-      "system": "messages",
-      "text": "Open each message from an organisation. A referral has a Referral section giving its urgency, its status (Open, Accepted or Closed) and the date to respond by.",
-      "reads": [
-        "referralUrgency",
-        "referralStatus",
-        "referralRespondBy"
-      ]
+      "kind": "other",
+      "text": "Open each message from an organisation. A referral has a Referral section giving its urgency, its status (Open, Accepted or Closed) and the date to respond by."
     },
     {
       "id": "s3",
@@ -213,8 +203,9 @@
       "id": "s9",
       "kind": "read",
       "system": "cm",
-      "text": "On the case page, note from Client: the client ID, the name, the date of birth, the NI number, the address and postcode, the email address, and the Landlord reference (the Harbour Homes tenancy reference, which starts HH-).",
+      "text": "On the case page, note the case reference from Case summary, and from Client: the client ID, the name, the date of birth, the NI number, the address and postcode, the email address, and the Landlord reference (the Harbour Homes tenancy reference, which starts HH-).",
       "reads": [
+        "caseRef",
         "clientId",
         "firstName",
         "lastName",
@@ -239,9 +230,9 @@
               "kind": "email",
               "text": "Without the tenancy reference you can’t open the right rent account. Email the client at the address on the case, using these words.",
               "email": {
-                "to": "the client, at the address on the case",
-                "subject": "Your rent support review: case [case number]",
-                "body": "Dear [first name] [last name],\n\nWe are reviewing the help you get with your rent (case [case number]). To finish the review we need your Harbour Homes tenancy reference. You can find it on your tenancy agreement or on any letter from Harbour Homes, and it starts with HH-.\n\nPlease reply to this email with the reference, quoting case [case number].\n\nThank you,\nHousing Support Team\nNorthshire Council"
+                "to": "{email}",
+                "subject": "Your rent support review: case {caseRef}",
+                "body": "Dear {firstName} {lastName},\n\nWe are reviewing the help you get with your rent (case {caseRef}). To finish the review we need your Harbour Homes tenancy reference. You can find it on your tenancy agreement or on any letter from Harbour Homes, and it starts with HH-.\n\nPlease reply to this email with the reference, quoting case {caseRef}.\n\nThank you,\nHousing Support Team\nNorthshire Council"
               }
             },
             {
@@ -272,7 +263,7 @@
       "id": "s15",
       "kind": "read",
       "system": "harbourHomes",
-      "text": "Note the monthly rent, the arrears, the tenancy start date and the tenancy type.",
+      "text": "Note the monthly rent, the arrears, the tenancy start date and the tenancy type (Assured, Assured shorthold or Starter).",
       "reads": [
         "monthlyRent",
         "arrears",
@@ -463,7 +454,7 @@
       "id": "s36",
       "kind": "fill",
       "system": "cm",
-      "text": "Fill in each part from your notes. Client: from the case (step 2). Tenancy: the landlord reference, monthly rent and arrears from Harbour Homes (step 4), and the tenancy end date if the client is moving (step 7). Income: the current employer and weekly income on record (step 5), and any change with its effective date and new weekly income (step 7).",
+      "text": "Fill in each part from your notes. Client: from the case (step 2). Tenancy: the landlord reference, monthly rent, arrears, tenancy start date and tenancy type from Harbour Homes (step 4), and the tenancy end date if the client is moving (step 7). Income: the employment status, current employer and weekly income on record (step 5), and any change with its effective date and new weekly income (step 7).",
       "fills": [
         "clientId",
         "firstName",
@@ -475,7 +466,10 @@
         "tenancyRef",
         "monthlyRent",
         "arrears",
+        "tenancyStart",
+        "tenancyType",
         "tenancyEndDate",
+        "employmentStatus",
         "currentEmployer",
         "weeklyIncome",
         "changeEffectiveDate",
@@ -516,13 +510,21 @@
       "text": "Check every box, then submit."
     },
     {
+      "id": "s47",
+      "kind": "read",
+      "text": "The screen that follows gives the review’s reference (RSR- and five digits): note it for the email.",
+      "reads": [
+        "reviewRef"
+      ]
+    },
+    {
       "id": "s41",
       "kind": "email",
       "text": "Email the income team at income.team@example.org so they can act on the review.",
       "email": {
         "to": "income.team@example.org",
-        "subject": "Rent support review for [client ID]",
-        "body": "Case [case reference]: a rent support review has been submitted for [first name] [last name] ([client ID]), tenancy [tenancy reference]. Arrears are £[arrears]."
+        "subject": "Rent support review for {clientId}",
+        "body": "Case {caseRef}: rent support review {reviewRef} has been submitted for {firstName} {lastName} ({clientId}), tenancy {tenancyRef}. Arrears are {arrears}."
       }
     },
     {
@@ -539,7 +541,7 @@
     {
       "id": "s44",
       "kind": "check",
-      "text": "Checklist: a finished review has the client’s ID, name, date of birth, NI number, address and postcode, as on the case; the landlord reference, monthly rent (less than £885) and arrears, as in Harbour Homes; the weekly income on record, from an income record whose date of birth and NI number match the case; any change the client reported, with its effective date, and the new weekly income or the tenancy end date; a recommendation in your own words, mentioning any address or spelling another system should correct; an email to the income team, and the case marked done."
+      "text": "Checklist: a finished review has the client’s ID, name, date of birth, NI number, address and postcode, as on the case; the landlord reference, monthly rent (less than £885) and arrears, as in Harbour Homes; the weekly income on record, from an income record whose date of birth and NI number match the case; any change the client reported, with its effective date, and the new weekly income or the tenancy end date; a recommendation in your own words, mentioning any address or spelling another system should correct; an email to the income team with the review’s reference, and the case marked done."
     }
   ]
 }

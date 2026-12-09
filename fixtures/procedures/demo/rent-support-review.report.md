@@ -1,19 +1,30 @@
 # Rent support review: conversion report
 
-Converted from: Housing Support Team procedures: Rent support review, last reviewed 2026-12-02 (the demo staff
-intranet's page, `demo/intranet/rent-support-review.html`, made by `tools/build-demo-systems.mjs`, served at the
-address in `source.url`), on 2026-12-04, with the demo library's `fields.json`. Previous procedure: version
-2026-11-02 (converted 2026-12-04); its procedure id, step ids, value ids and system ids are kept.
+Converted from: Housing Support Team procedures: Rent support review (the demo staff intranet's page,
+`demo/intranet/rent-support-review.html`, made by `tools/build-demo-systems.mjs`, served at the address in
+`source.url`), on 2026-12-09, with the demo library's `fields.json`. Previous procedure: version 2026-12-02
+(converted 2026-12-04); its procedure id, step ids, value ids and system ids are kept.
 
 ## What changed
-- Version 2026-11-02 to 2026-12-02, and `source.url`, the procedure's address on the demo intranet.
-- New s45 "Check the monthly rent is less than £885." (step 4): a check with `below: 885` on monthlyRent. The
-  procedure now states the limit.
-- New s46 "A higher rent is for your team leader to review, not you: …" (step 4), right after s45.
-- s44 (the checklist) reworded: "the landlord reference, monthly rent (less than £885) and arrears, as in Harbour
-  Homes".
-- referralStatus has the type hint `choice`: the procedure lists its answers, "(Open, Accepted or Closed)".
-- No step or value removed.
+- Version 2026-12-02 to 2026-12-09. The procedure now says to note the case reference, to put the tenancy start
+  date and type and the employment status on the review form (which has boxes for them), to note the review's
+  reference from the screen after submitting, and to give that reference in the email to the income team.
+- s2 is `other`, with no `reads`: the procedure describes the Referral section ("giving its urgency, its status
+  … and the date to respond by") to tell a referral from an enquiry, but never says to note them, and nothing
+  uses them: whether a referral is urgent and still open is the caseworker's answer to s3. The values
+  referralUrgency, referralStatus and referralRespondBy are removed.
+- s9 reads caseRef ("the case reference from Case summary"), first. New value caseRef, *Case reference*.
+- s15 lists the tenancy types, "(Assured, Assured shorthold or Starter)": tenancyType has the type hint `choice`.
+- s36 fills tenancyStart, tenancyType and employmentStatus too, as its words now say.
+- s40 is "Check every box, then submit." on its own; new s47 "The screen that follows gives the review's
+  reference (RSR- and five digits): note it for the email." reads the new value reviewRef, *Review reference*,
+  on no system: the screen is the form's own, not a page of Case Manager the procedure links to.
+- s11, s41: the templates' blanks are the procedure's values: [case number] and [case reference] are {caseRef},
+  [first name] {firstName}, [last name] {lastName}, [client ID] {clientId}, [tenancy reference] {tenancyRef},
+  [review reference] {reviewRef}, and "£[arrears]" {arrears}, as the arrears are shown with their £. Each is
+  noted on that step or before it. s11's `to` is {email}: "the client, at the address on the case" is the email
+  address s9 notes.
+- s44 (the checklist): "an email to the income team with the review's reference".
 
 ## Unsure
 - s1 to s7: the procedure's step 1 lists "open the team inbox" and "then open the work queue", and only after
@@ -51,12 +62,10 @@ address in `source.url`), on 2026-12-04, with the demo library's `fields.json`. 
   yes/no lets the caseworker confirm it.
 - Only s45 has a constant: the procedure states no other limit (on the arrears or any amount), so s16, s21 and
   s44 are checks for the caseworker to confirm.
-- referralStatus: `choice`, since the procedure lists its three answers; a procedure carries no options, so the
-  person grounding it gives them. referralUrgency has no type hint (the words name no answers); the library's
-  field is a choice of Urgent or Routine, which drafting uses, with a note.
-- s11, s41: the templates' blanks ("[case number]", "[first name]", "£[arrears]") are copied as the procedure
-  writes them. They aren't `{name}`s Power Loader fills in, so the person grounding it may change them to the
-  case reference and the flow's fields (`{ref}`, `{firstName}`, `{arrears}`).
+- tenancyType: `choice`, since the procedure lists its three types; a procedure carries no options, so the
+  person grounding it gives them. The library's field has no type, which drafting uses, with a note.
+- s11, s41: each blank in the templates became the value it names (*What changed*). The case's own reference is
+  read off the case (caseRef) rather than `{ref}`, which only a flow that chooses its case sets.
 - Systems: the team inbox is taken to be in Customer Messages (the procedure links both to the same place and
   names Customer Messages among the four systems it needs).
 
@@ -66,8 +75,8 @@ address in `source.url`), on 2026-12-04, with the demo library's `fields.json`. 
   reference" (s9, s11).
 - Library keys reused: clientId, firstName, lastName, dob, nino, address, postcode, email, tenancyRef,
   monthlyRent, arrears, tenancyStart, tenancyType, employmentStatus, currentEmployer, weeklyIncome,
-  changeEffectiveDate, newWeeklyIncome, tenancyEndDate, referralUrgency, referralRespondBy.
-- New: referralStatus, recommendation. The library's `reason` ("Reason for application") may be where the
+  changeEffectiveDate, newWeeklyIncome, tenancyEndDate.
+- New: caseRef, recommendation, reviewRef. The library's `reason` ("Reason for application") may be where the
   recommendation goes on the form; not reused, as it isn't clearly the same thing.
 
 ## Other steps
@@ -80,14 +89,14 @@ address in `source.url`), on 2026-12-04, with the demo library's `fields.json`. 
 - s29 "Open every message and read any form answers": what it reads is in s30's answers.
 - s33 "Note that none was reported": the procedure says to leave the change fields empty, which is the value
   note on changeEffectiveDate.
-- s38, s39: what to recommend. s40 "Check every box, then submit": Power Loader never submits. s43: timing.
+- s38, s39: what to recommend. s40 "Check every box, then submit": the caseworker submits, never Power Loader. s43: timing.
 - s46: a higher rent goes to the team leader, then "go back to the work queue and pick up the next case" (a jump
   back).
 
 ## Step numbers
 - The procedure's steps are s1–s7 (1), s8–s10 (2), s11–s13 (3, under s10's "No"), s14–s19 with s45–s46 (4,
   in the order s14, s15, s16, s45, s46, s17–s19), s20–s27 (5),
-  s23–s25 (6, under s22's first answer), s28–s33 (7), s34–s40 (8), s41 (9), s42–s43 (10). The closing checklist
+  s23–s25 (6, under s22's first answer), s28–s33 (7), s34–s40 and s47 (8), s41 (9), s42–s43 (10). The closing checklist
   is s44.
 - "continue from step 4" (s13) is s14; "pick up the next case" in s46 links to step 1, s1. In s36, "(step 2)" is s9, "(step 4)" is s15, "(step 5)" is s27 and
   "(step 7)" is s31–s32. In `intro`, "step 1" starts at s1 and "step 10" is s42–s43.
@@ -101,7 +110,7 @@ address in `source.url`), on 2026-12-04, with the demo library's `fields.json`. 
 ## Personal data removed
 - None in the steps. The training examples name demo cases by their case references (and *A rent over the limit*
   its rent); they were left out with the examples. The email templates' "[first name] [last name]" and "[case
-  number]" are blanks, not people.
+  number]" are blanks, not people; they are `{firstName} {lastName}` and `{caseRef}` now.
 
 ## Checker
 - No errors, no warnings.

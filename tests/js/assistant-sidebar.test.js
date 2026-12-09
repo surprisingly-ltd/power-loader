@@ -141,7 +141,7 @@ test('a conversation: the check, the start preview, a question about a system, a
   assert.equal(byKey('as-title').textContent, '✦ Assistant');
   const start = await startSent();
   // The procedure, named by the library's source it comes from.
-  assert.match(start, /# Rent support review \(procedure rent-support-review, version 2026-12-02, from Northshire Handbook\)/);
+  assert.match(start, /# Rent support review \(procedure rent-support-review, version 2026-12-09, from Northshire Handbook\)/);
   assert.match(start, /Case management/, 'the system note, in the start');
   // Where is Harbour Homes: the person answers with the tab.
   await until(() => byKey('as-pending'), 'the question');

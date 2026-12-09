@@ -59,6 +59,7 @@ async function makeFlowFrom(context, x) {
   try {
     const flow = x.kind === 'form' ? flowFromLibrary(context.data.lib, [x.id]) : flowFromLibraryPage(context.data.lib, x.id);
     await updateFlows((list) => { list.push(flow); });
+    await context.act.reload();
     announce(`Made the flow ${flow.name} from ${x.name}. Change it here.`);
     await openFlowAt(context, { flowId: flow.id, pageId: null });
   } catch (e) { announce(describeError(e)); }

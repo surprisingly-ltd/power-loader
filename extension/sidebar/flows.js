@@ -143,7 +143,7 @@ export async function stopFlowPicking() {
   Object.assign(flowUi, { picking: false, overriding: false, url: null });
 }
 
-const change = (context, fn, done) => updateFlow(flowUi.open, fn).then((out) => { if (done) announce(typeof done === 'function' ? done(out) : done); context.act.refresh(); return out; }, (e) => { announce(describeError(e)); context.act.refresh(); });
+const change = (context, fn, done) => updateFlow(flowUi.open, fn).then(async (out) => { await context.act.reload(); if (done) announce(typeof done === 'function' ? done(out) : done); context.act.refresh(); return out; }, (e) => { announce(describeError(e)); context.act.refresh(); });
 const changePage = (context, fn, done) => change(context, (f) => fn(f, pageOf(f, flowUi.page)), done);
 
 // A value dragged from the page: remembered for a moment, in case its drag data doesn't reach the sidebar.
@@ -477,6 +477,7 @@ async function importFile(context, file) {
   try {
     const flow = importFlow(JSON.parse(await file.text()));
     await updateFlows((list) => { list.push(flow); });
+    await context.act.reload();
     await openAt(flow.id);
     announce(`Imported ${flow.name}. Test each page here before you export it again.`);
   } catch (e) { announce(`Couldn’t import: ${describeError(e)}`, { error: true }); }
@@ -506,6 +507,7 @@ export async function startFromFlow(context, flow, { libraryPath = null } = {}) 
 export async function startNewFlow(context) {
   const flow = newFlow();
   await updateFlows((list) => { list.push(flow); });
+  await context.act.reload();
   await openAt(flow.id);
   context.ui.tab = 'flows';
   announce('New flow. Name it, add guidance if you like, then open the form to fill.');
@@ -530,6 +532,7 @@ function fromLibraryCard(context) {
           try {
             const flow = flowFromLibrary(lib, [document.getElementById('fl-lib-form').value]);
             await updateFlows((list) => { list.push(flow); });
+            await context.act.reload();
             await openAt(flow.id);
             announce(`Made ${flow.name} from the library: ${plural(pagesOf(flow, 'input').length, 'page')} to clip`);
           } catch (e) { announce(describeError(e)); }
@@ -560,6 +563,7 @@ function libraryFlowCard(context, { path, flow }) {
           try {
             const copy = copyLibraryFlow(data.lib, path);
             await updateFlows((list) => { list.push(copy); });
+            await context.act.reload();
             announce(`Copied ${copy.name} to this computer: edit the copy. The library’s flow isn’t changed.`);
             await openAt(copy.id);
           } catch (e) { announce(describeError(e)); }
@@ -748,6 +752,7 @@ function overview(context, flow, issues, { back = true } = {}) {
         onclick: async () => {
           if (!await confirmDialog({ title: `Delete ${flow.name || 'this flow'}?`, text: flow.exported ? 'You exported it, so a copy may already be with a maintainer.' : 'It hasn’t been exported.', confirm: 'Delete flow', danger: true })) return;
           await updateFlows((list) => { const i = list.findIndex((x) => x.id === flow.id); if (i >= 0) list.splice(i, 1); });
+          await act.reload();
           await openAt(null);
           act.refresh();
         },

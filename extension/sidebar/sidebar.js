@@ -223,6 +223,9 @@ async function recordObservedSubmission(info) {
 export const act = {
   render: () => render(),
   refresh: () => refreshPage(),
+  // Read storage again after a write here: its onChanged listener reloads too, but later, so a redraw before it
+  // (a slow CPU) would draw what was there before.
+  reload: () => load(),
   setTab(tab) { ui.tab = tab; render(); syncPages().then(render); },
   // Change mode. A case stays open in both; Build never clips into it.
   async setMode(mode, { tab = null } = {}) {

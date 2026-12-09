@@ -190,6 +190,7 @@ export async function makeFlowFrom(context, item, { assistant = false } = {}) {
     // What the panel says about the draft is kept with it: it is about the draft as it was made.
     if (notes.length) flow.procedure.notes = notes;
     await updateFlows((list) => { list.push(flow); });
+    await context.act.reload();
     Object.assign(procUi, { open: null, imported: null }, PANEL_STATE);
     const check = notes.filter((n) => n.code.startsWith('email-')).length;
     announce(`Made the flow ${flow.name} from the procedure: ${plural(flow.pages.length, 'page')} and ${plural(Object.keys(flow.fields).length, 'field')}, none of it tested yet.${check ? ` Check ${check === 1 ? 'its email' : 'its emails'}: the panel says what.` : ''}`);

@@ -193,7 +193,7 @@ test('the Flows tab lists screenshots and emails, and their editors write the st
   const shot = addPage(flow, 'scan');
   const mail = addPage(flow, 'email');
   local.flows = [flow];
-  const context = () => ({ data: { flows: local.flows, settings: {}, lib: null }, lib: null, ui: { page: { url: 'about:blank' }, tab: 'flows' }, act: { render: () => {}, refresh: () => {} } });
+  const context = () => ({ data: { flows: local.flows, settings: {}, lib: null }, lib: null, ui: { page: { url: 'about:blank' }, tab: 'flows' }, act: { render: () => {}, refresh: () => {}, reload: async () => {} } });
   const render = () => drawBox(renderFlows(context()), document.body);
   const byKey = (k) => document.querySelector(`[data-key="${k}"]`);
   const change = (el, v) => { el.value = v; el.dispatchEvent(new window.Event('change', { bubbles: true })); };

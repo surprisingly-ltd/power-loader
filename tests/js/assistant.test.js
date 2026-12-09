@@ -415,7 +415,7 @@ test('a procedure’s group, with the library’s other procedures in it, is in 
   assert.doesNotMatch(plain.host.previews[0].parts.find((p) => p.id === 'procedure').text, /^Group:/m);
 });
 
-test('make_template names a page, binds its values and makes its template in one call; a name holding a value of the page is refused before any template', async () => {
+test('make_template names a page, binds its values and makes its template in one call; a name holding a value of the page is refused, and the page keeps its name', async () => {
   const script = [
     { calls: [call('open_page', { page: 'p-s15', request: 'Open a tenancy.' })] },
     { calls: [call('make_template', { page: 'p-s15', name: 'Maria Kowalska tenancy', values: { monthlyRent: 'Monthly rent (£)', arrears: 'Not on the page' } })] },
@@ -429,9 +429,12 @@ test('make_template names a page, binds its values and makes its template in one
   assert.match(first, /Bound: `monthlyRent`\./);
   assert.match(first, /Its name: That name holds words the person kept from you/);
   assert.match(first, /`arrears`: That label isn’t in what the person let in/);
-  assert.match(first, /No template made: give the page another name with make_template/);
+  assert.match(first, /It keeps the name it had: `p-s15`’s template is made with it/);
+  assert.match(first, /Template made for `p-s15`/);
+  assert.ok(!/Kowalska/.test(pageOf(host.flowNow, 'p-s15').name), 'the name refused isn’t its name');
   assert.ok(!JSON.parse(first).at(-1).content.includes('Kowalska'), 'the refused name isn’t said back');
-  assert.equal(made, 1, 'one template: after the name was fixed');
+  assert.equal(made, 2, 'a template each time');
+  assert.match(told(gw, 3), /Checks left in the flow \(\d+; \/flow\/flow\.md says what each is\): (problem|warning) [a-z-]+ \(/, 'the checks after it, by code and id');
   const second = told(gw, 3);
   assert.match(second, /`p-s15` is now called “Tenancy details”\.\\nBound: `arrears`, `tenancyType`\.\\nTemplate made for `p-s15`: 2 fields found/);
   assert.equal(host.flowNow.fields.monthlyRent.bound.label, 'Monthly rent (£)');

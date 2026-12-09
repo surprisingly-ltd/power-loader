@@ -12,7 +12,7 @@ import { effectiveSettings } from '../privacy-detect.js';
 import { isAddress } from '../journey.js';
 import { escapeRe } from '../pii.js';
 import { leaksIn } from '../drafts.js';
-import { ROLES, keysOf, pageOf, renamePage } from '../flows.js';
+import { ROLES, keysOf, pageOf, renamePage, validateFlow } from '../flows.js';
 import { CHARS_PER_TOKEN, donePages, meteredFetch, trimReads } from './context.js';
 import { flattenSteps, groupOf, useSystemAddress } from '../procedures.js';
 import { createLedger, checkRequest, placeholdersIn, Refused } from './ledger.js';
@@ -318,6 +318,14 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
       || steps.some(({ step }) => ids.includes(step.id) && String(step.text).replace(/\s+/g, ' ').trim().startsWith(name));
   }
 
+  // Whether a name holds a value the person kept from the model: one they redacted at the start, or one of the page's
+  // (the placeholders in what was let in of it, restored here). A template carries its page's name, and its test
+  // fails on a value of the page in it.
+  const holdsKept = (page, n) => {
+    const kept = placeholdersIn(lookedAt.get(page) || '').map((t) => ledger.restore(t)).filter((r) => r.ok).map((r) => r.value);
+    return scrub(n) !== n || leaksIn(JSON.stringify(n), kept).length > 0;
+  };
+
   async function namePage({ page, name }) {
     const flow = await host.flow();
     const p = pageOf(flow, page);
@@ -328,8 +336,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     if (!draftedName(flow, p)) throw new Refusal(`The person named ${tag(p.id)} themselves: leave its name`);
     // A template carries its page's name, and its test fails on a value of the page in it: said now, not after a
     // template made and failed. The page's values are the placeholders in what was let in of it, restored here.
-    const kept = placeholdersIn(lookedAt.get(p.id) || '').map((t) => ledger.restore(t)).filter((r) => r.ok).map((r) => r.value);
-    if (scrub(n) !== n || leaksIn(JSON.stringify(n), kept).length) throw new Refusal('That name holds words the person kept from you (a value shown as <redacted:…>), which a template must not carry: name it in other, plainer words');
+    if (holdsKept(p.id, n)) throw new Refusal('That name holds words the person kept from you (a value shown as <redacted:…>), which a template must not carry: name it in other, plainer words');
     if (p.name === n) return `${tag(page)} is already called that`;
     return apply('name_page', (f) => {
       const q = pageOf(f, page);
@@ -391,8 +398,12 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
       try { said.push(await namePage({ page: p.id, name })); } catch (e) {
         const why = await refused('name_page', e);
         notDone.push(`Its name: ${why}`);
-        // Only a name its template would carry stops it: the person's own name, or a bad length, is left as it is.
-        named = !/kept from you|redacted value/.test(why);
+        // A name its template would carry: the page keeps the name it had, and its template is made with that, unless
+        // that one holds a kept value too. The person's own name, or a bad length, is left as it is.
+        if (/kept from you|redacted value/.test(why)) {
+          named = !holdsKept(p.id, (pageOf(await host.flow(), p.id) || p).name);
+          if (named) notDone.push(`It keeps the name it had: ${tag(p.id)}’s template is made with it`);
+        }
       }
     }
     const bound = [];
@@ -408,7 +419,19 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
       if (!said.length) throw new Refusal(notDone.join('\n'));
       return `${said.join('.\n')}.${no}\nNo template made: give the page another name with make_template.`;
     }
-    return `${said.length ? `${said.join('.\n')}.\n` : ''}${await makeTemplate({ page: p.id })}${no}`;
+    return `${said.length ? `${said.join('.\n')}.\n` : ''}${await makeTemplate({ page: p.id })}${no}\n${checksLeft(await host.flow())}`;
+  }
+  // The flow's checks after a change, by code and where (ids and keys the model may be told, never the words of a
+  // check, which can hold the person's): so the model needn't read /flow/flow.md after each page.
+  function checksLeft(flow) {
+    let issues;
+    try { issues = validateFlow(flow); } catch { return 'The checks are in /flow/flow.md.'; }
+    if (!issues.length) return 'Checks left in the flow: none.';
+    const said = issues.map((i) => {
+      const key = i.key ? keysSaid(flow, [i.key]) : '';
+      return `${i.level === 'error' ? 'problem' : 'warning'} ${i.code}${i.pageId || key ? ` (${[i.pageId ? tag(i.pageId) : '', key].filter(Boolean).join(', ')})` : ''}`;
+    });
+    return `Checks left in the flow (${issues.length}; /flow/flow.md says what each is): ${said.slice(0, 12).join('; ')}${issues.length > 12 ? '; …' : ''}.`;
   }
 
   async function makeTemplate({ page }) {

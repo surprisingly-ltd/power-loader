@@ -106,6 +106,8 @@ const ops = {
   // What the assistant's conversation cost (lib/assistant/session.js, metrics): the driver's copy of the sidebar
   // keeps the session where this can read it. Tool names, paths and token counts: never what was said.
   async metrics() { return globalThis.driveSession?.metrics || null; },
+  // The conversation as the model had it (only what passed the ledger's check), for reading a run back.
+  async trace() { const h = globalThis.driveSession?.history; return h ? JSON.parse(JSON.stringify(h)) : null; },
 };
 
 (async function loop() {

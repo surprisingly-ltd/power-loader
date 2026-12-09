@@ -415,6 +415,31 @@ test('a procedure’s group, with the library’s other procedures in it, is in 
   assert.doesNotMatch(plain.host.previews[0].parts.find((p) => p.id === 'procedure').text, /^Group:/m);
 });
 
+test('make_template names a page, binds its values and makes its template in one call; a name holding a value of the page is refused before any template', async () => {
+  const script = [
+    { calls: [call('open_page', { page: 'p-s15', request: 'Open a tenancy.' })] },
+    { calls: [call('make_template', { page: 'p-s15', name: 'Maria Kowalska tenancy', values: { monthlyRent: 'Monthly rent (£)', arrears: 'Not on the page' } })] },
+    { calls: [call('make_template', { page: 'p-s15', name: 'Tenancy details', values: { arrears: 'Arrears (£)', tenancyType: 'typed' } })] },
+    { text: 'Done.' },
+  ];
+  let made = 0;
+  const { gw, host, session } = conversation('openai-completions', script, { flow: draftOf(RSR, { harbourHomes: HARBOUR }), tab, template: () => { made++; return { found: 2, test: { ok: true, failed: [] } }; }, answers: [true], decide: (r) => (r.purpose === 'assistant-look' ? { redact: ['Maria Kowalska'] } : 'accept') });
+  assert.equal((await session.start()).ok, true);
+  const first = told(gw, 2);
+  assert.match(first, /Bound: `monthlyRent`\./);
+  assert.match(first, /Its name: That name holds words the person kept from you/);
+  assert.match(first, /`arrears`: That label isn’t in what the person let in/);
+  assert.match(first, /No template made: give the page another name with make_template/);
+  assert.ok(!JSON.parse(first).at(-1).content.includes('Kowalska'), 'the refused name isn’t said back');
+  assert.equal(made, 1, 'one template: after the name was fixed');
+  const second = told(gw, 3);
+  assert.match(second, /`p-s15` is now called “Tenancy details”\.\\nBound: `arrears`, `tenancyType`\.\\nTemplate made for `p-s15`: 2 fields found/);
+  assert.equal(host.flowNow.fields.monthlyRent.bound.label, 'Monthly rent (£)');
+  assert.equal(host.flowNow.fields.arrears.bound.label, 'Arrears (£)');
+  assert.equal(host.flowNow.fields.tenancyType.bound, 'typed');
+  assert.deepEqual(session.changes.map((c) => c.tool), ['bind_value', 'name_page', 'bind_value', 'mark_typed']);
+});
+
 test('a page’s values in one write: each bound, a refused one said while the others are; a page the assistant named can still be merged', async () => {
   const flow = draftOf(RSR, { harbourHomes: HARBOUR });
   const two = flow.pages.find((p) => p.drafted && !p.draft && (p.procedure || []).length >= 2);
@@ -463,7 +488,7 @@ test('the flow’s index lists its checks, as the flow builder does, without wor
 
 test('make_template says when words from the page are in the template, and how the assistant clears it', async () => {
   for (const [test, said] of [
-    [{ ok: false, failed: [], leaks: true, inName: true }, /The test failed\. Words on the page are in `p-s15`’s name, which its template carries and must not: give it a name of other words in its file, \/flow\/pages\/p-s15\.md \(not the page’s heading or anything it shows\), then make_template again\./],
+    [{ ok: false, failed: [], leaks: true, inName: true }, /The test failed\. Words on the page are in `p-s15`’s name, which its template carries and must not: make_template again with a name of other words \(not the page’s heading or anything it shows\)\./],
     [{ ok: false, failed: [], leaks: true, inName: false }, /The test failed\. Words on the page are in its template: make_template again\./],
   ]) {
     const { gw, session } = conversation('openai-completions', [{ calls: [call('make_template', { page: 'p-s15' })] }, { text: 'Done.' }], { tab, template: () => ({ found: 2, test }) });

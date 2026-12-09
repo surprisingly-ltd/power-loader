@@ -557,7 +557,11 @@ async function runOne(id, dir, last) {
   const t0 = Date.now();
   let session;
   // What the conversation cost, read once the build ends, however it ends.
-  const readSession = async () => { if (session === undefined) session = await cmd({ op: 'metrics' }).catch(() => null); };
+  let trace;
+  const readSession = async () => {
+    if (session === undefined) session = await cmd({ op: 'metrics' }).catch(() => null);
+    if (trace === undefined) trace = await cmd({ op: 'trace' }).catch(() => null);
+  };
   try {
     await waitReady();
     const b0 = Date.now();
@@ -575,6 +579,8 @@ async function runOne(id, dir, last) {
   report.minutes = Math.round((Date.now() - t0) / 6000) / 10;
   report.metrics = metricsOf(report, session, { caseworker: m.model, commit: COMMIT, prompt: PROMPT_HASH });
   say(`  ${report.problems.length ? `✗ ${report.problems.length} problem(s)` : '✓ OK'}: ${write(report, dir)}`);
+  // The conversation as the model had it, beside the report for reading a run back (never in the report itself).
+  if (trace) fs.writeFileSync(path.join(dir, `${report.procedure}.trace.json`), JSON.stringify(trace, null, 2));
   say(`  ${report.metrics.requests} requests, ${report.metrics.tokens.input.toLocaleString('en-GB')} input tokens, ${report.metrics.calls.total} tool calls`);
   if (opts.watch && last) {
     say('\nFirefox stays open to look around. Close it, or press Ctrl+C, to finish.');

@@ -11,6 +11,7 @@ import { checkAllowed } from '../policy.js';
 import { effectiveSettings } from '../privacy-detect.js';
 import { isAddress } from '../journey.js';
 import { escapeRe } from '../pii.js';
+import { leaksIn } from '../drafts.js';
 import { ROLES, keysOf, pageOf, renamePage } from '../flows.js';
 import { CHARS_PER_TOKEN, donePages, meteredFetch, trimReads } from './context.js';
 import { flattenSteps, groupOf, useSystemAddress } from '../procedures.js';
@@ -221,7 +222,8 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   const tools = () => [
     tool('open_page', 'Ask the person to open a page in their tab, and wait until they say it is open; then you see it. Use it for every page you need, rather than asking in a message: you never open, click or type into a page yourself. page: the drafted page it is (its id). request: what to open and how to reach it, in a sentence or two. On the first page of a system, the person’s tab also tells you where the system is (its address’s shape). A page not made yet is made from their tab. What you see is kept as /tab/<page>.txt.',
       Type.Object({ page: Type.String({ description: 'The drafted page’s id' }), request: Type.String() }, { additionalProperties: false }), openPage),
-    tool('make_template', 'Make the template of a page that is open in the tab: the person checks the request, and the page is tested. You are told how many fields were found and whether the test passed; its page’s file says so too.', Type.Object({ page: Type.String() }), makeTemplate),
+    tool('make_template', 'Make a page that is open in the tab, in one call: give it a name, bind its values, and make its template (the person checks the request, and the page is tested). name: a short, plain name in your own words. values: each value the procedure names that the page shows, by its key, with the page’s words next to it, exactly as you saw them (a value refused is said, and the others are still bound). You are told what was done, how many fields the template found and whether the test passed.',
+      Type.Object({ page: Type.String(), name: Type.Optional(Type.String()), values: Type.Optional(Type.Record(Type.String(), Type.String())) }, { additionalProperties: false }), makePage),
     tool('ask_user', 'Ask the person something the procedure leaves out. options: answers to choose from (the person can always answer in their own words too). multiple: true when they may choose more than one. answerTo: where an email’s recipient goes, { page: an email page’s id, part: "to" or "cc" }, for a part the draft left empty: the person types the address, it stays on this computer and you are told only that it was set (no options with answerTo).',
       Type.Object({ question: Type.String(), options: Type.Optional(Type.Array(Type.String())), multiple: Type.Optional(Type.Boolean()), answerTo: Type.Optional(Type.Object({ page: Type.String(), part: Type.String() }, { additionalProperties: false })) }, { additionalProperties: false }), askUser),
   ];
@@ -321,6 +323,10 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     if (placeholdersIn(n).length || /redacted:/i.test(n)) throw new Refusal('A page’s name holds no redacted value');
     if (n.length < 2 || n.length > 60) throw new Refusal('A page’s name is 2 to 60 characters: a few plain words');
     if (!draftedName(flow, p)) throw new Refusal(`The person named ${tag(p.id)} themselves: leave its name`);
+    // A template carries its page's name, and its test fails on a value of the page in it: said now, not after a
+    // template made and failed. The page's values are the placeholders in what was let in of it, restored here.
+    const kept = placeholdersIn(lookedAt.get(p.id) || '').map((t) => ledger.restore(t)).filter((r) => r.ok).map((r) => r.value);
+    if (scrub(n) !== n || leaksIn(JSON.stringify(n), kept).length) throw new Refusal('That name holds words the person kept from you (a value shown as <redacted:…>), which a template must not carry: name it in other, plainer words');
     if (p.name === n) return `${tag(page)} is already called that`;
     return apply('name_page', (f) => {
       const q = pageOf(f, page);
@@ -365,6 +371,43 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     return `${said.join('.\n')}.${notDone.length ? `\nNot done:\n${notDone.map((x) => `- ${x}`).join('\n')}` : ''}${made && at.kind === 'page' && !pageOf(flow, at.id) && made !== at.id ? `\nThe new page is ${tag(made)}: its file is ${pagePath(made)}.` : ''}`;
   }
 
+  // make_template: the page's name and values first, each said, then its template. A refused value doesn't stop
+  // the others; a refused name stops the template (a template carries its page's name).
+  async function makePage({ page, name, values }) {
+    const p = pageOf(await host.flow(), page);
+    if (!p) throw new Refusal('There is no page with that id in the flow');
+    const said = [];
+    const notDone = [];
+    const refused = async (name, e) => {
+      if (!(e instanceof Refusal)) throw e;
+      emit({ type: 'tool', name, said: e.message, plain: plainWords(e.message, await host.flow().catch(() => ({}))), refused: true });
+      return e.message;
+    };
+    let named = true;
+    if (name !== undefined) {
+      try { said.push(await namePage({ page: p.id, name })); } catch (e) {
+        const why = await refused('name_page', e);
+        notDone.push(`Its name: ${why}`);
+        // Only a name its template would carry stops it: the person's own name, or a bad length, is left as it is.
+        named = !/kept from you|redacted value/.test(why);
+      }
+    }
+    const bound = [];
+    for (const [key, label] of Object.entries(values || {})) {
+      try {
+        await (label === 'typed' ? change('mark_typed', { value: key }) : change('bind_value', { value: key, page: p.id, label }));
+        bound.push(key);
+      } catch (e) { notDone.push(`${tag(key)}: ${await refused(label === 'typed' ? 'mark_typed' : 'bind_value', e)}`); }
+    }
+    if (bound.length) said.push(`Bound: ${bound.map(tag).join(', ')}`);
+    const no = notDone.length ? `\nNot done:\n${notDone.map((x) => `- ${x}`).join('\n')}` : '';
+    if (!named) {
+      if (!said.length) throw new Refusal(notDone.join('\n'));
+      return `${said.join('.\n')}.${no}\nNo template made: give the page another name with make_template.`;
+    }
+    return `${said.length ? `${said.join('.\n')}.\n` : ''}${await makeTemplate({ page: p.id })}${no}`;
+  }
+
   async function makeTemplate({ page }) {
     const flow = await host.flow();
     const p = pageOf(flow, page);
@@ -386,7 +429,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const finds = keysOf(pageOf(await host.flow(), p.id) || {});
     // Words from the page in the template: the page's name, which the assistant can change, or the template itself.
     const leak = !out.test?.leaks ? '' : out.test.inName
-      ? ` Words on the page are in ${tag(p.id)}’s name, which its template carries and must not: give it a name of other words in its file, ${pagePath(p.id)} (not the page’s heading or anything it shows), then make_template again.`
+      ? ` Words on the page are in ${tag(p.id)}’s name, which its template carries and must not: make_template again with a name of other words (not the page’s heading or anything it shows).`
       : ' Words on the page are in its template: make_template again.';
     return `Template made for ${tag(p.id)}: ${out.found} field${out.found === 1 ? '' : 's'} found${finds.length ? ` (it finds ${keysSaid(flow, finds)})` : ''}. ${out.test?.ok ? 'The test passed.' : `The test failed${failed.size ? ` for ${keysSaid(flow, [...failed])}` : ''}.`}${unbound.length ? ` Unbound: ${keysSaid(flow, unbound)}.` : ''}${leak}`;
   }

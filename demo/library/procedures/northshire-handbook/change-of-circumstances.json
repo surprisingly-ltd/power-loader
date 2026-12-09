@@ -2,14 +2,14 @@
   "schema": "powerloader-procedure/1",
   "id": "change-of-circumstances",
   "name": "Change of circumstances",
-  "version": "3",
+  "version": "4",
   "summary": "Record a client's change of circumstances (income or a move) on the Change of circumstances form",
   "tags": [
     "housing",
     "changes"
   ],
   "source": {
-    "updated": "2026-12-02"
+    "updated": "2026-12-09"
   },
   "systems": [
     {
@@ -26,10 +26,6 @@
       "id": "biv",
       "name": "BIV",
       "hint": "Find them by surname"
-    },
-    {
-      "id": "messages",
-      "name": "Customer Messages"
     }
   ],
   "intro": "For anyone in Housing Support picking up a change of circumstances (CoC) from the queue. Rough notes from the team leader: ask them if stuck.",
@@ -71,11 +67,6 @@
       "type": "phone"
     },
     {
-      "id": "monthlyRent",
-      "name": "Rent",
-      "type": "money"
-    },
-    {
       "id": "arrears",
       "name": "Arrears",
       "type": "money"
@@ -109,6 +100,11 @@
       "name": "What changed and when",
       "type": "longtext",
       "note": "Goes in the reason box"
+    },
+    {
+      "id": "cocRef",
+      "name": "CoC reference",
+      "note": "On the screen the form shows once it is submitted"
     }
   ],
   "steps": [
@@ -157,9 +153,8 @@
       "id": "s6",
       "kind": "read",
       "system": "harbourHomes",
-      "text": "get the rent + arrears",
+      "text": "get the arrears",
       "reads": [
-        "monthlyRent",
         "arrears"
       ]
     },
@@ -202,12 +197,8 @@
                   "steps": [
                     {
                       "id": "s10",
-                      "kind": "read",
-                      "system": "messages",
-                      "text": "get the weekly pay the client told us in their message (Customer Messages)",
-                      "reads": [
-                        "weeklyIncome"
-                      ]
+                      "kind": "other",
+                      "text": "ask the client for their new employer and weekly pay and type them into the form yourself"
                     }
                   ]
                 }
@@ -220,12 +211,9 @@
           "steps": [
             {
               "id": "s11",
-              "kind": "read",
-              "system": "harbourHomes",
-              "text": "get the date the tenancy ends from the portal",
-              "reads": [
-                "tenancyEndDate"
-              ]
+              "kind": "note",
+              "text": "ask them the date their tenancy ends",
+              "notes": "tenancyEndDate"
             },
             {
               "id": "s19",
@@ -296,6 +284,19 @@
       ]
     },
     {
+      "id": "s23",
+      "kind": "other",
+      "text": "check it over, then submit it"
+    },
+    {
+      "id": "s24",
+      "kind": "read",
+      "text": "copy the reference (COC-…) off the screen you get once it's submitted - it goes in the email",
+      "reads": [
+        "cocRef"
+      ]
+    },
+    {
       "id": "s16",
       "kind": "decide",
       "text": "are arrears more than £1000?",
@@ -310,8 +311,8 @@
               "email": {
                 "to": "income.team@example.org",
                 "cc": "the team leader",
-                "subject": "CoC in - {ref}",
-                "body": "A change of circumstances is in for case {ref}. Arrears are {arrears}."
+                "subject": "CoC in - {cocRef}",
+                "body": "Change of circumstances {cocRef} is in for {firstName} {lastName}. Arrears are {arrears}."
               }
             }
           ]

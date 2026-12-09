@@ -11,7 +11,7 @@ import { confirmDialog } from '../ui/dialog.js';
 import { saveFile } from '../ui/download.js';
 import { contentHash } from '../lib/hash.js';
 import { TYPES } from '../lib/fields.js';
-import { addRowField, guessKey, judgeFillTest, judgeTest, picksOf, recordTest, removeRowField, rowPicksOf, testedNow } from '../lib/drafts.js';
+import { addRowField, guessKey, judgeFillTest, judgeTest, leaksIn, picksOf, recordTest, removeRowField, rowPicksOf, testedNow } from '../lib/drafts.js';
 import {
   addField, addLink, addPage, addSeries, addTimeline, applyFormAnswer, applyPageAnswer, applyStepsAnswer, bindPage, contract, exportBlocked, exportedNow, exportFlow, flowFileName, flowLib,
   choosesFrom, setChoose, copyLibraryFlow, libraryFlow, flowFromLibrary, flowReady, flowSnapshot, guessType, importFlow, journeyOf, startable, keysOf, linkUrl, linkVars, mapPick, moveStep, newFlow, pageAddress, pageMatches, pageOf, pagesOf,
@@ -24,7 +24,7 @@ import {
 import { FETCH_LIMITS, FORMATS, failureText, formatOf, judgeDocument, judgeFetched, keyIsPersonal, listAddresses, planRequest } from '../lib/fetch-steps.js';
 import { jsonTree } from './json-tree.js';
 import { hostsLayer } from '../lib/access.js';
-import { procedureGuidance } from '../lib/procedures.js';
+import { flattenSteps, procedureGuidance } from '../lib/procedures.js';
 import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_REQUESTS, SHAPES, WHEN_IS, colourOf, conditionsOf, REF_LABEL, templateVars } from '../lib/journey.js';
 import { ANNOTATION_TYPES, STYLE_PRESETS } from '../lib/annotations.js';
 import { noteState } from './annotate.js';
@@ -399,6 +399,16 @@ export async function makePageHere(context, flowId, pageId) {
   return true;
 }
 
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+// The fields a page to clip is for: bound to it by the assistant, or read by the procedure steps it holds. null
+// (every field) when it has neither.
+function pageKeys(flow, page) {
+  const steps = isObj(flow.procedure?.doc) ? new Map(flattenSteps(flow.procedure.doc).map(({ step }) => [step.id, step])) : new Map();
+  const keys = new Set(Object.entries(flow.fields).filter(([, f]) => f.bound?.page === page.id).map(([k]) => k));
+  for (const id of page.procedure || []) for (const v of steps.get(id)?.reads || []) if (flow.fields[v]) keys.add(v);
+  return keys.size ? [...keys] : null;
+}
+
 /**
  * make_template, for the assistant (lib/assistant/session.js): the page's ✦ template request, with
  * its own preview, then its test, on the page open in the tab. The page must already be made (its form or page in
@@ -413,7 +423,9 @@ export async function templateForAssistant(context, flowId, pageId) {
   if (!page.draft) throw new Refusal(`\`${page.id}\` isn’t made yet: ask the person to open it with ask_to_open, naming \`${page.id}\`; their “It’s open” makes it from their tab`);
   if (!pageMatches(page, context.ui.page?.url, E.matchUrl)) throw new Refusal(`\`${page.id}\` isn’t open in the tab: ask the person to open it`);
   Object.assign(flowUi, { open: flowId, page: pageId });
-  const found = await askAi(context, null);
+  // What this page is for: the values bound to it and those its procedure steps read, never every field of the flow
+  // (a tenancy page shows a phone number too, which the case already has from its own page).
+  const found = await askAi(context, page.role === 'input' ? pageKeys(flow, page) : null);
   if (found === null) throw new Refusal('The person didn’t send the template request');
   // Tested as the request left it: the context's data is from before its fields were saved.
   const { flows: saved = [] } = await browser.storage.local.get('flows');
@@ -421,7 +433,12 @@ export async function templateForAssistant(context, flowId, pageId) {
   if (!test) throw new Refusal('The page couldn’t be tested');
   // The flow as the test left it: a form's results are by box, given here by the field each box fills.
   const now = ((await browser.storage.local.get('flows')).flows || []).find((f) => f.id === flowId) || flow;
-  return { found, test: { ok: !!test.ok, failed: failedKeys(now, pageOf(now, pageId), test) } };
+  // Words from the page in the template (said as yes or no, never which): in the page's name, which the template
+  // carries, the assistant can rename it; elsewhere, another request may not repeat them.
+  const leaked = !!test.leaks?.length;
+  const values = leaked ? await pageValues(context.ui.page.id).catch(() => []) : [];
+  const inName = leaked && leaksIn(JSON.stringify(String(pageOf(now, pageId)?.draft?.profile?.name || '')), values).length > 0;
+  return { found, test: { ok: !!test.ok, failed: failedKeys(now, pageOf(now, pageId), test), leaks: leaked, inName } };
 }
 
 // ------------------------------------------------------------------ problems and their fixes

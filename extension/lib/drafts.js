@@ -253,7 +253,11 @@ export function recordTest(d, test) {
 // value "Phone" doesn't match the selector #c-phone.
 const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export function literalLeaks(profile, values) {
-  const text = JSON.stringify(exportBody({ profile }));
+  return leaksIn(JSON.stringify(exportBody({ profile })), values);
+}
+
+/** The values (longer than 3 characters) that appear in a text as whole words, each once. */
+export function leaksIn(text, values) {
   const found = new Set();
   for (const v of values) {
     const s = String(v).trim();

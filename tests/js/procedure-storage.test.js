@@ -42,7 +42,7 @@ test('importing several files keeps each good one as { id, doc, file, importedAt
   assert.deepEqual(results.map((r) => r.text).toSpliced(1, 1), [
     'Imported Rent support review version 2026-12-02',
     "no-steps.json isn't kept: The procedure has no steps",
-    'Imported Change of circumstances version 3',
+    'Imported Change of circumstances version 4',
   ]);
   assert.match(results[1].text, /^broken\.json isn't kept: The file isn't JSON: /);
 });
@@ -65,7 +65,7 @@ test('a procedure is kept once by id: one with the same id replaces it in its pl
   const out = addImported(list, [{ name: 'rsr-v2.json', text: withVersion(rsr, '2026-12-09') }], later);
   list = out.list;
   assert.deepEqual(out.results.map((r) => r.text), ['Replaced Rent support review version 2026-12-02 with version 2026-12-09']);
-  assert.deepEqual(list.map((b) => [b.id, b.doc.version, b.file, b.importedAt]), [['rent-support-review', '2026-12-09', 'rsr-v2.json', later], ['change-of-circumstances', '3', 'b.json', AT]]);
+  assert.deepEqual(list.map((b) => [b.id, b.doc.version, b.file, b.importedAt]), [['rent-support-review', '2026-12-09', 'rsr-v2.json', later], ['change-of-circumstances', '4', 'b.json', AT]]);
   // Two files with one id in the same import: the second replaces the first.
   const both = addImported([], [{ name: 'one.json', text: rsr }, { name: 'two.json', text: withVersion(rsr, '9') }], AT);
   assert.deepEqual(both.list.map((b) => b.file), ['two.json']);

@@ -38,8 +38,13 @@
 <main>
 <section class="panel" id="confirmation">
   <h1>Change submitted</h1>
-  <p>Your reference is <strong id="ref">COC-30186</strong>. Keep it for your records.</p>
+  <dl><dt>Reference</dt><dd id="ref">Not known: submit the form first</dd></dl>
+  <p>Keep the reference for your records.</p>
 </section>
 </main>
+<script>
+const ref = new URLSearchParams(location.search).get('ref') || '';
+if (/^COC-\d{5}$/.test(ref)) document.getElementById('ref').textContent = ref;
+</script>
 </body>
 </html>

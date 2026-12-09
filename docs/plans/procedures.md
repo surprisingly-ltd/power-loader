@@ -484,7 +484,7 @@ The assistant's filesystem is aquarium's virtual filesystem, with:
 | Path | What | Writable |
 |---|---|---|
 | `/procedure/procedure.md` | The procedure as numbered text | no |
-| `/flow/` | A view of the draft: pages, fields, rules, where each step is. Rebuilt after every tool call | no |
+| `/flow/` | A view of the draft: pages, fields, rules, where each step is, and its checks as the flow builder lists them (a check whose words could hold an address or a person's details by its name only). Rebuilt after every tool call | no |
 | `/library/fields.json`, `/library/flows/` | The connected library's fields and flows, as examples of finished flows | no |
 | `/library/context/` | The library's `context/`, if it has one: shared system notes, a glossary | no |
 | `/memory/` | Its notes, on this computer (`storage.local`, under `assistantNotes`); each shown to the person the first time it is read in a conversation | yes |
@@ -1119,9 +1119,10 @@ depend on it.
    | `decide` with 3 answers | RSR s22, s30; CoC s7 |
    | `decide` nested: a list of conditions, the question on the page before it on its branch | CoC s18 under s7 "income" (asked on s8's page; s9 and s10's pages) |
    | `fill` on a system; on none | RSR s36; CoC s15 |
+   | `read` on no system: a page to clip, its address from the person | CoC s24 (the confirmation screen after s15) |
    | `email` `to` an address (kept, noted); in words (left out) | RSR s41, CoC s17; RSR s11 |
    | `email` `cc` (in words), `subject`, `body` | CoC s17; RSR s11, s41, CoC s17 |
-   | `email` with `{placeholder}`s (copied, noted, each the case reference or a field) | CoC s17 (`{ref}`, `{arrears}`) |
+   | `email` with `{placeholder}`s (copied, noted, each the case reference or a field) | CoC s17 (`{cocRef}`, `{arrears}`: fields) |
    | `other`: a line on a page; a page of its own on a branch | RSR s46 (Harbour Homes page), CoC s13, s22 (the form's); RSR s4–s5, s23–s25, CoC s12 |
    | Values: type `money`, `date`, `nino`, `postcode`, `email`, `longtext` | RSR monthlyRent, dob, nino, postcode, email, recommendation (and CoC's) |
    | Values: type `phone`, `number`, `boolean`; `choice` | CoC phone, bedrooms, toldLandlord; RSR referralStatus |
@@ -1797,8 +1798,8 @@ Made in this plan, for the owner to change:
 | 8 | The assistant | done | `33c96d4` |
 | 9 | Words | done | `c31ea68`; Firefox check `b9aa379` |
 | 10 | Named after the source (owner, 2026-12-05) | done | `9c5bfdf`; evals and their token count, the next commit |
-| 12 | Starting a flow: numbered steps; a procedure or a library form, or skip; then ✦ describe it or build it manually (owner, 2026-12-09) | built, not committed | |
-| 13 | The assistant's pane (owner, 2026-12-09): GOV.UK questions with *Something else*, Markdown, `offer_review`, no toasts for its work, no page outlines under its tab, *Flow builder*; procedure words never cut or on a button; page names to 80 and `name_page`; pages in parts with `read_page`; the conversation measured and trimmed | built, not committed | |
+| 12 | Starting a flow: numbered steps; a procedure or a library form, or skip; then ✦ describe it or build it manually (owner, 2026-12-09) | done | `0086f19` (#21) |
+| 13 | The assistant's pane (owner, 2026-12-09): GOV.UK questions with *Something else*, Markdown, `offer_review`, no toasts for its work, no page outlines under its tab, *Flow builder*; procedure words never cut or on a button; page names to 80 and `name_page`; pages in parts with `read_page`; the conversation measured and trimmed | done | `0086f19` (#21) |
 
 ## Resuming this work
 

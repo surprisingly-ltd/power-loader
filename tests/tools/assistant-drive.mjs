@@ -1,6 +1,8 @@
 // Drives the ✦ Assistant end to end in a real Firefox, as a person would: makes a flow from a demo procedure, with
 // no system addresses known, answering the assistant's questions, opening the pages it asks for and using "Use the
-// current tab"; then checks every page it made was tested, and runs a case through the flow on another case.
+// current tab"; then checks every page it made was tested and the flow builder lists no problem or warning, and runs
+// a case through the flow on another case, checking each value clipped and each box filled against the demo's data,
+// then submits the form as the caseworker would, clips its reference and checks the email holds it.
 // Real AI throughout: the assistant uses the remote AI tools/try-local.sh sets up (tools/try-local-ai.mjs), and a
 // model plays the caseworker, from the scenario's facts (tests/tools/assistant-drive/scenarios/<procedure>.json).
 // Not a CI test: the answers vary from run to run. It never sends anything but the demo's fictional records.
@@ -8,8 +10,8 @@
 //   pnpm drive:assistant [procedure…] [--watch] [--pace ms] [--no-case] [--headful] [--keep] [--out dir]
 //
 //   procedure   rent-support-review, change-of-circumstances (both when none is named)
-//   --watch     the sidebar in a window beside the browser, a pause between actions, and Firefox left open at
-//               the end (Ctrl+C closes it): to see it work, hands off
+//   --watch     Firefox's own sidebar (as when opened from its sidebar menu), a pause between actions, and Firefox
+//               left open at the end (closing it, or Ctrl+C, finishes): to see it work, hands off
 //   --pace ms   the pause between actions (0; 1500 with --watch)
 //   --no-case   make the flow only, without running a case through it
 //   --headful   Firefox's window shown (without --watch it runs headless, as the Firefox suites do: headless
@@ -26,6 +28,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PROVIDERS, complete, evalModel } from './eval-model.mjs';
+import '../../extension/lib/extract.js';
+import { validateFlow } from '../../extension/lib/flows.js';
+import { norm, typeOf } from '../../extension/lib/fields.js';
+import { buildData } from '../../tools/build-demo-systems.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const here = path.join(root, 'tests/tools/assistant-drive');
@@ -115,7 +121,7 @@ async function startDemo() {
 }
 
 // The background tools/try-local.sh gives its copy (the remote AI, the model mirror, the demo library), then the
-// person's tab on the demo and the sidebar: a background tab beside it, or with --watch a window beside the browser.
+// person's tab on the demo and the sidebar: a background tab beside it, or with --watch Firefox's own sidebar.
 function backgroundScript(watch) {
   const sh = fs.readFileSync(path.join(root, 'tools/try-local.sh'), 'utf8');
   const m2 = sh.match(/^cat > "\$dev\/try-local\.js" <<'JS'\n([\s\S]*?)\nJS$/m);
@@ -126,13 +132,10 @@ if (!(await browser.storage.session.get('driveTabs')).driveTabs) {
   const [first, ...rest] = await browser.tabs.query({});
   await browser.tabs.update(first.id, { url: ${JSON.stringify(DEMO)}, active: true });
   if (rest.length) await browser.tabs.remove(rest.map((t) => t.id));
-  const panel = browser.runtime.getURL(\`sidebar/sidebar.html?window=\${first.windowId}\`);
-  if (${watch}) {
-    const W = globalThis.screen?.availWidth || 1600, H = globalThis.screen?.availHeight || 1000, side = Math.max(380, Math.min(520, Math.round(W * 0.3)));
-    await browser.windows.update(first.windowId, { state: 'normal' });
-    await browser.windows.update(first.windowId, { left: 0, top: 0, width: W - side, height: H });
-    await browser.windows.create({ url: panel, type: 'popup', left: W - side, top: 0, width: side, height: H });
-  } else {
+  // With --watch the sidebar is Firefox's own, opened as the extension is installed (open_at_install).
+  if (${watch}) await browser.windows.update(first.windowId, { state: 'maximized' });
+  else {
+    const panel = browser.runtime.getURL(\`sidebar/sidebar.html?window=\${first.windowId}\`);
     await browser.tabs.create({ url: panel, active: false, windowId: first.windowId });
   }
 }
@@ -159,6 +162,8 @@ function makeCopy(dir) {
   fs.writeFileSync(sb, src.replace(was, "ui.windowId = Number(new URLSearchParams(location.search).get('window')) || (await browser.windows.getCurrent()).id;"));
   const manifest = JSON.parse(fs.readFileSync(path.join(dev, 'manifest.json'), 'utf8'));
   manifest.background.scripts = ['try-local.js'];
+  // Watched, the sidebar is the real one, as when the person opens it from Firefox's sidebar menu.
+  if (opts.watch) manifest.sidebar_action.open_at_install = true;
   manifest.host_permissions = [...(manifest.host_permissions || []), 'http://localhost/*', 'http://127.0.0.1/*', ai.origin];
   fs.writeFileSync(path.join(dev, 'manifest.json'), JSON.stringify(manifest, null, 2));
   return dev;
@@ -179,7 +184,7 @@ function startFirefox(dir, dev) {
 function stopFirefox({ ff, profile }) {
   try { process.kill(-ff.pid, 'SIGTERM'); } catch { /* gone */ }
   // web-ext can leave Firefox behind: anything still running on this profile.
-  const left = spawnSync('pgrep', ['-f', `-profile ${profile}`], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean);
+  const left = spawnSync('pgrep', ['-f', '--', `-profile ${profile}`], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean);
   for (const pid of left) { try { process.kill(Number(pid), 'SIGKILL'); } catch { /* gone */ } }
 }
 
@@ -237,9 +242,11 @@ async function waitReady() {
   throw new Error('The privacy model didn’t get ready');
 }
 
+// A page of the scenario: its address, or (with from) the page it is reached from by clicking its then.
 const visit = async (s, url) => {
-  await cmd({ op: 'go', url });
-  for (const words of s.pages.find((p) => p.url === url)?.then || []) await cmd({ op: 'pageclick', text: words }).catch(() => {});
+  const page = s.pages.find((p) => p.url === url);
+  await cmd({ op: 'go', url: page?.from || url });
+  for (const words of page?.then || []) await cmd({ op: 'pageclick', text: words }).catch(() => {});
 };
 
 async function build(s, report) {
@@ -310,16 +317,41 @@ async function check(s, report) {
     const t = p.draft?.tested;
     const keys = p.draft?.profile?.fields ? Object.keys(p.draft.profile.fields) : (p.draft?.picks || []).filter((x) => x.key).map((x) => x.key);
     const state = !p.draft ? 'not made' : !t ? 'made, not tested' : t.ok ? 'tested OK' : `test failed (${Object.entries(t.fields || {}).filter(([, v]) => !v.ok).map(([k, v]) => `${k}: ${v.error}`).concat(t.leaks || []).join('; ')})`;
-    report.pages.push({ id: p.id, role: p.role, name: p.name, state, values: keys.length });
+    // The template itself, for the .json report: the demo's records are fictional, and a failed one needs reading.
+    report.pages.push({ id: p.id, role: p.role, name: p.name, state, values: keys.length, profile: p.draft?.profile || null });
     if (state !== 'tested OK') report.problems.push(`${p.role === 'output' ? 'Form' : 'Page'} “${p.name}”: ${state}`);
+  }
+  // The flow builder's checks, as the person sees them: a flow made from the procedure leaves none.
+  for (const i of validateFlow(flow)) {
+    report.checks.push(`${i.level === 'error' ? 'problem' : 'warning'} ${i.code}: ${i.text}`);
+    report.problems.push(`Check: ${i.level === 'error' ? 'problem' : 'warning'}: ${i.text}`);
   }
   report.notes = (flow.procedure.notes || []).map((n) => n.text);
   report.unbound = Object.entries(flow.fields).filter(([, f]) => f.drafted && !f.manual && !f.bound).map(([k]) => k);
   return flow;
 }
 
+// What the case should give: the scenario's paths into the demo's own record of the case (tools/build-demo-systems.mjs).
+function expected(s) {
+  const c = s.case;
+  if (!c.no || !c.expect) return {};
+  const record = buildData().find((x) => x.no === c.no);
+  if (!record) throw new Error(`The demo has no case ${c.no}`);
+  return Object.fromEntries(Object.entries(c.expect).map(([key, at]) => [key, at.split('.').reduce((o, k) => o?.[k], record)]));
+}
+// A value as clipped or filled against the one wanted: the same as its field compares them, or, for words (an
+// address the page writes on one line), the wanted words within it.
+function same(def, got, want) {
+  if (got == null || String(got).trim() === '') return false;
+  if (norm(def, got) === norm(def, want)) return true;
+  const squash = (v) => String(v).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  return ['text', 'longtext'].includes(typeOf(def)) && squash(got).includes(squash(want));
+}
+
 async function runCase(s, flow, report) {
   const c = s.case;
+  const want = expected(s);
+  const seen = {};
   await cmd({ op: 'click', key: 'mode-casework' }); await sleep(800);
   await cmd({ op: 'go', url: c.start });
   await pace();
@@ -327,13 +359,13 @@ async function runCase(s, flow, report) {
   const l = await look();
   if (l.dialogs.some((d) => /Start case/.test(d.text))) await cmd({ op: 'click', text: 'Start case', dialog: true });
   await sleep(1000);
-  for (const url of c.clip) {
-    await visit(s, url);
+  // Clip the page in the tab, as the case's step for it, and check what the clip kept against the demo's data.
+  const clipHere = async (url) => {
     await sleep(1200);
     await pace();
     const before = await look({ app: true });
     const offered = before.controls.find((x) => x.key === 'clip' && !x.disabled);
-    if (!offered) { report.case.push({ url, ok: false, said: 'no Clip this page offered' }); report.problems.push(`Case: no clip offered on ${url}`); continue; }
+    if (!offered) { report.case.push({ url, ok: false, said: 'no Clip this page offered' }); report.problems.push(`Case: no clip offered on ${url}`); return; }
     // What the page's template reads, and what the clip kept: read from the case itself, as the clip may go to
     // a later step than the one showing (a page that two steps share).
     const full = new URL(url, DEMO).href;
@@ -345,15 +377,21 @@ async function runCase(s, flow, report) {
     for (let t = 0; t < 30 && !clip; t++) { await sleep(500); const all = await clipsNow(); if (all.length > had) clip = all.at(-1); }
     if (clip) { await sleep(1500); clip = (await clipsNow()).at(-1); }
     const made = flow.pages.find((p) => clip?.profile?.id && p.draft?.profile?.id === clip.profile.id) || page;
-    const want = Object.keys(made?.draft?.profile?.fields || {});
+    const reads = Object.keys(made?.draft?.profile?.fields || {});
     const values = clip?.values || {};
-    const got = want.filter((k) => values[k] != null && String(values[k]).trim() !== '');
-    const ok = !!clip && want.length > 0 && got.length === want.length;
-    const missing = want.filter((k) => !got.includes(k));
-    report.case.push({ url, ok, said: `${got.length} of ${want.length} values${missing.length ? ` (missing ${missing.join(', ')})` : ''}`, values: got.map((k) => `${k}: ${values[k]}`) });
-    if (!ok) report.problems.push(`Case: ${url} clipped ${got.length} of ${want.length} values${missing.length ? `, not ${missing.join(', ')}` : ''}`);
-    const gives = want.length;
-    say(`  ✂ ${url}: ${got.length} of ${gives} values`);
+    const got = reads.filter((k) => values[k] != null && String(values[k]).trim() !== '');
+    const ok = !!clip && reads.length > 0 && got.length === reads.length;
+    const missing = reads.filter((k) => !got.includes(k));
+    for (const k of got) seen[k] = values[k];
+    const wrong = got.filter((k) => Object.hasOwn(want, k) && !same(flow.fields[k], values[k], want[k]));
+    report.case.push({ url, ok: ok && !wrong.length, said: `${got.length} of ${reads.length} values${missing.length ? ` (missing ${missing.join(', ')})` : ''}${wrong.length ? `; wrong: ${wrong.join(', ')}` : ''}`, values: got.map((k) => `${k}: ${values[k]}`) });
+    if (!ok) report.problems.push(`Case: ${url} clipped ${got.length} of ${reads.length} values${missing.length ? `, not ${missing.join(', ')}` : ''}`);
+    for (const k of wrong) report.problems.push(`Case: ${url} clipped ${k} as “${values[k]}”, not “${want[k]}”`);
+    say(`  ✂ ${url}: ${got.length} of ${reads.length} values${wrong.length ? `, ${wrong.length} wrong` : ''}`);
+  };
+  for (const url of c.clip) {
+    await visit(s, url);
+    await clipHere(url);
   }
   if (c.form) {
     await cmd({ op: 'go', url: c.form.from });
@@ -366,11 +404,54 @@ async function runCase(s, flow, report) {
     const n = Number((d?.text.match(/Fill (\d+) box/) || [])[1] || 0);
     if (n) { await pace(); await cmd({ op: 'click', text: `Fill ${n} box`, dialog: true }); await sleep(1500); }
     const filled = Number(((await look()).announce.match(/Filled (\d+) box/) || [])[1] || 0);
-    const ok = filled >= c.form.atLeast;
-    report.case.push({ url: c.form.link, ok, said: `filled ${filled} boxes (at least ${c.form.atLeast} expected)` });
-    if (!ok) report.problems.push(`Case: the form filled ${filled} boxes, not at least ${c.form.atLeast}`);
+    const ok = filled >= (c.form.atLeast || 1);
+    report.case.push({ url: c.form.link, ok, said: `filled ${filled} boxes${c.form.atLeast ? ` (at least ${c.form.atLeast} expected)` : ''}` });
+    if (!ok) report.problems.push(`Case: the form filled ${filled} boxes, not at least ${c.form.atLeast || 1}`);
     say(`  ✎ ${c.form.link}: filled ${filled} boxes`);
+    // Each box the scenario names, as the form now shows it, against the demo's value for the case.
+    const boxes = await cmd({ op: 'formvalues' });
+    for (const [label, key] of Object.entries(c.form.boxes || {})) {
+      const box = boxes.find((b) => b.label === label);
+      const value = box?.value ?? '';
+      const right = !!box && same(flow.fields[key] || {}, value, Object.hasOwn(want, key) ? want[key] : seen[key]);
+      report.case.push({ url: `${c.form.link}: ${label}`, ok: right, said: box ? `“${value}”${right ? '' : `, not “${want[key] ?? seen[key] ?? ''}”`}` : 'no such box on the form' });
+      if (!right) report.problems.push(`Case: the form’s ${label} box ${!box ? 'isn’t on the form' : value ? `has “${value}”, not “${want[key] ?? seen[key]}”` : 'wasn’t filled'}`);
+    }
   }
+  // The caseworker submits the form, as they would, and copies its reference off the confirmation screen.
+  if (c.submit) {
+    await pace();
+    await cmd({ op: 'pageclick', text: c.submit.button });
+    await sleep(1500);
+    const shown = await cmd({ op: 'pagetext' });
+    const ref = (shown.text.match(new RegExp(c.submit.ref)) || [])[0];
+    report.case.push({ url: c.submit.button, ok: !!ref, said: ref ? `submitted: the confirmation screen shows ${ref}` : `no reference on ${shown.url}` });
+    if (!ref) report.problems.push(`Case: after ${c.submit.button}, ${shown.url} shows no reference`);
+    else want[c.submit.into] = ref;
+    say(`  ➤ ${c.submit.button}: ${ref || 'no reference'}`);
+    await clipHere(shown.url.replace(DEMO, ''));
+  }
+  // The email: it opens in an email app only once every {name} in it is filled, and it has each expected value.
+  if (c.email) {
+    const page = flow.pages.find((p) => p.role === 'email');
+    let e = await cmd({ op: 'email' });
+    if (!e && page) { await cmd({ op: 'click', key: `step-go-${page.id}` }).catch(() => {}); await sleep(800); e = await cmd({ op: 'email' }); }
+    if (!e) { report.case.push({ url: 'Email', ok: false, said: 'the email step isn’t shown' }); report.problems.push('Case: the email step isn’t shown'); }
+    else {
+      const q = new URLSearchParams((e.mailto || '').split('?')[1] || '');
+      const words = `${q.get('subject') || ''}\n${q.get('body') || e.body}`;
+      // Money as a person reads it (£1,833.36) is compared as a number.
+      const plain = words.replace(/£|(?<=\d),(?=\d{3})/g, '');
+      const lacking = c.email.has.filter((k) => !Object.hasOwn(want, k) || !plain.includes(flow.fields[k]?.type === 'money' ? Number(want[k]).toFixed(2) : String(want[k])));
+      const ok = !!e.mailto && !lacking.length;
+      report.case.push({ url: 'Email', ok, said: `${e.mailto ? 'opens in the email app' : `can’t open (${e.title || 'no link'})`}${lacking.length ? `; doesn’t have ${lacking.join(', ')}` : ''}`, values: [words.replace(/\s+/g, ' ').slice(0, 300)] });
+      if (!e.mailto) report.problems.push(`Case: the email can’t open: ${e.title || 'no link'}`);
+      for (const k of lacking) report.problems.push(`Case: the email doesn’t have ${flow.fields[k]?.label || k}${Object.hasOwn(want, k) ? ` (${want[k]})` : ''}`);
+      say(`  ✉ email: ${ok ? 'OK' : 'not right'}`);
+    }
+  }
+  // Every value the scenario expects was clipped somewhere.
+  for (const k of Object.keys(want)) if (!Object.hasOwn(seen, k)) report.problems.push(`Case: no page clipped ${flow.fields[k]?.label || k}`);
 }
 
 function write(report) {
@@ -378,6 +459,7 @@ function write(report) {
   if (report.problems.length) lines.push('## Problems', ...report.problems.map((p) => `- ${p}`), '');
   lines.push('## Pages', ...report.pages.map((p) => `- ${p.role} “${p.name}” (${p.values} values): ${p.state}`), '');
   if (report.case.length) lines.push('## Case', ...report.case.map((x) => `- ${x.ok ? '✓' : '✗'} ${x.url}: ${x.said}${x.values ? `\n  ${x.values.join(' · ')}` : ''}`), '');
+  lines.push('## The flow builder’s checks', ...(report.checks.length ? report.checks.map((c) => `- ${c}`) : ['None: no problem and no warning.']), '');
   if (report.notes.length) lines.push('## Check these (the flow’s notes)', ...report.notes.map((n) => `- ${n}`), '');
   if (report.unbound.length) lines.push(`Values not found on a page: ${report.unbound.join(', ')}`, '');
   lines.push('## What the caseworker answered', ...report.transcript.map((t) => `- ${t.asked.replace(/\s+/g, ' ').slice(0, 300)}\n  → ${JSON.stringify(t.decided)}`), '');
@@ -412,7 +494,7 @@ try {
     const ai = JSON.parse(fs.readFileSync(path.join(dev, 'try-local.ai.json'), 'utf8'));
     consoleLines.length = 0;
     current = { dir, ff: startFirefox(dir, dev) };
-    const report = { procedure: id, started: new Date().toISOString(), ai: ai.model, problems: [], pages: [], case: [], notes: [], unbound: [], transcript: [], previews: [], console: [] };
+    const report = { procedure: id, started: new Date().toISOString(), ai: ai.model, problems: [], pages: [], checks: [], case: [], notes: [], unbound: [], transcript: [], previews: [], console: [] };
     const t0 = Date.now();
     try {
       await waitReady();
@@ -429,8 +511,10 @@ try {
     if (report.problems.length) failed++;
     say(`  ${report.problems.length ? `✗ ${report.problems.length} problem(s)` : '✓ OK'}: ${write(report)}`);
     if (opts.watch && i === procedures.length - 1) {
-      say('\nFirefox stays open to look around. Ctrl+C closes it.');
-      await new Promise(() => {});
+      say('\nFirefox stays open to look around. Close it, or press Ctrl+C, to finish.');
+      // Over when web-ext ends, or when no Firefox runs on this profile any more (the window closed).
+      const open = () => spawnSync('pgrep', ['-f', '--', `-profile ${current.ff.profile}`]).status === 0;
+      while (current.ff.ff.exitCode === null && open()) await sleep(2000);
     }
     if (opts.keep) say(`  Kept: ${dir}`);
     stopFirefox(current.ff);

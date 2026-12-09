@@ -28,7 +28,7 @@
 import { canonical } from './hash.js';
 import { TYPES, ruleErrors, validateFieldDefs } from './fields.js';
 import { indexLibrary } from './library.js';
-import { coverage } from './procedures.js';
+import { coverage, flattenSteps, KINDS, kindOf } from './procedures.js';
 import { allowed, globVerdict, isBackgroundRule } from './access.js';
 import { LIMITS as NOTE_LIMITS, annotationErrors, noteVars } from './annotations.js';
 import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, SHAPES, STEPS_SCHEMA, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, showErrors, emailErrors, fetchTemplateErrors, scanErrors, templateErrors, templateVars, whenErrors } from './journey.js';
@@ -841,7 +841,7 @@ export function validateFlow(flow, { access = null } = {}) {
     const what = `${p.name}`;
     stepIssues(flow, p, out);
     if (p.role === 'guide') {
-      if (!p.url) out.push(issue('warn', 'guide-unbound', `${what} has no address yet: open it on its page`, { pageId: p.id }));
+      if (!p.url && !instructionsOnly(flow, p)) out.push(issue('warn', 'guide-unbound', `${what} has no address yet: open it on its page`, { pageId: p.id }));
       if (p.choose) {
         const next = choosesFrom(flow, p);
         if (!next) out.push(issue('error', 'choose-bad', `${CHOOSE_LABEL}: ${what} needs the page whose address gives the case reference`, { pageId: p.id }));
@@ -879,14 +879,15 @@ export function validateFlow(flow, { access = null } = {}) {
     }
   }
   const inputs = pagesOf(flow, 'input');
+  const elsewhere = usedElsewhere(flow);
   for (const row of contract(flow)) {
     if (row.manual) continue;
     if (!row.gathered.length && row.needed.length) {
       const req = row.required.length > 0;
       out.push(issue(req ? 'error' : 'warn', 'not-gathered', `No page gathers ${row.label}${req ? ', which a form requires' : ''}`, { key: row.key, keys: [row.key], ai: inputs.some((p) => p.draft) }));
     }
-    if (row.gathered.length && !row.needed.length) out.push(issue('warn', 'not-used', `${row.label} is gathered, but no form uses it`, { key: row.key }));
-    if (!row.gathered.length && !row.needed.length && !usedElsewhere(flow).has(row.key)) out.push(issue('warn', 'unused', `${row.label} isn’t used by any page`, { key: row.key }));
+    if (row.gathered.length && !row.needed.length && !elsewhere.has(row.key)) out.push(issue('warn', 'not-used', `${row.label} is gathered, but no form uses it`, { key: row.key }));
+    if (!row.gathered.length && !row.needed.length && !elsewhere.has(row.key)) out.push(issue('warn', 'unused', `${row.label} isn’t used by any page`, { key: row.key }));
   }
   timelineIssues(flow, out);
   // A flow made from a procedure: the steps of it the flow has nowhere yet (lib/procedures.js coverage()). A
@@ -997,9 +998,22 @@ function accessFlowIssues(flow, access, out) {
   }
 }
 
-// Fields a timeline or a link uses, so they aren't reported as unused.
+/**
+ * A page to visit drafted from a procedure whose steps are on no system ("speak to your team leader", questions to
+ * ask the client): words for the caseworker, shown in order, with no page of its own to open.
+ */
+function instructionsOnly(flow, p) {
+  if (!Array.isArray(p.procedure) || !isObj(flow.procedure?.doc)) return false;
+  const steps = new Map(flattenSteps(flow.procedure.doc).map(({ step }) => [step.id, step]));
+  return p.procedure.every((id) => { const st = steps.get(id); return !st || !(Object.hasOwn(KINDS[kindOf(st)].keys, 'system') && st.system); });
+}
+
+// Fields used other than by a form: a timeline, a link, a fetch, an email, a note, a step's condition, or a check of
+// the procedure the flow was made from. Not reported as unused, nor as gathered for nothing.
 function usedElsewhere(flow) {
   const keys = new Set();
+  for (const p of flow.pages) for (const w of conditionsOf(p.step?.when)) if (w.field !== 'ref') keys.add(w.field);
+  if (isObj(flow.procedure?.doc)) for (const { step } of flattenSteps(flow.procedure.doc)) if (isObj(step.check) && typeof step.check.value === 'string') keys.add(step.check.value);
   for (const t of flow.timelines || []) for (const s of t.series) if (s.source.type === 'fields') ['start', 'end', 'at'].forEach((k) => s.source[k] && keys.add(s.source[k]));
   for (const p of flow.pages) for (const l of p.step?.links || []) templateVars(linkUrl(flow, l)).forEach((v) => keys.add(v));
   for (const p of pagesOf(flow, 'fetch')) for (const u of [...requestsOf(p).map((r) => requestUrl(flow, r)), thenUrl(flow, p)]) templateVars(u).forEach((v) => keys.add(v));

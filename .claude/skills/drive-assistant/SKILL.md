@@ -1,6 +1,6 @@
 ---
 name: drive-assistant
-description: Run the ✦ Assistant end to end in a real Firefox on a demo procedure (Rent support review, Change of circumstances) with real AI, a model playing the caseworker, then check every page it made was tested and run a case through the flow. Use when asked to re-run, replay or watch the assistant build a flow, to check a change to the assistant, its prompt, the privacy boundary or drafting still gives a working flow, or to show it working hands off with the sidebar beside the page. Not a CI test, and not the offline evals (pnpm eval:assistant).
+description: Run the ✦ Assistant end to end in a real Firefox on a demo procedure (Rent support review, Change of circumstances) with real AI, a model playing the caseworker, then check every page it made was tested and run a case through the flow. Use when asked to re-run, replay or watch the assistant build a flow, to check a change to the assistant, its prompt, the privacy boundary or drafting still gives a working flow, or to show it working hands off in Firefox's sidebar. Not a CI test, and not the offline evals (pnpm eval:assistant).
 ---
 
 # Driving the assistant end to end
@@ -12,9 +12,13 @@ flow from a demo procedure with **no system addresses known**, and for each thin
 - **a question** answers with an option or in words, from the scenario's facts;
 - **Check what will be sent** sends it, noting what was redacted and what wasn't.
 
-When the assistant stops, it checks every page to clip and form to fill is made and tested OK, then runs a case
-through the flow on a different case from the one it was built on: it clips each page and fills the form. It
-writes a report per procedure (`<procedure>.md` and `.json`) and exits 1 when anything failed.
+When the assistant stops, it checks every page to clip and form to fill is made and tested OK and that the flow
+builder's checks list no problem and no warning, then runs a case through the flow on a different case from the
+one it was built on: it clips each page, fills the form, submits it as the caseworker would and clips the
+reference off its confirmation screen, compares each value clipped and each box filled with the demo's own record
+of that case, and checks the email holds the values it should and can open. It writes a report per procedure (`<procedure>.md` and `.json`) and exits
+1 when anything failed. The goal is a report with no problems: a flow made 100% from the procedure that works on a
+real case.
 
 The answers vary from run to run (two models), so this is never a CI test. Treat a failure as something to look
 at, and run it again before calling it a regression.
@@ -29,25 +33,32 @@ at, and run it again before calling it a regression.
   (headless Firefox still uses the graphics card), unless `--watch` or `--headful`.
 - Each run uses a fresh profile and a copy of the extension in a temporary folder: the working copy is never
   changed. The copy differs from the extension only in its background (try-local's set-up), a bridge script
-  in the sidebar, and the sidebar taking the browser window it works on from its address (for `--watch`).
+  in the sidebar, the sidebar taking the browser window it works on from its address (for its background tab),
+  and, with `--watch`, the sidebar opening as it is installed (`open_at_install`).
 
 ## Run
 
 ```sh
 pnpm drive:assistant                                   # both procedures, report folder printed at the end
 pnpm drive:assistant rent-support-review --no-case     # one procedure, the flow only
-pnpm drive:assistant change-of-circumstances --watch   # see it: sidebar window beside the browser, paced
+pnpm drive:assistant change-of-circumstances --watch   # see it: Firefox's own sidebar, paced
 ```
 
-`--watch` puts the sidebar in a window beside the browser, pauses between actions (`--pace ms` changes it) and
-leaves Firefox open at the end until Ctrl+C. Without it, the sidebar is a background tab and the window can be
+`--watch` shows Firefox's own sidebar, as when it is opened from Firefox's sidebar menu, pauses between actions
+(`--pace ms` changes it) and leaves Firefox open at the end until it is closed or Ctrl+C is pressed. Started in
+the background (from Claude Code), tell the person to close Firefox when they have looked, or stop the task. Without it, the sidebar is a background tab and the window can be
 left alone. Each procedure takes 10 to 25 minutes.
 
 ## Read the report
 
-- **Problems** first: a page not made or a test that failed (with each field's error), a case page that
-  clipped fewer values than its template has, a form that filled fewer boxes than the scenario expects, the
-  assistant not finishing, an unexpected dialog, errors in the sidebar.
+- **Problems** first: a page not made or a test that failed (with each field's error), a check the flow builder
+  lists (`Check: problem` or `Check: warning`), a case page that clipped fewer values than its template has or a
+  value that isn't the demo's, a form box empty or not the demo's value, a confirmation screen with no
+  reference, an email that can't open or lacks a value, the assistant not finishing, an
+  unexpected dialog, errors in the sidebar.
+- **The flow builder's checks**: what the assistant left. It reads them in `/flow/flow.md` and should clear every
+  one its tools can and name the rest; a warning nobody can clear (one the procedure itself causes, such as a
+  value it reads and never uses) is the procedure's to fix.
 - **What the caseworker answered**: each request and the decision. A wrong decision (the wrong page, a
   needless skip) is the scenario's fault before it is the assistant's: improve the facts or the pages' words.
 - **What was sent to the AI**: each preview, its redaction count and anything left unredacted. A label or
@@ -59,8 +70,14 @@ left alone. Each procedure takes 10 to 25 minutes.
 `tests/tools/assistant-drive/scenarios/<procedure>.json`: `facts` (what the caseworker knows, said plainly),
 `systems` (the page opened when the assistant asks where a system is, by the system's name in the procedure),
 `pages` (every page the caseworker may open: `url` under http://localhost:8787/demo/, `about`, and `then`, links
-or buttons clicked after it opens, such as a closed section), and `case` (`start`, the pages to `clip` in order,
-and the `form` to fill: the case page it is opened `from`, its `link`, and the boxes it should fill `atLeast`).
+or buttons clicked after it opens, such as a closed section; with `from`, the page opened first, whose `then`
+leads to `url`, such as a form's confirmation screen), and `case` (`start`, the pages to `clip` in order,
+the case's `no` and what it should give, `expect`: each value's key and its path in the demo's record of the case
+(`buildData()` in `tools/build-demo-systems.mjs`, such as `person.dob`), the `form` to fill: the case page it
+is opened `from`, its `link`, the boxes it should fill `atLeast`, and `boxes`: each box's label and the value it
+should hold; `submit`: the form's `button`, which the caseworker clicks, the `ref` pattern the confirmation screen
+shows and the value it goes `into`, clipped there; and `email`: the values it `has`, which it must hold and be
+ready to open in an email app).
 Build on one case and run the case on another, so a template that only fits the first fails. A new procedure
 needs a scenario; the demo's pages are made by `tools/build-demo-systems.mjs` (`demo/cm`, `biv`, `harbour`,
 `messages`), so look at them for addresses and words.

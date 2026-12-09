@@ -4,7 +4,7 @@
 // labels and types, which procedure steps are where, conditions and rules. Never an address's ids, an email's
 // recipients or words, a page's instructions or a template's selectors. Pure functions.
 import { coverage, flattenSteps, groupOf, kindOf, KINDS } from '../procedures.js';
-import { ROLES, journeyOf, keysOf } from '../flows.js';
+import { ROLES, journeyOf, keysOf, validateFlow } from '../flows.js';
 import { conditionsOf } from '../journey.js';
 import { pathShape } from '../ai/snapshot.js';
 
@@ -88,7 +88,10 @@ export function flowView(flow) {
     lines.push(`- ${p.id} · ${ROLES[p.role] || p.role}: ${quote(p.name)}`);
     if (Array.isArray(p.procedure) && p.procedure.length) lines.push(`  steps: ${p.procedure.join(', ')}`);
     if (p.url) lines.push(`  address: ${addressShape(p.url) || '(not a web address)'}`);
-    lines.push(`  ${p.draft ? `made${p.draft.tested?.ok ? ', tested' : ''}; finds ${keysOf(p).join(', ') || 'nothing yet'}` : 'not made yet'}${p.drafted ? '; as drafted' : '; changed by the person'}`);
+    // Only a page to clip and a form have a template to make; a page to visit has an address or doesn't need one.
+    const state = ['input', 'output'].includes(p.role) ? (p.draft ? `made${p.draft.tested?.ok ? ', tested' : ''}; finds ${keysOf(p).join(', ') || 'nothing yet'}` : 'not made yet')
+      : p.role === 'guide' ? (p.url ? 'its address is set' : 'no address') : 'nothing to make';
+    lines.push(`  ${state}${p.drafted ? '; as drafted' : '; changed by the person'}`);
     if (when.length) lines.push(`  needed only when ${when.map((w) => conditionText(flow, w)).join(' and ')}${p.step?.whenBy === 'ai' ? ' (proposed by you)' : ''}`);
     for (const r of p.form?.rules || []) {
       const how = ['below', 'above', 'equals', 'before', 'after'].find((k) => k in r);
@@ -111,7 +114,31 @@ export function flowView(flow) {
       lines.push(`- ${s.id}: ${where}`);
     }
   }
+  lines.push('', '## Checks (as the flow builder lists them)', '', ...checksView(flow));
   return `${lines.join('\n')}\n`;
+}
+
+// Checks whose words can hold what the view never shows (an address, a person's details in a template, an email's
+// words, a library file's error): the assistant is told only which check it is and where.
+const CHECK_ABOUT = {
+  leaks: 'a person’s details appear in its template', blocked: 'the site rules block it', 'blocked-some': 'the site rules block some of its pages',
+  'fetch-address': 'an address to fetch is wrong', 'link-bad': 'a link’s address is wrong', 'email-bad': 'its email has a {name} that isn’t a field',
+  library: 'the flow’s files don’t pass the library’s checks', 'background-off': 'reading pages in the background is turned off',
+};
+
+/**
+ * The flow's checks as the flow builder lists them (validateFlow()): each with its level, its code and where it is,
+ * so the assistant can fix what its tools can and tell the person how to fix the rest.
+ */
+export function checksView(flow) {
+  let issues;
+  try { issues = validateFlow(flow); } catch { return ['The checks can’t be worked out now: the flow builder lists them.']; }
+  if (!issues.length) return ['No problems and no warnings: every page is made and tested, and every value a form needs is gathered.'];
+  return issues.slice(0, 40).map((i) => {
+    const where = [i.pageId ? `page ${i.pageId}` : '', i.key ? `field ${i.key}` : ''].filter(Boolean).join(', ');
+    const words = Object.hasOwn(CHECK_ABOUT, i.code) ? CHECK_ABOUT[i.code] : String(i.text).replace(/\s+/g, ' ').trim();
+    return `- ${i.level === 'error' ? 'problem' : 'warning'} ${i.code}${where ? ` (${where})` : ''}: ${words}`;
+  }).concat(issues.length > 40 ? [`- and ${issues.length - 40} more`] : []);
 }
 
 /** The library's files below /library/: its fields, its flows (each as the assistant's view of a flow) and its context notes. */

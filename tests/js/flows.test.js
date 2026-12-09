@@ -7,7 +7,7 @@ import '../../extension/lib/extract.js';
 import {
   addField, addPage, applyFormAnswer, applyPageAnswer, bindJsonPage, bindPage, compileFlow, contract, exportBlocked, exportFlow, fieldKey, flowLib, flowReady,
   guessType, importFlow, mapPick, newFlow, pageOf, pagesOf, removeField, removePage, setField, validateFlow,
-  applyStepsAnswer, flowSnapshot, renamePage, setStepText, setStepWhen,
+  applyStepsAnswer, flowSnapshot, renamePage, setEmail, setStepText, setStepWhen,
 } from '../../extension/lib/flows.js';
 import { judgeFillTest, judgeTest, recordTest, testedNow } from '../../extension/lib/drafts.js';
 import { indexLibrary } from '../../extension/lib/library.js';
@@ -118,6 +118,16 @@ test('a flow is checked at each stage: untested pages, ungathered fields, then r
   const tenancy = addField(flow, { label: 'Tenancy type' });
   mapPick(inp, tenancy, 'dl label(Tenancy type)');
   testAll(flow);
+  assert.deepEqual(codes(validateFlow(flow)), ['not-used']);
+  // Unless something other than a form uses it: an email, or a step's condition.
+  const mail = addPage(flow, 'email');
+  setEmail(mail, { to: 'team@example.org', subject: 'Tenancy', body: 'The tenancy is {tenancyType}.' });
+  assert.deepEqual(codes(validateFlow(flow)), [], 'an email uses it');
+  removePage(flow, mail.id);
+  setField(flow, tenancy, { options: ['Secure', 'Assured'] });
+  setStepWhen(out, { field: tenancy, is: 'equals', value: 'Secure' });
+  assert.deepEqual(codes(validateFlow(flow)), [], 'a condition uses it');
+  setStepWhen(out, null);
   assert.deepEqual(codes(validateFlow(flow)), ['not-used']);
   removeField(flow, tenancy);
   assert.equal(inp.draft.profile.fields.tenancyType, undefined);

@@ -448,7 +448,7 @@ test('the demo procedures between them use every feature of the format', () => {
     ['every type hint but text', () => TYPES.filter((t) => t !== 'text' && !values.some((v) => v.type === t)), []],
     ['values with no type, and with a note', () => [values.some((v) => !v.type), values.some((v) => v.note)], [true, true]],
     ['systems with a hint and without', () => [systems.some((x) => x.hint), systems.some((x) => !x.hint)], [true, true]],
-    ['the same system by the same id in both', () => docs.map((d) => d.systems.map((x) => x.id)).reduce((a, b) => a.filter((id) => b.includes(id))).sort(), ['biv', 'cm', 'harbourHomes', 'messages']],
+    ['the same system by the same id in both', () => docs.map((d) => d.systems.map((x) => x.id)).reduce((a, b) => a.filter((id) => b.includes(id))).sort(), ['biv', 'cm', 'harbourHomes']],
     ['tags, summary, intro and version in both', () => docs.map((d) => [d.tags.length > 0, !!d.summary, !!d.intro, !!d.version]), [[true, true, true, true], [true, true, true, true]]],
     ['a source with an address and one with only its date', () => [docs.some((d) => d.source.url && d.source.updated), docs.some((d) => !d.source.url && d.source.updated)], [true, true]],
   ]);
@@ -497,14 +497,16 @@ test('the demo’s Change of circumstances drafts its nested decision, its rules
     ['a check above a constant: a rule on the form that fills it', () => byStep('s15').form.rules, [{ field: 'weeklyIncome', above: 0, procedure: 's21' }]],
     ['the nested decision asked on the page before it on its branch, the visit to BIV', () => [flow.pages.find((p) => linesOf(p).includes(`Answer “${fieldFrom(flow, 's18').label}”`)).id, byStep('s8').step.when, fieldFrom(flow, 's18').options], ['p-s8', income, ['Yes', 'No']]],
     ['the pages under it need both answers', () => [byStep('s9').step.when, byStep('s10').step.when], [[income, caughtUp('Yes')], [income, caughtUp('No')]]],
-    ['a read on another system under it', () => [byStep('s10').role, byStep('s10').procedure], ['input', ['s10']]],
+    ['an instruction on no system under it: a page to visit of its own, with no address', () => [byStep('s10').role, byStep('s10').procedure, byStep('s10').url], ['guide', ['s10'], '']],
+    ['pages of words only need no address: no check asks for one', () => validateFlow(flow).filter((i) => i.code === 'guide-unbound').map((i) => i.pageId), ['p-s1', 'p-s4', 'p-s8']],
     ['a visit before a question is a page to visit of its own', () => [byStep('s8').role, byStep('s8').procedure], ['guide', ['s8']]],
     ['a decision of three answers', () => fieldFrom(flow, 's7').options, ['income', 'moving', 'anything else']],
-    ['notes on a branch: a number and a yes/no, typed, their words on the branch’s page', () => [flow.fields.bedrooms.type, flow.fields.bedrooms.manual, flow.fields.toldLandlord.type, flow.fields.toldLandlord.manual, ['s19', 's20'].every((sid) => linesOf(byStep('s11')).includes(doc.steps[6].answers[1].steps.find((s) => s.id === sid).text))], ['number', true, 'boolean', true, true]],
+    ['notes on a branch: a date, a number and a yes/no, typed, their words on the branch’s page', () => [flow.fields.tenancyEndDate.manual, flow.fields.bedrooms.type, flow.fields.bedrooms.manual, flow.fields.toldLandlord.type, flow.fields.toldLandlord.manual, ['s11', 's19', 's20'].every((sid) => linesOf(flow.pages.find((p) => p.id === 'p-s11')).includes(doc.steps[6].answers[1].steps.find((s) => s.id === sid).text))], [true, 'number', true, 'boolean', true, true]],
     ['a phone number read and filled', () => [flow.fields.phone.type, byStep('s15').required.includes('phone')], ['phone', true]],
     ['a form on no system', () => [byStep('s15').role, byStep('s15').url], ['output', '']],
     ['the email: the address kept and noted, the cc in words left for the person', () => [byStep('s17').email.to, byStep('s17').email.cc, notes.some((n) => n.code === 'email-recipient' && n.step === 's17')], ['income.team@example.org', '', true]],
-    ['the email’s {names} copied and noted, each the case reference or a field', () => [byStep('s17').email.subject, byStep('s17').email.body, notes.find((n) => n.code === 'email-placeholder').step, validateFlow(flow).filter((i) => i.code === 'email-bad')], ['CoC in - {ref}', 'A change of circumstances is in for case {ref}. Arrears are {arrears}.', 's17', []]],
+    ['submitting is a line on the form’s page; the reference after it a page to clip, on no system', () => [byStep('s23').id, byStep('s24').role, byStep('s24').url, flow.fields.cocRef.manual ?? false], ['p-s15', 'input', '', false]],
+    ['the email’s {names} copied and noted, each a field: the reference from the confirmation screen', () => [byStep('s17').email.subject, byStep('s17').email.body, notes.find((n) => n.code === 'email-placeholder').step, validateFlow(flow).filter((i) => i.code === 'email-bad')], ['CoC in - {cocRef}', 'Change of circumstances {cocRef} is in for {firstName} {lastName}. Arrears are {arrears}.', 's17', []]],
     ['the email only when the arrears are over £1000', () => byStep('s17').step.when.value, 'Yes'],
   ]);
 });

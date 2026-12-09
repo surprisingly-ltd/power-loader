@@ -336,3 +336,31 @@ test('a procedure’s group, with the library’s other procedures in it, is in 
   assert.equal((await plain.session.start()).ok, true);
   assert.doesNotMatch(plain.host.previews[0].parts.find((p) => p.id === 'procedure').text, /^Group:/m);
 });
+
+test('the flow’s view lists its checks, as the flow builder does, without words that could hold a person’s details', async () => {
+  const { flowView } = await import('../../extension/lib/assistant/view.js');
+  const flow = draftOf(COC);
+  const checks = () => flowView(flow).split('## Checks (as the flow builder lists them)\n\n')[1].trim().split('\n');
+  const issues = validateFlow(flow);
+  assert.equal(checks().length, issues.length, 'a line for each');
+  assert.ok(checks().includes('- problem unbound (page p-s3): client details - first name, surname, DOB, NI no, address + postcode, phone no isn’t made yet: open it on its page'));
+  assert.ok(!checks().some((l) => /p-s10|p-s11|p-s12/.test(l)), 'pages of words only need no address');
+  // A template that holds a person's details: the check is named, never its words.
+  const page = pageOf(flow, 'p-s3');
+  page.draft = { kind: 'extract', profile: { id: 'x', match: ['http://localhost:8787/demo/cm/*'], fields: { lastName: '#x' } }, tested: { ok: false, fields: {}, leaks: ['Edwards'], snapshot: '' } };
+  page.draft.tested.snapshot = (await import('../../extension/lib/hash.js')).canonical(page.draft.profile);
+  const leak = checks().find((l) => l.includes('leaks'));
+  assert.equal(leak, '- problem leaks (page p-s3): a person’s details appear in its template');
+  assert.ok(!flowView(flow).includes('Edwards'));
+});
+
+test('make_template says when words from the page are in the template, and how the assistant clears it', async () => {
+  for (const [test, said] of [
+    [{ ok: false, failed: [], leaks: true, inName: true }, /The test failed\. Words on the page are in `p-s15`’s name, which its template carries and must not: give it a name of other words with name_page \(not the page’s heading or anything it shows\), then make_template again\./],
+    [{ ok: false, failed: [], leaks: true, inName: false }, /The test failed\. Words on the page are in its template: make_template again\./],
+  ]) {
+    const { gw, session } = conversation('openai-completions', [{ calls: [call('make_template', { page: 'p-s15' })] }, { text: 'Done.' }], { tab, template: () => ({ found: 2, test }) });
+    assert.equal((await session.start()).ok, true);
+    assert.match(told(gw, 1), said);
+  }
+});

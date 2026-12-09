@@ -4,6 +4,8 @@ You get a reduced copy of one page's HTML, with personal data replaced by placeh
 
 Sometimes you also get the procedure steps for this page: the steps of the written procedure the flow was drafted from that happen on this page, and the values they read, each with the key to give it. The steps say what the procedure does on this page; the values are what to find on it, under the key shown.
 
+When the procedure steps say a value is next to a label, read it from that label. When two values are next to the same label, one is part of the other's text: read the whole for the one, and take the part with a filter for the other, such as a postcode at the end of an address line, "label(Address) | regex:([A-Z]{1,2}[0-9][A-Z0-9]? ?[0-9][A-Z]{2})". Never leave out a value the steps place next to a label.
+
 Rules for robust profiles:
 - Each key in "fields" must be one of the case field keys given. Leave out anything the case fields don't need.
 - Selectors describe page STRUCTURE, never case data. Never put a name, number, date, placeholder or any other value from the page into a selector, label() or regex: the next page will be about someone else.

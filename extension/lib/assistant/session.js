@@ -253,6 +253,8 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const flow = await host.flow();
     const p = pageOf(flow, page);
     if (!p) throw new Refusal('There is no page with that id in the flow: the pages are in /flow/flow.md');
+    // A visit with its address: nothing to see or make there, and the person needn't open it.
+    if (p.role === 'guide' && p.url) throw new Refusal(`${tag(p.id)} is a page to visit and its address is set: it needs no opening. Open the page to clip or the form it leads to`);
     // The first page of a system, while no address for it is known here: the person's tab says where it is.
     const sid = doc(flow) ? systemOf(flow, p) : null;
     const s = sid ? (doc(flow).systems || []).find((x) => x.id === sid) : null;
@@ -402,7 +404,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
         // that one holds a kept value too. The person's own name, or a bad length, is left as it is.
         if (/kept from you|redacted value/.test(why)) {
           named = !holdsKept(p.id, (pageOf(await host.flow(), p.id) || p).name);
-          if (named) notDone.push(`It keeps the name it had: ${tag(p.id)}’s template is made with it`);
+          if (named) notDone.push(`It keeps the name it had: ${tag(p.id)}’s template is made with it. Leave its name as it is`);
         }
       }
     }

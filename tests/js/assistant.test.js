@@ -472,6 +472,16 @@ test('the first message lists the other files there are to read: the library’s
   assert.match(JSON.stringify(none.gw.requests[0].body.messages[1]), /## Other files you can read\\n\\n- \/memory\/: no notes yet"/);
 });
 
+test('open_page refuses a page to visit whose address is set: the person isn’t asked', async () => {
+  const flow = draftOf(RSR, { harbourHomes: HARBOUR });
+  const visit = flow.pages.find((p) => p.role === 'guide' && p.id === 'p-s4');
+  visit.url = 'http://localhost:8787/demo/cm/queue.html';
+  const { gw, host, session } = conversation('openai-completions', [{ calls: [call('open_page', { page: 'p-s4', request: 'Open the queue.' })] }, { text: 'ok' }], { flow, tab, answers: [true] });
+  assert.equal((await session.start()).ok, true);
+  assert.match(told(gw, 1), /`p-s4` is a page to visit and its address is set: it needs no opening/);
+  assert.equal(host.asked.length, 0);
+});
+
 test('a page’s values in one write: each bound, a refused one said while the others are; a page the assistant named can still be merged', async () => {
   const flow = draftOf(RSR, { harbourHomes: HARBOUR });
   const two = flow.pages.find((p) => p.drafted && !p.draft && (p.procedure || []).length >= 2);

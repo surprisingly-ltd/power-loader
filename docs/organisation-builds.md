@@ -165,6 +165,14 @@ and, on a second build with capture on, the page's right-click menu clicked as a
 the region box drawn and the tab captured. Firefox refused capture before the menu was used ("Missing activeTab
 permission") and allowed it after.
 
+The same run, in CI on the latest ESR (checked locally on 153.9 ESR), opens a page on `build.hosts` and the same
+page under a host outside it. Firefox gives Power Loader the outside tab's address (the `tabs` permission) but
+refuses to run a script in it ("Missing host permission for the tab"). A fetch step from the tab on `build.hosts`
+reaches its own site and is refused for another. From the tab outside, it can't start. The site rules refuse to
+open an address outside `build.hosts`. Two things are left to Power Loader's code, not Firefox, and the run reports
+both: a plain `fetch` run in the page reaches another site (the extension's `connect-src` doesn't cover the page),
+and Firefox lets an extension send a tab to any address.
+
 Not checked here: Mozilla signing an organisation's build under another id, a hand install (Firefox should list
 the sites once, at install), a real GitLab instance serving raw files to the signed-in session, and the
 privacy model's full download under `connect-src` (it needs WebGPU and the real files).

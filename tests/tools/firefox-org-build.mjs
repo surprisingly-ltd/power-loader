@@ -4,7 +4,9 @@
 // with xpinstall.signatures.required off): the closest local stand-in for an install by browser policy.
 // It checks: hosts granted at install with no prompt and nothing else grantable; connect-src on the background,
 // a page and a worker; Transformers.js, tesseract.js and pdf.js under it; managed storage ignored; the library
-// synced by itself and read with cookies; capture absent and refused with tools.capture off; storage.session
+// synced by itself and read with cookies; no script in a tab outside build.hosts, fetch steps only from a tab on
+// it and only to its own site, and opening an address outside it refused by the site rules; capture absent and
+// refused with tools.capture off; storage.session
 // sizes; a case open at close gone at the next start, and one left without use past its time gone too. A second
 // build, with the capture tool on, checks that capture works from the page's right-click menu (activeTab), with
 // the menu clicked as a person would, through Marionette.

@@ -138,3 +138,9 @@ jobs:
         run: pnpm test:firefox
         env:
           POWERLOADER_FIREFOX: ${{ steps.firefox.outputs.firefox-path }}
+      # Firefox release won't install the unsigned organisation build, so this runs on ESR only.
+      - name: Organisation build (build.hosts, connect-src, fetch steps, capture)
+        if: matrix.firefox == 'latest-esr'
+        run: pnpm test:firefox:org
+        env:
+          POWERLOADER_FIREFOX: ${{ steps.firefox.outputs.firefox-path }}

@@ -1,6 +1,6 @@
 // Settings: the forms library, the sites Power Loader works on, data from earlier versions, and deleting everything.
 /* global browser */
-import { h, plural, when, announce, describeError } from '../ui/dom.js';
+import { h, plural, when, announce, describeError, sayIn } from '../ui/dom.js';
 import { confirmDialog } from '../ui/dialog.js';
 import { mutateStorage, wipeStorage } from '../lib/storage.js';
 import { endCase } from '../lib/teardown.js';
@@ -20,7 +20,7 @@ import { OTHER_SWITCHES, TOOLS, TOOL_NAMES, setTool, toolState } from '../lib/to
 
 function download(name, obj) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' }));
-  const a = h('a', { href: url, download: name });
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
   document.body.append(a);
   a.click();
   a.remove();
@@ -38,26 +38,27 @@ function libraryAddressOk(value) {
 function libraryActions({ data, act }) {
   const cfg = data.libraryCfg || {};
   const form = data.libraryForm || (data.libraryForm = { baseUrl: cfg.baseUrl || '', branch: cfg.branch || 'main' });
-  const status = h('p', { class: 'small', role: 'status', 'aria-live': 'polite' });
+  const status = h('p', { class: 'small', role: 'status', 'aria-live': 'polite', 'data-key': 'lib-status' });
+  const say = (text) => sayIn('lib-status', text);
   const sync = async () => {
-    status.textContent = 'Syncing…';
+    say('Syncing…');
     const out = await syncLibrary();
-    if (!out.ok) { status.textContent = `Sync failed: ${out.error}`; announce('Library sync failed'); }
+    if (!out.ok) { say(`Sync failed: ${out.error}`); announce('Library sync failed'); }
     else {
       const bits = [out.changed ? `Now using commit ${out.commit}.` : `Up to date at commit ${out.commit}.`];
-      status.textContent = bits.join(' ');
+      say(bits.join(' '));
       announce('Library synced');
     }
     act.refresh();
   };
   const connect = () => {
     const baseUrl = form.baseUrl.trim();
-    if (!libraryAddressOk(baseUrl)) { status.textContent = 'Enter the library address. It must use https (or http on this computer).'; return; }
-    try { refuseOutside(data.policy, 'library.baseUrl', baseUrl.replace('{ref}', 'main')); } catch (e) { status.textContent = e.message; return; }
+    if (!libraryAddressOk(baseUrl)) { say('Enter the library address. It must use https (or http on this computer).'); return; }
+    try { refuseOutside(data.policy, 'library.baseUrl', baseUrl.replace('{ref}', 'main')); } catch (e) { say(e.message); return; }
     // The permission request must happen during the click itself.
     const granted = browser.permissions.request({ origins: [libraryOrigin(baseUrl)] });
     void (async () => {
-      if (!await granted) { status.textContent = 'Power Loader needs permission to read the library address.'; return; }
+      if (!await granted) { say('Power Loader needs permission to read the library address.'); return; }
       if (!cfg.locked?.baseUrl) await saveSettings({ library: { baseUrl, branch: form.branch.trim() || 'main' } });
       await sync();
     })();
@@ -205,10 +206,11 @@ function clearOnCloseSwitch({ data, act }) {
 // maximum, which Settings says.
 function clearAfterChoice({ data, act }) {
   const { hours, locked, max } = clearsAfter(data.policy, data.settings);
-  const status = h('span', { class: 'small', role: 'status', 'aria-live': 'polite' });
+  const status = h('span', { class: 'small', role: 'status', 'aria-live': 'polite', 'data-key': 'clear-after-status' });
+  const say = (text) => sayIn('clear-after-status', text);
   const save = async (value) => {
     const err = hoursError(data.policy, value);
-    if (err) { status.textContent = err; return; }
+    if (err) { say(err); return; }
     await saveSettings({ clearCaseAfterHours: cleanHours(value) });
     announce(cleanHours(value) ? `The open case is deleted after ${hoursText(cleanHours(value))} without use` : 'The open case is never deleted for being left without use');
     act.refresh();

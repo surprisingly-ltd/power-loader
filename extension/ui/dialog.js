@@ -1,6 +1,6 @@
 // Modal dialogs: focus moves in and is trapped, the rest of the page is inert, Esc closes, and focus
 // returns to the control that opened the dialog.
-import { h } from './dom.js';
+import { h, rerender, unmount } from './dom.js';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 let open = null;
@@ -15,10 +15,10 @@ export function openDialog({ title, body, wide = false, onClose, initialFocus })
   if (open) open.close();
   const opener = document.activeElement;
   const titleId = `dlg-title-${Math.random().toString(36).slice(2, 8)}`;
-  const content = h('div', { class: 'dialog-body' });
-  const dlg = h('div', { class: `dialog${wide ? ' wide' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, tabindex: '-1' },
-    h('h2', { id: titleId }, title), content);
-  const back = h('div', { class: 'dialog-back' }, dlg);
+  // The dialog is drawn into its own element at the end of <body>, outside the page's own regions.
+  const back = document.createElement('div');
+  back.className = 'dialog-back';
+  let dlg = null;
   // The live region stays reachable so announcements made while a dialog is open are still read.
   const siblings = [...document.body.children].filter((el) => el.id !== 'announce');
   const state = { closed: false };
@@ -27,6 +27,7 @@ export function openDialog({ title, body, wide = false, onClose, initialFocus })
       if (state.closed) return;
       state.closed = true;
       document.removeEventListener('keydown', onKey, true);
+      unmount(back);
       back.remove();
       siblings.forEach((el) => { if (!el.hasAttribute('data-was-inert')) el.inert = false; el.removeAttribute('data-was-inert'); });
       open = null;
@@ -34,10 +35,12 @@ export function openDialog({ title, body, wide = false, onClose, initialFocus })
       onClose?.(result);
     },
     refresh() {
-      const nodes = body(handle);
-      content.replaceChildren(...[nodes].flat(Infinity).filter(Boolean));
+      if (state.closed) return;
+      rerender(back, h('div', { class: `dialog${wide ? ' wide' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, tabindex: '-1' },
+        h('h2', { id: titleId }, title), h('div', { class: 'dialog-body' }, body(handle))));
+      dlg = back.firstElementChild;
     },
-    element: dlg,
+    get element() { return dlg; },
   };
   function onKey(e) {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); handle.close(); return; }

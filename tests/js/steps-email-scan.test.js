@@ -13,6 +13,7 @@ import {
 } from '../../extension/lib/flows.js';
 import { emailErrors, emailFor, markStep, scanErrors, stepStatus, validateSteps, withRefField } from '../../extension/lib/journey.js';
 import { matchDocument, stepProfile } from '../../extension/lib/reader/match.js';
+import { drawBox } from './helpers/draw.js';
 
 const { window } = new JSDOM('<!DOCTYPE html><body></body>', { url: 'https://extension.invalid/sidebar/sidebar.html' });
 Object.assign(globalThis, { window, document: window.document, Node: window.Node });
@@ -110,7 +111,7 @@ test('on the Case tab a screenshot step checks what it read, sets the case refer
   lib.steps = [step];
   const c = newCase(lib, ['dhp']);
   const context = { data: { case: c, settings: {} }, lib, ui: { page: { url: 'about:blank' } }, act: { render: () => {}, update: async (fn) => fn(c, lib) } };
-  const render = () => { document.body.replaceChildren(stepReader(context, step)); return document.body; };
+  const render = () => drawBox(stepReader(context, step), document.body);
   assert.ok(render().querySelector('[data-key=st-rd-zone]'), 'a place to paste the screenshot');
   // Another step's (or the Tools reader's) result isn't shown here.
   rd.result = { stepId: null, name: 'other.png', how: 'paste', pages: [{ n: 1, how: 'ocr' }], rows: [], text: 'x', chosen: new Set() };
@@ -149,7 +150,7 @@ test('on the Case tab an email step shows the email written from the case and a 
   addClip(c, lib, { source: 'x', kind: 'page', profile: { id: 'p', version: 'v1' }, name: 'x', url: '', title: 'x', capturedAt: new Date().toISOString(), values: { dob: '1980-03-03' }, quotes: {}, records: [], extra: {} });
   assert.equal(emailFor(step.email, caseVars(c, lib, { text: true })).body, 'Born 3 Mar 1980.', 'dates are written as a person reads them');
   const context = { data: { case: c, settings: {}, lib }, lib, ui: { view: {}, page: { url: 'about:blank' }, info: null }, act: { render: () => {}, refresh: () => {}, openUrl: () => {}, update: async (fn) => { fn(c, lib); } } };
-  const render = () => { document.body.replaceChildren(...[renderCaseTab(context)].flat(Infinity).filter(Boolean)); return document.body; };
+  const render = () => drawBox(renderCaseTab(context), document.body);
   let body = render();
   assert.match(body.textContent, /Email to send/);
   assert.match(body.textContent, /Case CM-1: Kowalska/);
@@ -193,7 +194,7 @@ test('the Flows tab lists screenshots and emails, and their editors write the st
   const mail = addPage(flow, 'email');
   local.flows = [flow];
   const context = () => ({ data: { flows: local.flows, settings: {}, lib: null }, lib: null, ui: { page: { url: 'about:blank' }, tab: 'flows' }, act: { render: () => {}, refresh: () => {} } });
-  const render = () => { document.body.replaceChildren(...[renderFlows(context())].flat(Infinity).filter(Boolean)); return document.body; };
+  const render = () => drawBox(renderFlows(context()), document.body);
   const byKey = (k) => document.querySelector(`[data-key="${k}"]`);
   const change = (el, v) => { el.value = v; el.dispatchEvent(new window.Event('change', { bubbles: true })); };
   const settle = () => new Promise((r) => setTimeout(r, 20));

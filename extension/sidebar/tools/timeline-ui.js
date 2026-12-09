@@ -15,13 +15,8 @@ const fresh = () => ({ show: null, off: new Set(), cats: null, from: '', to: '',
 export const tl = fresh();
 export function resetTimeline() { Object.assign(tl, fresh()); }
 
-const SVG = 'http://www.w3.org/2000/svg';
-const s = (tag, attrs = {}, ...children) => {
-  const el = document.createElementNS(SVG, tag);
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
-  el.append(...children);
-  return el;
-};
+// SVG elements: Preact draws everything inside an <svg> in the SVG namespace.
+const s = h;
 const COLOURS = { Employment: '#1d70b8', Benefit: '#4c2c92', Tenancy: '#28a197', Sickness: '#f47738', Other: '#505a5f' };
 const DATES = { id: 'dates', label: 'Dates', colour: '#505a5f', shape: 'diamond' };
 const MIN_GAPS = [[1, 'Nothing: show every gap'], [2, '2 days'], [7, '7 days'], [14, '14 days'], [31, '1 month']];
@@ -52,37 +47,38 @@ function picture(range, lanes, width, m, shown) {
   const span = Math.max(1, dayNum(range.to) - lo + 1);
   const x = (iso) => left + ((Math.min(Math.max(dayNum(iso), lo), lo + span) - lo) / span) * (W - left - 8);
   const inRange = (iso) => iso >= range.from && iso <= range.to;
-  const svg = s('svg', { class: 'tl-svg', viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Timeline from ${fmtDay(range.from)} to ${fmtDay(range.to)}${m ? `: ${plural(shown.length, 'gap')}, numbered` : ''}. The list below describes each date and change.` });
+  const parts = [];
+  const svg = { class: 'tl-svg', viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `Timeline from ${fmtDay(range.from)} to ${fmtDay(range.to)}${m ? `: ${plural(shown.length, 'gap')}, numbered` : ''}. The list below describes each date and change.` };
   for (let y = Number(range.from.slice(0, 4)) + 1; y <= Number(range.to.slice(0, 4)); y++) {
     const xx = x(`${y}-01-01`);
-    svg.append(s('line', { x1: xx, x2: xx, y1: 8, y2: H - 16, stroke: '#b1b4b6', 'stroke-dasharray': '2 3' }), s('text', { x: xx + 2, y: H - 4, 'font-size': 10, fill: '#505a5f' }, String(y)));
+    parts.push(s('line', { x1: xx, x2: xx, y1: 8, y2: H - 16, stroke: '#b1b4b6', 'stroke-dasharray': '2 3' }), s('text', { x: xx + 2, y: H - 4, 'font-size': 10, fill: '#505a5f' }, String(y)));
   }
   lanes.forEach((ln, i) => {
     const y = 12 + i * (lane + 8);
     const name = ln.label.length > 13 ? `${ln.label.slice(0, 12)}…` : ln.label;
-    svg.append(s('text', { x: 0, y: y + 12, 'font-size': 11, fill: '#0b0c0c' }, name, s('title', {}, ln.label)));
+    parts.push(s('text', { x: 0, y: y + 12, 'font-size': 11, fill: '#0b0c0c' }, name, s('title', {}, ln.label)));
     for (const p of ln.bars) {
       if (p.end && p.end < range.from) continue;
       if (p.start > range.to) continue;
       const a = x(p.start);
       const b = x(p.end || range.to);
-      svg.append(s('rect', { x: a, y, width: Math.max(2, b - a), height: lane, fill: ln.colour, opacity: p.approx ? 0.45 : 0.95 },
+      parts.push(s('rect', { x: a, y, width: Math.max(2, b - a), height: lane, fill: ln.colour, opacity: p.approx ? 0.45 : 0.95 },
         s('title', {}, `${p.label}: ${fmtDay(p.start)} to ${p.end ? fmtDay(p.end) : 'now'}${p.approx ? ' (approximate)' : ''}`)));
     }
-    for (const p of ln.points.filter((q) => inRange(q.at))) svg.append(marker(p.shape || ln.shape, x(p.at), y + lane / 2, 5.5, p.colour || ln.colour, `${p.label}: ${fmtDay(p.at)}`));
+    for (const p of ln.points.filter((q) => inRange(q.at))) parts.push(marker(p.shape || ln.shape, x(p.at), y + lane / 2, 5.5, p.colour || ln.colour, `${p.label}: ${fmtDay(p.at)}`));
   });
   if (m) {
     const y = 12 + lanes.length * (lane + 8);
-    svg.append(s('text', { x: 0, y: y + 12, 'font-size': 11, 'font-weight': 700, fill: '#0b0c0c' }, 'Covered'));
-    for (const r of m.merged) svg.append(s('rect', { x: x(r.start), y, width: Math.max(2, x(r.end) - x(r.start)), height: lane, fill: '#00703c' }));
+    parts.push(s('text', { x: 0, y: y + 12, 'font-size': 11, 'font-weight': 700, fill: '#0b0c0c' }, 'Covered'));
+    for (const r of m.merged) parts.push(s('rect', { x: x(r.start), y, width: Math.max(2, x(r.end) - x(r.start)), height: lane, fill: '#00703c' }));
     for (const g of shown) {
       const gx = x(g.start);
       const gw = Math.max(3, x(g.end) - gx);
-      svg.append(s('rect', { x: gx, y: y - 2, width: gw, height: lane + 4, fill: '#f4cdc6', stroke: '#d4351c', 'stroke-width': 2 }));
-      svg.append(s('circle', { cx: gx + gw / 2, cy: y + lane / 2, r: 7, fill: '#d4351c' }), s('text', { x: gx + gw / 2, y: y + lane / 2 + 3.5, 'font-size': 10, 'font-weight': 700, fill: '#fff', 'text-anchor': 'middle' }, String(g.n)));
+      parts.push(s('rect', { x: gx, y: y - 2, width: gw, height: lane + 4, fill: '#f4cdc6', stroke: '#d4351c', 'stroke-width': 2 }));
+      parts.push(s('circle', { cx: gx + gw / 2, cy: y + lane / 2, r: 7, fill: '#d4351c' }), s('text', { x: gx + gw / 2, y: y + lane / 2 + 3.5, 'font-size': 10, 'font-weight': 700, fill: '#fff', 'text-anchor': 'middle' }, String(g.n)));
     }
   }
-  return svg;
+  return s('svg', svg, parts);
 }
 
 // Every change on the timeline in order: gaps (numbered), back-to-back joins and overlaps.

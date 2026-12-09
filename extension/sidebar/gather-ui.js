@@ -62,7 +62,7 @@ export function valueList(context, profile, clip, { live }) {
     // A value the page has in a part that is closed and couldn't be opened: where to open it.
     const closed = live ? gatherUi.closed?.[row.key] : null;
     return h('li', {
-      class: `gv ${state}${now === 'conflict' ? ' conflict' : now === 'used' || now === 'overridden' ? ' decided' : ''}`, 'data-gather': row.key, 'data-key': `gv-${row.key}`, tabindex: live ? '0' : undefined,
+      class: `gv ${state}${state === 'got' && flying?.landed.has(row.key) ? ' landed' : ''}${now === 'conflict' ? ' conflict' : now === 'used' || now === 'overridden' ? ' decided' : ''}`, 'data-gather': row.key, 'data-key': `gv-${row.key}`, tabindex: live ? '0' : undefined,
       onmouseenter: () => point(row.key), onclick: () => point(row.key, true), onfocus: () => point(row.key, true), onblur: () => point(null),
     },
     h('span', { class: 'gv-mark', 'aria-hidden': 'true' }, now === 'conflict' ? '⚠' : state === 'got' ? '✓' : state === 'none' ? '–' : ''),
@@ -259,7 +259,9 @@ const screenOf = () => {
 function land(row, { y, fromRight }) {
   const slot = row.querySelector('.gv-value');
   const to = slot.getBoundingClientRect();
-  const chip = h('div', { class: 'gv-chip', 'aria-hidden': 'true' }, slot.textContent);
+  // Drawn by hand, outside the sidebar's own region: it lives only for the flight.
+  const chip = Object.assign(document.createElement('div'), { className: 'gv-chip', textContent: slot.textContent });
+  chip.setAttribute('aria-hidden', 'true');
   document.body.append(chip);
   const w = chip.getBoundingClientRect().width;
   const x0 = fromRight ? window.innerWidth + 4 : -w - 4;
@@ -282,14 +284,11 @@ function land(row, { y, fromRight }) {
 export async function gather(context, profile, source) {
   const { ui } = context;
   const rows = () => new Map([...document.querySelectorAll('[data-gather]')].map((el) => [el.getAttribute('data-gather'), el]));
+  // A value has arrived: its row is drawn as got (and landed, for its moment of colour) from now on.
   const reveal = (key) => {
-    gatherUi.flying?.landed.add(key);
-    const el = rows().get(key);
-    if (!el || !el.classList.contains('flying')) return;
-    el.classList.replace('flying', 'got');
-    el.classList.add('landed');
-    const mark = el.querySelector('.gv-mark');
-    if (mark) mark.textContent = '✓';
+    if (!gatherUi.flying || gatherUi.flying.landed.has(key)) return;
+    gatherUi.flying.landed.add(key);
+    context.act.render();
   };
   try {
     const me = screenOf();

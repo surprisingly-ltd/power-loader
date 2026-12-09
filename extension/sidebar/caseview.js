@@ -564,13 +564,12 @@ function fieldDetail(context, k, st, id) {
   } else {
     const input = draftInput(key, {
       type: 'text', id: key, value: c.manual[k] || '', 'aria-describedby': settled(st.status) && !st.valid ? errId : undefined,
-      'aria-invalid': settled(st.status) && !st.valid && st.status === 'manual' ? 'true' : undefined,
+      'aria-invalid': settled(st.status) && !st.valid && st.status === 'manual' ? 'true' : undefined, rows: d.long ? 3 : undefined,
     }, d.long ? 'textarea' : 'input');
-    if (d.long) input.rows = 3;
     parts.push(
       h('label', { for: key, class: 'small' }, settled(st.status) && st.status !== 'manual' ? 'Override with your own value' : d.label),
       h('div', { class: 'row', style: 'flex-wrap:nowrap' }, input,
-        h('button', { type: 'button', class: 'sm', 'data-key': `${key}-save`, onclick: () => { const v = (drafts.get(key) ?? input.value).trim(); clearDraft(key); save(v); } }, 'Save')));
+        h('button', { type: 'button', class: 'sm', 'data-key': `${key}-save`, onclick: () => { const v = (drafts.get(key) ?? document.getElementById(key)?.value ?? '').trim(); clearDraft(key); save(v); } }, 'Save')));
   }
   if (st.status === 'manual' && st.cands.length) parts.push(h('button', { type: 'button', class: 'link sm', 'data-key': `${key}-back`, style: 'align-self:flex-start', onclick: () => { clearDraft(key); save(''); } }, 'Go back to the clipped value'));
   parts.push(h('button', { type: 'button', class: 'link sm', 'data-key': `${key}-full`, style: 'align-self:flex-start', onclick: () => act.openPage('case', { field: k }, `frow-${k}`) }, 'Open in the full case page'));

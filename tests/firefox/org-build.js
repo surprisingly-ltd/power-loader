@@ -118,8 +118,9 @@ if (phase === 'install') {
     try { await assertTool('capture'); } catch (e) { refused = e.message; }
     assert(/organisation has turned off select a region/i.test(refused || ''), `refused: ${refused}`);
     const { renderSettings } = await import('../sidebar/settings.js');
+    const { rerender } = await import('../ui/dom.js');
     const root = document.createElement('div');
-    root.append(...renderSettings({ data: { policy: await getPolicy(), settings: (await browser.storage.local.get('settings')).settings || {}, access: [] }, ui: {}, act: { refresh() {}, openPage() {} } }).flat().filter(Boolean));
+    rerender(root, renderSettings({ data: { policy: await getPolicy(), settings: (await browser.storage.local.get('settings')).settings || {}, access: [] }, ui: {}, act: { refresh() {}, openPage() {} } }));
     const box = root.querySelector('[data-key=tool-capture]');
     assert(box && !box.checked && box.disabled, 'the Settings switch is off and locked');
     return `refused: ${refused}`;

@@ -108,12 +108,13 @@ test('the standing line, the question before closing, and the receipt', async ()
   const dom = new JSDOM('<!doctype html><body></body>', { url: 'moz-extension://x/sidebar/sidebar.html' });
   Object.assign(globalThis, { window: dom.window, document: dom.window.document, Node: dom.window.Node });
   try {
+    const { draw, texts } = await import('./helpers/draw.js');
     const { CLOSE_NOTE, closeNote, closedReceipt, expiryNotice, guardClose, unsubmitted } = await import('../../extension/sidebar/close-warning.js');
     const c = { clips: [{ values: { a: 1 }, records: [] }], resolved: {}, manual: {}, workings: [], forms: [{ id: 'f' }], submitted: {} };
-    assert.equal(closeNote({ case: c, policy: null, settings: {} }).textContent, 'This case is deleted when you close Firefox, or after 24 hours without use.');
-    assert.equal(closeNote({ case: c, policy: null, settings: { clearCaseAfterHours: 0 } }).textContent, CLOSE_NOTE);
-    assert.equal(closeNote({ case: c, policy: null, settings: { clearCaseOnClose: false } }).textContent, 'This case is deleted after 24 hours without use.');
-    assert.equal(closeNote({ case: c, policy: null, settings: { clearCaseOnClose: false, clearCaseAfterHours: 8 } }).textContent, 'This case is deleted after 8 hours without use.');
+    assert.equal(draw(closeNote({ case: c, policy: null, settings: {} })).textContent, 'This case is deleted when you close Firefox, or after 24 hours without use.');
+    assert.equal(draw(closeNote({ case: c, policy: null, settings: { clearCaseAfterHours: 0 } })).textContent, CLOSE_NOTE);
+    assert.equal(draw(closeNote({ case: c, policy: null, settings: { clearCaseOnClose: false } })).textContent, 'This case is deleted after 24 hours without use.');
+    assert.equal(draw(closeNote({ case: c, policy: null, settings: { clearCaseOnClose: false, clearCaseAfterHours: 8 } })).textContent, 'This case is deleted after 8 hours without use.');
     assert.equal(closeNote({ case: c, policy: null, settings: { clearCaseOnClose: false, clearCaseAfterHours: 0 } }), null);
     assert.equal(closeNote({ case: null }), null);
     assert.equal(unsubmitted(c), true);
@@ -128,15 +129,15 @@ test('the standing line, the question before closing, and the receipt', async ()
     data = { case: c, policy: null, settings: {} };
     document.body.click();
     assert.equal(ask(), false, 'Power Loader’s own move to a full page isn’t asked about');
-    const text = closedReceipt({ outcome: 'closed', at: '2026-11-26T09:00:00Z', counts: { clips: 2, values: 14, decisions: 0, workings: 0 } }).map((n) => n.textContent).join(' ');
+    const text = texts(closedReceipt({ outcome: 'closed', at: '2026-11-26T09:00:00Z', counts: { clips: 2, values: 14, decisions: 0, workings: 0 } }));
     assert.match(text, /Firefox was closed with a case open\. It was deleted: 14 values, 2 pages\. Nothing was sent anywhere\./);
-    const expired = closedReceipt({ outcome: 'expired', at: '2026-11-26T09:00:00Z', counts: { clips: 1, values: 3, decisions: 0, workings: 0 } }, 24).map((n) => n.textContent).join(' ');
+    const expired = texts(closedReceipt({ outcome: 'expired', at: '2026-11-26T09:00:00Z', counts: { clips: 1, values: 3, decisions: 0, workings: 0 } }, 24));
     assert.match(expired, /left open for more than 24 hours without use\. It was deleted: 3 values, 1 page\. Nothing was sent anywhere\./);
-    assert.match(closedReceipt({ outcome: 'expired', hours: 4, at: 't', counts: null }).map((n) => n.textContent).join(' '), /left open for more than 4 hours without use/);
+    assert.match(texts(closedReceipt({ outcome: 'expired', hours: 4, at: 't', counts: null })), /left open for more than 4 hours without use/);
     // The last hour: said, with a way to keep working.
     const now = Date.parse('2026-11-27T08:30:00Z');
     let kept = 0;
-    const soon = expiryNotice({ case: { ...c, touchedAt: '2026-11-26T09:00:00Z' }, policy: null, settings: {} }, () => { kept++; }, now);
+    const soon = draw(expiryNotice({ case: { ...c, touchedAt: '2026-11-26T09:00:00Z' }, policy: null, settings: {} }, () => { kept++; }, now));
     assert.match(soon.textContent, /deleted after 24 hours without use\..*goes in about 30 minutes\. Anything you do in it keeps it/);
     soon.querySelector('[data-key=expiry-keep]').click();
     assert.equal(kept, 1);
@@ -145,8 +146,8 @@ test('the standing line, the question before closing, and the receipt', async ()
     // A short time warns a sixth of it before: 10 minutes on a 1 hour limit, never longer than the limit.
     const hourCase = { ...c, touchedAt: '2026-11-27T07:45:00Z' };
     assert.equal(expiryNotice({ case: hourCase, policy: null, settings: { clearCaseAfterHours: 1 } }, () => {}, Date.parse('2026-11-27T08:30:00Z')), null, '15 minutes left: not yet');
-    assert.match(expiryNotice({ case: hourCase, policy: null, settings: { clearCaseAfterHours: 1 } }, () => {}, Date.parse('2026-11-27T08:37:00Z')).textContent, /after 1 hour without use.*about 8 minutes/);
-    assert.equal(closeNote({ case: c, policy: null, settings: { clearCaseAfterHours: 0.5 } }).textContent, 'This case is deleted when you close Firefox, or after 30 minutes without use.');
+    assert.match(draw(expiryNotice({ case: hourCase, policy: null, settings: { clearCaseAfterHours: 1 } }, () => {}, Date.parse('2026-11-27T08:37:00Z'))).textContent, /after 1 hour without use.*about 8 minutes/);
+    assert.equal(draw(closeNote({ case: c, policy: null, settings: { clearCaseAfterHours: 0.5 } })).textContent, 'This case is deleted when you close Firefox, or after 30 minutes without use.');
   } finally { delete globalThis.window; delete globalThis.document; delete globalThis.Node; }
 });
 

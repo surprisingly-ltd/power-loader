@@ -296,9 +296,10 @@ const panel = () => doc.querySelector('[role=tabpanel]');
 
 test('rerender() puts focus on the region’s fallback when the focused control has gone, and only then', async () => {
   const { focusFallback, h, rerender } = await import('../../extension/ui/dom.js');
-  const region = h('div', {}, h('button', { 'data-key': 'a' }, 'A'));
-  const home = h('button', {}, 'Home');
+  const region = doc.createElement('div');
+  const home = Object.assign(doc.createElement('button'), { textContent: 'Home' });
   doc.body.append(region, home);
+  rerender(region, h('button', { 'data-key': 'a' }, 'A'));
   focusFallback(region, () => region.querySelector('[data-key=c]:not(:disabled)') || home);
   region.querySelector('[data-key=a]').focus();
   rerender(region, h('button', { 'data-key': 'a' }, 'A again'));

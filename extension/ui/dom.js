@@ -1,17 +1,24 @@
-// Small DOM helpers shared by every Power Loader page: element creation, and re-rendering that keeps
-// focus, unsaved typing and scroll position.
+// Small DOM helpers shared by every Power Loader page. h() describes an element (a Preact virtual node, not
+// the element itself) and rerender() draws a region from those descriptions with Preact, which changes only
+// what differs: elements that stay the same are kept, so focus, selection, scroll, a spinner's turn, a text
+// selection and an open <details> survive a re-render.
+import { h as createElement, render, Fragment, createRef } from '../vendor/preact/preact.mjs';
 
-export function h(tag, attrs = {}, ...children) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v === undefined || v === null || v === false) continue;
-    if (k === 'class') el.className = v;
-    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-    else if (k in el && typeof v !== 'string') el[k] = v;
-    else el.setAttribute(k, v === true ? '' : v);
-  }
-  for (const c of children.flat(Infinity)) if (c !== null && c !== undefined && c !== false) el.append(c);
-  return el;
+export { createRef, Fragment };
+
+/**
+ * h(tag, attrs, ...children): attributes as in HTML (class, for, aria-*, data-*), on* handlers in lower case
+ * (onclick), and DOM properties (value, checked, disabled) as values. A data-key is also the element's Preact
+ * key, so an element keeps its identity among its siblings when others come and go. ref: createRef() gives
+ * the element itself once it is drawn. Children are strings, numbers, other h() results, or arrays of them;
+ * null, undefined and false draw nothing. HTML is never written: dangerouslySetInnerHTML throws.
+ */
+export function h(tag, attrs, ...children) {
+  const props = attrs ? { ...attrs } : {};
+  // Preact's one way to write HTML (its only innerHTML, which web-ext lint notes in vendor/preact): never used.
+  if ('dangerouslySetInnerHTML' in props) throw new Error('h(): dangerouslySetInnerHTML is not allowed');
+  if (props.key === undefined && props['data-key'] != null) props.key = props['data-key'];
+  return createElement(tag, props, ...children);
 }
 
 // Typing that hasn't been saved yet, by input key. Inputs created with draftInput() read and write it,
@@ -19,9 +26,8 @@ export function h(tag, attrs = {}, ...children) {
 export const drafts = new Map();
 
 export function draftInput(key, attrs = {}, tag = 'input') {
-  const el = h(tag, { ...attrs, 'data-key': key, oninput: (e) => { drafts.set(key, e.target.value); attrs.oninput?.(e); } });
-  el.value = drafts.has(key) ? drafts.get(key) : attrs.value ?? '';
-  return el;
+  const value = drafts.has(key) ? drafts.get(key) : attrs.value ?? '';
+  return h(tag, { ...attrs, 'data-key': key, value, oninput: (e) => { drafts.set(key, e.target.value); attrs.oninput?.(e); } });
 }
 
 export function clearDraft(key) { drafts.delete(key); }
@@ -36,10 +42,13 @@ const fallbacks = new WeakMap();
  */
 export function focusFallback(region, fn) { fallbacks.set(region, fn); }
 
+// Regions Preact has drawn: the first draw empties what the page's HTML put there (a loading message).
+const drawn = new WeakSet();
+
 /**
- * Replace a region's contents, then put focus, selection and scroll back where they were. Elements are
- * matched by data-key (or id), so give every focusable control in a re-rendered region a stable one. When
- * that control isn't there any more, focus goes to the region's fallback (focusFallback()), and only while
+ * Draw a region's contents. Preact keeps the elements that are still there, so focus, typing, selection
+ * and scroll stay as they were. When the focused control was replaced by another with the same data-key (or
+ * id), focus moves to that one; when it is gone, to the region's fallback (focusFallback()), and only while
  * this document has focus: never away from a web page the person is on.
  */
 export function rerender(region, ...children) {
@@ -48,20 +57,31 @@ export function rerender(region, ...children) {
   const hadFocus = inside && (typeof document.hasFocus !== 'function' || document.hasFocus());
   const key = inside ? active.getAttribute('data-key') || active.id : null;
   const selection = inside && typeof active.selectionStart === 'number' ? [active.selectionStart, active.selectionEnd] : null;
-  const scrollers = [region, ...region.querySelectorAll('[data-scroll]')].map((el) => [el.getAttribute('data-scroll') || '', el.scrollTop]);
-  region.replaceChildren(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
-  for (const [name, top] of scrollers) {
-    const el = name ? region.querySelector(`[data-scroll="${CSS.escape(name)}"]`) : region;
-    if (el) el.scrollTop = top;
-  }
+  if (!drawn.has(region)) { region.replaceChildren(); drawn.add(region); }
+  render(h(Fragment, null, ...children), region);
+  // Focus is fine where it is unless the control it was on has gone, or is disabled now.
+  const usable = (el) => el && el.isConnected && region.contains(el) && el !== region && !el.disabled;
+  if (!inside || usable(active)) return;
   const next = key && (region.querySelector(`[data-key="${CSS.escape(key)}"]`) || (active.id && region.querySelector(`#${CSS.escape(active.id)}`)));
-  if (next) {
+  if (usable(next)) {
     next.focus({ preventScroll: true });
     if (selection && typeof next.setSelectionRange === 'function') { try { next.setSelectionRange(...selection); } catch { /* not a text input */ } }
   }
-  if (!hadFocus || region.contains(document.activeElement)) return;
+  if (!hadFocus || usable(document.activeElement)) return;
   fallbacks.get(region)?.()?.focus();
 }
+
+/**
+ * Put words in a status line after it is drawn, as an action goes on: the element with this data-key, drawn
+ * with no children (so a re-render leaves its words alone). Nothing happens when it isn't on the page.
+ */
+export function sayIn(key, text) {
+  const el = document.querySelector(`[data-key="${CSS.escape(key)}"]`);
+  if (el) el.textContent = text;
+}
+
+/** Empty a region drawn with rerender(), so the next rerender() starts afresh. */
+export function unmount(region) { render(null, region); drawn.delete(region); }
 
 let liveTimer;
 let repeatTimer;
@@ -77,7 +97,9 @@ let onErrorChange = null;
 export function announce(text, { error = false } = {}) {
   let region = document.getElementById('announce');
   if (!region) {
-    region = h('div', { id: 'announce', class: 'toast', role: 'status', 'aria-live': 'polite' });
+    region = Object.assign(document.createElement('div'), { id: 'announce', className: 'toast' });
+    region.setAttribute('role', 'status');
+    region.setAttribute('aria-live', 'polite');
     document.body.append(region);
   }
   if (error) { shownError = text; onErrorChange?.(); }

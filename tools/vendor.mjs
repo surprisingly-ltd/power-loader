@@ -1,6 +1,7 @@
 // Copies third-party runtime code into extension/vendor/ at build time. Manifest V3 forbids remotely hosted
 // code, so nothing is loaded from a CDN: Transformers.js and the ONNX Runtime WASM it loads (privacy model),
-// pdf.js (document text) and tesseract.js with its WASM core and English data (OCR on this computer). It also
+// pdf.js (document text), tesseract.js with its WASM core and English data (OCR on this computer), and Preact
+// (the pages' rendering: ui/dom.js). It also
 // bundles aquarium, the agent harness in vendor/aquarium (tools/aquarium-bundle.mjs), into aquarium.js.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -27,6 +28,7 @@ const pdfjs = packageRoot('pdfjs-dist', here);
 const tesseract = packageRoot('tesseract.js', here);
 const core = packageRoot('tesseract.js-core', here);
 const eng = path.dirname(createRequire(here).resolve('@tesseract.js-data/eng/package.json'));
+const preact = packageRoot('preact', here);
 
 const files = [
   [path.join(ort, 'dist/ort-wasm-simd-threaded.asyncify.mjs'), 'ort-wasm-simd-threaded.asyncify.mjs'],
@@ -38,11 +40,14 @@ const files = [
   ...['tesseract-core-simd-lstm', 'tesseract-core-lstm'].flatMap((n) => [[path.join(core, `${n}.wasm.js`), `tesseract/${n}.wasm.js`], [path.join(core, `${n}.wasm`), `tesseract/${n}.wasm`], [path.join(core, `${n}.js`), `tesseract/${n}.js`]]),
   // tessdata "best_int": the integer LSTM English model, about 3 MB compressed.
   [path.join(eng, '4.0.0_best_int/eng.traineddata.gz'), 'tessdata/eng.traineddata.gz'],
+  // Preact's ES module build, as published, with its source map (the module names it).
+  [path.join(preact, 'dist/preact.mjs'), 'preact/preact.mjs'],
+  [path.join(preact, 'dist/preact.mjs.map'), 'preact/preact.mjs.map'],
 ];
 
 const { version: manifestVersion } = JSON.parse(await fs.readFile(fileURLToPath(new URL('../extension/manifest.json', import.meta.url)), 'utf8'));
 const version = async (root) => JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8')).version;
-const roots = [transformers, ort, pdfjs, tesseract, core, eng];
+const roots = [transformers, ort, pdfjs, tesseract, core, eng, preact];
 await fs.rm(out, { recursive: true, force: true });
 await fs.mkdir(out, { recursive: true });
 const bundle = await build({
@@ -111,7 +116,7 @@ for (const [from, name] of files) {
 await fs.writeFile(path.join(out, 'SOURCES.tsv'), ['file\tsha256\tnpm\turl', ...sources, ''].join('\n'));
 await fs.writeFile(path.join(out, 'VERSION'), [
   `@huggingface/transformers ${await version(transformers)}`, `onnxruntime-web ${await version(ort)}`, `pdfjs-dist ${await version(pdfjs)}`,
-  `tesseract.js ${await version(tesseract)}`, `tesseract.js-core ${await version(core)}`, `@tesseract.js-data/eng ${await version(eng)} (4.0.0_best_int)`,
+  `tesseract.js ${await version(tesseract)}`, `tesseract.js-core ${await version(core)}`, `@tesseract.js-data/eng ${await version(eng)} (4.0.0_best_int)`, `preact ${await version(preact)}`,
   `aquarium (vendor/aquarium) with ${(await Promise.all(aquariumPackages.map(async (p) => `${p.name} ${await version(p.root)}`))).join(', ')}`, '',
 ].join('\n'));
 

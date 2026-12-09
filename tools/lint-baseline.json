@@ -29,6 +29,10 @@
     "count": 1
   },
   {
+    "finding": "UNSAFE_VAR_ASSIGNMENT vendor/preact/preact.mjs",
+    "count": 1
+  },
+  {
     "finding": "UNSAFE_VAR_ASSIGNMENT vendor/tesseract/worker.min.js",
     "count": 2
   },

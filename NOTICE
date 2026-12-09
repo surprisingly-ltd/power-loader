@@ -17,6 +17,7 @@ vendored file with its npm release and SHA-256:
   tesseract.js              5.1.1  Apache-2.0
   tesseract.js-core         5.1.1  Apache-2.0
   @tesseract.js-data/eng    1.0.0  MIT  (Tesseract English traineddata, Apache-2.0 upstream)
+  preact                    11.2.0 MIT
 
 Model weights are not part of the repository or the extension: the extension downloads them on request,
 at pinned revisions with SHA-256 checks (see extension/lib/model-fetch.js).

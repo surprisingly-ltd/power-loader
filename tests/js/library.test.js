@@ -193,3 +193,16 @@ test('a held set is read by the manifest check’s rules: a folder that isn’t 
   for (const s of [undefined, null, {}, { name: 3 }, { name: '  ' }, { name: 'x'.repeat(41) }]) assert.deepEqual(sourceOf('procedures/hub/x.json', { sources: { hub: s } }), { id: 'hub', name: 'hub' }, JSON.stringify(s));
   assert.deepEqual(sourceOf('procedures/hub/x.json', { sources: { hub: { name: 'x'.repeat(40) } } }), { id: 'hub', name: 'x'.repeat(40) });
 });
+
+test('a library procedure’s group is its group id, named by library.json’s groups, else by the id', () => {
+  const copy = (id, group) => JSON.stringify({ ...JSON.parse(demoProcedure('rent-support-review')), id, ...(group ? { group } : {}) });
+  const set = withFiles({ 'procedures/hub/a.json': copy('a', 'rent'), 'procedures/hub/b.json': copy('b', 'other'), 'procedures/hub/c.json': copy('c') });
+  set.manifest = { ...set.manifest, groups: { rent: { name: ' Rent and tenancy ' } } };
+  const lib = indexLibrary(set);
+  const by = Object.fromEntries(lib.procedures.map((b) => [b.id, b.group]));
+  assert.deepEqual(by.a, { id: 'rent', name: 'Rent and tenancy' });
+  assert.deepEqual(by.b, { id: 'other', name: 'other' }, 'a group library.json doesn’t name is shown by its id');
+  assert.equal(by.c, null, 'none');
+  assert.deepEqual(lib.groups, set.manifest.groups, 'kept, to name an imported procedure’s group');
+  assert.deepEqual(indexLibrary(withFiles({})).groups, {}, 'none named');
+});

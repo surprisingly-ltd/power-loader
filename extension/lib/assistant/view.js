@@ -3,7 +3,7 @@
 // The flow's view is its structure only, the person's work: page names and roles, address shapes, field keys,
 // labels and types, which procedure steps are where, conditions and rules. Never an address's ids, an email's
 // recipients or words, a page's instructions or a template's selectors. Pure functions.
-import { coverage, flattenSteps, kindOf, KINDS } from '../procedures.js';
+import { coverage, flattenSteps, groupOf, kindOf, KINDS } from '../procedures.js';
 import { ROLES, journeyOf, keysOf } from '../flows.js';
 import { conditionsOf } from '../journey.js';
 import { pathShape } from '../ai/snapshot.js';
@@ -31,13 +31,18 @@ export function addressShape(url) {
 
 /**
  * The procedure as numbered text, with each step's id, kind, system and values, and the values with their types.
- * source: the name of the library's source it comes from (indexLibrary()), if it has one.
+ * source: the name of the library's source it comes from (indexLibrary()), if it has one. group: its group, named
+ * by the library (groupOf()), if it has one, with others: the library's other procedures in it, [{ id, name }].
  */
-export function procedureText(doc, { source = '' } = {}) {
+export function procedureText(doc, { source = '', group = groupOf(doc), others = [] } = {}) {
   const names = new Map((doc.values || []).map((v) => [v.id, v.name]));
   const systems = new Map((doc.systems || []).map((s) => [s.id, s]));
   const val = (id) => `${names.get(id) ?? id} (${id})`;
   const lines = [`# ${doc.name} (procedure ${doc.id}${doc.version ? `, version ${doc.version}` : ''}${source ? `, from ${source}` : ''})`, ''];
+  if (group) {
+    const also = others.length ? `, with ${others.map((o) => `${o.name} (${o.id})`).join(', ')}` : '';
+    lines.push(`Group: ${group.name} (${group.id}), the related procedures its library lists together${also}`, '');
+  }
   if (doc.summary) lines.push(doc.summary, '');
   if (systems.size) {
     lines.push('## Systems', '');

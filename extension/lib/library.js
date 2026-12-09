@@ -29,7 +29,7 @@ import { validateDocumentProfile } from './reader/match.js';
 import { validateSteps, validateTimelines } from './journey.js';
 import { accessOf, globVerdict, validateAccess } from './access.js';
 import { isFlowCommit, libraryFlowErrors } from './flows.js';
-import { readProcedure } from './procedures.js';
+import { groupOf, readProcedure } from './procedures.js';
 
 const E = () => globalThis.PowerLoaderExtract;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -159,6 +159,8 @@ export function indexLibrary(set, manifest = set.manifest || {}) {
     forms: {}, profiles: [], fill: [], documents: [], steps: [], timelines: [], flows: [], procedures: [], context: [], problems, access: null,
     // Procedures and context files left out. Not problems: a bad one never stops the library being used.
     procedureProblems: [],
+    // The groups library.json names, { [id]: { name } }: a procedure's group is named by them (groupOf()), an imported one's too.
+    groups: isObj(manifest.groups) ? manifest.groups : {},
   };
   // Site rules. A bad access.json is a problem like any other, so a sync keeps the last good library.
   if (set.files['access.json'] !== undefined) {
@@ -191,7 +193,7 @@ export function indexLibrary(set, manifest = set.manifest || {}) {
       if (read.errors.length) lib.procedureProblems.push({ path, errors: read.errors });
       else {
         const proc = read.doc;
-        lib.procedures.push({ path, id: proc.id, name: proc.name, version: proc.version ?? '', summary: proc.summary ?? '', tags: proc.tags ?? [], source: sourceOf(path, manifest), doc: proc, warnings: read.warnings });
+        lib.procedures.push({ path, id: proc.id, name: proc.name, version: proc.version ?? '', summary: proc.summary ?? '', tags: proc.tags ?? [], source: sourceOf(path, manifest), group: groupOf(proc, lib.groups), doc: proc, warnings: read.warnings });
       }
     } else if (kind === 'context') {
       if (typeof doc !== 'string') lib.procedureProblems.push({ path, errors: [notText(doc, path)] });

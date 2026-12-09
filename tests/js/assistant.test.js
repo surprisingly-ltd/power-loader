@@ -237,3 +237,22 @@ test('the eval’s scoring: a binding is right only with the reviewed label on t
   flow.fields.tenancyEndDate.bound = { page: pageOfStep('s32'), label: 'Tenancy end date' };
   assert.deepEqual(scoreValues(flow), { bound: 4, correct: 3, incorrect: ['monthlyRent'], typed: 1, notOnPage: { postcode: 'typed' } });
 });
+
+test('a procedure’s group, with the library’s other procedures in it, is in what the assistant starts from', async () => {
+  const group = 'rent';
+  const rsr = { ...structuredClone(RSR), group };
+  const lib = { procedures: [
+    { id: rsr.id, name: rsr.name, doc: rsr, source: null },
+    { id: COC.id, name: COC.name, doc: { ...structuredClone(COC), group }, source: null },
+    { id: 'other', name: 'Not in it', doc: { ...structuredClone(COC), id: 'other', group: 'else' }, source: null },
+  ], groups: { rent: { name: 'Rent and tenancy' } } };
+  const { host, session } = conversation('openai-completions', [{ text: 'Hello' }], { flow: draftOf(rsr, {}), library: { lib } });
+  assert.equal((await session.start()).ok, true);
+  const text = host.previews[0].parts.find((p) => p.id === 'procedure').text;
+  assert.match(text, /^Group: Rent and tenancy \(rent\), the related procedures its library lists together, with Change of circumstances \(change-of-circumstances\)$/m);
+  assert.doesNotMatch(text, /Not in it/);
+  // With no group, no line.
+  const plain = conversation('openai-completions', [{ text: 'Hello' }], { flow: draftOf(RSR, {}), library: { lib } });
+  assert.equal((await plain.session.start()).ok, true);
+  assert.doesNotMatch(plain.host.previews[0].parts.find((p) => p.id === 'procedure').text, /^Group:/m);
+});

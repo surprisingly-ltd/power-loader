@@ -3,11 +3,13 @@
 // current tab"; then checks every page it made was tested and the flow builder lists no problem or warning, and runs
 // a case through the flow on another case, checking each value clipped and each box filled against the demo's data,
 // then submits the form as the caseworker would, clips its reference and checks the email holds it.
+// It also records what the build cost (<procedure>.metrics.json): the assistant's requests and tokens, its tool calls
+// by name, what the person was asked, and the time taken; tests/tools/assistant-drive-compare.mjs compares two sets.
 // Real AI throughout: the assistant uses the remote AI tools/try-local.sh sets up (tools/try-local-ai.mjs), and a
 // model plays the caseworker, from the scenario's facts (tests/tools/assistant-drive/scenarios/<procedure>.json).
 // Not a CI test: the answers vary from run to run. It never sends anything but the demo's fictional records.
 //
-//   pnpm drive:assistant [procedure…] [--watch] [--pace ms] [--no-case] [--headful] [--keep] [--out dir] [--port n]
+//   pnpm drive:assistant [procedure…] [--watch] [--pace ms] [--no-case] [--headful] [--keep] [--out dir] [--port n] [--runs n]
 //
 //   procedure   rent-support-review, change-of-circumstances (both when none is named)
 //   --watch     Firefox's own sidebar (as when opened from its sidebar menu), a pause between actions, and Firefox
@@ -19,10 +21,12 @@
 //               Firefox still has WebGPU for the on-device privacy model)
 //   --keep      keep the Firefox profile and the copy of the extension (their folder is printed)
 //   --out dir   where the report goes (a new folder in the system's temporary folder otherwise)
+//   --runs n    run each procedure n times, one after another, into <dir>/run-1/, run-2/…
 //
 // Needs: a provider's key in the environment or .env.eval (as for pnpm eval:assistant), Firefox, and the demo
 // server's port 8787 free or already serving the demo (it is started, with the model mirror, when it isn't).
 import { spawn, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -33,6 +37,7 @@ import '../../extension/lib/extract.js';
 import { validateFlow } from '../../extension/lib/flows.js';
 import { norm, typeOf } from '../../extension/lib/fields.js';
 import { buildData } from '../../tools/build-demo-systems.mjs';
+import { metricsOf } from './assistant-drive/metrics.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const here = path.join(root, 'tests/tools/assistant-drive');
@@ -44,8 +49,6 @@ const ALL = ['rent-support-review', 'change-of-circumstances'];
 const argv = process.argv.slice(2);
 const flag = (name) => argv.includes(name);
 const value = (name, d) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : d; };
-// The driver's own server, which the sidebar's bridge polls: --port for a second run beside another.
-const CTL_PORT = Number(value('--port', 8799));
 const opts = {
   watch: flag('--watch'),
   headless: !flag('--watch') && !flag('--headful'),
@@ -53,8 +56,13 @@ const opts = {
   noCase: flag('--no-case'),
   pace: Number(value('--pace', flag('--watch') ? 1500 : 0)),
   out: value('--out', fs.mkdtempSync(path.join(os.tmpdir(), 'power-loader-drive-'))),
+  runs: argv.includes('--runs') ? Number(value('--runs')) : 0,
+  port: Number(value('--port', 8799)),
 };
-const named = argv.filter((a, i) => !a.startsWith('--') && !['--pace', '--out', '--port'].includes(argv[i - 1]));
+const CTL_PORT = opts.port; // the bridge's copy is given it (makeCopy)
+if (argv.includes('--runs') && !(Number.isInteger(opts.runs) && opts.runs >= 1)) { console.error('--runs takes a whole number, 1 or more'); process.exit(2); }
+if (opts.watch && opts.runs > 1) { console.error('--watch and --runs more than 1 don’t go together'); process.exit(2); }
+const named = argv.filter((a, i) => !a.startsWith('--') && !['--pace', '--out', '--runs', '--port'].includes(argv[i - 1]));
 const procedures = named.length ? named : ALL;
 for (const p of procedures) if (!fs.existsSync(path.join(here, 'scenarios', `${p}.json`))) { console.error(`No scenario for ${p}: tests/tools/assistant-drive/scenarios/${p}.json`); process.exit(2); }
 
@@ -91,7 +99,11 @@ const server = http.createServer(async (req, res) => {
   if (req.url === '/log') { consoleLines.push(await body(req)); return res.end('ok'); }
   return res.writeHead(404).end();
 });
-await new Promise((resolve, reject) => server.once('error', reject).listen(CTL_PORT, '127.0.0.1', resolve));
+await new Promise((resolve, reject) => server.once('error', reject).listen(CTL_PORT, '127.0.0.1', resolve)).catch((e) => {
+  if (e.code !== 'EADDRINUSE') throw e;
+  console.error(`Port ${CTL_PORT} is in use: another driver is running? Wait for it, or give this one another with --port.`);
+  process.exit(2);
+});
 
 /** One command to the sidebar; resolves with its result, or throws its error. */
 function cmd(c, timeout = 60000) {
@@ -170,6 +182,12 @@ function makeCopy(dir) {
   const src = fs.readFileSync(sb, 'utf8');
   if (!src.includes(was)) throw new Error(`extension/sidebar/sidebar.js no longer has “${was}”: update tests/tools/assistant-drive.mjs`);
   fs.writeFileSync(sb, src.replace(was, "ui.windowId = Number(new URLSearchParams(location.search).get('window')) || (await browser.windows.getCurrent()).id;"));
+  // The assistant's session where the bridge reads what it cost (the metrics op).
+  const as = path.join(dev, 'sidebar/assistant.js');
+  const kept = 'asUi.session = session;';
+  const asSrc = fs.readFileSync(as, 'utf8');
+  if (!asSrc.includes(kept)) throw new Error(`extension/sidebar/assistant.js no longer has “${kept}”: update tests/tools/assistant-drive.mjs`);
+  fs.writeFileSync(as, asSrc.replace(kept, `${kept} globalThis.driveSession = session;`));
   const manifest = JSON.parse(fs.readFileSync(path.join(dev, 'manifest.json'), 'utf8'));
   manifest.background.scripts = ['try-local.js'];
   // Watched, the sidebar is the real one, as when the person opens it from Firefox's sidebar menu.
@@ -269,14 +287,19 @@ async function build(s, report) {
   let idle = 0;
   for (let turn = 0; turn < 400 && Date.now() - started < 60 * 60000; turn++) {
     const l = await look();
+    // The person's part: from seeing what they are asked to having answered it, not the assistant's time.
+    const asked = Date.now();
+    const answered = () => { report.personMs += Date.now() - asked; };
     if (l.dialogs.length) {
       const d = l.dialogs.at(-1);
       if (!d.controls.some((c) => c.key === 'px-send')) { report.problems.push(`An unexpected dialog: ${d.text.slice(0, 300)}`); return; }
       const unredacted = d.controls.filter((c) => !c.key && c.text && !/redacted:|What the|Original|^Add$|Cancel|Copy what|Show the HTML/.test(c.text)).map((c) => c.text);
       report.previews.push({ what: d.text.split('\n')[1] || d.text.slice(0, 120), redacted: (d.text.match(/(\d+) values? redacted/) || [])[1] || '0', unredacted });
+      report.asked.previews++;
       say(`  ▸ sends: ${(d.text.split('\n')[1] || '').slice(0, 90)}`);
       await pace();
       await cmd({ op: 'click', key: 'px-send', dialog: true });
+      answered();
       idle = 0;
       await sleep(1500);
       continue;
@@ -285,6 +308,7 @@ async function build(s, report) {
       idle = 0;
       const keys = l.pending.controls.map((c) => c.key);
       if (keys.includes('as-system-here')) {
+        report.asked.systems++;
         const name = (l.pending.text.match(/Where is (.+?)\?/) || [])[1];
         let url = s.systems[name];
         if (!url) { const d = await decide(s, l, 'open', report.transcript); url = d.open; }
@@ -292,10 +316,12 @@ async function build(s, report) {
         report.transcript.push({ asked: `Where is ${name}?`, decided: { open: url, useCurrentTab: true } });
         if (url) { await visit(s, url); await pace(); await cmd({ op: 'click', key: 'as-system-here' }); } else await cmd({ op: 'click', key: 'as-pending-skip' });
       } else if (keys.includes('as-open-done')) {
+        report.asked.opens++;
         const d = await decide(s, l, 'open', report.transcript);
         say(`  ? ${l.pending.text.split('\n')[1]?.slice(0, 100) || 'Open a page'}  → ${d.open ? `opens ${d.open}` : 'skips'}`);
         if (d.open) { await visit(s, d.open); await pace(); await cmd({ op: 'click', key: 'as-open-done' }); } else await cmd({ op: 'click', key: 'as-pending-skip' });
       } else {
+        report.asked.questions++;
         const d = await decide(s, l, 'question', report.transcript);
         say(`  ? ${l.pending.text.split('\n')[1]?.slice(0, 100) || ''}  → ${JSON.stringify(d)}`);
         await pace();
@@ -307,6 +333,7 @@ async function build(s, report) {
           await cmd({ op: 'click', key: 'as-answer-send' });
         } else await cmd({ op: 'click', key: 'as-pending-skip' });
       }
+      answered();
       await sleep(1500);
       continue;
     }
@@ -466,7 +493,29 @@ async function runCase(s, flow, report) {
   for (const k of Object.keys(want)) if (!Object.hasOwn(seen, k)) report.problems.push(`Case: no page clipped ${flow.fields[k]?.label || k}`);
 }
 
-function write(report) {
+// ------------------------------------------------------------------ what the build cost
+
+const git = (...a) => spawnSync('git', a, { cwd: root, encoding: 'utf8' }).stdout.trim();
+const PROMPT_HASH = crypto.createHash('sha256').update(fs.readFileSync(path.join(root, 'extension/prompts/assistant.md'))).digest('hex').slice(0, 12);
+const COMMIT = `${git('rev-parse', '--short', 'HEAD')}${git('status', '--porcelain', '--', 'extension') ? '+changes' : ''}`;
+
+function metricsLines(x) {
+  const k = (n) => n.toLocaleString('en-GB');
+  return [
+    '## What it cost',
+    `- Model requests: ${x.requests}${x.sessionMissing ? ' (the session’s metrics couldn’t be read)' : ''}`,
+    `- Input tokens: ${k(x.tokens.input)} (cached ${k(x.tokens.cached)}, cache writes ${k(x.tokens.cacheWrite)}, uncached ${k(x.tokens.uncached)}); output ${k(x.tokens.output)}`,
+    `- Context: largest ${k(x.tokens.largestContext)}, median ${k(x.tokens.medianContext)}`,
+    `- Tool calls: ${x.calls.total}, ${x.calls.refused} refused; ${Object.entries(x.calls.byName).sort((a, b) => b[1] - a[1]).map(([n, c]) => `${n} ${c}`).join(', ')}`,
+    `- File tool calls by folder: ${Object.entries(x.calls.filesByFolder).map(([f, c]) => `${f} ${c}`).join(', ') || 'none'}`,
+    `- The person: ${x.person.previews} previews, ${x.person.systems} systems asked, ${x.person.opens} pages to open, ${x.person.questions} questions`,
+    `- Minutes: ${x.minutes} in all, ${x.buildMinutes} building, of which the assistant ${x.assistantMinutes}`,
+    `- ${x.models.provider} · ${x.models.assistant} (caseworker ${x.models.caseworker}) · commit ${x.commit} · prompt ${x.prompt}`,
+    '',
+  ];
+}
+
+function write(report, dir) {
   const lines = [`# ${report.procedure}: ${report.problems.length ? 'PROBLEMS' : 'OK'}`, '', `${report.started} · ${report.minutes} minutes · assistant: ${report.ai} · caseworker: ${m.model}`, ''];
   if (report.problems.length) lines.push('## Problems', ...report.problems.map((p) => `- ${p}`), '');
   lines.push('## Pages', ...report.pages.map((p) => `- ${p.role} “${p.name}” (${p.values} values): ${p.state}`), '');
@@ -476,11 +525,13 @@ function write(report) {
   if (report.unbound.length) lines.push(`Values not found on a page: ${report.unbound.join(', ')}`, '');
   lines.push('## What the caseworker answered', ...report.transcript.map((t) => `- ${t.asked.replace(/\s+/g, ' ').slice(0, 300)}\n  → ${JSON.stringify(t.decided)}`), '');
   lines.push('## What was sent to the AI', ...report.previews.map((p) => `- ${p.what}: ${p.redacted} redacted${p.unredacted.length ? `; not redacted: ${p.unredacted.join(', ')}` : ''}`), '');
+  if (report.metrics) lines.push(...metricsLines(report.metrics));
   if (report.summary) lines.push('## The assistant’s last words', report.summary, '');
   if (report.console.length) lines.push('## Sidebar errors', ...report.console.map((c) => `- ${c}`), '');
-  const file = path.join(opts.out, `${report.procedure}.md`);
+  const file = path.join(dir, `${report.procedure}.md`);
   fs.writeFileSync(file, lines.join('\n'));
-  fs.writeFileSync(path.join(opts.out, `${report.procedure}.json`), JSON.stringify(report, null, 2));
+  fs.writeFileSync(path.join(dir, `${report.procedure}.json`), JSON.stringify(report, null, 2));
+  if (report.metrics) fs.writeFileSync(path.join(dir, `${report.procedure}.metrics.json`), JSON.stringify(report.metrics, null, 2));
   return file;
 }
 
@@ -489,49 +540,72 @@ function write(report) {
 let current = null;
 const cleanup = () => {
   if (current && !opts.keep) { stopFirefox(current.ff); fs.rmSync(current.dir, { recursive: true, force: true }); } else if (current) stopFirefox(current.ff);
-  demoServer?.kill();
+  // The demo server this driver started, unless another driver is still using it: then it is left serving.
+  const others = spawnSync('pgrep', ['-f', 'tests/tools/assistant-drive.mjs'], { encoding: 'utf8' }).stdout.split('\n').map(Number).filter((pid) => pid && pid !== process.pid && pid !== process.ppid);
+  if (others.length) { demoServer?.unref(); if (demoServer) say('The demo server is left running: another driver is using it.'); } else demoServer?.kill();
   server.close();
 };
 process.on('SIGINT', () => { cleanup(); process.exit(130); });
 
+// One run of one procedure into dir: its report, and what it cost.
+async function runOne(id, dir, last) {
+  const s = JSON.parse(fs.readFileSync(path.join(here, 'scenarios', `${id}.json`), 'utf8'));
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'power-loader-drive-ff-'));
+  const dev = makeCopy(work);
+  const ai = JSON.parse(fs.readFileSync(path.join(dev, 'try-local.ai.json'), 'utf8'));
+  consoleLines.length = 0;
+  current = { dir: work, ff: startFirefox(work, dev) };
+  const report = {
+    procedure: id, started: new Date().toISOString(), ai: ai.model, provider: new URL(ai.baseUrl).hostname,
+    problems: [], pages: [], checks: [], case: [], notes: [], unbound: [], transcript: [], previews: [], console: [],
+    asked: { previews: 0, systems: 0, opens: 0, questions: 0 }, personMs: 0, buildMinutes: 0,
+  };
+  const t0 = Date.now();
+  let session;
+  // What the conversation cost, read once the build ends, however it ends.
+  const readSession = async () => { if (session === undefined) session = await cmd({ op: 'metrics' }).catch(() => null); };
+  try {
+    await waitReady();
+    const b0 = Date.now();
+    try { await build(s, report); } finally { report.buildMinutes = Math.round((Date.now() - b0) / 6000) / 10; }
+    await readSession();
+    const flow = await check(s, report);
+    say(`  ${report.pages.filter((p) => p.state === 'tested OK').length} of ${report.pages.length} pages made and tested OK`);
+    if (flow && !opts.noCase && s.case) await runCase(s, flow, report);
+  } catch (e) {
+    report.problems.push(`Stopped: ${e.message}`);
+    if (/didn’t start/.test(e.message)) report.problems.push(current.ff.stderr().slice(-1500));
+    await readSession();
+  }
+  report.console = consoleLines.filter((l) => !l.includes('bridge up'));
+  report.minutes = Math.round((Date.now() - t0) / 6000) / 10;
+  report.metrics = metricsOf(report, session, { caseworker: m.model, commit: COMMIT, prompt: PROMPT_HASH });
+  say(`  ${report.problems.length ? `✗ ${report.problems.length} problem(s)` : '✓ OK'}: ${write(report, dir)}`);
+  say(`  ${report.metrics.requests} requests, ${report.metrics.tokens.input.toLocaleString('en-GB')} input tokens, ${report.metrics.calls.total} tool calls`);
+  if (opts.watch && last) {
+    say('\nFirefox stays open to look around. Close it, or press Ctrl+C, to finish.');
+    // Over when web-ext ends, or when no Firefox runs on this profile any more (the window closed).
+    const open = () => spawnSync('pgrep', ['-f', '--', `-profile ${current.ff.profile}`]).status === 0;
+    while (current.ff.ff.exitCode === null && open()) await sleep(2000);
+  }
+  if (opts.keep) say(`  Kept: ${work}`);
+  stopFirefox(current.ff);
+  if (!opts.keep) fs.rmSync(work, { recursive: true, force: true });
+  current = null;
+  return report.problems.length === 0;
+}
+
 let failed = 0;
 try {
   await startDemo();
-  fs.mkdirSync(opts.out, { recursive: true });
-  for (const [i, id] of procedures.entries()) {
-    const s = JSON.parse(fs.readFileSync(path.join(here, 'scenarios', `${id}.json`), 'utf8'));
-    say(`\n${id}`);
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'power-loader-drive-ff-'));
-    const dev = makeCopy(dir);
-    const ai = JSON.parse(fs.readFileSync(path.join(dev, 'try-local.ai.json'), 'utf8'));
-    consoleLines.length = 0;
-    current = { dir, ff: startFirefox(dir, dev) };
-    const report = { procedure: id, started: new Date().toISOString(), ai: ai.model, problems: [], pages: [], checks: [], case: [], notes: [], unbound: [], transcript: [], previews: [], console: [] };
-    const t0 = Date.now();
-    try {
-      await waitReady();
-      await build(s, report);
-      const flow = await check(s, report);
-      say(`  ${report.pages.filter((p) => p.state === 'tested OK').length} of ${report.pages.length} pages made and tested OK`);
-      if (flow && !opts.noCase && s.case) await runCase(s, flow, report);
-    } catch (e) {
-      report.problems.push(`Stopped: ${e.message}`);
-      if (/didn’t start/.test(e.message)) report.problems.push(current.ff.stderr().slice(-1500));
+  // With --runs, each run in a folder of its own: run-1, run-2…
+  const runs = opts.runs ? Array.from({ length: opts.runs }, (_, i) => path.join(opts.out, `run-${i + 1}`)) : [opts.out];
+  for (const [r, dir] of runs.entries()) {
+    fs.mkdirSync(dir, { recursive: true });
+    for (const [i, id] of procedures.entries()) {
+      say(`\n${id}${opts.runs ? `, run ${r + 1} of ${opts.runs}` : ''}`);
+      if (!(await runOne(id, dir, r === runs.length - 1 && i === procedures.length - 1))) failed++;
     }
-    report.console = consoleLines.filter((l) => !l.includes('bridge up'));
-    report.minutes = Math.round((Date.now() - t0) / 6000) / 10;
-    if (report.problems.length) failed++;
-    say(`  ${report.problems.length ? `✗ ${report.problems.length} problem(s)` : '✓ OK'}: ${write(report)}`);
-    if (opts.watch && i === procedures.length - 1) {
-      say('\nFirefox stays open to look around. Close it, or press Ctrl+C, to finish.');
-      // Over when web-ext ends, or when no Firefox runs on this profile any more (the window closed).
-      const open = () => spawnSync('pgrep', ['-f', '--', `-profile ${current.ff.profile}`]).status === 0;
-      while (current.ff.ff.exitCode === null && open()) await sleep(2000);
-    }
-    if (opts.keep) say(`  Kept: ${dir}`);
-    stopFirefox(current.ff);
-    if (!opts.keep) fs.rmSync(dir, { recursive: true, force: true });
-    current = null;
   }
 } finally {
   cleanup();

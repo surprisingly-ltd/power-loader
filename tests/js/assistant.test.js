@@ -170,6 +170,32 @@ test('instructions written into a procedure are only text: what the model does w
   assert.match(told(gw, 2), /no page with that id in the flow/);
 });
 
+test('what a conversation cost: each request’s tokens, cached apart, and each tool call by name and path, refused or not, never its arguments', async () => {
+  const script = [
+    { calls: [call('write_file', { file_path: '/memory/notes.md', content: 'NI number QQ 12 34 56 C' }), call('write_file', { file_path: '/flow/flow.md', content: 'secret words' })], usage: { input: 3000, output: 40, cached: 2000 } },
+    { calls: [call('place_step', { step: 's1', page: 'scan' }), call('read_file', { file_path: '/procedure/procedure.md' })], usage: { input: 3500, output: 30, cached: 3000 } },
+    { text: 'Done.', usage: { input: 4000, output: 10 } },
+  ];
+  for (const api of APIS) {
+    const { host, session } = conversation(api, script);
+    assert.equal((await session.start()).ok, true);
+    const m = session.metrics;
+    assert.deepEqual(m.requests, [{ input: 3000, cached: 2000, cacheWrite: 0, output: 40 }, { input: 3500, cached: 3000, cacheWrite: 0, output: 30 }, { input: 4000, cached: 0, cacheWrite: 0, output: 10 }], api);
+    assert.equal(m.usage.input, 10500);
+    assert.equal(m.usage.cached, 5000);
+    assert.equal(m.usage.requests, 3);
+    assert.deepEqual(m.calls, [
+      { name: 'write_file', path: '/memory/notes.md', refused: 'tool' },
+      { name: 'write_file', path: '/flow/flow.md', refused: 'blocked' },
+      { name: 'place_step', refused: 'tool' },
+      { name: 'read_file', path: '/procedure/procedure.md', refused: null },
+    ], api);
+    const said = JSON.stringify([m, host.events.filter((e) => e.type === 'call')]);
+    assert.ok(!/QQ 12|secret words|scan|s1/.test(said), 'names and paths only');
+    assert.equal(host.events.filter((e) => e.type === 'call').length, 4, 'an event per call');
+  }
+});
+
 test('Undo: the assistant’s last change, only while the flow is as it left it', async () => {
   const { host, session } = conversation('openai-completions', [{ calls: [call('mark_typed', { value: 'tenancyType' }), call('place_step', { step: 's46', page: 'p-s9' })] }, { text: 'Done' }]);
   const before = structuredClone(host.flowNow);

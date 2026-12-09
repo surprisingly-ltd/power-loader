@@ -16,7 +16,8 @@ When the assistant stops, it checks every page to clip and form to fill is made 
 builder's checks list no problem and no warning, then runs a case through the flow on a different case from the
 one it was built on: it clips each page, fills the form, submits it as the caseworker would and clips the
 reference off its confirmation screen, compares each value clipped and each box filled with the demo's own record
-of that case, and checks the email holds the values it should and can open. It writes a report per procedure (`<procedure>.md` and `.json`) and exits
+of that case, and checks the email holds the values it should and can open. It writes a report per procedure
+(`<procedure>.md` and `.json`), and what the build cost (`<procedure>.metrics.json`), and exits
 1 when anything failed. The goal is a report with no problems: a flow made 100% from the procedure that works on a
 real case.
 
@@ -31,12 +32,14 @@ at, and run it again before calling it a regression.
   as it is). A server from another checkout (another worktree, another agent's run) is refused, not used: wait
   for it to stop, and never stop someone else's. Port 8799 free (the driver's own, which the sidebar's bridge
   polls), or give another with `--port`.
+  A driver that started the demo server leaves it running while another driver is.
 - Firefox with WebGPU: the on-device privacy model must be ready before anything is sent. It runs headless
   (headless Firefox still uses the graphics card), unless `--watch` or `--headful`.
 - Each run uses a fresh profile and a copy of the extension in a temporary folder: the working copy is never
   changed. The copy differs from the extension only in its background (try-local's set-up), a bridge script
   in the sidebar, the sidebar taking the browser window it works on from its address (for its background tab),
-  and, with `--watch`, the sidebar opening as it is installed (`open_at_install`).
+  and, with `--watch`, the sidebar opening as it is installed (`open_at_install`). The sidebar's copy also keeps the
+  assistant's session where the bridge reads what it cost.
 
 ## Run
 
@@ -44,6 +47,8 @@ at, and run it again before calling it a regression.
 pnpm drive:assistant                                   # both procedures, report folder printed at the end
 pnpm drive:assistant rent-support-review --no-case     # one procedure, the flow only
 pnpm drive:assistant change-of-circumstances --watch   # see it: Firefox's own sidebar, paced
+pnpm drive:assistant change-of-circumstances --runs 3 --out /tmp/before   # three runs: run-1/, run-2/, run-3/
+node tests/tools/assistant-drive-compare.mjs /tmp/before /tmp/after       # two sets of runs compared
 ```
 
 `--watch` shows Firefox's own sidebar, as when it is opened from Firefox's sidebar menu, pauses between actions
@@ -66,6 +71,21 @@ left alone. Each procedure takes 10 to 25 minutes.
 - **What was sent to the AI**: each preview, its redaction count and anything left unredacted. A label or
   heading redacted is the known over-redaction; a person's value unredacted is a privacy bug.
 - **Check these**: the flow's own notes (emails to fill in by hand are expected).
+- **What it cost** (and `<procedure>.metrics.json`): the assistant's model requests; input tokens, with cached
+  input and cache writes counted apart; the largest and median context; tool calls by name, refused ones and file
+  tool calls by top folder; what the person was asked (previews, systems, pages to open, questions); minutes, and
+  the assistant's own minutes without the person's time; the models, the commit and a hash of the prompt. Names,
+  paths and numbers only: never what was said.
+
+## Compare two sets of runs
+
+`--runs n` runs each procedure n times, one after another, into `<out>/run-1/`… Run each set with the same
+models, pinned in `.env.eval`: `POWERLOADER_AI_PROVIDER` and `POWERLOADER_AI_MODEL` (the assistant's, as
+`tools/try-local-ai.mjs` reads them), `EVAL_PROVIDER` and `EVAL_MODEL` (the caseworker's), and nothing else using
+ports 8787 and 8799.
+`tests/tools/assistant-drive-compare.mjs <before> <after>` prints, per procedure, each metric's median and range
+for each set and the change in the median; ≈ marks a change where each median lies inside the other's range
+(no difference, with this few runs). Three runs a side tell a large difference, not a small one.
 
 ## Scenarios
 

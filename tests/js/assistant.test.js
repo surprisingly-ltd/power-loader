@@ -429,11 +429,17 @@ test('make_template names a page, binds its values and makes its template in one
   assert.match(first, /Bound: `monthlyRent`\./);
   assert.match(first, /Its name: That name holds words the person kept from you/);
   assert.match(first, /`arrears`: That label isn’t in what the person let in/);
-  assert.match(first, /It keeps the name it had: `p-s15`’s template is made with it/);
+  assert.match(first, /It keeps the name it had, and its template is made with it\. Leave the name as it is/);
   assert.match(first, /Template made for `p-s15`/);
   assert.ok(!/Kowalska/.test(pageOf(host.flowNow, 'p-s15').name), 'the name refused isn’t its name');
   assert.ok(!JSON.parse(first).at(-1).content.includes('Kowalska'), 'the refused name isn’t said back');
   assert.equal(made, 2, 'a template each time');
+  // Once made, a write to its file doesn't rename it: the template carries the name.
+  const madeFlow = structuredClone(host.flowNow);
+  pageOf(madeFlow, 'p-s15').draft ||= { profile: { name: 'Tenancy details', fields: { monthlyRent: '#rent' } } };
+  const later = conversation('openai-completions', [{ calls: [pageWrite('p-s15', { name: 'Tenancy page' })] }, { text: 'ok' }], { flow: madeFlow });
+  await later.session.start();
+  assert.match(told(later.gw, 1), /`p-s15`’s template is made, and carries its name: leave the name as it is/);
   assert.match(told(gw, 3), /Checks left in the flow \(\d+; \/flow\/flow\.md says what each is\): (problem|warning) [a-z-]+ \(/, 'the checks after it, by code and id');
   const second = told(gw, 3);
   assert.match(second, /`p-s15` is now called “Tenancy details”\.\\nBound: `arrears`, `tenancyType`\.\\nTemplate made for `p-s15`: 2 fields found/);

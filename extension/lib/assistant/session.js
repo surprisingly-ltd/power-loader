@@ -328,10 +328,13 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     return scrub(n) !== n || leaksIn(JSON.stringify(n), kept).length > 0;
   };
 
-  async function namePage({ page, name }) {
+  // made: false, from a write to the page's file: not once its template is made, which carries the name and would
+  // need the page open again to be tested.
+  async function namePage({ page, name }, { made = true } = {}) {
     const flow = await host.flow();
     const p = pageOf(flow, page);
     if (!p) throw new Refusal('There is no page with that id in the flow');
+    if (!made && p.draft) throw new Refusal(`${tag(p.id)}’s template is made, and carries its name: leave the name as it is (the person can change it in the flow builder)`);
     const n = String(name).replace(/\s+/g, ' ').trim();
     if (placeholdersIn(n).length || /redacted:/i.test(n)) throw new Refusal('A page’s name holds no redacted value');
     if (n.length < 2 || n.length > 60) throw new Refusal('A page’s name is 2 to 60 characters: a few plain words');
@@ -368,7 +371,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
       const args = JSON.parse(JSON.stringify(op.args).replaceAll('"<new>"', JSON.stringify(made)));
       const ids = new Set((await host.flow()).pages.map((p) => p.id));
       try {
-        said.push(op.name === 'name_page' ? await namePage(args) : await change(op.name, args));
+        said.push(op.name === 'name_page' ? await namePage(args, { made: false }) : await change(op.name, args));
       } catch (e) {
         if (!(e instanceof Refusal)) throw e;
         emit({ type: 'tool', name: op.name, said: e.message, plain: plainWords(e.message, await host.flow().catch(() => ({}))), refused: true });
@@ -404,7 +407,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
         // that one holds a kept value too. The person's own name, or a bad length, is left as it is.
         if (/kept from you|redacted value/.test(why)) {
           named = !holdsKept(p.id, (pageOf(await host.flow(), p.id) || p).name);
-          if (named) notDone.push(`It keeps the name it had: ${tag(p.id)}’s template is made with it. Leave its name as it is`);
+          if (named) notDone.push(`It keeps the name it had, and its template is made with it. Leave the name as it is: the person can change it in the flow builder`);
         }
       }
     }

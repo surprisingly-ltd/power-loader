@@ -10,6 +10,7 @@ import { backgroundOffText, hostsLayer } from '../lib/access.js';
 import { caseVars, fillFetchUrl, fillTemplate, isListRequest } from '../lib/journey.js';
 import { addTallies, clipTally } from '../lib/case.js';
 import { tallyLine } from './gather-ui.js';
+import { Button, Paragraph } from '../ui/components.js';
 
 const E = globalThis.PowerLoaderExtract;
 
@@ -197,13 +198,13 @@ export function fetchBlock(context, s, { done, main = !done, then: showThen = tr
     return h('li', { class: 'stack', style: 'gap:2px', 'data-key': `fetch-row-${item.request.id}` },
       h('div', { class: 'row between', style: 'flex-wrap:nowrap' },
         h('span', {}, h('span', { 'aria-hidden': 'true' }, st.icon, ' '), h('b', {}, item.request.name), item.request.required === false ? h('span', { class: 'muted' }, ' (optional)') : null),
-        h('span', { class: `small ${st.bad ? 'warn' : st.ok ? 'ok' : 'muted'}`, 'data-key': `fetch-state-${item.request.id}` }, st.text)),
+        h('span', { class: `${st.bad ? 'warn' : st.ok ? 'ok' : 'muted'}`, 'data-key': `fetch-state-${item.request.id}` }, st.text)),
       clip ? h('div', { class: 'row', style: 'gap:8px' },
-        clip.kind === 'fetch' ? h('button', { type: 'button', class: 'link sm', 'data-key': `fetch-view-${item.request.id}`, onclick: () => act.openFetched(clip.id) }, 'View what was read') : null,
-        h('button', { type: 'button', class: 'link sm', 'data-key': `fetch-open-${item.request.id}`, onclick: () => act.openUrl(clip.url) }, 'Open the page'),
-        h('button', { type: 'button', class: 'link sm', 'data-key': `fetch-undo-${item.request.id}`, onclick: () => act.removeClip(clip.id) }, 'Undo')) : null,
+        clip.kind === 'fetch' ? Button({ icon: 'eye', variant: 'link', size: 's', 'data-key': `fetch-view-${item.request.id}`, onclick: () => act.openFetched(clip.id) }, 'View what was read') : null,
+        Button({ icon: 'external', variant: 'link', size: 's', 'data-key': `fetch-open-${item.request.id}`, onclick: () => act.openUrl(clip.url) }, 'Open the page'),
+        Button({ icon: 'undo', variant: 'link', size: 's', 'data-key': `fetch-undo-${item.request.id}`, onclick: () => act.removeClip(clip.id) }, 'Undo')) : null,
       // With background reading off, the caseworker opens each page and clips it themselves.
-      off && !clip && item.url ? h('button', { type: 'button', class: 'link sm', 'data-key': `fetch-go-${item.request.id}`, style: 'align-self:flex-start', onclick: () => act.openUrl(item.url) }, `Open ${item.request.name} to clip it`) : null);
+      off && !clip && item.url ? Button({ variant: 'link', size: 's', 'data-key': `fetch-go-${item.request.id}`, style: 'align-self:flex-start', onclick: () => act.openUrl(item.url) }, `Open ${item.request.name} to clip it`) : null);
   });
   if (list) rows.push(listRow(context, s, list, plan, running));
   const vars = caseVars(c, lib);
@@ -212,28 +213,28 @@ export function fetchBlock(context, s, { done, main = !done, then: showThen = tr
   const res = fetchUi.stepId === s.id && fetchUi.result && !running ? fetchUi.result : null;
   const fetched = c.clips.filter((cl) => cl.kind === 'fetch' && cl.via?.stepId === s.id);
   return h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'fetch-step' },
-    off ? h('p', { class: 'notice warn small', 'data-key': 'fetch-off', role: 'status' }, off) : null,
-    h('span', { class: 'small muted' }, `Power Loader fetches ${plan.items.length === 1 ? 'this page' : 'these pages'} from ${s.name} when you press the button, reads ${plan.items.length === 1 ? 'it' : 'them'} and adds what ${plan.items.length === 1 ? 'it finds' : 'they find'} to the case. You don’t see the pages, but the system logs them as opened by you.`),
+    off ? Paragraph({ class: 'notice warn', 'data-key': 'fetch-off', role: 'status' }, off) : null,
+    h('span', { class: 'muted' }, `Power Loader fetches ${plan.items.length === 1 ? 'this page' : 'these pages'} from ${s.name} when you press the button, reads ${plan.items.length === 1 ? 'it' : 'them'} and adds what ${plan.items.length === 1 ? 'it finds' : 'they find'} to the case. You don’t see the pages, but the system logs them as opened by you.`),
     h('ul', { class: 'plain stack', style: 'gap:6px' }, rows),
-    res ? h('p', { class: 'small', role: 'status', 'data-key': 'fetch-summary' }, res.problem ? problemText(res.problem, s) : runSummary(res, s)) : null,
+    res ? Paragraph({ role: 'status', 'data-key': 'fetch-summary' }, res.problem ? problemText(res.problem, s) : runSummary(res, s)) : null,
     // What the pages read are to the case now, as a clip's line is: kept up to date as conflicts are decided.
     fetched.length && !running ? tallyLine(context, addTallies(fetched.map((cl) => clipTally(c, lib, cl))), { key: 'fetch-tally' }) : null,
     // Back into what the step read, at any time: the fetched view on the case page.
-    fetched.length && !running ? h('button', { type: 'button', class: 'link sm', 'data-key': 'fetch-view-all', style: 'align-self:flex-start', onclick: () => act.openPage('case', { view: 'fetched', step: s.id }) }, `View what was read (${plural(fetched.length, 'page')})`) : null,
+    fetched.length && !running ? Button({ variant: 'link', size: 's', 'data-key': 'fetch-view-all', style: 'align-self:flex-start', onclick: () => act.openPage('case', { view: 'fetched', step: s.id }) }, `View what was read (${plural(fetched.length, 'page')})`) : null,
     showBlock(context, s, res),
     h('div', { class: 'row' },
       running
-        ? h('button', { type: 'button', class: 'sm', 'data-key': 'fetch-stop', onclick: () => { fetchUi.controller?.abort(); announce('Stopping'); } }, 'Stop')
-        : h('button', {
-          type: 'button', class: main ? 'primary big' : 'sm', 'data-key': 'fetch-run', disabled: !!reason || !!fetchUi.controller, title: reason || undefined,
+        ? Button({ icon: 'stop', size: 's', 'data-key': 'fetch-stop', onclick: () => { fetchUi.controller?.abort(); announce('Stopping'); } }, 'Stop')
+        : Button({
+          class: main ? 'primary big' : 'sm', 'data-key': 'fetch-run', disabled: !!reason || !!fetchUi.controller, title: reason || undefined,
           onclick: () => start(context, s),
         }, `${buttonText(s, plan, ready)}${done ? ' again' : ''}`),
       // A run that stopped part way, or ran out of time, can fetch the links it didn't get to.
       !running && list && res && !res.problem && res.lists?.[list.id] && Object.values(res.states).some((x) => x.state === 'failed' && ['stopped', 'timeout'].includes(x.code))
-        ? h('button', { type: 'button', class: 'sm', 'data-key': 'fetch-rest', disabled: !!reason, onclick: () => start(context, s, { rest: true }) }, 'Fetch the rest') : null,
-      running ? h('span', { class: 'small muted' }, h('span', { class: 'spinner' }), ' Fetching…') : null),
-    reason && !off && !running ? h('span', { class: 'small muted', 'data-key': 'fetch-why' }, reason) : null,
-    done && showThen && then?.url ? h('button', { type: 'button', class: 'sm', 'data-key': 'fetch-then', style: 'align-self:flex-start', onclick: () => act.openUrl(then.url) }, `Go to ${thenName}`) : null);
+        ? Button({ size: 's', 'data-key': 'fetch-rest', disabled: !!reason, onclick: () => start(context, s, { rest: true }) }, 'Fetch the rest') : null,
+      running ? h('span', { class: 'muted' }, h('span', { class: 'spinner' }), ' Fetching…') : null),
+    reason && !off && !running ? h('span', { class: 'muted', 'data-key': 'fetch-why' }, reason) : null,
+    done && showThen && then?.url ? Button({ size: 's', 'data-key': 'fetch-then', style: 'align-self:flex-start', onclick: () => act.openUrl(then.url) }, `Go to ${thenName}`) : null);
 }
 
 /** The button's words: "Fetch 3 pages", or for a list of links "Fetch 25 messages" (with any fixed pages added). */
@@ -266,7 +267,7 @@ function listRow(context, s, r, plan, running) {
   return h('li', { class: 'stack', style: 'gap:2px', 'data-key': `fetch-row-${r.id}` },
     h('div', { class: 'row between', style: 'flex-wrap:nowrap' },
       h('span', {}, h('span', { 'aria-hidden': 'true' }, running ? h('span', { class: 'spinner' }) : unread ? '⛔' : '·', ' '), h('b', {}, r.name)),
-      h('span', { class: `small ${unread ? 'warn' : 'muted'}`, 'data-key': `fetch-state-${r.id}` }, text)));
+      h('span', { class: `${unread ? 'warn' : 'muted'}`, 'data-key': `fetch-state-${r.id}` }, text)));
 }
 
 /** After a run: the rows the step's show picks, each with its columns and Open, and how many weren't. */
@@ -281,7 +282,7 @@ function showBlock(context, s, res) {
   return h('div', { class: 'stack', style: 'gap:4px', role: 'region', 'aria-label': show.label, 'data-key': 'fetch-show' },
     h('h4', { 'data-key': 'fetch-show-title' }, `${show.label}: ${got.matches.length}`),
     got.matches.length ? h('ul', { class: 'plain stack', style: 'gap:4px' }, got.matches.map((m, i) => h('li', { class: 'stack', style: 'gap:1px;border-top:1px solid var(--border);padding-top:4px', 'data-key': `fetch-match-${i}` },
-      h('span', { class: 'small' }, (show.columns || []).map((k) => cell(m.row[k])).filter(Boolean).join(' · ')),
-      h('button', { type: 'button', class: 'link sm', 'data-key': `fetch-match-open-${i}`, style: 'align-self:flex-start', onclick: () => act.openUrl(m.url) }, `Open the ${noun}`)))) : null,
-    h('p', { class: 'small muted', 'data-key': 'fetch-show-others' }, `Read ${got.read} of ${total} ${listNoun(list, total)}. ${got.others} other${got.others === 1 ? '' : 's'} ${got.others === 1 ? 'wasn’t' : 'weren’t'} ${show.label.toLowerCase()}.`));
+      h('span', {}, (show.columns || []).map((k) => cell(m.row[k])).filter(Boolean).join(' · ')),
+      Button({ variant: 'link', size: 's', 'data-key': `fetch-match-open-${i}`, style: 'align-self:flex-start', onclick: () => act.openUrl(m.url) }, `Open the ${noun}`)))) : null,
+    Paragraph({ muted: true, 'data-key': 'fetch-show-others' }, `Read ${got.read} of ${total} ${listNoun(list, total)}. ${got.others} other${got.others === 1 ? '' : 's'} ${got.others === 1 ? 'wasn’t' : 'weren’t'} ${show.label.toLowerCase()}.`));
 }

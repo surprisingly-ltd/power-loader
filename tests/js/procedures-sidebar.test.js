@@ -86,7 +86,7 @@ const stepCount = flattenSteps(RSR).length;
 
 test('the Procedures tab lists the library’s procedures, says which were skipped and which are already a flow', async () => {
   (await until(() => tabNamed('Northshire Handbook'), 'Build tabs')).click();
-  assert.deepEqual(all('[role=tab]').map((t) => t.textContent), ['Flows', 'Templates', 'Northshire Handbook', 'Privacy', 'Settings']);
+  assert.deepEqual(all('[role=tab]').map((t) => t.textContent), ['Flows', 'Templates', 'Northshire Handbook']);
   await until(() => byKey('proc-library'), 'the library’s procedures');
   assert.deepEqual(all('[data-key="proc-library"] .fcard').map((r) => r.dataset.key), ['proc-library-change-of-circumstances', 'proc-library-rent-support-review']);
   assert.match(text('proc-library-rent-support-review'), new RegExp(`version 2026-12-09 · ${stepCount} steps`));
@@ -157,7 +157,7 @@ test('import: several files, one bad and one too big; each says why, and the bad
   assert.deepEqual(local.procedures.map((b) => b.id), ['evidence-wait', 'claim-review']);
   await until(() => byKey('proc-here'), 'listed on this computer');
   // With imported ones too, the tab is Procedures, and the library's are under their source's name.
-  assert.deepEqual(all('[role=tab]').map((t) => t.textContent), ['Flows', 'Templates', 'Procedures', 'Privacy', 'Settings']);
+  assert.deepEqual(all('[role=tab]').map((t) => t.textContent), ['Flows', 'Templates', 'Procedures']);
   assert.equal(text('proc-title'), 'Procedures');
   assert.match(text('proc-group-northshire-handbook'), /^Northshire Handbook · 2commit/);
   assert.match(text('proc-file-claim-review'), /<img src=x onerror/);
@@ -555,7 +555,7 @@ test('the tab redraws when imported procedures change elsewhere', async () => {
 });
 
 test('the backup has the imported procedures and where their systems are', async () => {
-  tabNamed('Settings').click();
+  doc.querySelector('[data-key="sb-tab-settings"]').click();
   (await until(() => byKey('backup'), 'Back up')).click();
   await until(() => saved.length, 'saved');
   const backup = JSON.parse(saved.at(-1).text);

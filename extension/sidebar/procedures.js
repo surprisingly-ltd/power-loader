@@ -14,6 +14,7 @@ import { ROLES, keysOf, pageOf, readsOf } from '../lib/flows.js';
 import { importProcedures, removeProcedure, setProcedureSystem, updateFlow, updateFlows } from '../lib/core.js';
 import { libraryFlows, openFlowAt } from './flows.js';
 import { assistantButton, assistantNotes, assistantWhyNot, startAssistant } from './assistant.js';
+import { Button, Paragraph } from '../ui/components.js';
 
 export const procUi = {
   open: null, // the procedure open on the tab: { from: 'library' | 'file', id }
@@ -73,7 +74,7 @@ function flowsByProcedure(context) {
 function alreadyLine(context, id, made) {
   if (!made?.length) return null;
   return h('span', { class: 'meta', 'data-key': `proc-already-${id}` }, 'Already a flow: ', made.map((m, i) => [i ? ', ' : '',
-    h('button', { type: 'button', class: 'link sm', 'data-key': `proc-flow-${id}-${i}`, onclick: () => openFlowAt(context, m.library ? { flowId: null, library: m.library } : { flowId: m.flowId }) },
+    Button({ variant: 'link', size: 's', 'data-key': `proc-flow-${id}-${i}`, onclick: () => openFlowAt(context, m.library ? { flowId: null, library: m.library } : { flowId: m.flowId }) },
       m.name, m.library ? h('span', { class: 'muted' }, ' (library)') : null)]));
 }
 
@@ -123,20 +124,20 @@ function systemRow(context, system, flow) {
   const input = () => document.querySelector(`[data-key="${key}-url"]`);
   return h('li', { class: 'stack', style: 'gap:4px', 'data-key': key },
     h('b', {}, system.name),
-    typeof system.hint === 'string' && system.hint ? h('span', { class: 'small muted' }, system.hint) : null,
-    known ? h('span', { class: 'small', 'data-key': `${key}-known` }, h('span', { class: 'pill ok' }, 'Known'), ' ', h('code', { style: 'overflow-wrap:anywhere' }, known)) : null,
+    typeof system.hint === 'string' && system.hint ? h('span', { class: 'muted' }, system.hint) : null,
+    known ? h('span', { 'data-key': `${key}-known` }, h('span', { class: 'pill ok' }, 'Known'), ' ', h('code', { style: 'overflow-wrap:anywhere' }, known)) : null,
     editing ? [
       h('div', { class: 'row' },
-        h('button', { type: 'button', class: 'sm', 'data-key': `${key}-here`, disabled: !onWeb, onclick: () => saveSystem(context, system, systemAddressFromTab(ui.page.url), flow) }, 'Use the current page'),
-        onWeb ? h('span', { class: 'small' }, 'This tab: ', h('b', {}, ui.page.title || ui.page.url)) : h('span', { class: 'small muted' }, 'This tab isn’t showing a web page.')),
-      h('label', { class: 'small', for: `${key}-url` }, `Or type ${system.name}’s address`),
+        Button({ size: 's', 'data-key': `${key}-here`, disabled: !onWeb, onclick: () => saveSystem(context, system, systemAddressFromTab(ui.page.url), flow) }, 'Use the current page'),
+        onWeb ? h('span', {}, 'This tab: ', h('b', {}, ui.page.title || ui.page.url)) : h('span', { class: 'muted' }, 'This tab isn’t showing a web page.')),
+      h('label', { for: `${key}-url` }, `Or type ${system.name}’s address`),
       h('div', { class: 'row', style: 'flex-wrap:nowrap' },
         h('input', { type: 'url', id: `${key}-url`, 'data-key': `${key}-url`, placeholder: 'https://…', onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); saveSystem(context, system, input()?.value, flow); } } }),
-        h('button', { type: 'button', class: 'sm', 'data-key': `${key}-save`, onclick: () => saveSystem(context, system, input()?.value, flow) }, 'Save')),
-      known ? h('button', { type: 'button', class: 'link sm', 'data-key': `${key}-cancel`, style: 'align-self:flex-start', onclick: () => { procUi.editSystem = null; context.act.render(); focusKey(`${key}-change`); } }, 'Keep the address it has') : null,
+        Button({ size: 's', 'data-key': `${key}-save`, onclick: () => saveSystem(context, system, input()?.value, flow) }, 'Save')),
+      known ? Button({ variant: 'link', size: 's', 'data-key': `${key}-cancel`, style: 'align-self:flex-start', onclick: () => { procUi.editSystem = null; context.act.render(); focusKey(`${key}-change`); } }, 'Keep the address it has') : null,
     ] : h('div', { class: 'row' },
-      h('button', { type: 'button', class: 'link sm', 'data-key': `${key}-change`, onclick: () => { procUi.editSystem = system.id; context.act.render(); document.querySelector(`[data-key="${key}-url"]`)?.focus(); } }, 'Change'),
-      h('button', { type: 'button', class: 'link sm danger', 'data-key': `${key}-forget`, onclick: () => forgetSystem(context, system, flow) }, 'Forget it')));
+      Button({ variant: 'link', size: 's', 'data-key': `${key}-change`, onclick: () => { procUi.editSystem = system.id; context.act.render(); document.querySelector(`[data-key="${key}-url"]`)?.focus(); } }, 'Change'),
+      Button({ variant: 'link-warning', size: 's', 'data-key': `${key}-forget`, onclick: () => forgetSystem(context, system, flow) }, 'Forget it')));
 }
 
 function systemsEditor(context, doc, flow) {
@@ -144,7 +145,7 @@ function systemsEditor(context, doc, flow) {
   if (!systems.length) return null;
   return h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'proc-systems' },
     h('h4', {}, 'Systems'),
-    h('p', { class: 'small muted' }, 'Where each system the procedure names is on this computer. The assistant asks as it needs one; a page drafted for a system gets its address when it has none.'),
+    Paragraph({ muted: true }, 'Where each system the procedure names is on this computer. The assistant asks as it needs one; a page drafted for a system gets its address when it has none.'),
     h('ul', { class: 'plain stack', style: 'gap:10px' }, systems.map((s) => systemRow(context, s, flow))));
 }
 
@@ -212,12 +213,12 @@ function row(context, item, made) {
   const key = `${item.from}-${item.id}`;
   return h('div', { class: 'fcard flow', 'data-key': `proc-${key}` },
     h('span', { class: 'nm' },
-      h('button', { type: 'button', class: 'link', 'data-key': `proc-open-${key}`, onclick: () => { Object.assign(procUi, { open: { from: item.from, id: item.id }, imported: null }); context.act.render(); document.querySelector('[data-key="proc-back"]')?.focus(); } }, item.doc.name)),
+      Button({ variant: 'link', 'data-key': `proc-open-${key}`, onclick: () => { Object.assign(procUi, { open: { from: item.from, id: item.id }, imported: null }); context.act.render(); document.querySelector('[data-key="proc-back"]')?.focus(); } }, item.doc.name)),
     typeof item.doc.summary === 'string' && item.doc.summary ? h('span', { class: 'meta' }, item.doc.summary) : null,
     h('span', { class: 'meta' }, `${versionOf(item.doc)} · ${plural(n, 'step')}${item.warnings.length ? ` · ${plural(item.warnings.length, 'warning')}` : ''}${item.file ? ` · from ${item.file}` : ''}`),
     alreadyLine(context, item.id, made.get(item.id)),
     item.from === 'file' ? h('span', { class: 'acts' },
-      h('button', { type: 'button', class: 'link sm danger', 'data-key': `proc-remove-${item.id}`, 'aria-label': `Remove ${item.doc.name} from this computer`, onclick: () => removeImportedProcedure(context, item) }, 'Remove')) : null);
+      Button({ icon: 'trash', variant: 'link-warning', size: 's', 'data-key': `proc-remove-${item.id}`, 'aria-label': `Remove ${item.doc.name} from this computer`, onclick: () => removeImportedProcedure(context, item) }, 'Remove')) : null);
 }
 
 // A list of procedures with each group's together (byGroup()): a group is a row that opens to show its procedures,
@@ -242,7 +243,7 @@ function groupedRows(context, items, made, scope) {
     return h('div', { class: 'stack proc-grp', style: 'gap:6px', 'data-key': `proc-grp-${key}` },
       // Searching shows every match, so a group can't be closed then.
       searching ? h('div', { class: 'fcard proc-grp-head', 'data-key': `proc-grp-${key}-head` }, head)
-        : h('button', { type: 'button', class: 'fcard proc-grp-head', 'data-key': `proc-grp-${key}-toggle`, 'aria-expanded': String(open), 'aria-controls': `proc-grp-${key}-list`, onclick: toggle }, head),
+        : Button({ class: 'fcard proc-grp-head', 'data-key': `proc-grp-${key}-toggle`, 'aria-expanded': String(open), 'aria-controls': `proc-grp-${key}-list`, onclick: toggle }, head),
       open ? h('div', { class: 'stack proc-grp-list', style: 'gap:6px', id: `proc-grp-${key}-list` }, e.items.map((b) => row(context, b, made))) : null);
   });
 }
@@ -251,15 +252,15 @@ function skippedNotice(context) {
   const problems = context.data.lib?.procedureProblems || [];
   if (!problems.length) return null;
   return h('div', { class: 'notice warn stack', style: 'gap:4px', 'data-key': 'proc-skipped' },
-    h('p', {}, h('b', {}, `${plural(problems.length, 'procedure or note', 'procedures or notes')} in your library ${problems.length === 1 ? 'was' : 'were'} skipped. `), 'The rest of the library is used. Ask its maintainer to fix:'),
-    h('ul', { class: 'plain small' }, problems.slice(0, 20).map((p) => h('li', {}, h('code', {}, p.path), `: ${p.errors?.[0] || 'it couldn’t be read'}`))),
-    problems.length > 20 ? h('p', { class: 'small' }, `and ${problems.length - 20} more`) : null);
+    Paragraph({}, h('b', {}, `${plural(problems.length, 'procedure or note', 'procedures or notes')} in your library ${problems.length === 1 ? 'was' : 'were'} skipped. `), 'The rest of the library is used. Ask its maintainer to fix:'),
+    h('ul', { class: 'plain' }, problems.slice(0, 20).map((p) => h('li', {}, h('code', {}, p.path), `: ${p.errors?.[0] || 'it couldn’t be read'}`))),
+    problems.length > 20 ? Paragraph({}, `and ${problems.length - 20} more`) : null);
 }
 
 function importedNotice() {
   if (!procUi.imported?.length) return null;
   return h('div', { class: 'stack', style: 'gap:4px', 'data-key': 'proc-import-results' },
-    procUi.imported.map((r) => h('p', { class: `notice ${r.ok ? '' : 'bad'} small` }, r.text,
+    procUi.imported.map((r) => Paragraph({ class: `notice ${r.ok ? '' : 'bad'} small` }, r.text,
       r.ok && r.warnings?.length ? ` (${plural(r.warnings.length, 'warning')}: open it to read ${r.warnings.length === 1 ? 'it' : 'them'})` : '')));
 }
 
@@ -286,21 +287,21 @@ export function renderProcedures(context) {
   // Grouped by source when any has one, each under its source's name (those with none under Procedures).
   const groups = bySource(all.filter((b) => b.from === 'library'));
   const grouped = groups.some((g) => g.source);
-  const libraryTitle = (title, n) => h('div', { class: 'sec-title' }, h('span', {}, `${title} · ${n}`), data.lib ? h('span', { class: 'small' }, `commit ${data.lib.commit} · read-only`) : null);
+  const libraryTitle = (title, n) => h('div', { class: 'sec-title' }, h('span', {}, `${title} · ${n}`), data.lib ? h('span', {}, `commit ${data.lib.commit} · read-only`) : null);
   const found = q ? (shown.length ? `${plural(shown.length, 'procedure')} found` : `No procedure matches “${cut(q, 60)}”`) : '';
-  const none = (text) => h('p', { class: 'small muted' }, text);
+  const none = (text) => Paragraph({ muted: true }, text);
   return [
     h('div', { class: 'stack' },
       h('h2', { class: 'start-title', 'data-key': 'proc-title' }, name),
-      h('p', { class: 'muted' }, name === PROCEDURES ? 'Start with a procedure.' : `Start with a procedure from ${name}.`)),
+      Paragraph({ muted: true }, name === PROCEDURES ? 'Start with a procedure.' : `Start with a procedure from ${name}.`)),
     h('div', { class: 'row' },
-      h('button', { type: 'button', class: 'sm', 'data-key': 'proc-import-btn', onclick: () => document.getElementById('proc-import')?.click() }, 'Import a procedure…'),
+      Button({ icon: 'upload', 'aria-label': 'Import a procedure', size: 's', 'data-key': 'proc-import-btn', onclick: () => document.getElementById('proc-import')?.click() }, 'Import…'),
       h('input', { type: 'file', id: 'proc-import', accept: '.json,application/json', multiple: true, hidden: true, 'aria-label': 'Procedure files to import', onchange: (e) => { const files = e.target.files; if (files?.length) importFiles(context, files); e.target.value = ''; } })),
     importedNotice(),
     h('div', { class: 'row', style: 'flex-wrap:nowrap' },
       h('label', { class: 'sr', for: 'proc-search' }, 'Search procedures'),
       h('input', { type: 'search', id: 'proc-search', 'data-key': 'proc-search', placeholder: 'Search by name, step, answer or value', value: procUi.search, oninput: (e) => { procUi.search = e.target.value; context.act.render(); sayFound(); } })),
-    q ? h('p', { class: 'small muted', 'data-key': 'proc-found' }, found) : null,
+    q ? Paragraph({ muted: true, 'data-key': 'proc-found' }, found) : null,
     grouped ? [
       skippedNotice(context),
       h('div', { class: 'stack', 'data-key': 'proc-library' }, groups.map((g) => {
@@ -315,7 +316,7 @@ export function renderProcedures(context) {
       library.length ? h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'proc-library' }, groupedRows(context, library, made, 'lib'))
         : none(!data.lib ? 'No library connected. Connect one in Settings, or import a procedure from a file.' : q ? 'None of your library’s match.' : 'Your library has no procedures.'),
     ],
-    h('div', { class: 'sec-title' }, h('span', {}, `On this computer · ${here.length}`), h('span', { class: 'small' }, 'imported from files')),
+    h('div', { class: 'sec-title' }, h('span', {}, `On this computer · ${here.length}`), h('span', {}, 'imported from files')),
     here.length ? h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'proc-here' }, groupedRows(context, here, made, 'file'))
       : none(q ? 'None imported on this computer match.' : 'None imported. Import one to try it before it is in the library.'),
     assistantNotes(context),
@@ -351,10 +352,10 @@ export function stepsList(doc) {
   const number = new Map(flattenSteps(doc).map(({ step }, i) => [step.id, i + 1]));
   const list = (steps, depth) => h('ol', { class: `plain stack${depth ? ' proc-branch' : ''}`, style: 'gap:8px' }, steps.map((s) => h('li', { class: 'stack', style: 'gap:2px', 'data-key': `proc-s-${s.id}` },
     h('span', {}, h('b', {}, `${number.get(s.id)}. `), h('span', { class: 'pill' }, kindLabel(s)), ' ', h('span', { style: 'white-space:pre-wrap' }, s.text)),
-    stepDetails(doc, s, names).map((d) => h('span', { class: 'small muted' }, d)),
+    stepDetails(doc, s, names).map((d) => h('span', { class: 'muted' }, d)),
     kindOf(s) === 'decide' ? s.answers.map((a) => h('div', { class: 'stack', style: 'gap:4px' },
-      h('span', { class: 'small' }, h('b', {}, `If “${a.answer}”`)),
-      a.steps?.length ? list(a.steps, depth + 1) : h('p', { class: 'small muted proc-branch' }, 'Nothing more: carry on.'))) : null)));
+      h('span', {}, h('b', {}, `If “${a.answer}”`)),
+      a.steps?.length ? list(a.steps, depth + 1) : Paragraph({ muted: true, class: 'proc-branch' }, 'Nothing more: carry on.'))) : null)));
   return list(doc.steps, 0);
 }
 
@@ -365,12 +366,12 @@ function makeButton(context, item) {
   const whyNot = assistantWhyNot(context);
   const toSettings = () => { context.act.setTab('settings'); setTimeout(() => document.getElementById('ai-setup')?.scrollIntoView({ block: 'start' }), 50); };
   return h('div', { class: 'stack', style: 'gap:4px' },
-    h('button', { type: 'button', class: 'magic', 'data-key': 'proc-make', style: 'align-self:flex-start', disabled: !!whyNot, 'aria-describedby': whyNot ? 'proc-make-why' : 'proc-make-what', onclick: () => makeFlowFrom(context, item, { assistant: true }) }, '✦ Make a flow from this procedure'),
+    Button({ variant: 'magic', 'data-key': 'proc-make', style: 'align-self:flex-start', disabled: !!whyNot, 'aria-describedby': whyNot ? 'proc-make-why' : 'proc-make-what', onclick: () => makeFlowFrom(context, item, { assistant: true }) }, '✦ Make a flow from this procedure'),
     whyNot ? [
-      h('p', { class: 'small muted', id: 'proc-make-why', 'data-key': 'proc-make-why' }, `${whyNot.why}. `,
-        whyNot.settings ? [h('button', { type: 'button', class: 'link sm', 'data-key': 'proc-make-settings', onclick: toSettings }, 'Open Settings'), ', or '] : 'You can ',
-        h('button', { type: 'button', class: 'link sm', 'data-key': 'proc-make-by-rule', onclick: () => makeFlowFrom(context, item) }, 'make the draft without the assistant'), '.'),
-    ] : h('span', { class: 'small muted', id: 'proc-make-what' }, 'Drafts the flow, then the assistant helps you find each step on your systems. You see what it starts from before anything is sent.'));
+      Paragraph({ muted: true, id: 'proc-make-why', 'data-key': 'proc-make-why' }, `${whyNot.why}. `,
+        whyNot.settings ? [Button({ variant: 'link', size: 's', 'data-key': 'proc-make-settings', onclick: toSettings }, 'Open Settings'), ', or '] : 'You can ',
+        Button({ variant: 'link', size: 's', 'data-key': 'proc-make-by-rule', onclick: () => makeFlowFrom(context, item) }, 'make the draft without the assistant'), '.'),
+    ] : h('span', { class: 'muted', id: 'proc-make-what' }, 'Drafts the flow, then the assistant helps you find each step on your systems. You see what it starts from before anything is sent.'));
 }
 
 function detail(context, item) {
@@ -380,25 +381,25 @@ function detail(context, item) {
   const src = isObj(doc.source) ? doc.source : null;
   const url = typeof src?.url === 'string' && isWeb(src.url) ? src.url : '';
   return [
-    h('button', { type: 'button', class: 'link sm', 'data-key': 'proc-back', style: 'align-self:flex-start', onclick: () => { procUi.open = null; act.render(); document.querySelector(`[data-key="proc-open-${item.from}-${item.id}"]`)?.focus(); } }, '← All procedures'),
+    Button({ icon: 'back', variant: 'link', size: 's', 'data-key': 'proc-back', style: 'align-self:flex-start', onclick: () => { procUi.open = null; act.render(); document.querySelector(`[data-key="proc-open-${item.from}-${item.id}"]`)?.focus(); } }, 'All procedures'),
     h('div', { class: 'card stack', style: 'gap:8px', 'data-key': 'proc-detail' },
       h('div', { class: 'ctx-head' }, h('span', { class: 'pill' }, 'Procedure'), h('h3', { style: 'margin:0' }, doc.name)),
-      item.group ? h('p', { class: 'small muted', 'data-key': 'proc-group-name' }, `In the group ${item.group.name}`) : null,
-      typeof doc.summary === 'string' && doc.summary ? h('p', {}, doc.summary) : null,
-      typeof doc.intro === 'string' && doc.intro ? h('p', { class: 'small', style: 'white-space:pre-wrap', 'data-key': 'proc-intro' }, doc.intro) : null,
+      item.group ? Paragraph({ muted: true, 'data-key': 'proc-group-name' }, `In the group ${item.group.name}`) : null,
+      typeof doc.summary === 'string' && doc.summary ? Paragraph({}, doc.summary) : null,
+      typeof doc.intro === 'string' && doc.intro ? Paragraph({ style: 'white-space:pre-wrap', 'data-key': 'proc-intro' }, doc.intro) : null,
       item.warnings.length ? h('div', { class: 'notice warn stack', style: 'gap:4px', 'data-key': 'proc-warnings' },
-        h('p', {}, h('b', {}, `${plural(item.warnings.length, 'warning')}. `), 'It can still be used.'),
-        h('ul', { class: 'plain small' }, item.warnings.map((w) => h('li', {}, w)))) : null,
+        Paragraph({}, h('b', {}, `${plural(item.warnings.length, 'warning')}. `), 'It can still be used.'),
+        h('ul', { class: 'plain' }, item.warnings.map((w) => h('li', {}, w)))) : null,
       alreadyLine(context, item.id, flowsByProcedure(context).get(item.id)),
       makeButton(context, item),
-      src ? h('p', { class: 'small', 'data-key': 'proc-source' }, 'Written procedure: ', url ? h('code', { style: 'overflow-wrap:anywhere' }, url) : null,
+      src ? Paragraph({ 'data-key': 'proc-source' }, 'Written procedure: ', url ? h('code', { style: 'overflow-wrap:anywhere' }, url) : null,
         typeof src.updated === 'string' && src.updated ? `${url ? ', ' : ''}updated ${src.updated}` : '',
-        url ? [' ', h('button', { type: 'button', class: 'link sm', 'data-key': 'proc-source-go', onclick: () => act.openUrl(url) }, 'Open it in this tab')] : null) : null),
+        url ? [' ', Button({ icon: 'external', variant: 'link', size: 's', 'data-key': 'proc-source-go', onclick: () => act.openUrl(url) }, 'Open it in this tab')] : null) : null),
     h('div', { class: 'card stack', 'data-key': 'proc-steps' }, h('h4', {}, 'Steps'), stepsList(doc)),
     h('div', { class: 'card stack', 'data-key': 'proc-values' }, h('h4', {}, `Values · ${values.length}`),
-      values.length ? h('ul', { class: 'plain stack', style: 'gap:4px' }, values.map((v) => h('li', { class: 'small' }, h('b', {}, v.name), h('span', { class: 'muted' }, ` · ${v.id}${v.type ? ` · ${v.type}` : ''}`),
+      values.length ? h('ul', { class: 'plain stack', style: 'gap:4px' }, values.map((v) => h('li', {}, h('b', {}, v.name), h('span', { class: 'muted' }, ` · ${v.id}${v.type ? ` · ${v.type}` : ''}`),
         typeof v.note === 'string' && v.note ? h('span', { class: 'muted' }, ` · ${v.note}`) : null)))
-        : h('p', { class: 'small muted' }, 'The procedure names no values: the flow’s fields are made on its pages.')),
+        : Paragraph({ muted: true }, 'The procedure names no values: the flow’s fields are made on its pages.')),
   ];
 }
 
@@ -447,7 +448,7 @@ function stepChangeLines({ was: a, now: b, what, answers }, was, now) {
 
 function changesList(was, now) {
   const c = procedureChanges(was, now);
-  if (!c.count) return h('p', { class: 'small', 'data-key': 'proc-changes-list' }, 'No step or value is different: only its other words are.');
+  if (!c.count) return Paragraph({ 'data-key': 'proc-changes-list' }, 'No step or value is different: only its other words are.');
   const lines = [
     ...c.steps.added.map((s) => `Step ${s.id} is new: ${s.text}`),
     ...c.steps.removed.map((s) => `Step ${s.id} is gone: ${s.text}`),
@@ -456,7 +457,7 @@ function changesList(was, now) {
     ...c.values.removed.map((v) => `Value ${v.id} is gone: ${v.name}`),
     ...c.values.changed.map(({ was: a, now: b }) => `Value ${b.id} ${a.name !== b.name ? `is now called ${b.name}, was ${a.name}` : `is now ${b.type || 'text'}, was ${a.type || 'text'}`}`),
   ];
-  return h('ul', { class: 'small stack', style: 'gap:2px', 'data-key': 'proc-changes-list' }, lines.map((l) => h('li', {}, l)));
+  return h('ul', { class: 'stack', style: 'gap:2px', 'data-key': 'proc-changes-list' }, lines.map((l) => h('li', {}, l)));
 }
 
 const SOURCE = { library: 'Your library', file: 'This computer, imported from a file,' };
@@ -480,25 +481,25 @@ function versionNotice(context, flow) {
     const k = copy.from === 'library' ? 'library' : 'file';
     const sfx = first ? '' : `-${k}`;
     return [
-      h('p', { 'data-key': `proc-newer-text${sfx}` }, first
+      Paragraph({ 'data-key': `proc-newer-text${sfx}` }, first
         ? `${SOURCE[copy.from]} has ${versionOf(copy.doc)} of this procedure; this flow keeps ${keeps}.`
         : `${own ? 'Also: ' : ''}${SOURCE[copy.from]} has ${versionOf(copy.doc)} of a procedure with this id. The flow’s procedure came from ${(CAME[b.from] || CAME.library)[0]}${own || !(CAME[b.from] || CAME.library)[1] ? '' : `, ${(CAME[b.from] || CAME.library)[1]}`}: use this one only if it is the same procedure.`),
-      isObj(b.doc) ? h('button', { type: 'button', class: 'link sm', 'data-key': `proc-changes${sfx}`, 'aria-expanded': String(procUi.changes === k), style: 'align-self:flex-start', onclick: () => { procUi.changes = procUi.changes === k ? null : k; context.act.render(); } }, 'What changed') : null,
+      isObj(b.doc) ? Button({ variant: 'link', size: 's', 'data-key': `proc-changes${sfx}`, 'aria-expanded': String(procUi.changes === k), style: 'align-self:flex-start', onclick: () => { procUi.changes = procUi.changes === k ? null : k; context.act.render(); } }, 'What changed') : null,
       isObj(b.doc) && procUi.changes === k ? changesList(b.doc, copy.doc) : null,
-      h('button', { type: 'button', class: 'sm', 'data-key': `proc-use-version${sfx}`, style: 'align-self:flex-start', onclick: use(copy) }, first ? 'Use this version' : `Use ${copy.from === 'library' ? 'the library’s' : 'the imported one'}`),
+      Button({ size: 's', 'data-key': `proc-use-version${sfx}`, style: 'align-self:flex-start', onclick: use(copy) }, first ? 'Use this version' : `Use ${copy.from === 'library' ? 'the library’s' : 'the imported one'}`),
     ];
   };
   return h('div', { class: 'notice warn stack', style: 'gap:6px', 'data-key': 'proc-newer' },
     own ? block(own, true) : null,
     other ? block(other, false) : null,
-    h('p', { class: 'small' }, 'Nothing in the flow changes by itself.'));
+    Paragraph({}, 'Nothing in the flow changes by itself.'));
 }
 
 // A procedure written from a description is kept only in its flow (a flow file carries no copy of it): saved
 // as a file, it can be imported on another computer or given to whoever keeps the library.
 function saveProcedureButton(doc) {
-  return h('button', {
-    type: 'button', class: 'link sm', 'data-key': 'proc-save-described', style: 'align-self:flex-start',
+  return Button({
+    variant: 'link', size: 's', 'data-key': 'proc-save-described', style: 'align-self:flex-start',
     onclick: () => saveFile(`${doc.id}.json`, JSON.stringify(doc, null, 2)).then(() => announce('Procedure saved'), (e) => announce(describeError(e), { error: true })),
   }, 'Save these steps as a procedure file');
 }
@@ -527,8 +528,8 @@ function notesSection(context, flow) {
       return h('li', { class: `notice ${ORDER.includes(n.code) ? 'warn' : ''} stack`, style: 'gap:4px', 'data-key': `proc-note-${i}`, 'data-code': n.code },
         h('span', {}, n.text),
         h('div', { class: 'row', style: 'gap:12px' },
-          p ? h('button', { type: 'button', class: 'link sm', 'data-key': `proc-note-${i}-open`, 'aria-label': `Open the page ${p.name}`, onclick: () => openFlowAt(context, { flowId: flow.id, pageId: p.id }) }, 'Open its page') : null,
-          h('button', { type: 'button', class: 'link sm', 'data-key': `proc-note-${i}-dismiss`, 'aria-label': `Dismiss: ${cut(n.text, 80)}`, onclick: () => dismiss(n) }, 'Dismiss')));
+          p ? Button({ icon: 'external', variant: 'link', size: 's', 'data-key': `proc-note-${i}-open`, 'aria-label': `Open the page ${p.name}`, onclick: () => openFlowAt(context, { flowId: flow.id, pageId: p.id }) }, 'Open its page') : null,
+          Button({ icon: 'close', variant: 'link', size: 's', 'data-key': `proc-note-${i}-dismiss`, 'aria-label': `Dismiss: ${cut(n.text, 80)}`, onclick: () => dismiss(n) }, 'Dismiss')));
     })));
 }
 
@@ -540,7 +541,7 @@ function placeLine(context, flow, stepId, place, text) {
   const page = (id) => pageOf(flow, id);
   const open = (p) => [
     drafted(p, text) ? null : [h('b', {}, p.name), ' '],
-    h('button', { type: 'button', class: 'link sm', 'data-key': `proc-go-${stepId}-${p.id}`, 'aria-label': `Open the page ${p.name}`, onclick: () => openFlowAt(context, { flowId: flow.id, pageId: p.id }) }, 'Open'),
+    Button({ icon: 'external', variant: 'link', size: 's', 'data-key': `proc-go-${stepId}-${p.id}`, 'aria-label': `Open the page ${p.name}`, onclick: () => openFlowAt(context, { flowId: flow.id, pageId: p.id }) }, 'Open'),
   ];
   const label = (key) => flow.fields[key]?.label || key;
   if (place.type === 'page') return [`${ROLES[page(place.pageId).role]}: `, open(page(place.pageId)), place.condition ? h('span', { class: 'pill warn', 'data-key': `proc-condition-${stepId}` }, place.condition === 'lost' ? 'Always needed: its question’s field is gone' : 'Its condition isn’t the procedure’s answer') : null];
@@ -572,15 +573,15 @@ function makeForm(context, flow, step, number) {
     return changeFlow(context, flow, (f) => makeStep(f, step.id, as, { fields: data.lib?.fields || {}, systems: data.procedureSystems || {}, pageId }).text, (text) => text, `proc-step-${step.id}`);
   };
   return h('fieldset', { class: 'stack', style: 'gap:6px;border-left:3px solid var(--magic);padding-left:8px', 'data-key': key },
-    h('legend', { class: 'small' }, `Make step ${number} into`),
-    options.map((o) => h('label', { class: 'check small' },
+    h('legend', {}, `Make step ${number} into`),
+    options.map((o) => h('label', { class: 'check' },
       h('input', { type: 'radio', name: key, value: o.as, 'data-key': `${key}-${o.as}`, checked: o.as === as, onchange: () => { procUi.makeAs = o.as; context.act.render(); } }),
       h('span', {}, o.label))),
-    as === 'line' ? h('label', { class: 'field small' }, 'Which page',
+    as === 'line' ? h('label', { class: 'field' }, 'Which page',
       h('select', { 'data-key': `${key}-page` }, pages.map((p) => h('option', { value: p.id }, `${p.name} (${ROLES[p.role].toLowerCase()})`)))) : null,
     h('div', { class: 'row' },
-      h('button', { type: 'button', class: 'sm primary', 'data-key': `${key}-go`, onclick: make }, 'Make it'),
-      h('button', { type: 'button', class: 'link sm', 'data-key': `${key}-cancel`, onclick: () => { Object.assign(procUi, { making: null, makeAs: null }); context.act.render(); document.querySelector(`[data-key="proc-make-open-${step.id}"]`)?.focus(); } }, 'Cancel')));
+      Button({ variant: 'primary', size: 's', 'data-key': `${key}-go`, onclick: make }, 'Make it'),
+      Button({ variant: 'link', size: 's', 'data-key': `${key}-cancel`, onclick: () => { Object.assign(procUi, { making: null, makeAs: null }); context.act.render(); document.querySelector(`[data-key="proc-make-open-${step.id}"]`)?.focus(); } }, 'Cancel')));
 }
 
 function stepRow(context, flow, { s, step, number }, questions) {
@@ -588,16 +589,16 @@ function stepRow(context, flow, { s, step, number }, questions) {
   const when = s.path.map((x) => `“${questions.get(x.step)}” is “${x.answer}”`).join(' and ');
   const controls = !s.place ? [
     h('span', { class: 'pill warn' }, 'Not in the flow yet'),
-    h('button', { type: 'button', class: 'link sm', 'data-key': `proc-make-open-${s.id}`, 'aria-expanded': String(making), onclick: () => { Object.assign(procUi, { making: making ? null : s.id, makeAs: null }); context.act.render(); } }, 'Make it…'),
-    h('button', { type: 'button', class: 'link sm', 'data-key': `proc-not-needed-${s.id}`, onclick: () => changeFlow(context, flow, (f) => setNotNeeded(f, s.id, true), `Step ${number} marked as not needed`, `proc-step-${s.id}`) }, 'Not needed'),
+    Button({ variant: 'link', size: 's', 'data-key': `proc-make-open-${s.id}`, 'aria-expanded': String(making), onclick: () => { Object.assign(procUi, { making: making ? null : s.id, makeAs: null }); context.act.render(); } }, 'Make it…'),
+    Button({ variant: 'link', size: 's', 'data-key': `proc-not-needed-${s.id}`, onclick: () => changeFlow(context, flow, (f) => setNotNeeded(f, s.id, true), `Step ${number} marked as not needed`, `proc-step-${s.id}`) }, 'Not needed'),
   ] : s.place.type === 'notNeeded' ? [
     h('span', { class: 'pill' }, 'Not needed'),
-    h('button', { type: 'button', class: 'link sm', 'data-key': `proc-needed-${s.id}`, onclick: () => changeFlow(context, flow, (f) => setNotNeeded(f, s.id, false), `Step ${number} is needed after all: it isn’t in the flow yet`, `proc-step-${s.id}`) }, 'Needed after all'),
-  ] : [h('span', { class: 'small' }, placeLine(context, flow, s.id, s.place, step.text))];
+    Button({ variant: 'link', size: 's', 'data-key': `proc-needed-${s.id}`, onclick: () => changeFlow(context, flow, (f) => setNotNeeded(f, s.id, false), `Step ${number} is needed after all: it isn’t in the flow yet`, `proc-step-${s.id}`) }, 'Needed after all'),
+  ] : [h('span', {}, placeLine(context, flow, s.id, s.place, step.text))];
   return h('li', { class: `stack${s.path.length ? ' proc-branch' : ''}`, style: `gap:2px;margin-left:${Math.min(s.path.length, 5) * 8}px`, 'data-key': `proc-step-${s.id}`, tabindex: '-1' },
     h('span', { class: 'proc-text' }, h('b', {}, `${number}. `), h('span', { class: 'pill' }, kindLabel(step)), ' ', step.text),
-    when ? h('span', { class: 'small muted' }, `Only when ${when}`) : null,
-    h('div', { class: 'row small', style: 'gap:8px' }, controls),
+    when ? h('span', { class: 'muted' }, `Only when ${when}`) : null,
+    h('div', { class: 'row', style: 'gap:8px' }, controls),
     making ? makeForm(context, flow, step, number) : null);
 }
 
@@ -627,7 +628,7 @@ export function procedurePanel(context, flow) {
   const doc = isObj(b.doc) ? b.doc : null;
   const head = [
     h('h3', { id: 'proc-panel-title', 'data-key': 'proc-panel-title', tabindex: '-1', style: 'margin:0' }, b.from === DESCRIBED ? 'Steps from your description' : `From the procedure ${b.name || b.id}`),
-    h('p', { class: 'small muted' }, b.from === DESCRIBED
+    Paragraph({ muted: true }, b.from === DESCRIBED
       ? 'The ✦ assistant drafted these steps from your description, and the flow’s pages from them: make each page on its real system and test it.'
       : `${b.version ? `Version ${b.version}, ` : ''}${b.from === 'file' ? 'imported from a file' : 'from your library'}. Drafted by rule: make each page on its real system and test it.`),
     b.from === DESCRIBED && isObj(b.doc) ? saveProcedureButton(b.doc) : null,
@@ -636,7 +637,7 @@ export function procedurePanel(context, flow) {
   ];
   if (!doc) {
     return h('section', { class: 'card stack', 'aria-labelledby': 'proc-panel-title', 'data-key': 'proc-panel' }, head,
-      h('p', { class: 'small', 'data-key': 'proc-no-copy' }, 'This flow keeps no copy of its procedure (a flow file doesn’t carry one), so where its steps are can’t be shown. Import the procedure, or use the library’s, to see them.'));
+      Paragraph({ 'data-key': 'proc-no-copy' }, 'This flow keeps no copy of its procedure (a flow file doesn’t carry one), so where its steps are can’t be shown. Import the procedure, or use the library’s, to see them.'));
   }
   const cov = coverage(flow, doc);
   const flat = flattenSteps(doc);
@@ -648,17 +649,17 @@ export function procedurePanel(context, flow) {
     h('div', { class: 'stack', style: 'gap:6px' },
       h('div', { class: 'row between' },
         h('h4', { 'data-key': 'proc-steps-title', tabindex: '-1', style: 'margin:0' }, `Steps · ${cov.missing ? `${cov.missing} not in the flow yet` : 'all in the flow'}`),
-        h('button', { type: 'button', class: 'link sm', 'data-key': 'proc-missing-only', 'aria-pressed': String(procUi.missingOnly), onclick: () => { procUi.missingOnly = !procUi.missingOnly; context.act.render(); } }, 'Only those not in the flow yet')),
+        Button({ variant: 'link', size: 's', 'data-key': 'proc-missing-only', 'aria-pressed': String(procUi.missingOnly), onclick: () => { procUi.missingOnly = !procUi.missingOnly; context.act.render(); } }, 'Only those not in the flow yet')),
       rows.length ? h('ol', { class: 'plain stack', style: 'gap:8px', 'data-key': 'proc-panel-steps' }, rows.map((r) => stepRow(context, flow, r, questions)))
-        : h('p', { class: 'small muted' }, 'Every step is in the flow, or marked as not needed.')),
+        : Paragraph({ muted: true }, 'Every step is in the flow, or marked as not needed.')),
     h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'proc-panel-values' },
       h('h4', { style: 'margin:0' }, 'Values'),
       cov.values.length ? h('ul', { class: 'plain stack', style: 'gap:4px' }, cov.values.map((v) => {
         const [tone, state] = valueState(flow, v);
-        return h('li', { class: 'row between small', 'data-key': `proc-value-${v.id}` },
+        return h('li', { class: 'row between', 'data-key': `proc-value-${v.id}` },
           h('span', { style: 'overflow-wrap:anywhere' }, h('b', {}, v.name), v.key ? ` · field ${flow.fields[v.key].label}` : ''),
           h('span', { class: `pill ${tone}`, style: 'white-space:normal' }, state));
-      })) : h('p', { class: 'small muted' }, 'The procedure names no values.')));
+      })) : Paragraph({ muted: true }, 'The procedure names no values.')));
 }
 
 /** What the procedure said to check about an email step, for its editor. */
@@ -669,5 +670,5 @@ export function emailNotes(flow, page) {
   if (!mine.length) return null;
   return h('div', { class: 'notice warn stack', style: 'gap:4px', 'data-key': 'fl-em-procedure' },
     h('b', {}, 'From the procedure: check before you use it'),
-    mine.map((n) => h('span', { class: 'small' }, n.text)));
+    mine.map((n) => h('span', {}, n.text)));
 }

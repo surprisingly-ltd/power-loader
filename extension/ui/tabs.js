@@ -1,6 +1,7 @@
 // Tabs with panels: role=tab with aria-controls and aria-selected, roving tabindex, and arrow,
 // Home and End keys. Panels are role=tabpanel, labelled by their tab.
 import { h } from './dom.js';
+import { Button } from './components.js';
 
 /**
  * tabList({ id, label, tabs: [{ key, label, badge? }], selected, onSelect, className }) → the tablist element.
@@ -8,9 +9,11 @@ import { h } from './dom.js';
  * Panels must be rendered with tabPanel(id, key) so the ids line up.
  */
 export function tabList({ id, label, tabs, selected, onSelect, className = 'tabs' }) {
-  const buttons = tabs.map((t) => h('button', {
-    type: 'button', role: 'tab', id: `${id}-tab-${t.key}`, 'data-key': `${id}-tab-${t.key}`, 'aria-controls': `${id}-panel-${t.key}`,
-    'aria-selected': String(t.key === selected), tabindex: t.key === selected ? '0' : '-1',
+  // With none of them selected (the panel showing is another control's), the first takes Tab.
+  const focusable = tabs.some((t) => t.key === selected) ? selected : tabs[0]?.key;
+  const buttons = tabs.map((t) => Button({
+    role: 'tab', id: `${id}-tab-${t.key}`, 'data-key': `${id}-tab-${t.key}`, 'aria-controls': `${id}-panel-${t.key}`,
+    'aria-selected': String(t.key === selected), tabindex: t.key === focusable ? '0' : '-1',
     onclick: () => onSelect(t.key),
   }, t.label, t.badge ? h('span', { class: 'badge' }, t.badge) : null));
   const onkeydown = (e) => {

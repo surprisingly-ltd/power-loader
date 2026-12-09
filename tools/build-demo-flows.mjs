@@ -1,5 +1,5 @@
 // Exports the demo flows that the site's "Try it" page offers for download, from the hosted demo
-// library, with the extension's own code (lib/flows.js), so each file is what Flows → Import a flow expects.
+// library, with the extension's own code (lib/flows.js), so each file is what Flows → Import… expects.
 // Pages come back untested on import by design: they are tested on the caseworker's computer.
 import fs from 'node:fs/promises';
 import path from 'node:path';

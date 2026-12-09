@@ -128,7 +128,7 @@ test('the policy checker: gateway.api’s values, its /v1 address and its Messag
   assert.deepEqual(errors({ ...narrow, gateway: { api: 'openai-completions', baseUrl: BASE } }), []);
   assert.deepEqual(errors({ ...narrow, gateway: { api: 'anthropic-messages', baseUrl: BASE, assistant: false } }), [], 'with the assistant off, nothing calls the Messages API');
   assert.match(explainPolicy(org({ gateway: { assistant: false } })), /The assistant is off/);
-  assert.match(explainPolicy(org({ gateway: { api: 'anthropic-messages' } })), /calls it through the Anthropic Messages API \(…\/v1\/messages\), fixed\. It is hidden once Test the connection finds/);
+  assert.match(explainPolicy(org({ gateway: { api: 'anthropic-messages' } })), /calls it through the Anthropic Messages API \(…\/v1\/messages\), fixed\. It is hidden once Test connection finds/);
   assert.match(explainPolicy(org({})), /through chat completions or the Anthropic Messages API \(…\/v1\/messages\), as the caseworker chooses\./);
 });
 

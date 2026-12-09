@@ -3,6 +3,7 @@
 // what differs: elements that stay the same are kept, so focus, selection, scroll, a spinner's turn, a text
 // selection and an open <details> survive a re-render.
 import { h as createElement, render, Fragment, createRef } from '../vendor/preact/preact.mjs';
+import { Button, Paragraph } from './components.js';
 
 export { createRef, Fragment };
 
@@ -140,8 +141,8 @@ export function errorNotice() {
   if (!shownError) return null;
   errorPut = true;
   return h('div', { class: 'notice bad row between', 'data-key': 'error-notice' },
-    h('p', { class: 'grow' }, shownError),
-    h('button', { type: 'button', class: 'link sm', 'data-key': 'error-dismiss', onclick: () => clearError() }, 'Dismiss'));
+    Paragraph({ class: 'grow' }, shownError),
+    Button({ icon: 'close', variant: 'link', size: 's', 'data-key': 'error-dismiss', onclick: () => clearError() }, 'Dismiss'));
 }
 /** Whether errorNotice() was put on the page since the last call: a page asks, then puts it elsewhere if not. */
 export function errorPlaced() { const put = errorPut; errorPut = false; return put; }

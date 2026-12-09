@@ -158,7 +158,7 @@ test('the Steps card fetches the page from the trigger tab and shows what it add
 });
 
 test('with background reading off, the step says so and the caseworker opens each page to clip it', async () => {
-  [...doc.querySelectorAll('[role=tab]')].find((t) => t.textContent === 'Settings').click();
+  doc.querySelector('[data-key="sb-tab-settings"]').click();
   const box = await until(() => byKey('sa-background-on'), 'the switch');
   assert.equal(box.checked, true, 'on by default');
   assert.match(byKey('sa-background').textContent, /Read pages in the background \(pages you’re not on\)/);

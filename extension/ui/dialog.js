@@ -1,6 +1,7 @@
 // Modal dialogs: focus moves in and is trapped, the rest of the page is inert, Esc closes, and focus
 // returns to the control that opened the dialog.
 import { h, rerender, unmount } from './dom.js';
+import { Button, Paragraph } from './components.js';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 let open = null;
@@ -69,10 +70,10 @@ export function confirmDialog({ title, text, confirm, cancel = 'Cancel', danger 
       title,
       onClose: () => resolve(answer),
       body: (d) => [
-        ...[text].flat().map((t) => (typeof t === 'string' ? h('p', {}, t) : t)),
+        ...[text].flat().map((t) => (typeof t === 'string' ? Paragraph({}, t) : t)),
         h('div', { class: 'actions' },
-          h('button', { type: 'button', onclick: () => d.close() }, cancel),
-          h('button', { type: 'button', class: danger ? 'danger' : 'primary', onclick: () => { answer = true; d.close(); } }, confirm)),
+          Button({ onclick: () => d.close() }, cancel),
+          Button({ class: danger ? 'danger' : 'primary', onclick: () => { answer = true; d.close(); } }, confirm)),
       ],
     });
   });

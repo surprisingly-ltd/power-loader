@@ -3,11 +3,12 @@
 // the patterns beside its box, and a value outside them isn't saved. The same check runs on every request.
 import { h } from '../ui/dom.js';
 import { ALLOWED_SETTINGS, allowedFor, matchesAllowed } from '../lib/policy.js';
+import { Paragraph } from '../ui/components.js';
 
 /** "Your organisation allows: …" beside a box, or null. */
 export function allowedNote(list, attrs = {}) {
   if (!list) return null;
-  return h('p', { class: 'small muted', ...attrs }, '🔒 Your organisation allows ', list.length ? list.map((p, i) => [i ? ' or ' : '', h('code', {}, p)]) : 'no address here', '.');
+  return Paragraph({ muted: true, ...attrs }, '🔒 Your organisation allows ', list.length ? list.map((p, i) => [i ? ' or ' : '', h('code', {}, p)]) : 'no address here', '.');
 }
 
 /** Throws when the organisation constrains this setting and the value (as it is requested) is outside it. */
@@ -25,9 +26,9 @@ export function policyCard({ data }) {
   if (!policy.builtIn && !locked.length) return null;
   return h('div', { class: 'card', 'data-key': 'org-policy' },
     h('h2', {}, policy.builtIn ? `🔒 Rules built in by ${policy.builtIn.name}` : '🔒 Set by your organisation'),
-    policy.builtIn ? h('p', { class: 'small muted' }, 'This is your organisation’s version of Power Loader. Its rules are part of it: they change when your organisation ships a new version.') : null,
-    locked.length ? h('ul', { class: 'impact small' }, locked.map((k) => h('li', {}, h('code', {}, k)))) : null,
-    constrained.length ? [h('p', { class: 'small' }, 'You choose these, from the addresses your organisation allows:'),
-      h('ul', { class: 'impact small' }, constrained.map((k) => h('li', {}, h('code', {}, k))))] : null,
-    h('p', { class: 'small muted' }, policy.builtIn ? 'These can’t be changed here.' : 'These can’t be changed here. A change to them takes effect after Firefox restarts.'));
+    policy.builtIn ? Paragraph({ muted: true }, 'This is your organisation’s version of Power Loader. Its rules are part of it: they change when your organisation ships a new version.') : null,
+    locked.length ? h('ul', { class: 'impact' }, locked.map((k) => h('li', {}, h('code', {}, k)))) : null,
+    constrained.length ? [Paragraph({}, 'You choose these, from the addresses your organisation allows:'),
+      h('ul', { class: 'impact' }, constrained.map((k) => h('li', {}, h('code', {}, k))))] : null,
+    Paragraph({ muted: true }, policy.builtIn ? 'These can’t be changed here.' : 'These can’t be changed here. A change to them takes effect after Firefox restarts.'));
 }

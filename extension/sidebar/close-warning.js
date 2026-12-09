@@ -7,6 +7,7 @@
 import { h, plural, time } from '../ui/dom.js';
 import { clearsAfter, clearsAt, clearsOnClose, hoursText, warnBeforeMs } from '../lib/teardown.js';
 import { counts } from '../lib/case.js';
+import { Button, Paragraph } from '../ui/components.js';
 
 export const CLOSE_NOTE = 'This case is deleted when you close Firefox.';
 export const unusedFor = hoursText;
@@ -24,7 +25,7 @@ export function closeText(policy, settings) {
 /** The standing line, while a case is open. data: { case, policy, settings }. */
 export function closeNote(data, attrs = {}) {
   const text = data?.case ? closeText(data.policy, data.settings) : null;
-  return text ? h('p', { class: 'close-note small', 'data-key': 'close-note', ...attrs }, text) : null;
+  return text ? Paragraph({ class: 'close-note', 'data-key': 'close-note', ...attrs }, text) : null;
 }
 
 /**
@@ -38,8 +39,8 @@ export function expiryNotice(data, keep, now = Date.now()) {
   if (at === null || at - now > warnBeforeMs(hours)) return null;
   const minutes = Math.max(1, Math.round((at - now) / 60000));
   return h('div', { class: 'notice warn', role: 'alert', 'data-key': 'expiry-soon' },
-    h('p', {}, h('b', {}, `This case is deleted after ${unusedFor(hours)} without use. `), `It hasn’t been used for a while, so it goes in about ${plural(minutes, 'minute')}. Anything you do in it keeps it.`),
-    h('button', { type: 'button', class: 'sm primary', 'data-key': 'expiry-keep', onclick: keep }, 'Keep working on it'));
+    Paragraph({}, h('b', {}, `This case is deleted after ${unusedFor(hours)} without use. `), `It hasn’t been used for a while, so it goes in about ${plural(minutes, 'minute')}. Anything you do in it keeps it.`),
+    Button({ variant: 'primary', size: 's', 'data-key': 'expiry-keep', onclick: keep }, 'Keep working on it'));
 }
 
 /** Draws the page again each minute while a case may reach its last hour, so the notice appears on time. */
@@ -86,7 +87,7 @@ export function closedReceipt(r, hours = r.hours || 24) {
   const what = n ? ` It was deleted: ${plural(n.values, 'value')}, ${plural(n.clips, 'page')}.` : ' It was deleted.';
   return [
     h('h2', {}, r.outcome === 'expired' ? 'Case deleted after being left open' : 'Case deleted when Firefox closed'),
-    h('p', {}, `${r.outcome === 'expired' ? `The case was left open for more than ${unusedFor(hours)} without use.` : 'Firefox was closed with a case open.'}${what} Nothing was sent anywhere.`),
-    h('p', { class: 'small muted' }, `Deleted at ${time(r.at)}.`),
+    Paragraph({}, `${r.outcome === 'expired' ? `The case was left open for more than ${unusedFor(hours)} without use.` : 'Firefox was closed with a case open.'}${what} Nothing was sent anywhere.`),
+    Paragraph({ muted: true }, `Deleted at ${time(r.at)}.`),
   ];
 }

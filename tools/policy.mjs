@@ -318,7 +318,7 @@ export function explainPolicy(doc) {
     if (!assistantOn(v.gateway)) out.push('  - The assistant is off. Procedures still draft flows by rule.');
     else {
       const api = { 'openai-completions': 'chat completions', 'anthropic-messages': 'the Anthropic Messages API (…/v1/messages)' }[v.gateway.api];
-      out.push(`  - The assistant calls it through ${locked.has('gateway.api') && api ? `${api}, fixed` : 'chat completions or the Anthropic Messages API (…/v1/messages), as the caseworker chooses'}. It is hidden once Test the connection finds the model doesn’t call tools that way; a connection never tested is offered.`);
+      out.push(`  - The assistant calls it through ${locked.has('gateway.api') && api ? `${api}, fixed` : 'chat completions or the Anthropic Messages API (…/v1/messages), as the caseworker chooses'}. It is hidden once Test connection finds the model doesn’t call tools that way; a connection never tested is offered.`);
     }
   }
   out.push('');

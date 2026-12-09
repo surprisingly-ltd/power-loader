@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { checkRequest, createLedger, Refused } from '../../extension/lib/assistant/ledger.js';
 import { createSession, redactionsOf, scrubWith } from '../../extension/lib/assistant/session.js';
 import { scriptedGateway } from '../tools/fake-gateway.mjs';
-import { bundle, makeHost, PROMPT, draftOf } from './helpers/assistant.js';
+import { bundle, makeHost, PROMPT, draftOf, call, fieldWrite, pageWrite, bindWrite } from './helpers/assistant.js';
 import { pageOf } from '../../extension/lib/flows.js';
 
 globalThis.fetch = () => { throw new Error('globalThis.fetch was used, not the assistant’s fetch'); };
@@ -35,9 +35,9 @@ test('checkRequest: only the fixed prompt, ledger entries, the model’s own out
   const ledger = createLedger();
   ledger.add('start', 'start', 'Let in');
   const pinned = {};
-  const call = { type: 'toolCall', id: 'c1', name: 'place_step', arguments: { step: 2 } };
-  const ok = [system(), { role: 'user', content: 'Let in' }, { role: 'assistant', content: [{ type: 'text', text: 'Anything the model said' }, call] },
-    { role: 'toolResult', toolCallId: 'c1', toolName: 'place_step', isError: true, content: [{ type: 'text', text: `Validation failed for tool "place_step":\n  - step: must be string\n\nReceived arguments:\n${JSON.stringify(call.arguments, null, 2)}` }] }];
+  const tc = { type: 'toolCall', id: 'c1', name: 'open_page', arguments: { page: 2 } };
+  const ok = [system(), { role: 'user', content: 'Let in' }, { role: 'assistant', content: [{ type: 'text', text: 'Anything the model said' }, tc] },
+    { role: 'toolResult', toolCallId: 'c1', toolName: 'open_page', isError: true, content: [{ type: 'text', text: `Validation failed for tool "open_page":\n  - page: must be string\n\nReceived arguments:\n${JSON.stringify(tc.arguments, null, 2)}` }] }];
   checkRequest(ledger, ok, { pinned, role: PROMPT });
   // The date line may change; nothing else in the system prompt may.
   checkRequest(ledger, [system(`${PROMPT}\n\nToday's date is 5 December 2026.`), ...ok.slice(1)], { pinned, role: PROMPT });
@@ -46,9 +46,9 @@ test('checkRequest: only the fixed prompt, ledger entries, the model’s own out
   refusedWith([system(`${PROMPT}\n\nAnd also this.`), ...ok.slice(1)], /changed during the conversation/);
   refusedWith([system(), { role: 'user', content: 'Not let in' }], /a message held text you hadn’t let in/);
   refusedWith([system(), { role: 'user', content: [{ type: 'text', text: 'Let in' }, { type: 'image', data: 'x', mimeType: 'image/png' }] }], /never sends pictures/);
-  refusedWith([...ok.slice(0, 3), { role: 'toolResult', toolCallId: 'c1', toolName: 'place_step', content: [{ type: 'text', text: 'Unregistered' }] }], /result of place_step held text/);
+  refusedWith([...ok.slice(0, 3), { role: 'toolResult', toolCallId: 'c1', toolName: 'open_page', content: [{ type: 'text', text: 'Unregistered' }] }], /result of open_page held text/);
   // A harness error that doesn't match the call it is for is not the harness's.
-  refusedWith([...ok.slice(0, 3), { ...ok[3], content: [{ type: 'text', text: `Validation failed for tool "place_step":\nMaria Kowalska\n\nReceived arguments:\n{}` }] }], /held text/);
+  refusedWith([...ok.slice(0, 3), { ...ok[3], content: [{ type: 'text', text: `Validation failed for tool "open_page":\nMaria Kowalska\n\nReceived arguments:\n{}` }] }], /held text/);
   refusedWith([...ok.slice(0, 3), { ...ok[3], toolCallId: 'other' }], /held text/);
 });
 
@@ -92,20 +92,16 @@ test('a refused start preview sends nothing at all', async () => {
 
 test('every tool made to return text that wasn’t registered stops the turn, and nothing more is sent', async () => {
   const lookedTab = { url: 'http://localhost:8787/demo/cm/case-1001.html', title: 'Case', text: 'Monthly rent 850' };
-  const noRule = draftOf();
-  pageOf(noRule, 'p-s36').form.rules = [];
-  // Each call succeeds; bind_value's needs a look at its page first.
+  // Each of the assistant's own tools, each call succeeding (the file tools' results are registered by the session).
   const calls = {
-    place_step: { step: 's46', page: 'p-s9' }, merge_pages: { pages: ['p-s34', 'p-s36'] }, split_page: { page: 'p-s4', steps: ['s5'] },
-    set_system: { system: 'cm' }, look_at_tab: { page: 'p-s9' }, bind_value: { value: 'monthlyRent', page: 'p-s9', label: 'Monthly rent' }, mark_typed: { value: 'tenancyType' },
-    make_template: { page: 'p-s9' }, set_rule: { step: 's45' }, set_condition: { step: 'p-s20', when: { field: 'tenancyRef', is: 'present' } }, ask_user: { question: 'Who?', options: ['Them'] },
+    open_page: { page: 'p-s9', request: 'Open the case.' }, make_template: { page: 'p-s9' }, ask_user: { question: 'Who?', options: ['Them'] },
   };
   for (const [name, args] of Object.entries(calls)) {
     // The tool's result carries text it never registered.
     const leaky = { ...bundle, defineTool: (def) => bundle.defineTool(def.name !== name ? def : { ...def, execute: async (...a) => { const r = await def.execute(...a); return bundle.text(`${r.content[0].text} [not registered]`); } }) };
-    const first = name === 'bind_value' ? [{ calls: [{ name: 'look_at_tab', args: { page: 'p-s9' } }] }] : [];
+    const first = [];
     const { gw, host, result } = await run([...first, { calls: [{ name, args }] }, { text: 'never sent' }], {
-      bundle: leaky, tab: lookedTab, answers: ['http://localhost:8787/demo/cm/', 'Them'], template: () => ({ found: 2, test: { ok: true, failed: [] } }), flow: name === 'set_rule' ? noRule : draftOf(),
+      bundle: leaky, tab: lookedTab, answers: name === 'open_page' ? [true] : ['Them'], template: () => ({ found: 2, test: { ok: true, failed: [] } }),
     });
     assert.ok(!host.events.some((e) => e.type === 'tool' && e.refused), `${name} ran`);
     assert.equal(gw.requests.length, first.length + 1, `${name}: nothing after the unregistered result`);
@@ -117,11 +113,12 @@ test('every tool made to return text that wasn’t registered stops the turn, an
 
 test('a look at a tab: refused, the page never leaves; let in with a value redacted, only the placeholder does', async () => {
   const tab = { url: 'http://localhost:8787/demo/cm/case-1001.html', title: 'Case', text: 'Client: Maria Kowalska\nNI number QQ 12 34 56 C\nMonthly rent (£) 850.00' };
-  const look = [{ calls: [{ name: 'look_at_tab', args: { page: 'p-s9' } }] }, { text: 'Fine' }];
+  // A page's snapshot, taken on its first read: the same checks and preview as open_page's.
+  const look = [{ calls: [call('read_file', { file_path: '/tab/p-s9.txt' })] }, { text: 'Fine' }];
   const refusedRun = await run(look, { tab, decide: (r) => (r.purpose === 'assistant-look' ? 'refuse' : 'accept') });
   assert.equal(refusedRun.gw.requests.length, 2);
   assert.match(JSON.stringify(refusedRun.gw.requests[1].body.messages.at(-1)), /didn’t let you see the page/);
-  assert.ok(!sentText(refusedRun.gw).includes('Monthly rent (£)'), 'nothing from the page');
+  assert.ok(!sentText(refusedRun.gw).includes('850.00') && !sentText(refusedRun.gw).includes('Kowalska'), 'nothing from the page');
   const { gw, session } = await run(look, { tab, decide: (r) => (r.purpose === 'assistant-look' ? { redact: ['Maria Kowalska'] } : 'accept') });
   const sent = sentText(gw);
   assert.ok(sent.includes('Monthly rent (£) 850.00'));
@@ -202,7 +199,7 @@ for (const path of ['library', '/library/./context', '//library', '/memory/../li
     assert.ok(!sentText(gw).includes('partner referral record'));
   });
 }
-test('edit_file and write_file outside /memory/ are refused before anything is read: no "not found" answer about an unseen file', async () => {
+test('edit_file and write_file outside /memory/ and /flow/’s pages and fields are refused before anything is read: no "not found" answer about an unseen file', async () => {
   const { gw, host } = await run([{ calls: [
     { name: 'edit_file', args: { file_path: '/library/context/glossary.md', old_string: 'partner referral', new_string: 'x' } },
     { name: 'edit_file', args: { file_path: 'library/context/glossary.md', old_string: 'nothing like it', new_string: 'x' } },
@@ -210,7 +207,7 @@ test('edit_file and write_file outside /memory/ are refused before anything is r
   ] }, { text: 'ok' }], { library });
   assert.equal(host.previews.filter((p) => p.purpose === 'assistant-file').length, 0, 'nothing read, so nothing to show');
   const told = JSON.stringify(gw.requests[1].body.messages.slice(-3));
-  assert.equal((told.match(/Only notes, in \/memory\/, can be written/g) || []).length, 3);
+  assert.equal((told.match(/Only notes in \/memory\/, and the pages and fields in \/flow\/, can be written/g) || []).length, 3);
   assert.ok(!/not found|partner referral record/.test(told));
 });
 
@@ -256,7 +253,7 @@ test('what the person redacted at the start stays a placeholder: in a note read 
   const notes = { '/memory/notes.md': `${name} uses the landlord portal.` };
   const script = [
     { calls: [{ name: 'read_file', args: { file_path: '/memory/notes.md' } }] },
-    { calls: [{ name: 'place_step', args: { step: 's46', page: 'p-s9' } }, { name: 'mark_typed', args: { value: 'tenancyType' } }, { name: 'read_file', args: { file_path: '/flow/flow.md' } }] },
+    { calls: [pageWrite('p-s9', { steps: [...pageOf(draftOf(), 'p-s9').procedure, 's46'] }), fieldWrite('tenancyType', { bound: 'typed' }), { name: 'read_file', args: { file_path: '/flow/flow.md' } }] },
     { text: 'ok' },
   ];
   const flow = draftOf();
@@ -264,7 +261,7 @@ test('what the person redacted at the start stays a placeholder: in a note read 
   const { gw, session } = await run(script, { flow, notes, decide: (r) => (r.purpose === 'assistant-start' ? { redact: [name, 'Maria Kowalska'] } : 'accept') });
   const sent = sentText(gw);
   assert.ok(!sent.includes(name), 'the redacted name');
-  assert.ok(!sent.includes('Maria Kowalska'), 'the redacted page name, in place_step’s result and the flow');
+  assert.ok(!sent.includes('Maria Kowalska'), 'the redacted page name, in the write’s result and the flow');
   assert.match(lastTold(gw, 1), /<redacted:person_name\|ref:[a-z0-9]+\.\d+[^>]*> uses the landlord portal/);
   allLetIn(gw, session.ledger);
 });
@@ -316,18 +313,20 @@ test('ask_user for an email part: free text only, a drafted page whose part is e
   assert.match(lastTold(r.gw, 1), /changed by the person/);
 });
 
-test('set_system: the person sees the address’s shape before it is sent; refused, the model is told only that it is kept', async () => {
+test('open_page on a system’s first page: the person sees the address’s shape before it is sent; refused, the model is told only that it is kept', async () => {
   const address = 'http://localhost:8787/demo/people/maria-kowalska/tenancy-HH-10234.html';
-  const refusedShape = await run([{ calls: [{ name: 'set_system', args: { system: 'harbourHomes' } }] }, { text: 'ok' }], { answers: [address], decide: (r) => (r.purpose === 'assistant-system' ? 'refuse' : 'accept') });
+  const tab = { url: address, title: 'Tenancy', text: 'Monthly rent (£) 850.00' };
+  const refusedShape = await run([{ calls: [call('open_page', { page: 'p-s15', request: 'Open a tenancy.' })] }, { text: 'ok' }], { tab, answers: [{ address }], decide: (r) => (r.purpose === 'assistant-system' ? 'refuse' : 'accept') });
+  assert.deepEqual(refusedShape.host.asked[0], { open: 'Open a tenancy.', page: 'p-s15', system: 'harbourHomes' }, 'the card says it tells where the system is');
   assert.equal(refusedShape.host.previews.find((p) => p.purpose === 'assistant-system').parts[0].text, 'Harbour Homes partner portal is at http://localhost:8787/demo/{part}/{part}/{part}');
   assert.match(lastTold(refusedShape.gw, 1), /kept where `harbourHomes` is on this computer/);
   assert.ok(!sentText(refusedShape.gw).includes('portal is at'), 'not even the shape');
   assert.ok(!sentText(refusedShape.gw).includes('maria-kowalska'));
-  assert.equal(refusedShape.session.changes.at(-1).tool, 'set_system', 'the address kept, for Undo');
+  assert.ok(refusedShape.session.changes.some((c) => c.tool === 'open_page' && /address is kept/.test(c.said)), 'the address kept, for Undo');
 });
 
 test('while a case is open the assistant’s tools do nothing', async () => {
-  const gw = scriptedGateway([{ calls: [{ name: 'mark_typed', args: { value: 'tenancyType' } }, { name: 'read_file', args: { file_path: '/flow/flow.md' } }] }, { text: 'ok' }]);
+  const gw = scriptedGateway([{ calls: [fieldWrite('tenancyType', { bound: 'typed' }), { name: 'read_file', args: { file_path: '/flow/flow.md' } }] }, { text: 'ok' }]);
   const host = makeHost({ gateway: gw.fetch });
   host.caseOpenNow = true;
   await createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT }).start();
@@ -369,7 +368,7 @@ test('the policy, on every turn and every request: the assistant turned off, an 
   await assert.rejects(session.send('Next'), /turned off the assistant/);
   assert.equal(gw.requests.length, 1);
   // Turned off part-way through a turn: the next request is refused.
-  const mid = scriptedGateway([{ calls: [{ name: 'mark_typed', args: { value: 'tenancyType' } }] }, { text: 'never' }]);
+  const mid = scriptedGateway([{ calls: [fieldWrite('tenancyType', { bound: 'typed' })] }, { text: 'never' }]);
   const h = makeHost({ gateway: mid.fetch });
   const turnOff = h.updateFlow;
   h.updateFlow = async (fn) => { h.policyNow = { values: { gateway: { assistant: false } }, locked: new Set() }; return turnOff(fn); };
@@ -388,7 +387,7 @@ test('the policy, on every turn and every request: the assistant turned off, an 
 test('a line the person wants out of a look is redacted whole, not removed: the preview has no remove-lines control', async () => {
   const line = 'Note from the officer: tenant is in hospital until next week';
   const tab = { url: 'http://localhost:8787/demo/cm/case-1001.html', title: 'Case', text: `Monthly rent (£) 850.00\n${line}\nArrears (£) 120.00` };
-  const { gw, host } = await run([{ calls: [{ name: 'look_at_tab', args: { page: 'p-s9' } }] }, { text: 'Fine' }], { tab, decide: (r) => (r.purpose === 'assistant-look' ? { redact: [line] } : 'accept') });
+  const { gw, host } = await run([{ calls: [call('open_page', { page: 'p-s9', request: 'Open the case.' })] }, { text: 'Fine' }], { tab, answers: [true], decide: (r) => (r.purpose === 'assistant-look' ? { redact: [line] } : 'accept') });
   const look = host.previews.find((p) => p.purpose === 'assistant-look');
   assert.equal(look.parts.length, 1, 'one part: the page, whole');
   const sent = JSON.stringify(gw.requests[1].body.messages.at(-1));
@@ -412,10 +411,11 @@ async function runChanged(script, change, options = {}) {
   return { gw, host, session };
 }
 
-test('N1: a page the person renames after the start: a tool’s answer names it by its id, so the new name never leaves', async () => {
+test('N1: a page the person renames after the start: a write’s answer names it by its id, so the new name never leaves', async () => {
   const secret = 'Sophie Harrison’s case';
-  const { gw, host, session } = await runChanged([{ calls: [{ name: 'place_step', args: { step: 's46', page: 'p-s9' } }] }, { text: 'ok' }], (f) => { pageOf(f, 'p-s9').name = secret; });
-  assert.match(lastTold(gw, 1), /Step \d+ is now on `p-s9`"/);
+  const steps = [...pageOf(draftOf(), 'p-s9').procedure, 's46'];
+  const { gw, host, session } = await runChanged([{ calls: [pageWrite('p-s9', { steps })] }, { text: 'ok' }], (f) => { pageOf(f, 'p-s9').name = secret; });
+  assert.match(lastTold(gw, 1), /Step \d+ is now on `p-s9`\./);
   assert.ok(!sentText(gw).includes('Sophie') && !sentText(gw).includes('Harrison'));
   // The person reads the page's name.
   assert.match(host.events.find((e) => e.type === 'change').plain, /“Sophie Harrison’s case”/);
@@ -426,7 +426,7 @@ test('N2: words the person redacted in the what’s-new preview stay a placehold
   const secret = 'Aisha Ward';
   const read = { calls: [{ name: 'read_file', args: { file_path: '/flow/flow.md' } }] };
   const { gw, host, session } = await runChanged(
-    [read, { calls: [{ name: 'place_step', args: { step: 's46', page: 'p-s9' } }] }, read, { calls: [{ name: 'grep', args: { pattern: 'Visit', path: '/flow' } }] }, { text: 'ok' }],
+    [read, { calls: [pageWrite('p-s9', { steps: [...pageOf(draftOf(), 'p-s9').procedure, 's46'] })] }, read, { calls: [{ name: 'grep', args: { pattern: 'Visit', path: '/flow' } }] }, { text: 'ok' }],
     (f) => { pageOf(f, 'p-s9').name = `Visit for ${secret}`; },
     { decide: (r) => (r.purpose === 'assistant-flow' ? { redact: [secret] } : 'accept') });
   assert.ok(host.previews.some((p) => p.purpose === 'assistant-flow' && p.parts[0].text.includes(secret)), 'shown to the person');
@@ -454,44 +454,50 @@ test('the what’s-new check is by line: the same words in another order are sho
 test('the flow’s lines let in at the start need no preview; a model echoing words in a refusal lets nothing in', async () => {
   const secret = 'Okafor';
   const { gw, host } = await runChanged([
-    { calls: [{ name: 'place_step', args: { step: `s46 ${secret}`, page: `p-s9 ${secret}` } }] },
+    { calls: [pageWrite('p-s9', { steps: [`s46 ${secret}`], name: `p-s9 ${secret}` })] },
     { calls: [{ name: 'read_file', args: { file_path: '/flow/flow.md' } }] }, { text: 'ok' },
   ], (f) => { pageOf(f, 'p-s9').name = secret; }, { decide: (r) => (r.purpose === 'assistant-flow' ? 'refuse' : 'accept') });
-  assert.equal(host.previews.filter((p) => p.purpose === 'assistant-flow').length, 1, 'the renamed line still shown');
+  // Refused, the renamed line is shown again on each read or write of /flow/, and never let in.
+  const shownFlow = host.previews.filter((p) => p.purpose === 'assistant-flow');
+  assert.equal(shownFlow.length, 2, 'the renamed line still shown');
+  assert.ok(shownFlow.every((p) => p.parts[0].text.includes(secret)));
   assert.ok(!JSON.stringify(gw.requests.map((r) => r.body.messages.filter((m) => m.role !== 'assistant'))).includes(secret), 'only the model’s own words carry it');
-  // Unchanged, a re-read needs no preview.
-  const same = await run([{ calls: [{ name: 'read_file', args: { file_path: '/flow/flow.md' } }] }, { text: 'ok' }]);
-  assert.equal(same.host.previews.filter((p) => p.purpose === 'assistant-flow').length, 0);
+  // Unchanged, a re-read shows none of the lines let in at the start (only the pages' and fields' own files,
+  // read for the first time); a second read shows nothing.
+  const same = await run([{ calls: [{ name: 'read_file', args: { file_path: '/flow/flow.md' } }] }, { calls: [{ name: 'read_file', args: { file_path: '/flow/pages/p-s9.md' } }] }, { text: 'ok' }]);
+  const startLines = new Set(same.host.previews[0].parts.find((p) => p.id === 'draft').text.split('\n').filter(Boolean));
+  const fresh = same.host.previews.filter((p) => p.purpose === 'assistant-flow');
+  assert.equal(fresh.length, 1, 'once');
+  assert.ok(!fresh[0].parts[0].text.split('\n').some((l) => startLines.has(l)), 'no line the start let in');
 });
 
 test('a look: the address’s shape is inside what the person sees, and nothing of it goes outside the preview', async () => {
   const tab = { url: 'http://localhost:8787/demo/cm/case-1001.html', title: 'Case', text: 'Monthly rent (£) 850.00' };
-  const { gw, host } = await run([{ calls: [{ name: 'look_at_tab', args: { page: 'p-s9' } }] }, { text: 'ok' }], { tab });
+  const { gw, host } = await run([{ calls: [call('open_page', { page: 'p-s9', request: 'Open the case.' })] }, { text: 'ok' }], { tab, answers: [true] });
   const shown = host.previews.find((p) => p.purpose === 'assistant-look').parts[0].text;
   assert.match(shown, /^The page at http:\/\/localhost:8787\/demo\/\{part\}\/\{part\}\n\nMonthly rent/);
   const told = JSON.parse(lastTold(gw, 1)).content;
-  assert.equal(told, `The page in the tab, as the person let you see it, for \`p-s9\`:\n\n${shown}`);
+  assert.equal(told, `The page in the tab, for \`p-s9\`, as the person let you see it, kept as /tab/p-s9.txt (${shown.split('\n').length} lines):\n\n${shown}`);
 });
 
 test('only what comes from the browser is marked to be shown first: a look, never the start, a system’s address or an answer, a file or typed words', async () => {
   const tab = { url: 'http://localhost:8787/demo/cm/case-1001.html', title: 'Case', text: 'Monthly rent (£) 850.00' };
   const { host, session } = await run([
-    { calls: [{ name: 'set_system', args: { system: 'harbourHomes' } }] },
-    { calls: [{ name: 'look_at_tab', args: { page: 'p-s9' } }] },
+    { calls: [call('open_page', { page: 'p-s15', request: 'Open a tenancy.' })] },
     { calls: [{ name: 'read_file', args: { file_path: '/library/context/glossary.md' } }] },
     { calls: [{ name: 'ask_user', args: { question: 'Which team signs it off?' } }] },
     { text: 'ok' }, { text: 'Noted' },
-  ], { tab, library, answers: ['http://localhost:8787/demo/harbour/', 'The income team'] });
+  ], { tab, library, answers: [{ address: 'http://localhost:8787/demo/harbour/' }, 'The income team'] });
   await session.send('Thanks');
   const marked = Object.fromEntries(host.previews.map((p) => [p.purpose, p.browser]));
   assert.deepEqual(marked, { 'assistant-start': false, 'assistant-system': false, 'assistant-look': true, 'assistant-file': false, 'assistant-answer': false, 'assistant-message': false });
 });
 
-test('a system’s address is the person’s own answer, never shown first, taken from the tab or typed: its button says it shares it', async () => {
-  const tab = { url: 'http://localhost:8787/demo/harbour/tenancy-HH-10234.html', title: 'Tenancy', text: '' };
+test('a system’s address is the person’s own answer, never shown first: taken from their tab as they open its first page, the card says so', async () => {
+  const tab = { url: 'http://localhost:8787/demo/harbour/tenancy-HH-10234.html', title: 'Tenancy', text: 'Tenancy' };
   const address = 'http://localhost:8787/demo/harbour/tenancy-HH-10234.html';
-  const set = [{ calls: [{ name: 'set_system', args: { system: 'harbourHomes' } }] }, { text: 'ok' }];
-  const typed = await run(set, { tab, answers: [address] });
+  const set = [{ calls: [call('open_page', { page: 'p-s15', request: 'Open a tenancy.' })] }, { text: 'ok' }];
+  const typed = await run(set, { tab, answers: [{ address }] });
   assert.equal(typed.host.previews.find((p) => p.purpose === 'assistant-system').browser, false);
   assert.match(lastTold(typed.gw, 1), /Harbour Homes partner portal is at http:\/\/localhost:8787\/demo\/\{part\}\/\{part\}/);
 });
@@ -520,7 +526,7 @@ test('make_template on a form: the test’s boxes are given as keys; a failed on
   pageOf(flow, 'p-s36').draft = { kind: 'fill', picks: [{ box: '#r-rent', key: 'monthlyRent' }] };
   const tab = { url: 'http://localhost:8787/demo/cm/rent-review.html', title: 'Rent review', text: 'Monthly rent (£)' };
   const { failedKeys } = await import('../../extension/lib/flows.js');
-  const script = [{ calls: [{ name: 'look_at_tab', args: { page: 'p-s36' } }] }, { calls: [{ name: 'bind_value', args: { value: 'monthlyRent', page: 'p-s36', label: 'Monthly rent (£)' } }] }, { calls: [{ name: 'make_template', args: { page: 'p-s36' } }] }, { text: 'ok' }];
+  const script = [{ calls: [call('read_file', { file_path: '/tab/p-s36.txt' })] }, { calls: [bindWrite('monthlyRent', 'p-s36', 'Monthly rent (£)')] }, { calls: [{ name: 'make_template', args: { page: 'p-s36' } }] }, { text: 'ok' }];
   const failing = makeHost({ flow, tab, gateway: scriptedGateway(script).fetch });
   const gw = scriptedGateway(script);
   const host = makeHost({ flow, tab, gateway: gw.fetch, template: () => {
@@ -539,9 +545,10 @@ test('make_template names only keys let in: a field the person added after the s
   pageOf(flow, 'p-s36').draft = { kind: 'fill', picks: [{ box: '#r-rent', key: 'monthlyRent' }] };
   const tab = { url: 'http://localhost:8787/demo/cm/rent-review.html', title: 'Rent review', text: 'Monthly rent (£)' };
   const added = 'zebedeeFairweatherPhone';
-  const script = [{ calls: [{ name: 'look_at_tab', args: { page: 'p-s36' } }] }, { calls: [{ name: 'bind_value', args: { value: 'monthlyRent', page: 'p-s36', label: 'Monthly rent (£)' } }] }, { calls: [{ name: 'make_template', args: { page: 'p-s36' } }] }, { text: 'ok' }];
+  const script = [{ calls: [call('read_file', { file_path: '/tab/p-s36.txt' })] }, { calls: [bindWrite('monthlyRent', 'p-s36', 'Monthly rent (£)')] }, { calls: [{ name: 'make_template', args: { page: 'p-s36' } }] }, { text: 'ok' }];
+  // Added once the assistant has bound monthlyRent: after its last read of /flow/, so never let in.
   const { gw, host, session } = await runChanged(script, (f) => {
-    f.fields[added] = { label: 'Zebedee Fairweather phone', type: 'text', bound: { page: 'p-s36', label: 'Zebedee Fairweather phone' } };
+    if (f.fields.monthlyRent?.bound) f.fields[added] = { label: 'Zebedee Fairweather phone', type: 'text', bound: { page: 'p-s36', label: 'Zebedee Fairweather phone' } };
   }, { flow, tab, template: () => ({ found: 2, test: { ok: false, failed: ['monthlyRent', added] } }) });
   const told = lastTold(gw, 3);
   assert.match(told, /found \(it finds `monthlyRent`\)\. The test failed for `monthlyRent`, 1 other field\. Unbound: `monthlyRent`, 1 other field\./);
@@ -555,7 +562,7 @@ test('make_template names only keys let in: a field the person added after the s
 test('the pane’s names: only what the tools mark as an id or key is given its name; ordinary words stay', async () => {
   const flow = draftOf();
   const { host } = await run([
-    { calls: [{ name: 'mark_typed', args: { value: 'email' } }, { name: 'ask_user', args: { question: 'Who gets the email?', answerTo: { page: 'p-s41', part: 'cc' } } }] },
+    { calls: [fieldWrite('email', { bound: 'typed' }), { name: 'ask_user', args: { question: 'Who gets the email?', answerTo: { page: 'p-s41', part: 'cc' } } }] },
     { text: 'Merge p-s9 and `p-s41`? The page-size is fine; email stays.' },
   ], { flow, answers: ['team@example.org'] });
   // The model's own words: a page's id, marked or bare, is its name; other words stay.

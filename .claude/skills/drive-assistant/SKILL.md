@@ -7,8 +7,9 @@ description: Run the ✦ Assistant end to end in a real Firefox on a demo proced
 
 `pnpm drive:assistant` (`tests/tools/assistant-drive.mjs`) does what a person does with the assistant: it makes a
 flow from a demo procedure with **no system addresses known**, and for each thing the assistant asks it
-- **Where is <system>?** opens the scenario's page for that system and clicks *Use the current tab*;
-- **Open a page** opens the page from the scenario's list that a model, playing the caseworker, picks;
+- **Open a page** opens the page from the scenario's list that a model, playing the caseworker, picks, and clicks
+  *It's open*; on a system's first page the card says the tab also tells the assistant where the system is, and
+  that is counted as a system asked;
 - **a question** answers with an option or in words, from the scenario's facts;
 - **Check what will be sent** sends it, noting what was redacted and what wasn't.
 
@@ -90,7 +91,6 @@ for each set and the change in the median; ≈ marks a change where each median 
 ## Scenarios
 
 `tests/tools/assistant-drive/scenarios/<procedure>.json`: `facts` (what the caseworker knows, said plainly),
-`systems` (the page opened when the assistant asks where a system is, by the system's name in the procedure),
 `pages` (every page the caseworker may open: `url` under http://localhost:8787/demo/, `about`, and `then`, links
 or buttons clicked after it opens, such as a closed section; with `from`, the page opened first, whose `then`
 leads to `url`, such as a form's confirmation screen), and `case` (`start`, the pages to `clip` in order,

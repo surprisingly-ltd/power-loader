@@ -423,11 +423,11 @@ The scenes of the demo, in order:
 1. **Starts from what the person lets in**: the procedure, the draft (page names, field keys and labels, which
    steps are where), and the notes for the procedure's systems. One preview, before the first request.
 2. **Leads.** It goes through the steps in order, saying which it is on. For a system it has notes on, it uses
-   them; for one it doesn't, it asks where it is, in the procedure's words ("Step 2 is on the VAT system. Where
-   is it?", with the system's `hint`), through `set_system`: *Use the current tab*, *Type its address*, *Skip*.
-   When it looks at a page, it says which drafted pages it thinks this is, and offers to merge or split them
-   ("Steps 3 and 4 are both on this page: make them one page?").
-3. **Looks at a tab only through a preview.** `look_at_tab` reads the page on this computer (as `profile` does
+   them; for one it doesn't, it asks the person to open the system's first page (`open_page`), and the open card
+   says that their tab then also tells it where the system is: the address is kept on this computer, the model
+   gets its shape. When it looks at a page, it says which drafted pages it thinks this is, and offers to merge or
+   split them ("Steps 3 and 4 are both on this page: make them one page?").
+3. **Looks at a tab only through a preview.** `open_page` reads the page on this computer (as `profile` does
    today, through `lib/agent.js`, so with the real-time privacy filter on it still reads the page's own text via
    `withOriginals()`, never the filter's placeholders or made-up details), redacts it with the same detectors as
    the preview (`lib/privacy-detect.js`), and waits for the person to let it in (redacting more of it, a line at a
@@ -447,28 +447,36 @@ does nothing while a case runs.
 
 ### Its tools
 
-Host tools in `lib/assistant/tools.js`. Each checks its arguments against the procedure and the flow and
-refuses with a reason the model sees; each change it makes is an ordinary flow edit, saved, marked *Check this*
-and undoable, as AI mappings are today.
+Three host tools, and the flow as files. The model changes the flow by editing the front matter of a page's or a
+field's file in `/flow/` with aquarium's `edit_file` or `write_file`; `lib/assistant/flowfiles.js` turns a write
+into the operations below (`lib/assistant/tools.js`), run in turn. Each checks its arguments against the procedure
+and the flow and refuses with a reason the model sees, as the write's result; each change it makes is an ordinary
+flow edit, saved, marked *Check this* and undoable, as AI mappings are today.
 
 | Tool | What it does | Refused when |
 |---|---|---|
-| `place_step(step, page)` | Puts a step on a page (new or existing) | unknown step or page; the page's other steps are on a different path (a page can't mix branches); the page has a profile and the step's kind needs a different role |
-| `merge_pages(pages)` | Makes drafted pages one page, keeping the first's id | fewer than 2 pages; different systems or paths; any has a profile (made) or was changed by the person |
-| `split_page(page, steps)` | Moves steps from a drafted page to a new page after it | unknown page or step; a step not on that page; the page has a profile |
-| `set_system(system, …)` | Asks the person for the system's address (current tab or typed); the model gets the address's shape only | the person refuses; site rules forbid the host |
-| `ask_to_open(request, page?)` | Asks the person to open a page in their tab and waits for *It's open* (or *Skip*), then looks at it as `look_at_tab` does: a request never ends the assistant's turn | the person skips; unknown page; as `look_at_tab` |
-| `look_at_tab(page?)` | Reads the current tab, redacts it, shows the preview of the whole page; returns what the person let in, a long page as its first part (about `assistantPageTokens`, 8,000 by default). The same page, unchanged, isn't previewed again | the person refuses; the tab's host isn't one of the flow's systems' hosts or allowed by site rules |
-| `read_page(page?, part)` | Another part of a page already let in: no new preview | the page wasn't looked at; no such part |
-| `name_page(page, name)` | Gives a drafted page a short name (2 to 60 characters) in place of the procedure's words it was named from | unknown page; a placeholder in the name; the person named the page themselves (renaming it clears the assistant's mark) |
-| `offer_review(message, page?)` | Offers the person the flow to check, with a button to the Flow builder (at the page); nothing waits | unknown page |
-| `bind_value(value, page, label)` | Says which label on a page holds a value; the template request then finds its selector | unknown value or page; the label isn't in what the person let in from that page |
-| `mark_typed(value)` | The caseworker types this value | unknown value |
+| `open_page(page, request)` | Asks the person to open a page in their tab and waits for *It's open* (or *Skip*), then reads it, redacts it and shows the preview of the whole page. On a system's first page with no address yet, the open card says the tab also tells the assistant where the system is: its address is kept on this computer and the model gets its shape. The snapshot is kept as `/tab/<page>.txt`; the result is its first lines (about `assistantPageTokens`, 8,000 by default), the rest read with `read_file`. The same page, unchanged, isn't previewed again | the person skips; unknown page; no address on a system's first page; the person refuses the preview; the tab's host isn't one of the flow's systems' hosts or allowed by site rules |
 | `make_template(page)` | Runs the existing `profile` or `flowForm` request for the page, with its own preview, then the page test | the page isn't open in the tab; the person refuses the preview |
-| `set_rule(step)` | Makes a `check` step a rule, from the procedure's `check` | the step has no `check`; the value's field isn't `money`/`number` (for `below`/`above`) or isn't gathered by the flow |
-| `set_condition(step, when)` | Proposes a step's condition (`missing`, `present`, `equals`, or a list of them), shown to the person as the assistant's change for them to review | unknown step; a condition `whenErrors()` refuses; the step already has a condition the person set |
 | `ask_user(question, options?, multiple?, answerTo?)` | Asks the person, as GOV.UK radios (or checkboxes with `multiple`), the last choice always *Something else* with a box for their own words, which go through the preview; an `answerTo` answer stays on this computer and the model gets "set" | — |
-| `read_file`, `write_file`, `ls`, `grep` (aquarium's) | The filesystem below | writes outside `/memory/`; a write to `/memory/` that contains a redaction placeholder or that the on-device privacy check finds personal data in |
+| `read_file`, `write_file`, `edit_file`, `ls`, `grep`, `glob` (aquarium's) | The filesystem below | writes outside `/memory/`, `/flow/pages/` and `/flow/fields/`; a write to `/memory/` that contains a redaction placeholder or that the on-device privacy check finds personal data in; a write to the flow refused by its operations |
+
+The operations behind a write, by the front matter key it changes:
+
+| Key | Operation | Refused when |
+|---|---|---|
+| a page's `steps`, a step added (from a page with others on it, or none); a new page's file with steps on no page | `place_step`: Puts a step on a page (new or existing) | unknown step or page; the page's other steps are on a different path (a page can't mix branches); the page has a profile and the step's kind needs a different role |
+| a page's `steps`, every step of another drafted page added | `merge_pages`: Makes drafted pages one page, keeping the first's id | fewer than 2 pages; different systems or paths; any has a profile (made) or was changed by the person |
+| a new page's file (`/flow/pages/<any new id>.md`), its `steps` from one drafted page | `split_page`: Moves steps from a drafted page to a new page after it | unknown page or step; a step not on that page; the page has a profile |
+| a page's `name` | `name_page`: Gives a drafted page a short name (2 to 60 characters) in place of the procedure's words it was named from | unknown page; a placeholder in the name; the person named the page themselves (renaming it clears the assistant's mark) |
+| a field's `bound`: `{ "page", "label" }` | `bind_value`: Says which label on a page holds a value; the template request then finds its selector | unknown value or page; the label isn't in what the person let in from that page |
+| a field's `bound`: `"typed"` | `mark_typed`: The caseworker types this value | unknown value |
+| a field's `rules`, a check step's id added | `set_rule`: Makes a `check` step a rule, from the procedure's `check` | the step has no `check`; the value's field isn't `money`/`number` (for `below`/`above`) or isn't gathered by the flow |
+| a page's `when` | `set_condition`: Proposes a step's condition (`missing`, `present`, `equals`, or a list of them), shown to the person as the assistant's change for them to review | unknown step; a condition `whenErrors()` refuses; the step already has a condition the person set |
+
+A write never takes a step off a page except by putting it on another, never takes a condition or a rule away,
+and never unbinds a value: the person does those in the flow builder. `/flow/flow.md`, and everything below a
+file's front matter, are read-only. When its turn ends, the pane offers *Check the flow*, which opens the flow
+builder at the first page its checks name.
 
 **Never through a tool**: a page's role being `scan` or `fetch`
 (the person chooses those), removing anything the person made, selectors (from the template requests and the page
@@ -484,7 +492,9 @@ The assistant's filesystem is aquarium's virtual filesystem, with:
 | Path | What | Writable |
 |---|---|---|
 | `/procedure/procedure.md` | The procedure as numbered text | no |
-| `/flow/` | A view of the draft: pages, fields, rules, where each step is, and its checks as the flow builder lists them (a check whose words could hold an address or a person's details by its name only). Rebuilt after every tool call | no |
+| `/flow/flow.md` | An index of the draft: its pages, fields, steps not on a page of their own, and its checks as the flow builder lists them (a check whose words could hold an address or a person's details by its name only) | no |
+| `/flow/pages/<id>.md`, `/flow/fields/<key>.md` | A file a page or a field: front matter of `key: JSON` lines (a page's `name`, `when` and `steps`; a field's `bound` and `rules`), then what else the flow says of it. The files are rebuilt before every read or write of `/flow/`, and what's new in them since the model saw them goes through the same boundary as everything else | the front matter |
+| `/tab/<page>.txt` | The page as the person let it in, the last time it was opened; read before it is opened, it is taken from the tab then, with the same checks and preview | no |
 | `/library/fields.json`, `/library/flows/` | The connected library's fields and flows, as examples of finished flows | no |
 | `/library/context/` | The library's `context/`, if it has one: shared system notes, a glossary | no |
 | `/memory/` | Its notes, on this computer (`storage.local`, under `assistantNotes`); each shown to the person the first time it is read in a conversation | yes |
@@ -531,12 +541,12 @@ moves the preview to **where content enters the conversation**, and adds a check
 
 - **Previewed only when it comes from the browser.** Everything that enters is redacted on this computer
   (`approveUnseen()` in `lib/ai/boundary.js`: as the privacy settings say). Only what comes from the browser (a
-  `look_at_tab`) is shown in the redaction preview first; the rest (the start, typed messages and answers, a system's
-  address typed, confirmed or taken by *Use the current tab (shares its address with the AI)*, library files, notes, what's new in the flow) is let in without one, so a turn
+  page read by `open_page` or `/tab/`) is shown in the redaction preview first; the rest (the start, typed messages and answers, a system's
+  address's shape, library files, notes, what's new in the flow) is let in without one, so a turn
   doesn't stop to ask about its own procedure. One that can't go as redacted (a required model not ready) is shown.
   The session marks each with `host.preview(request, { browser })`; the sidebar decides.
 - **What enters, and how.** Content enters the conversation only as: the start preview (procedure, draft view,
-  notes), `look_at_tab` results (previewed), `make_template`'s own request (previewed as today, and its answer is
+  notes), pages read by `open_page` or `/tab/` (previewed), `make_template`'s own request (previewed as today, and its answer is
   not put back into the conversation, only "template made, 3 fields found"), the person's typed messages (redacted
   and shown before sending, like a part of a preview), tool results that are the flow's own structure (keys,
   labels, page names, step ids: the person's work), and file reads from the mounts above. Library files are
@@ -741,7 +751,7 @@ tests, not left to how a real model happens to behave.
 - `assistant-tools.test.js`: each tool in *Its tools* with good arguments, and one test for each *Refused
   when*: unknown step, value or page; a page mixing branches; merging pages of two systems or paths, or a made page; splitting a made page; a label not in the let-in page text; a rule on a text
   field or an ungathered value; a write outside `/memory/`; a memory write with a placeholder or personal data; a
-  `look_at_tab` on a host the site rules forbid. And that no tool can set a `scan` or `fetch` role,
+  look at a tab on a host the site rules forbid; and each write to a page's or a field's file as its operations. And that no tool can set a `scan` or `fetch` role,
   a selector, or remove the person's work, whatever its arguments.
 - `assistant-privacy.test.js`: the ledger and `beforeRequest`. With a scripted model and every tool: each
   request contains only the system prompt, ledger entries, model output and registered tool results; a tool made

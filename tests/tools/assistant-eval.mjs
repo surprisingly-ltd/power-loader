@@ -132,18 +132,25 @@ export async function runEval(id, { m, key, fetchFn = globalThis.fetch, turns = 
     const endpoint = apiEndpoint(ai.baseUrl, ai.api);
     return { ...ai, apiKey: key, endpoint, apiBase: assistantBase(ai), fetch: assistantFetch(endpoint, host.policyNow, counted) };
   };
-  host.askSystem = async (s) => { host.asked.push({ system: s.id }); if (fixture || !FIXTURE.systems[s.id]) return null; systems[s.id] = FIXTURE.systems[s.id]; return FIXTURE.systems[s.id]; };
   host.askUser = async (q) => { host.asked.push(q); return { answer: q.answerTo ? FIXTURE.recipient : q.options?.[0] || FIXTURE.answer }; };
-  host.askOpen = async (q) => { host.asked.push({ open: q.request, ...(q.page ? { page: q.page } : {}) }); return true; };
+  // The person opens the page asked for: its system's demo page, the system's address from their tab on its first.
+  host.askOpen = async (q) => {
+    const sid = q.system?.id;
+    host.asked.push({ open: q.request, ...(q.page ? { page: q.page } : {}), ...(sid ? { system: sid } : {}) });
+    if (fixture) return false;
+    lookFor = q.page ?? null;
+    if (!sid) return true;
+    if (!FIXTURE.systems[sid]) return false;
+    systems[sid] = FIXTURE.systems[sid];
+    return { address: FIXTURE.systems[sid] };
+  };
   host.tab = async () => {
     const file = fixture || !lookFor ? null : pageFor(id, host.flowNow, lookFor);
     return file ? { id: 1, url: `${DEMO}${file}`, title: file } : null;
   };
   host.pageText = async (tab) => ({ text: pageText(tab.url.slice(DEMO.length)), url: tab.url, title: tab.title });
   host.makeTemplate = async () => { throw new Refusal('This run has no browser to make templates in: carry on with the other steps'); };
-  // Which page the assistant asks to look at: the person opens its system's demo page.
-  const watched = { ...bundle, defineTool: (def) => bundle.defineTool(!['look_at_tab', 'ask_to_open'].includes(def.name) ? def : { ...def, execute: (callId, args, ...rest) => { lookFor = args?.page ?? null; return def.execute(callId, args, ...rest); } }) };
-  const session = createSession({ bundle: watched, host, flowId: flow.id, systemPrompt: PROMPT });
+  const session = createSession({ bundle, host, flowId: flow.id, systemPrompt: PROMPT });
   const before = coverage(flow, doc).missing;
   const runs = [await session.start()];
   for (let i = 0; i < turns && session.started && runs.at(-1).ok; i++) runs.push(await session.send('Carry on, please.'));

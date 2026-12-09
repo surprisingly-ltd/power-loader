@@ -124,11 +124,11 @@ test('✦ Ground it with the assistant: offered only with the remote AI on, allo
   await until(() => byKey('proc-assistant'), 'offered');
 });
 
-test('a conversation: the check, the start preview, a question about a system, a change, Undo, what it has seen, Close', async () => {
+test('a conversation: the check, the start preview, a system’s first page opened, a change, Undo, what it has seen, Close', async () => {
   gateway = scriptedGateway([
     { json: { choices: [{ finish_reason: 'tool_calls', message: { tool_calls: [{ id: 'c', type: 'function', function: { name: 'report', arguments: '{"word":"OK"}' } }] } }] } },
-    { text: 'Step 14 is on the Harbour Homes partner portal.', calls: [{ name: 'set_system', args: { system: 'harbourHomes' } }] },
-    { calls: [{ name: 'mark_typed', args: { value: 'tenancyType' } }] },
+    { text: 'Step 14 is on the Harbour Homes partner portal.', calls: [{ name: 'open_page', args: { page: 'p-s15', request: 'Please open a tenancy from the partner portal.' } }] },
+    { calls: [{ name: 'write_file', args: { file_path: '/flow/fields/tenancyType.md', content: '---\nbound: "typed"\n---\n' } }] },
     { text: 'Tenancy type is typed by the caseworker.' },
   ]);
   // Every announcement, as a screen reader would hear it.
@@ -143,16 +143,20 @@ test('a conversation: the check, the start preview, a question about a system, a
   // The procedure, named by the library's source it comes from.
   assert.match(start, /# Rent support review \(procedure rent-support-review, version 2026-12-09, from Northshire Handbook\)/);
   assert.match(start, /Case management/, 'the system note, in the start');
-  // Where is Harbour Homes: the person answers with the tab.
-  await until(() => byKey('as-pending'), 'the question');
-  assert.equal(doc.activeElement, byKey('as-pending-title'), 'focus on the question');
-  // The button says the address is shared, so its shape goes without a preview.
-  assert.equal(byKey('as-system-here').textContent, 'Use the current tab (shares its address with the AI)');
-  byKey('as-system-here').click();
+  // Harbour Homes' first page: the person opens it, and their tab says where the system is.
+  await until(() => byKey('as-pending'), 'the request');
+  assert.equal(doc.activeElement, byKey('as-pending-title'), 'focus on the request');
+  // The card says the tab's address is kept and its shape shared, so its shape goes without a preview.
+  assert.match(byKey('as-open-system').textContent, /This tells the assistant where Harbour Homes partner portal is: the address of this tab, up to its first part with a number in it, is kept on this computer, and the assistant sees its shape\./);
+  byKey('as-open-done').click();
   await until(() => local.procedureSystems.harbourHomes, 'the address kept');
   assert.equal(local.procedureSystems.harbourHomes, 'http://localhost:8787/demo/harbour/');
+  // Only the page itself is shown first: what the assistant will see of it.
+  const look = await sendPreview('the page');
+  assert.match(look.textContent, /Monthly rent \(£\) 850\.00/);
+  assert.doesNotMatch(look.textContent, /partner portal is at/, 'not the address’s shape');
   await until(() => /Tenancy type is typed by the caseworker/.test(byKey('as-log').textContent), 'the answer');
-  assert.equal(doc.querySelector('[role=dialog]'), null, 'no preview of the address');
+  assert.equal(doc.querySelector('[role=dialog]'), null, 'no other preview');
   // From a tenancy's page: the system, never the tenancy (its reference isn't kept, nor given to the flow's pages).
   assert.match(JSON.stringify(gateway.requests.map((r) => r.body)), /Harbour Homes partner portal is at http:\/\/localhost:8787\/demo\/\{part\}\/(?!\{)/);
   assert.equal(gateway.requests.length, 4);
@@ -289,47 +293,9 @@ test('the sidebar closing mid-conversation: opened again, it says so, and carrie
   assert.equal(session.assistantOpen, undefined);
 });
 
-test('a system this computer remembers: the person confirms it, or says where it is now', async () => {
-  gateway = scriptedGateway([
-    { text: 'Step 9 is on Case Manager.', calls: [{ name: 'set_system', args: { system: 'cm' } }] },
-    { text: 'Thanks.' },
-  ]);
-  (await until(() => byKey('proc-assistant'), 'offered')).click();
-  await startSent();
-  await until(() => byKey('as-pending'), 'the question');
-  assert.equal(byKey('as-pending-title').textContent, 'Is Case Manager still here?');
-  assert.match(byKey('as-system-known').textContent, /Remembered on this computer: http:\/\/localhost:8787\/demo\/cm\//);
-  assert.ok(byKey('as-system-here') && byKey('as-system-url'), 'or another address');
-  byKey('as-system-confirm').click();
-  // Confirmed, not taken from the tab: the person's own answer, sent without a preview, as its shape only.
-  await until(() => /Thanks\./.test(byKey('as-log').textContent), 'the conversation goes on');
-  assert.equal(doc.querySelector('[role=dialog]'), null, 'no preview of the address');
-  assert.match(lastBody(1), /Case Manager is at http:\/\/localhost:8787\/demo\/\{part\}\//);
-  assert.equal(local.procedureSystems.cm, 'http://localhost:8787/demo/cm/', 'kept as it was');
-  byKey('as-close').click();
-  await until(() => !byKey('as-pane'), 'closed');
-});
-
-test('an address the person types is their own answer, sent without a preview, even when the tab shows that page', async () => {
-  gateway = scriptedGateway([
-    { text: 'Where is the portal?', calls: [{ name: 'set_system', args: { system: 'harbourHomes' } }] },
-    { text: 'Thanks.' },
-  ]);
-  (await until(() => byKey('proc-assistant'), 'offered')).click();
-  await startSent();
-  await until(() => byKey('as-system-url'), 'the question');
-  type(byKey('as-system-url'), page.url);
-  byKey('as-system-save').click();
-  await until(() => /Thanks\./.test(byKey('as-log').textContent), 'the conversation goes on');
-  assert.equal(doc.querySelector('[role=dialog]'), null, 'no preview of the address');
-  assert.match(lastBody(1), /Harbour Homes partner portal is at http:\/\/localhost:8787\/demo\/\{part\}\/\{part\}/);
-  byKey('as-close').click();
-  await until(() => !byKey('as-pane'), 'closed');
-});
-
 test('the assistant asks for a page and waits: It’s open shows the person what it will see, and the turn goes on', async () => {
   gateway = scriptedGateway([
-    { calls: [{ name: 'ask_to_open', args: { request: 'Please open a tenancy from the partner portal.', page: 'p-s15' } }] },
+    { calls: [{ name: 'open_page', args: { request: 'Please open a tenancy from the partner portal.', page: 'p-s15' } }] },
     { text: 'That’s the tenancy page.' },
   ]);
   (await until(() => byKey('proc-assistant'), 'offered')).click();
@@ -348,17 +314,17 @@ test('the assistant asks for a page and waits: It’s open shows the person what
   const bubbles = [...byKey('as-log').children].map((li) => [li.className, li.textContent]);
   const asked = bubbles.findIndex(([c, t]) => c === 'as-them' && /Please open a tenancy/.test(t));
   assert.ok(asked > 0, 'the request, kept as the assistant’s bubble');
-  assert.deepEqual(bubbles[asked + 1], ['as-you', 'You: It’s open: Tenancy HH-10234.'], 'then the person’s answer, on their side');
+  assert.equal(bubbles[asked + 1][0], 'as-you', 'then the person’s answer, on their side');
+  assert.match(bubbles[asked + 1][1], /^You: It’s open: Tenancy HH-10234\./);
   assert.equal(bubbles.at(-1)[0], 'as-them');
   byKey('as-close').click();
   await until(() => !byKey('as-pane'), 'closed');
 });
 
-test('a question with several answers: GOV.UK checkboxes, Something else opening a box; then the flow offered, opened in the Flow builder', async () => {
+test('a question with several answers: GOV.UK checkboxes, Something else opening a box; then Check the flow, opening the Flow builder', async () => {
   gateway = scriptedGateway([
     { calls: [{ name: 'ask_user', args: { question: 'Which teams get the referral?', options: ['Money advice', 'Tenancy sustainment'], multiple: true } }], usage: { input: 23456, output: 100 } },
-    { text: 'Done for now.\n\n- **Two** pages made', calls: [{ name: 'offer_review', args: { message: 'Check the tenancy page first.', page: 'p-s15' } }] },
-    { text: 'Over to you.' },
+    { text: 'Done for now.\n\n- **Two** pages made' },
   ]);
   (await until(() => byKey('proc-assistant'), 'offered')).click();
   await startSent();
@@ -375,16 +341,16 @@ test('a question with several answers: GOV.UK checkboxes, Something else opening
   assert.ok(byKey('as-pending'), 'not sent with the box empty');
   type(box, 'And the area team');
   byKey('as-answer-send').click();
-  await until(() => byKey('as-review'), 'the flow offered');
+  assert.equal(byKey('as-check'), null, 'not while the person is asked');
+  await until(() => byKey('as-check'), 'Check the flow, once the turn has ended');
   assert.match(lastBody(1), /The person chose “Tenancy sustainment”, and answered: And the area team/);
   // The assistant's words as Markdown, as text nodes.
   assert.equal(byKey('as-log').querySelector('.as-md li b')?.textContent, 'Two');
-  assert.match(byKey('as-review-page').textContent, /It opens at: /);
-  assert.equal(byKey('as-review').textContent, 'Open the flow builder', 'the page’s name is beside the button, not on it');
+  assert.match(byKey('as-check-flow').textContent, /In the flow builder, at the first page its checks name: /);
+  assert.equal(byKey('as-check').textContent, 'Check the flow', 'the page’s name is beside the button, not on it');
   // How long the conversation is, as the AI measured it.
   assert.match(byKey('as-size').textContent, /^This conversation is about \d{2},000 tokens long\.$/);
-  await until(() => /Over to you\./.test(byKey('as-log').textContent), 'the turn ended');
-  byKey('as-review').click();
+  byKey('as-check').click();
   await until(() => byKey('fv-tab-manual')?.getAttribute('aria-selected') === 'true' && byKey('fl-back'), 'the page, in the Flow builder');
   byKey('fv-tab-assistant').click();
   await until(() => byKey('as-close'), 'the conversation again');

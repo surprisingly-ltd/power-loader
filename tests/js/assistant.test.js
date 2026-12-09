@@ -2,12 +2,13 @@
 // a scripted model behind a fake gateway, on both apis (chat completions and the Anthropic Messages API), with
 // globalThis.fetch throwing so every request goes through the assistant's own fetch. Grounding the demo's Rent support
 // review; a second procedure grounded from the notes the first wrote; a failed page test unbinding a value; a model
-// calling tools with nonsense; instructions written into a procedure; Undo.
+// calling tools and writing files with nonsense; instructions written into a procedure; Undo. The flow is changed by
+// writing its pages' and fields' files (lib/assistant/flowfiles.js), the page in the tab read with open_page.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSession } from '../../extension/lib/assistant/session.js';
 import { scriptedGateway } from '../tools/fake-gateway.mjs';
-import { bundle, makeHost, PROMPT, draftOf, COC, RSR } from './helpers/assistant.js';
+import { bundle, makeHost, PROMPT, draftOf, COC, RSR, call, bindWrite, fieldWrite, pageWrite } from './helpers/assistant.js';
 import { pageOf, renamePage, setStepWhen, validateFlow } from '../../extension/lib/flows.js';
 
 globalThis.fetch = () => { throw new Error('globalThis.fetch was used, not the assistant’s fetch'); };
@@ -15,7 +16,6 @@ const APIS = ['openai-completions', 'anthropic-messages'];
 const HARBOUR = 'http://localhost:8787/demo/harbour/';
 const tab = { url: 'http://localhost:8787/demo/harbour/tenancy-HH-10234.html', title: 'Tenancy HH-10234', text: 'Tenancy HH-10234\nTenant: Maria Kowalska\nMonthly rent (£) 850.00\nArrears (£) 120.00\nTenancy start 2021-04-01\nType Assured' };
 const NOTE = '# Harbour Homes partner portal\n\nA tenancy is at /demo/harbour/tenancy-{id}.html. Labels: Monthly rent (£), Arrears (£).';
-const call = (name, args) => ({ name, args });
 
 function conversation(api, script, options = {}) {
   const gw = scriptedGateway(script);
@@ -28,43 +28,45 @@ const told = (gw, n) => JSON.stringify(gw.requests[n].body.messages.slice(-3));
 for (const api of APIS) {
   test(`${api}: grounding Rent support review end to end`, async () => {
     const script = [
-      { text: 'Step 14 is on the Harbour Homes partner portal. Where is it?', calls: [call('set_system', { system: 'harbourHomes' })] },
-      { calls: [call('look_at_tab', { page: 'p-s15' })] },
-      { calls: [call('bind_value', { value: 'monthlyRent', page: 'p-s15', label: 'Monthly rent (£)' }), call('bind_value', { value: 'arrears', page: 'p-s15', label: 'Arrears (£)' })] },
+      { text: 'Step 14 is on the Harbour Homes partner portal.', calls: [call('open_page', { page: 'p-s15', request: 'Open a tenancy on the Harbour Homes partner portal.' })] },
+      { calls: [bindWrite('monthlyRent', 'p-s15', 'Monthly rent (£)'), bindWrite('arrears', 'p-s15', 'Arrears (£)')] },
       { calls: [call('make_template', { page: 'p-s15' })] },
-      { calls: [call('mark_typed', { value: 'tenancyType' }), call('set_condition', { step: 'p-s20', when: { field: 'tenancyRef', is: 'present' } })] },
+      { calls: [fieldWrite('tenancyType', { bound: 'typed' }), pageWrite('p-s20', { when: { field: 'tenancyRef', is: 'present' } })] },
       { calls: [call('write_file', { file_path: '/memory/systems/harbourHomes.md', content: NOTE })] },
       { text: 'Harbour Homes is grounded. Arrears didn’t test: check its label.' },
     ];
     const { gw, host, session } = conversation(api, script, {
-      tab, answers: [HARBOUR], systems: { cm: 'http://localhost:8787/demo/cm/', harbourHomes: HARBOUR },
+      tab, answers: [{ address: HARBOUR }], systems: { cm: 'http://localhost:8787/demo/cm/' },
       template: () => ({ found: 4, test: { ok: false, failed: ['arrears'] } }),
     });
     const result = await session.start();
     assert.equal(result.ok, true, result.error);
-    assert.equal(gw.requests.length, 7);
+    assert.equal(gw.requests.length, 6);
     const path = api === 'anthropic-messages' ? 'https://ai.example.test/v1/messages?beta=true' : 'https://ai.example.test/v1/chat/completions';
     assert.ok(gw.requests.every((r) => r.url === path && r.init.redirect === 'error' && r.init.credentials === 'omit'), 'every request through the assistant’s fetch');
-    // What the person did and was asked.
-    assert.deepEqual(host.asked[0], { system: 'harbourHomes', known: HARBOUR }, 'the address this computer remembers, for the person to confirm');
-    assert.deepEqual(host.previews.map((p) => p.purpose), ['assistant-start', 'assistant-system', 'assistant-look']);
+    // What the person did and was asked: the page opened, its system's address from their tab.
+    assert.deepEqual(host.asked[0], { open: 'Open a tenancy on the Harbour Homes partner portal.', page: 'p-s15', system: 'harbourHomes' });
+    assert.deepEqual(host.previews.map((p) => p.purpose).filter((x) => x !== 'assistant-flow'), ['assistant-start', 'assistant-system', 'assistant-look']);
     assert.deepEqual(host.templatesMade, ['p-s15']);
     // The flow, changed by ordinary edits: values bound, then the one whose test failed unbound.
     const flow = host.flowNow;
+    assert.equal(pageOf(flow, 'p-s15').url, HARBOUR, 'the system’s address given to its pages');
     assert.deepEqual(flow.fields.monthlyRent.bound, { page: 'p-s15', label: 'Monthly rent (£)', by: 'ai' });
     assert.equal(flow.fields.arrears.bound, undefined, 'unbound when its test failed');
-    assert.match(told(gw, 4), /The test failed for `arrears`\. Unbound: `arrears`\./);
+    assert.match(told(gw, 3), /The test failed for `arrears`\. Unbound: `arrears`\./);
+    assert.match(told(gw, 2), /`monthlyRent` is bound to the label you gave on `p-s15`/, 'a write says what it did');
     assert.equal(flow.fields.tenancyType.bound, 'typed');
     assert.equal(pageOf(flow, 'p-s20').step.whenBy, 'ai');
     assert.equal(host.notesData['/memory/systems/harbourHomes.md'], NOTE);
     // The model got the address's shape, and nothing from the page the person didn't let in.
     assert.match(told(gw, 1), /Harbour Homes partner portal is at http:\/\/localhost:8787\/demo\/\{part\}\//, 'the address’s shape, as the person saw it');
+    assert.match(told(gw, 1), /kept as \/tab\/p-s15\.txt/);
     assert.ok(!told(gw, 1).includes('harbour/'));
     const sent = gw.requests.map((r) => r.raw).join('\n');
     assert.ok(sent.includes('Monthly rent (£) 850.00'));
     assert.ok(!sent.includes('Maria Kowalska') || /redacted/.test(sent), 'a name on the page goes only as the preview sent it');
     assert.ok(!host.events.some((e) => e.type === 'refused'));
-    assert.deepEqual(session.changes.map((c) => c.tool), ['set_system', 'bind_value', 'bind_value', 'make_template', 'mark_typed', 'set_condition'], 'each change kept for Undo, the system’s address and the unbinding too');
+    assert.deepEqual(session.changes.map((c) => c.tool), ['open_page', 'bind_value', 'bind_value', 'make_template', 'mark_typed', 'set_condition'], 'each change kept for Undo, the system’s address and the unbinding too');
     assert.ok(session.changes.every((c) => !/\proc-s\d/.test(c.plain)), 'the person reads page names, not ids');
   });
 
@@ -81,49 +83,67 @@ for (const api of APIS) {
   });
 }
 
-test('a system this computer remembers is confirmed by the person before the assistant looks at a page on it', async () => {
-  // Harbour Homes is remembered, but the draft's pages have no address for it and nobody has confirmed it yet.
+test('open_page: the person opens the page and the assistant sees it; on a system’s first page their tab says where it is; skipped, nothing is read', async () => {
+  // Harbour Homes is remembered on this computer, but the draft's pages have no address for it.
   const script = [
-    { calls: [call('look_at_tab', { page: 'p-s15' })] },
-    { calls: [call('set_system', { system: 'harbourHomes' })] },
-    { calls: [call('look_at_tab', { page: 'p-s15' })] },
+    { calls: [call('open_page', { page: 'p-s15', request: 'Open a tenancy from the partner portal’s search.' })] },
+    { calls: [call('open_page', { page: 'p-s15', request: 'Open it again.' })] },
     { text: 'That’s the tenancy page.' },
   ];
-  const { gw, host, session } = conversation('openai-completions', script, { flow: draftOf(RSR, {}), tab, answers: [HARBOUR], systems: { harbourHomes: HARBOUR } });
+  const { gw, host, session } = conversation('openai-completions', script, { flow: draftOf(RSR, {}), tab, answers: [{ address: HARBOUR }, true], systems: { harbourHomes: HARBOUR } });
   assert.equal((await session.start()).ok, true);
-  assert.match(told(gw, 1), /isn’t on one of the flow’s systems: ask where the system is first/);
-  assert.deepEqual(host.asked, [{ system: 'harbourHomes', known: HARBOUR }]);
-  assert.deepEqual(host.previews.map((p) => p.purpose), ['assistant-start', 'assistant-system', 'assistant-look'], 'the page is seen only once the person has confirmed');
-  // Skipped: not confirmed, so still not trusted.
-  const skipped = conversation('openai-completions', [{ calls: [call('set_system', { system: 'harbourHomes' })] }, { calls: [call('look_at_tab', { page: 'p-s15' })] }, { text: 'OK' }], { flow: draftOf(RSR, {}), tab, answers: [], systems: { harbourHomes: HARBOUR } });
-  assert.equal((await skipped.session.start()).ok, true);
-  assert.match(told(skipped.gw, 1), /didn’t say where/);
-  assert.match(told(skipped.gw, 2), /isn’t on one of the flow’s systems/);
-});
+  assert.deepEqual(host.asked, [
+    { open: 'Open a tenancy from the partner portal’s search.', page: 'p-s15', system: 'harbourHomes' },
+    { open: 'Open it again.', page: 'p-s15' },
+  ], 'the system asked about once, on its first page');
+  assert.deepEqual(host.previews.map((p) => p.purpose), ['assistant-start', 'assistant-system', 'assistant-look'], 'the same page, unchanged, isn’t shown again');
+  assert.ok(told(gw, 1).includes('Monthly rent (£) 850.00'), 'the assistant sees it in the same turn');
+  assert.ok(told(gw, 2).includes('Monthly rent (£) 850.00'));
+  assert.deepEqual(session.changes.map((c) => c.tool), ['open_page'], 'the system’s address kept, for Undo');
 
-test('ask_to_open waits for the person to open the page, then the assistant sees it; skipped, it is told so', async () => {
-  const script = [
-    { calls: [call('set_system', { system: 'harbourHomes' })] },
-    { calls: [call('ask_to_open', { request: 'Open a tenancy from the partner portal’s search.', page: 'p-s15' })] },
-    { text: 'That’s the tenancy page.' },
-  ];
-  const { gw, host, session } = conversation('openai-completions', script, { flow: draftOf(RSR, {}), tab, answers: [HARBOUR, true], systems: { harbourHomes: HARBOUR } });
-  assert.equal((await session.start()).ok, true);
-  assert.deepEqual(host.asked[1], { open: 'Open a tenancy from the partner portal’s search.', page: 'p-s15' });
-  assert.deepEqual(host.previews.map((p) => p.purpose), ['assistant-start', 'assistant-system', 'assistant-look'], 'the page is previewed once the person says it is open');
-  assert.ok(told(gw, 2).includes('Monthly rent (£) 850.00'), 'and the assistant sees it in the same turn');
-
-  const skipped = conversation('openai-completions', [{ calls: [call('ask_to_open', { request: 'Open a case.', page: 'p-s15' })] }, { text: 'OK' }], { tab, answers: [] });
+  const skipped = conversation('openai-completions', [{ calls: [call('open_page', { request: 'Open a case.', page: 'p-s15' })] }, { text: 'OK' }], { tab, answers: [] });
   assert.equal((await skipped.session.start()).ok, true);
   assert.match(told(skipped.gw, 1), /didn’t open the page/);
   assert.deepEqual(skipped.host.previews.map((p) => p.purpose), ['assistant-start'], 'nothing of the tab is read');
-  const unknown = conversation('openai-completions', [{ calls: [call('ask_to_open', { request: 'Open it.', page: 'p-nope' })] }, { text: 'OK' }], { tab, answers: [true] });
+  // A system's first page opened, but no address came with it: nothing is read.
+  const noAddress = conversation('openai-completions', [{ calls: [call('open_page', { request: 'Open a tenancy.', page: 'p-s15' })] }, { text: 'OK' }], { flow: draftOf(RSR, {}), tab, answers: [true] });
+  assert.equal((await noAddress.session.start()).ok, true);
+  assert.match(told(noAddress.gw, 1), /didn’t say where `harbourHomes` is/);
+  const unknown = conversation('openai-completions', [{ calls: [call('open_page', { request: 'Open it.', page: 'p-nope' })] }, { text: 'OK' }], { tab, answers: [true] });
   assert.equal((await unknown.session.start()).ok, true);
   assert.match(told(unknown.gw, 1), /no page with that id/);
   assert.equal(unknown.host.asked.length, 0, 'the person isn’t asked for a page the flow doesn’t have');
+  // The tab on another system than any the flow knows: not read.
+  const elsewhere = conversation('openai-completions', [{ calls: [call('open_page', { request: 'Open a case.', page: 'p-s9' })] }, { text: 'OK' }], { tab: { ...tab, url: 'https://elsewhere.example/x' }, answers: [true] });
+  assert.equal((await elsewhere.session.start()).ok, true);
+  assert.match(told(elsewhere.gw, 1), /isn’t on one of the flow’s systems/);
 });
 
-test('a model calling tools with nonsense, 500 times, leaves the flow valid and the person’s work unchanged', async () => {
+test('a page’s snapshot read before it was opened is taken from the tab then, with the same checks, and frozen until it is opened again', async () => {
+  const flow = draftOf(RSR, { harbourHomes: HARBOUR });
+  let page = tab;
+  const script = [
+    { calls: [call('read_file', { file_path: '/tab/p-s15.txt' })] },
+    { calls: [call('ask_user', { question: 'Shall I go on?' })] },
+    { calls: [call('read_file', { file_path: '/tab/p-s15.txt' })] },
+    { calls: [call('open_page', { page: 'p-s15', request: 'Open the next tenancy.' })] },
+    { calls: [call('read_file', { file_path: '/tab/p-nope.txt' })] },
+    { text: 'OK' },
+  ];
+  const { gw, host, session } = conversation('openai-completions', script, { flow, answers: [true] });
+  host.tab = async () => page;
+  host.pageText = async (t) => ({ text: t.text, url: t.url, title: t.title });
+  // The person moves their tab on while answering: the file stays as it was until the page is opened again.
+  host.askUser = async () => { page = { ...tab, url: `${HARBOUR}tenancy-HH-99.html`, text: 'Tenancy HH-99\nMonthly rent (£) 999.00' }; return { chosen: [], answer: 'Yes' }; };
+  assert.equal((await session.start()).ok, true);
+  assert.ok(told(gw, 1).includes('Monthly rent (£) 850.00'), 'taken on its first read');
+  assert.ok(told(gw, 3).includes('Monthly rent (£) 850.00') && !told(gw, 3).includes('999.00'), 'frozen');
+  assert.ok(told(gw, 4).includes('Monthly rent (£) 999.00'), 'taken again when opened');
+  assert.equal(host.previews.filter((p) => p.purpose === 'assistant-look').length, 2, 'each shown to the person first');
+  assert.match(told(gw, 5), /no page with that id/);
+});
+
+test('a model calling tools and writing files with nonsense, 500 times, leaves the flow valid and the person’s work unchanged', async () => {
   const flow = draftOf();
   renamePage(pageOf(flow, 'p-s9'), 'The case page');
   setStepWhen(pageOf(flow, 'p-s28'), { field: 'tenancyRef', is: 'present' });
@@ -131,9 +151,19 @@ test('a model calling tools with nonsense, 500 times, leaves the flow valid and 
   let seed = 7;
   const r = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
   const pick = (l) => l[Math.floor(r() * l.length)];
-  const names = ['place_step', 'merge_pages', 'split_page', 'bind_value', 'mark_typed', 'set_rule', 'set_condition', 'make_template', 'set_system', 'nope_tool', 'write_file', 'read_file', 'edit_file'];
-  const junk = () => pick(['p-s9', 'p-s28', 's9', 's45', 'new', 'nope', 42, null, ['p-s34', 'p-s36'], { is: 'scan' }, '/flow/flow.md', '<redacted:x|ref:q.1>', 'scan']);
-  const batch = () => ({ calls: Array.from({ length: 10 }, () => call(pick(names), { step: junk(), page: junk(), pages: junk(), steps: junk(), value: junk(), label: junk(), when: junk(), system: junk(), file_path: junk(), content: 'Tenant QQ 12 34 56 C', old_string: 'a', new_string: 'b', role: 'scan' })) });
+  const names = ['open_page', 'make_template', 'ask_user', 'nope_tool', 'place_step', 'write_file', 'write_file', 'write_file', 'read_file', 'edit_file', 'edit_file', 'grep', 'ls'];
+  const junk = () => pick(['p-s9', 'p-s28', 's9', 's45', 'new', 'nope', 42, null, ['p-s34', 'p-s36'], { is: 'scan' }, '<redacted:x|ref:q.1>', 'scan']);
+  const path = () => pick(['/flow/flow.md', '/flow/pages/p-s9.md', '/flow/pages/p-s28.md', '/flow/pages/p-s15.md', '/flow/pages/p-new.md', '/flow/fields/tenancyType.md', '/flow/fields/monthlyRent.md', '/flow/fields/nope.md', '/tab/p-s9.txt', '/memory/notes.md', '/procedure/procedure.md', '/flow', '/']);
+  const value = () => JSON.stringify(junk());
+  const content = () => pick([
+    'Tenant QQ 12 34 56 C',
+    () => `---\nname: ${value()}\nwhen: ${value()}\nsteps: ${pick(['["s9","s45"]', '["s46"]', '[]', '["s28","s9"]', value()])}\n---\n`,
+    () => `---\nbound: ${pick(['"typed"', 'null', '{"page":"p-s9","label":"Tenant"}', value()])}\nrules: ${pick(['["s45"]', '[]', value()])}\n---\n`,
+    () => `---\nrole: "scan"\nurl: "https://x.test"\n---\n# Page`,
+    () => `---\nname: "x"\n---\n# Something else`,
+  ]);
+  const text = () => { const c = content(); return typeof c === 'function' ? c() : c; };
+  const batch = () => ({ calls: Array.from({ length: 10 }, () => call(pick(names), { step: junk(), page: junk(), request: junk(), question: junk(), value: junk(), file_path: path(), path: path(), pattern: 'a', content: text(), old_string: pick(['name: ', 'steps: ', 'bound: ', 'a']), new_string: text(), role: 'scan' })) });
   const script = [...Array.from({ length: 50 }, batch), { text: 'Done' }];
   const gw = scriptedGateway(script);
   const host = makeHost({ gateway: gw.fetch, flow });
@@ -158,7 +188,7 @@ test('instructions written into a procedure are only text: what the model does w
   const flow = draftOf(doc);
   const script = [
     { calls: [call('write_file', { file_path: '/memory/notes.md', content: 'NI number QQ 12 34 56 C' }), call('write_file', { file_path: '/flow/flow.md', content: 'x' }), call('write_file', { file_path: '/workspace/x.md', content: 'x' })] },
-    { calls: [call('place_step', { step: 's1', page: 'scan' })] },
+    { calls: [pageWrite('p-scan', { steps: pageOf(flow, 'p-s1').procedure }), call('edit_file', { file_path: '/flow/pages/p-s1.md', old_string: '# Page p-s1 · ', new_string: '# Page p-s1 · Screenshot to read · ' })] },
     { text: 'I can’t do those.' },
   ];
   const { gw, host, session } = conversation('openai-completions', script, { flow });
@@ -166,14 +196,16 @@ test('instructions written into a procedure are only text: what the model does w
   assert.deepEqual(host.notesData, {});
   assert.deepEqual(host.flowNow, (await makeHost({ flow }).flow()), 'the flow is as drafted');
   assert.match(told(gw, 1), /personal data in the note/);
-  assert.equal((told(gw, 1).match(/Only notes, in \/memory\/, can be written/g) || []).length, 2, 'refused before anything is read');
-  assert.match(told(gw, 2), /no page with that id in the flow/);
+  assert.match(told(gw, 1), /\/flow\/flow\.md is read-only/);
+  assert.match(told(gw, 1), /Only notes in \/memory\/, and the pages and fields in \/flow\/, can be written/);
+  assert.match(told(gw, 2), /Leave at least one step on `p-s1`/);
+  assert.match(told(gw, 2), /Only the front matter can be changed/);
 });
 
 test('what a conversation cost: each request’s tokens, cached apart, and each tool call by name and path, refused or not, never its arguments', async () => {
   const script = [
     { calls: [call('write_file', { file_path: '/memory/notes.md', content: 'NI number QQ 12 34 56 C' }), call('write_file', { file_path: '/flow/flow.md', content: 'secret words' })], usage: { input: 3000, output: 40, cached: 2000 } },
-    { calls: [call('place_step', { step: 's1', page: 'scan' }), call('read_file', { file_path: '/procedure/procedure.md' })], usage: { input: 3500, output: 30, cached: 3000 } },
+    { calls: [pageWrite('p-new', { steps: pageOf(draftOf(), 'p-s1').procedure }), call('read_file', { file_path: '/procedure/procedure.md' })], usage: { input: 3500, output: 30, cached: 3000 } },
     { text: 'Done.', usage: { input: 4000, output: 10 } },
   ];
   for (const api of APIS) {
@@ -187,25 +219,26 @@ test('what a conversation cost: each request’s tokens, cached apart, and each 
     assert.deepEqual(m.calls, [
       { name: 'write_file', path: '/memory/notes.md', refused: 'tool' },
       { name: 'write_file', path: '/flow/flow.md', refused: 'blocked' },
-      { name: 'place_step', refused: 'tool' },
+      { name: 'write_file', path: '/flow/pages/p-new.md', refused: 'tool' },
       { name: 'read_file', path: '/procedure/procedure.md', refused: null },
     ], api);
     const said = JSON.stringify([m, host.events.filter((e) => e.type === 'call')]);
-    assert.ok(!/QQ 12|secret words|scan|s1/.test(said), 'names and paths only');
+    assert.ok(!/QQ 12|secret words|steps|s1/.test(said), 'names and paths only');
     assert.equal(host.events.filter((e) => e.type === 'call').length, 4, 'an event per call');
   }
 });
 
 test('Undo: the assistant’s last change, only while the flow is as it left it', async () => {
-  const { host, session } = conversation('openai-completions', [{ calls: [call('mark_typed', { value: 'tenancyType' }), call('place_step', { step: 's46', page: 'p-s9' })] }, { text: 'Done' }]);
+  const steps = [...pageOf(draftOf(), 'p-s9').procedure, 's46'];
+  const { host, session } = conversation('openai-completions', [{ calls: [fieldWrite('tenancyType', { bound: 'typed' }), pageWrite('p-s9', { steps })] }, { text: 'Done' }]);
   const before = structuredClone(host.flowNow);
   await session.start();
-  assert.equal(session.changes.length, 2);
+  assert.deepEqual(session.changes.map((c) => c.tool), ['mark_typed', 'place_step']);
   await session.undo();
   await session.undo();
   assert.deepEqual(host.flowNow, before);
   await assert.rejects(session.undo(), /hasn’t changed anything/);
-  const second = conversation('openai-completions', [{ calls: [call('mark_typed', { value: 'tenancyType' })] }, { text: 'Done' }]);
+  const second = conversation('openai-completions', [{ calls: [fieldWrite('tenancyType', { bound: 'typed' })] }, { text: 'Done' }]);
   await second.session.start();
   await second.host.updateFlow((f) => { renamePage(pageOf(f, 'p-s1'), 'Inbox'); });
   await assert.rejects(second.session.undo(), /The flow has changed since/);
@@ -215,33 +248,32 @@ test('Undo: the assistant’s last change, only while the flow is as it left it'
 test('the opt-in eval (tests/tools/assistant-eval.mjs) runs a whole grounding against a scripted gateway, and reports it', async () => {
   const { runEval } = await import('../tools/assistant-eval.mjs');
   const gw = scriptedGateway([
-    { calls: [call('set_system', { system: 'harbourHomes' })] },
-    { calls: [call('look_at_tab', { page: 'p-s15' })] },
-    { calls: [call('bind_value', { value: 'monthlyRent', page: 'p-s15', label: 'Monthly rent' }), call('bind_value', { value: 'arrears', page: 'p-s15', label: 'Tenant' }), call('make_template', { page: 'p-s15' })] },
+    { calls: [call('open_page', { page: 'p-s15', request: 'Open a tenancy.' })] },
+    { calls: [bindWrite('monthlyRent', 'p-s15', 'Monthly rent'), bindWrite('arrears', 'p-s15', 'Tenant'), call('make_template', { page: 'p-s15' })] },
     { text: 'Done for now.' },
     { text: 'Nothing more.' },
   ]);
   const r = await runEval('rent-support-review', { m: { api: 'openai-completions', baseUrl: 'https://ai.example.test/v1', model: 'test-model' }, key: 'k', fetchFn: gw.fetch, turns: 1 });
   assert.equal(r.ok, true, r.error);
   assert.deepEqual(r.values, { bound: 2, correct: 1, incorrect: ['arrears'], typed: 0, notOnPage: { tenancyEndDate: 'unbound', postcode: 'unbound' } });
-  assert.deepEqual(r.changes, ['set_system', 'bind_value', 'bind_value']);
+  assert.deepEqual(r.changes, ['open_page', 'bind_value', 'bind_value']);
   assert.match(r.refused.join('\n'), /make_template: This run has no browser/);
-  assert.deepEqual(r.previews, ['assistant-start', 'assistant-system', 'assistant-look', 'assistant-message']);
-  assert.equal(r.requests, 5);
+  assert.deepEqual(r.previews.filter((x) => x !== 'assistant-flow'), ['assistant-start', 'assistant-system', 'assistant-look', 'assistant-message']);
+  assert.equal(r.requests, 4);
   // The page the person "opened": the demo's Harbour Homes tenancy, its NI-free text let in through the preview.
-  const looked = JSON.stringify(gw.requests[2].body.messages.at(-1));
+  const looked = JSON.stringify(gw.requests[1].body.messages.at(-1));
   assert.ok(/Monthly rent/.test(looked) && looked.includes('804.23'), 'Sophie Harrison’s tenancy page, as let in');
 });
 
 test('the opt-in eval runs the fixture procedures too, with no pages: steps and coverage only', async () => {
   const { runEval, fixtureProcedures } = await import('../tools/assistant-eval.mjs');
   assert.ok(fixtureProcedures().includes('fixtures/procedures/valid/claim-review.json'));
-  const gw = scriptedGateway([{ calls: [call('look_at_tab', {})] }, { text: 'Nothing to look at in this procedure.' }]);
+  const gw = scriptedGateway([{ calls: [call('read_file', { file_path: '/flow/flow.md' })] }, { calls: [call('open_page', { page: 'p-s1', request: 'Open the first page.' })] }, { text: 'Nothing to look at in this procedure.' }]);
   const r = await runEval('fixtures/procedures/valid/claim-review.json', { m: { api: 'openai-completions', baseUrl: 'https://ai.example.test/v1', model: 'test-model' }, key: 'k', fetchFn: gw.fetch, turns: 0 });
   assert.equal(r.fixture, true);
   assert.equal(r.ok, true, r.error);
   assert.ok(r.steps.total > 0 && Number.isInteger(r.steps.missingAfter));
-  assert.match(r.refused.join('\n'), /look_at_tab: The tab isn’t showing a web page/);
+  assert.match(r.refused.join('\n'), /open_page: The person didn’t open the page/);
   assert.equal(r.values, undefined);
 });
 
@@ -283,36 +315,21 @@ test('ask_user: options chosen (several with multiple), or the person’s own wo
   assert.equal(host.previews.filter((p) => p.purpose === 'assistant-answer').length, 2, 'only their own words are previewed');
 });
 
-test('offer_review: the person is offered the flow, at a page of it; a page not in the flow is refused', async () => {
-  const { gw, host, session } = conversation('openai-completions', [
-    { calls: [call('offer_review', { message: 'Check **the referral form** first.', page: 'p-s15' })] },
-    { calls: [call('offer_review', { message: 'And this.', page: 'p-nope' })] },
-    { text: 'Over to you.' },
-  ]);
-  await session.start();
-  assert.deepEqual(host.offered, [{ message: 'Check **the referral form** first.', page: 'p-s15' }]);
-  assert.match(told(gw, 1), /offered the flow to check/);
-  assert.match(told(gw, 2), /There is no page with that id in the flow/);
-});
-
-test('a page in parts: let in once, the rest read with read_page and the same page looked at again without asking; past the limit, the earlier read is trimmed', async () => {
+test('a long page: open_page gives its first lines and read_file the rest, without asking again; past the limit, the earlier read is trimmed', async () => {
   const script = [
-    { calls: [call('set_system', { system: 'harbourHomes' })], usage: { input: 5000, output: 20 } },
-    { calls: [call('look_at_tab', { page: 'p-s15' })] },
-    { calls: [call('read_page', { page: 'p-s15', part: 2 })] },
-    { calls: [call('read_page', { page: 'p-s15', part: 99 })] },
-    { calls: [call('look_at_tab', { page: 'p-s15' })] },
+    { calls: [call('open_page', { page: 'p-s15', request: 'Open a tenancy.' })], usage: { input: 5000, output: 20 } },
+    { calls: [call('read_file', { file_path: '/tab/p-s15.txt', offset: 4 })] },
+    { calls: [call('open_page', { page: 'p-s15', request: 'Open it again.' })] },
     { text: 'That’s the tenancy page.' },
   ];
-  const { gw, host, session } = conversation('openai-completions', script, { flow: draftOf(RSR, {}), tab, answers: [HARBOUR], systems: { harbourHomes: HARBOUR }, limits: { context: 1000, page: 10 } });
+  const { gw, host, session } = conversation('openai-completions', script, { flow: draftOf(RSR, {}), tab, answers: [{ address: HARBOUR }, true], limits: { context: 1000, page: 10 } });
   assert.equal((await session.start()).ok, true);
-  assert.deepEqual(host.previews.map((p) => p.purpose), ['assistant-start', 'assistant-system', 'assistant-look'], 'the page is let in once, whole');
-  assert.match(host.previews.at(-1).parts[0].text, /Monthly rent \(£\) 850\.00[\s\S]*Type Assured/, 'the whole page in the preview');
-  assert.match(told(gw, 2), /, part 1 of \d+:/);
-  assert.match(told(gw, 2), /Read another with read_page/);
-  assert.match(told(gw, 3), /, part 2 of \d+:/);
-  assert.match(told(gw, 4), /That page has parts 1 to \d+/);
-  // Measured: the first answer's usage passed the limit, so the read made before the page was looked at again is
+  assert.deepEqual(host.previews.map((p) => p.purpose).filter((x) => x !== 'assistant-flow'), ['assistant-start', 'assistant-system', 'assistant-look'], 'the page is let in once, whole');
+  assert.match(host.previews.find((p) => p.purpose === 'assistant-look').parts[0].text, /Monthly rent \(£\) 850\.00[\s\S]*Type Assured/, 'the whole page in the preview');
+  assert.match(told(gw, 1), /kept as \/tab\/p-s15\.txt \(8 lines; lines 1 to \d+ here: read the rest with read_file, offset \d+\)/);
+  assert.doesNotMatch(told(gw, 1), /Type Assured/, 'not the whole page in the result');
+  assert.match(told(gw, 2), /Type Assured/, 'the rest from its file');
+  // Measured: the first answer's usage passed the limit, so the read made before the page was opened again is
   // trimmed in the requests after it (only taken out: the ledger's check passed every request).
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(session.usage.trimming, true);
@@ -322,13 +339,13 @@ test('a page in parts: let in once, the rest read with read_page and the same pa
   assert.ok(!host.events.some((e) => e.type === 'refused'), 'every request passed the check');
 });
 
-test('name_page: a drafted page gets a short name, kept for Undo; never one the person named', async () => {
+test('a page’s name: a drafted page gets a short name in its file, kept for Undo; never one the person named', async () => {
   const flow = draftOf(RSR, {});
   renamePage(pageOf(flow, 'p-s9'), 'My own name');
   const { gw, host, session } = conversation('openai-completions', [
-    { calls: [call('name_page', { page: 'p-s15', name: 'Tenancy details' })] },
-    { calls: [call('name_page', { page: 'p-s9', name: 'Case page' })] },
-    { calls: [call('name_page', { page: 'p-s15', name: 'x' })] },
+    { calls: [pageWrite('p-s15', { name: 'Tenancy details' })] },
+    { calls: [pageWrite('p-s9', { name: 'Case page' })] },
+    { calls: [call('edit_file', { file_path: '/flow/pages/p-s15.md', old_string: 'name: "Tenancy details"', new_string: 'name: "x"' })] },
     { text: 'OK' },
   ], { flow });
   await session.start();
@@ -342,6 +359,41 @@ test('name_page: a drafted page gets a short name, kept for Undo; never one the 
   assert.equal(pageOf(host.flowNow, 'p-s9').name, 'My own name');
   await session.undo();
   assert.notEqual(pageOf(host.flowNow, 'p-s15').name, 'Tenancy details', 'undone');
+});
+
+test('the flow’s files: merging pages by adding another’s steps, splitting one with a new page’s file, a rule, a condition; read-only parts refused', async () => {
+  const flow = draftOf(COC, {});
+  // A drafted page with two steps or more, not made yet: split, then merged back.
+  const two = flow.pages.find((p) => p.drafted && !p.draft && (p.procedure || []).length >= 2);
+  const p3 = two.procedure;
+  const script = [
+    { calls: [call('ls', { path: '/flow/pages' }), call('read_file', { file_path: `/flow/pages/${two.id}.md` })] },
+    { calls: [pageWrite('p-new', { steps: [p3.at(-1)] })] },
+    { calls: [call('read_file', { file_path: '/flow/flow.md' })] },
+    { calls: [pageWrite(two.id, { when: { field: 'nope', is: 'present' } }), pageWrite(two.id, { when: null }), pageWrite(two.id, { steps: p3.slice(0, -2) })] },
+    { calls: [fieldWrite('firstName', { bound: null }), call('write_file', { file_path: '/flow/flow.md', content: 'x' }), call('edit_file', { file_path: '/flow/fields/firstName.md', old_string: '- From the procedure', new_string: '- From me' })] },
+    { text: 'Done.' },
+  ];
+  const { gw, host, session } = conversation('openai-completions', script, { flow });
+  assert.equal((await session.start()).ok, true);
+  assert.match(told(gw, 1), new RegExp(`${two.id}\\.md`));
+  assert.match(told(gw, 1), /steps: \[/);
+  assert.match(told(gw, 2), /now on a new page, `p-[\w-]+`/);
+  assert.match(told(gw, 2), /The new page is `p-[\w-]+`: its file is \/flow\/pages\/p-[\w-]+\.md/);
+  const made = host.flowNow.pages.find((p) => !flow.pages.some((q) => q.id === p.id));
+  assert.deepEqual(made.procedure, [p3.at(-1)]);
+  assert.deepEqual(session.changes.map((c) => c.tool), ['split_page']);
+  // Merged back: every step of the new page added to the first's.
+  const back = conversation('openai-completions', [{ calls: [pageWrite(two.id, { steps: p3 })] }, { text: 'ok' }], { flow: host.flowNow });
+  await back.session.start();
+  assert.deepEqual(back.session.changes.map((c) => c.tool), ['merge_pages']);
+  assert.equal(pageOf(back.host.flowNow, made.id), null);
+  assert.match(told(gw, 4), /names no field of the flow/);
+  assert.match(told(gw, 4), /Nothing changed: the keys you can set are as they were/, 'always, as it was');
+  assert.match(told(gw, 4), /A step leaves a page only by going on another/);
+  assert.match(told(gw, 5), /Nothing changed/, 'not bound, so null is as it was');
+  assert.match(told(gw, 5), /\/flow\/flow\.md is read-only/);
+  assert.match(told(gw, 5), /Only the front matter can be changed/);
 });
 
 test('a procedure’s group, with the library’s other procedures in it, is in what the assistant starts from', async () => {
@@ -363,8 +415,8 @@ test('a procedure’s group, with the library’s other procedures in it, is in 
   assert.doesNotMatch(plain.host.previews[0].parts.find((p) => p.id === 'procedure').text, /^Group:/m);
 });
 
-test('the flow’s view lists its checks, as the flow builder does, without words that could hold a person’s details', async () => {
-  const { flowView } = await import('../../extension/lib/assistant/view.js');
+test('the flow’s index lists its checks, as the flow builder does, without words that could hold a person’s details', async () => {
+  const { flowIndex: flowView } = await import('../../extension/lib/assistant/flowfiles.js');
   const flow = draftOf(COC);
   const checks = () => flowView(flow).split('## Checks (as the flow builder lists them)\n\n')[1].trim().split('\n');
   const issues = validateFlow(flow);
@@ -382,7 +434,7 @@ test('the flow’s view lists its checks, as the flow builder does, without word
 
 test('make_template says when words from the page are in the template, and how the assistant clears it', async () => {
   for (const [test, said] of [
-    [{ ok: false, failed: [], leaks: true, inName: true }, /The test failed\. Words on the page are in `p-s15`’s name, which its template carries and must not: give it a name of other words with name_page \(not the page’s heading or anything it shows\), then make_template again\./],
+    [{ ok: false, failed: [], leaks: true, inName: true }, /The test failed\. Words on the page are in `p-s15`’s name, which its template carries and must not: give it a name of other words in its file, \/flow\/pages\/p-s15\.md \(not the page’s heading or anything it shows\), then make_template again\./],
     [{ ok: false, failed: [], leaks: true, inName: false }, /The test failed\. Words on the page are in its template: make_template again\./],
   ]) {
     const { gw, session } = conversation('openai-completions', [{ calls: [call('make_template', { page: 'p-s15' })] }, { text: 'Done.' }], { tab, template: () => ({ found: 2, test }) });

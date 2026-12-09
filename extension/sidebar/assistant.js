@@ -1,7 +1,8 @@
 // The assistant's pane, in a flow's overview in Build, and Assistant's notes on the Procedures tab
 // (docs/plans/procedures.md, *The assistant*). The conversation itself is lib/assistant/session.js;
-// this is the person's side of it: the start, their messages, the assistant's questions (where a system is, what
-// the procedure leaves out), the previews, what the assistant changed with Undo, and what it has seen. Nothing of a
+// this is the person's side of it: the start, their messages, the assistant's questions (a page to open, which on
+// a system's first page says where the system is; what the procedure leaves out), the previews, what the assistant
+// changed with Undo, a way to check the flow, and what it has seen. Nothing of a
 // conversation is kept: closing the pane, or the sidebar, ends it; only the assistant's notes last, and what it
 // changed in the flow. Which flow a conversation was open on is kept for the browser session (storage.session,
 // never on disk), so a sidebar opened again after one closed mid-conversation says so and offers to carry on: a
@@ -31,7 +32,7 @@ export const asUi = {
   starting: false,
   log: [], // [{ n, who: 'assistant' | 'you' | 'tool' | 'refused' | 'error', text }]
   message: '', // what the person is typing
-  pending: null, // a question for the person: { kind: 'ask' | 'system' | 'open', …, resolve }
+  pending: null, // a question for the person: { kind: 'ask' | 'open', …, resolve }
   seenOpen: false,
   noteEdit: null, // the note being edited on the Procedures tab: { path, text }
   view: null, // the flow's tab: { flowId, tab: 'assistant' | 'manual' }, or null for the default
@@ -140,11 +141,8 @@ function hostFor(start, flowId) {
     tab: async () => { const { ui } = live(); return ui.page && isWeb(ui.page.url) ? { id: ui.page.id, url: ui.page.url, title: ui.page.title } : null; },
     pageText: (tab) => pageTextOf(tab.id),
     readAllowed: (url) => allowed(live().data.access, url, 'read').ok,
-    askSystem: (system, known) => ask({ kind: 'system', system, known }),
     askUser: ({ question, options, multiple, answerTo }) => ask({ kind: 'ask', question, options, multiple, answerTo }),
-    // Offered in the conversation, with a button to the flow builder; nothing waits for it.
-    offerReview: ({ message, page }) => { say('review', message, { page }); live().act.render(); },
-    askOpen: ({ request, page }) => ask({ kind: 'open', request, page }).then((v) => v || null),
+    askOpen: ({ request, page, system }) => ask({ kind: 'open', request, page, system }).then((v) => v || null),
     makeTemplate: (pageId) => templateForAssistant(live(), flowId, pageId),
     // Each entry is said once, by say().
     onEvent: (e) => {
@@ -250,27 +248,22 @@ async function undoLast(context) {
   focusKey(asUi.session?.changes.length ? 'as-undo' : 'as-message');
 }
 
-// Where a system is, as the panel's Systems keeps it: the site rules asked, kept on this computer, and given to the
-// flow's pages for that system that have none. The person sets it; the assistant gets the address's shape.
-async function answerSystem(context, system, raw) {
-  const typed = String(raw || '').trim();
-  if (!typed) { announce(`Type ${system.name}’s address, or use the page in this tab`, { error: true }); return; }
+// Where a system is, from the page in the tab as the person says its first page is open: as the panel's Systems
+// keeps it, the site rules asked, kept on this computer. The conversation gives the flow's pages for that system the
+// address (as its change, for Undo) and the assistant gets its shape. The address, or null when it can't be kept.
+async function keepSystemHere(context, system) {
   let address;
-  try { address = setSystemAddress({}, system.id, /^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : `https://${typed}`)[system.id]; } catch (e) { announce(describeError(e), { error: true }); return; }
-  if (!allowed(context.data.access, address, 'navigate').ok) { announce(`Power Loader doesn’t work on this site: the site rules block it, so ${system.name} can’t be there`, { error: true }); return; }
+  try { address = setSystemAddress({}, system.id, systemAddressFromTab(context.ui.page.url))[system.id]; } catch (e) { announce(describeError(e), { error: true }); return null; }
+  if (!allowed(context.data.access, address, 'navigate').ok) { announce(`Power Loader doesn’t work on this site: the site rules block it, so ${system.name} can’t be there`, { error: true }); return null; }
   try {
-    // Kept on this computer as the panel's Systems keeps it; the conversation gives the flow's pages the address
-    // (as its change, for Undo); the assistant gets its shape as the settings redact it.
     await setProcedureSystem(system.id, address);
     context.data.procedureSystems = setSystemAddress(context.data.procedureSystems || {}, system.id, address);
-    answered(asUi.pending, `${system.name} is at ${address}`);
-    // Taken from the tab, typed or confirmed, it is the person's own answer: the button says it shares the address.
-    asUi.pending.resolve(address);
-  } catch (e) { announce(describeError(e), { error: true }); }
+    return address;
+  } catch (e) { announce(describeError(e), { error: true }); return null; }
 }
 
 // A question's words, as its card asks it.
-const asked = (p) => (p.kind === 'system' ? (p.known ? `Is ${p.system.name} still here?` : `Where is ${p.system.name}?`) : p.kind === 'open' ? p.request : p.question);
+const asked = (p) => (p.kind === 'open' ? p.request : p.question);
 // A question answered goes into the conversation as the assistant's, then the person's answer (both said already).
 function answered(p, answer) {
   say('assistant', asked(p), { quiet: true });
@@ -294,7 +287,7 @@ const tabLine = (context, here) => (here ? h('span', { class: 'small' }, 'This t
 function pendingCard(context) {
   const p = asUi.pending;
   if (!p) return null;
-  const title = h('h4', { 'data-key': 'as-pending-title', id: 'as-pending-title', tabindex: '-1' }, p.kind === 'system' ? asked(p) : p.kind === 'open' ? 'Open a page in your tab' : 'The assistant asks');
+  const title = h('h4', { 'data-key': 'as-pending-title', id: 'as-pending-title', tabindex: '-1' }, p.kind === 'open' ? 'Open a page in your tab' : 'The assistant asks');
   const skip = (label) => h('button', { type: 'button', class: 'link sm', 'data-key': 'as-pending-skip', onclick: () => { answered(p, 'Didn’t answer.'); p.resolve(null); } }, label);
   const here = context.ui.page && isWeb(context.ui.page.url);
   const card = (...children) => h('div', { class: 'as-ask stack', role: 'group', 'aria-labelledby': 'as-pending-title', 'data-key': 'as-pending' }, ...children);
@@ -302,9 +295,12 @@ function pendingCard(context) {
     // A page not made yet is made from the tab by the person's own "It's open", as Use the current page does.
     const make = here ? pageToMakeHere(context, asUi.flowId, p.page) : null;
     const open = async () => {
+      // The system's first page: where it is, from this tab, before the page is made from it.
+      const address = p.system ? await keepSystemHere(context, p.system) : null;
+      if (p.system && !address) return;
       if (make && !await makePageHere(context, asUi.flowId, make.id)) return;
-      answered(p, make ? `It’s open: ${context.ui.page.title || 'the page in my tab'}. Use it for “${make.name}”.` : `It’s open: ${context.ui.page.title || 'the page in my tab'}.`);
-      p.resolve(true);
+      answered(p, `${make ? `It’s open: ${context.ui.page.title || 'the page in my tab'}. Use it for “${make.name}”${/[.!?]$/.test(make.name) ? '' : '.'}` : `It’s open: ${context.ui.page.title || 'the page in my tab'}.`}${address ? ` ${p.system.name} is at ${address}.` : ''}`);
+      p.resolve(address ? { address } : true);
     };
     return card(
       title,
@@ -312,28 +308,12 @@ function pendingCard(context) {
       tabLine(context, here),
       // The page it becomes is said here, by its name, never on the button.
       make ? h('p', { class: 'small', 'data-key': 'as-open-for' }, 'It becomes the page for: ', h('b', { style: 'white-space:pre-wrap' }, pageWords(context, make))) : null,
+      // Its system's first page: the tab says where the system is, which is said here and kept on this computer.
+      p.system ? h('p', { class: 'small', 'data-key': 'as-open-system' }, `This tells the assistant where ${p.system.name} is: the address of this tab, up to its first part with a number in it, is kept on this computer, and the assistant sees its shape.`) : null,
       h('div', { class: 'row' },
         h('button', { type: 'button', class: 'sm magic', 'data-key': 'as-open-done', disabled: !here, onclick: open }, make ? 'It’s open: use this tab' : 'It’s open'),
         skip('Skip')),
       h('span', { class: 'small muted' }, make ? `This tab becomes the ${make.role === 'output' ? 'form' : 'page'} the flow uses for that step, as Use the current ${make.role === 'output' ? 'form' : 'page'} does. Then you see what the assistant will see of it, before it does.` : 'Then you see what the assistant will see of it, before it does.'));
-  }
-  if (p.kind === 'system') {
-    return card(
-      title,
-      p.system.hint ? h('span', { class: 'small' }, p.system.hint) : null,
-      p.known ? [
-        h('span', { class: 'small', 'data-key': 'as-system-known' }, 'Remembered on this computer: ', h('code', { style: 'overflow-wrap:anywhere' }, p.known)),
-        h('button', { type: 'button', class: 'sm primary', 'data-key': 'as-system-confirm', style: 'align-self:flex-start', onclick: () => answerSystem(context, p.system, p.known) }, 'Yes, it’s there'),
-        h('span', { class: 'small muted' }, 'Or say where it is now:'),
-      ] : null,
-      h('div', { class: 'row' },
-        h('button', { type: 'button', class: 'sm', 'data-key': 'as-system-here', disabled: !here, onclick: () => answerSystem(context, p.system, systemAddressFromTab(context.ui.page.url)) }, 'Use the current tab (shares its address with the AI)'),
-        tabLine(context, here)),
-      h('label', { class: 'small', for: 'as-system-url' }, `Or type ${p.system.name}’s address`),
-      h('div', { class: 'row', style: 'flex-wrap:nowrap' },
-        h('input', { type: 'url', id: 'as-system-url', 'data-key': 'as-system-url', placeholder: 'https://…', onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); answerSystem(context, p.system, e.target.value); } } }),
-        h('button', { type: 'button', class: 'sm', 'data-key': 'as-system-save', onclick: () => answerSystem(context, p.system, document.getElementById('as-system-url')?.value) }, 'Save')),
-      skip('Skip'));
   }
   if (p.answerTo) {
     // An email's recipient: typed, kept on this computer, and the assistant is told only that it was set.
@@ -402,7 +382,6 @@ function sendChoice(p) {
 // One entry of the conversation: the person's and the assistant's words as speech bubbles, the assistant's changes
 // as lines between them, and what went wrong as a notice. The speaker is said, and shown where there's no bubble.
 function bubble(x, context) {
-  if (x.who === 'review') return reviewOffer(x, context);
   const kind = x.who === 'you' ? 'as-you' : x.who === 'assistant' ? 'as-them' : x.who === 'refused' || x.who === 'error' ? 'as-bad notice bad small' : 'as-event small muted';
   const label = x.who === 'you' || x.who === 'assistant' || x.who === 'tool';
   return h('li', { class: kind, 'data-key': `as-log-${x.n}` },
@@ -412,27 +391,24 @@ function bubble(x, context) {
     x.who === 'assistant' ? h('div', { class: 'as-md' }, markdown(x.text)) : h('span', { class: 'as-text' }, x.text));
 }
 
-// The assistant's offer of the flow to check (offer_review): its words, and a way to the flow builder, at the page
-// it names. The page's name is said beside the button, never on it.
-function reviewOffer(x, context) {
-  const flowId = asUi.flowId;
-  const flow = (context.data.flows || []).find((f) => f.id === flowId);
-  const page = x.page && flow?.pages.find((p) => p.id === x.page);
+// When the assistant's turn has ended: a way to the flow builder, at the first page its checks name, to check the
+// flow. The page's name is said beside the button, never on it.
+function checkFlow(context, flow) {
+  const first = validateFlow(flow).find((i) => i.pageId && flow.pages.some((p) => p.id === i.pageId));
+  const page = first ? flow.pages.find((p) => p.id === first.pageId) : null;
   const go = async () => {
-    showTab(flowId, 'manual');
-    if (page) await openFlowAt(context, { flowId, pageId: page.id });
+    showTab(flow.id, 'manual');
+    if (page) await openFlowAt(context, { flowId: flow.id, pageId: page.id });
     else context.act.render();
     void context.act.syncPage?.();
     focusKey('fv-tab-manual');
   };
-  return h('li', { class: 'as-offer stack', 'data-key': `as-log-${x.n}` },
-    h('span', { class: 'sr' }, `${WHO.assistant}: `),
-    h('div', { class: 'as-md' }, markdown(x.text)),
-    page ? h('p', { class: 'small', 'data-key': 'as-review-page' }, 'It opens at: ', h('b', { style: 'white-space:pre-wrap' }, pageWords(context, page))) : null,
-    h('button', { type: 'button', class: 'sm primary', 'data-key': 'as-review', style: 'align-self:flex-start', onclick: go }, 'Open the flow builder'));
+  return h('div', { class: 'stack', style: 'gap:4px', 'data-key': 'as-check-flow' },
+    h('button', { type: 'button', class: 'sm', 'data-key': 'as-check', style: 'align-self:flex-start', onclick: go }, 'Check the flow'),
+    h('span', { class: 'small muted' }, page ? h('span', {}, 'In the flow builder, at the first page its checks name: ', h('b', { style: 'white-space:pre-wrap' }, pageWords(context, page))) : 'In the flow builder: its checks list no problem.'));
 }
 
-const WHO = { review: 'Assistant', assistant: 'Assistant', you: 'You', tool: 'Assistant’s change', couldnt: 'The assistant couldn’t', refused: 'Refused', error: 'Problem' };
+const WHO = { assistant: 'Assistant', you: 'You', tool: 'Assistant’s change', couldnt: 'The assistant couldn’t', refused: 'Refused', error: 'Problem' };
 
 // How long the conversation is, as the AI measured it, and whether old page reads are being trimmed to keep it under
 // the limit (Settings' assistantContextTokens).
@@ -480,6 +456,7 @@ export function assistantPane(context, flow) {
       h('ol', { class: 'plain as-log', 'aria-labelledby': 'as-log-title', 'data-key': 'as-log' }, asUi.log.map((x) => bubble(x, context))),
       busy && !asUi.pending ? h('p', { class: 'as-typing', role: 'status' }, h('span', { class: 'as-dots', 'aria-hidden': 'true' }, h('span'), h('span'), h('span')), h('span', { class: 'sr' }, asUi.starting ? 'Starting…' : 'Waiting for the assistant…')) : null),
     pendingCard(context),
+    s?.started && !busy && !asUi.pending && asUi.log.length > 1 ? checkFlow(context, flow) : null,
     s?.started ? [
       h('label', { class: 'sr', for: 'as-message' }, 'Message to the assistant'),
       h('div', { class: 'as-compose', 'data-key': 'as-compose' },

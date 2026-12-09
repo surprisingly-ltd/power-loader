@@ -366,7 +366,7 @@ async function runTest(context) {
 }
 
 /**
- * For the assistant's ask_to_open: the drafted page it asked for, when it isn't made yet and the tab can be
+ * For the assistant's open_page: the drafted page it asked for, when it isn't made yet and the tab can be
  * made into it (a page to clip or a form, on a site the rules don't block). null otherwise.
  */
 export function pageToMakeHere(context, flowId, pageId) {
@@ -378,7 +378,7 @@ export function pageToMakeHere(context, flowId, pageId) {
 }
 
 /**
- * The person's "It's open" on the assistant's ask_to_open, for a page not made yet: the tab is made into that page,
+ * The person's "It's open" on the assistant's open_page, for a page not made yet: the tab is made into that page,
  * as Use the current page does (Firefox asks for the site first, in the click). true when it was.
  */
 export async function makePageHere(context, flowId, pageId) {
@@ -420,7 +420,7 @@ export async function templateForAssistant(context, flowId, pageId) {
   const page = flow && pageOf(flow, pageId);
   if (!page) throw new Refusal('That page isn’t in the flow');
   // The model is told ids only: a page's name may be words the person typed since the start.
-  if (!page.draft) throw new Refusal(`\`${page.id}\` isn’t made yet: ask the person to open it with ask_to_open, naming \`${page.id}\`; their “It’s open” makes it from their tab`);
+  if (!page.draft) throw new Refusal(`\`${page.id}\` isn’t made yet: ask the person to open it with open_page, naming \`${page.id}\`; their “It’s open” makes it from their tab`);
   if (!pageMatches(page, context.ui.page?.url, E.matchUrl)) throw new Refusal(`\`${page.id}\` isn’t open in the tab: ask the person to open it`);
   Object.assign(flowUi, { open: flowId, page: pageId });
   // What this page is for: the values bound to it and those its procedure steps read, never every field of the flow

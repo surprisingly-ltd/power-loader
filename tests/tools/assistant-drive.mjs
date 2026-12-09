@@ -307,15 +307,9 @@ async function build(s, report) {
     if (l.pending) {
       idle = 0;
       const keys = l.pending.controls.map((c) => c.key);
-      if (keys.includes('as-system-here')) {
-        report.asked.systems++;
-        const name = (l.pending.text.match(/Where is (.+?)\?/) || [])[1];
-        let url = s.systems[name];
-        if (!url) { const d = await decide(s, l, 'open', report.transcript); url = d.open; }
-        say(`  ? Where is ${name}?  → opens ${url}, Use the current tab`);
-        report.transcript.push({ asked: `Where is ${name}?`, decided: { open: url, useCurrentTab: true } });
-        if (url) { await visit(s, url); await pace(); await cmd({ op: 'click', key: 'as-system-here' }); } else await cmd({ op: 'click', key: 'as-pending-skip' });
-      } else if (keys.includes('as-open-done')) {
+      if (keys.includes('as-open-done')) {
+        // A system's first page: the person's tab, once it is open, also says where the system is.
+        if (/This tells the assistant where .+ is/.test(l.pending.text)) report.asked.systems++;
         report.asked.opens++;
         const d = await decide(s, l, 'open', report.transcript);
         say(`  ? ${l.pending.text.split('\n')[1]?.slice(0, 100) || 'Open a page'}  → ${d.open ? `opens ${d.open}` : 'skips'}`);

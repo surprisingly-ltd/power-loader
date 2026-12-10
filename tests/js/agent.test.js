@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { agentOn } from './helpers/agent.js';
+import { eventually } from '../tools/test-time.mjs';
 
 test('pick mode offers readable values with selectors that use labels and structure, not values', async () => {
   const a = agentOn('client-1042.html');
@@ -65,8 +66,8 @@ test('notes drawn for an address are taken away when a single-page app moves to 
   assert.deepEqual(out.shown, ['n1']);
   assert.equal(a.doc.querySelectorAll('powerloader-note').length, 1);
   a.w.history.pushState({}, '', '/demo/finance/ledger.html');
-  await new Promise((r) => setTimeout(r, 600));
-  assert.equal(a.doc.querySelectorAll('powerloader-note').length, 0);
+  // The agent looks for a new address every 400 ms.
+  await eventually(() => assert.equal(a.doc.querySelectorAll('powerloader-note').length, 0));
 });
 
 // What the assistant would read, shown on the page (sidebar/look.js): drawn over the page in a closed shadow root,

@@ -7,7 +7,8 @@ const w = dom.window; w.addEventListener('error', e => errors.push(e.message));
 w.HTMLElement.prototype.scrollIntoView = () => {};
 const d = w.document;
 const click = sel => { const el = typeof sel === 'string' ? d.querySelector(sel) : sel; if (!el) throw new Error('missing ' + sel); el.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); };
-const wait = ms => new Promise(r => setTimeout(r, ms));
+import { limit } from '../../tests/tools/test-time.mjs';
+const wait = ms => new Promise(r => setTimeout(r, limit(ms))); // POWERLOADER_TEST_TIME_SCALE
 const sb = () => d.querySelector('#sb').textContent.replace(/\s+/g, ' ');
 click('[data-act=jump][data-v="7"]');
 console.log('step5 ctx:', d.querySelector('#url').textContent, '|', sb().slice(0, 300));

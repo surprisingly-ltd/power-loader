@@ -1,5 +1,6 @@
 import { JSDOM } from 'jsdom';
 import fs from 'fs';
+import { limit } from '../../tests/tools/test-time.mjs';
 const html = fs.readFileSync(new URL('../case-journeys.html', import.meta.url), 'utf8');
 const errors = [];
 const dom = new JSDOM(`<!doctype html><html><body>${html}</body></html>`, { runScripts: 'dangerously', pretendToBeVisual: true });
@@ -12,7 +13,7 @@ console.log('  markers:', d.querySelectorAll('#sb svg circle').length, 'diamonds
 click('[data-act=tlCat][data-v=Benefit]'); show('employment only:');
 const sel = d.querySelector('#tl-min'); sel.value = '7'; sel.dispatchEvent(new w.Event('change', { bubbles: true })); click('[data-act=tlCat][data-v=Benefit]'); show('benefit on, ignore <7:');
 click('[data-act=mode][data-t=tl][data-v=enhanced]'); click('[data-act=tlExplain]');
-await new Promise(r => setTimeout(r, 1500)); console.log('explain:', d.querySelector('.ai-card')?.textContent.replace(/\s+/g, ' '));
+await new Promise(r => setTimeout(r, limit(1500))); console.log('explain:', d.querySelector('.ai-card')?.textContent.replace(/\s+/g, ' '));
 click('[data-act=openFull]'); console.log('full svg:', !!d.querySelector('#page svg'), d.querySelectorAll('#page .tr').length);
 console.log('ERRORS:', errors.length ? errors : 'none');
 // Release jsdom timers so the runner can observe normal completion.

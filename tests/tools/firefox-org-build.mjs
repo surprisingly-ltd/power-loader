@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import zipDir from 'zip-dir';
 import { buildManifest } from '../../tools/build-demo-library.mjs';
 import { organisationManifest } from '../../tools/build-ext.mjs';
+import { limit, phaseLimit, timeScale } from './test-time.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const ID = 'powerloader-orgtest@example.gov.uk';
@@ -40,7 +41,7 @@ const server = http.createServer((req, res) => void (async () => {
   const url = new URL(req.url, 'http://x');
   const host = req.headers.host || '';
   requests.push({ host, path: url.pathname, cookie: req.headers.cookie || '', phase });
-  if (url.pathname === '/config') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ phase, base })); return; }
+  if (url.pathname === '/config') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ phase, base, timeScale })); return; }
   if (url.pathname === '/journal') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(requests)); return; }
   if (url.pathname === '/result') {
     let body = ''; for await (const c of req) body += c;
@@ -147,14 +148,14 @@ const marionettePort = 20000 + Math.floor(Math.random() * 20000);
 let marionette = null;
 async function connectMarionette() {
   let sock = null;
-  for (let i = 0; i < 100 && !sock; i++) {
+  for (let i = 0; i < limit(100) && !sock; i++) {
     sock = await new Promise((r) => { const s = net.connect(marionettePort, '127.0.0.1', () => r(s)); s.on('error', () => r(null)); });
     if (!sock) await new Promise((r) => setTimeout(r, 200));
   }
   if (!sock) throw new Error('Marionette did not answer');
   let buf = ''; const replies = [];
   sock.on('data', (d) => { buf += d; for (;;) { const i = buf.indexOf(':'); if (i < 0) break; const n = Number(buf.slice(0, i)); if (buf.length < i + 1 + n) break; replies.push(JSON.parse(buf.slice(i + 1, i + 1 + n))); buf = buf.slice(i + 1 + n); } });
-  const wait = async (fn) => { for (let i = 0; i < 150; i++) { const v = fn(); if (v) return v; await new Promise((r) => setTimeout(r, 100)); } return null; };
+  const wait = async (fn) => { for (let i = 0; i < limit(150); i++) { const v = fn(); if (v) return v; await new Promise((r) => setTimeout(r, 100)); } return null; };
   await wait(() => replies.length);
   let id = 0;
   const send = async (cmd, params) => {
@@ -173,7 +174,7 @@ async function rightClickMenu() {
   const m = marionette;
   const [x, y] = await m.send('WebDriver:ExecuteScript', { script: 'const b = gBrowser.selectedBrowser.getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2];', args: [] });
   await m.send('WebDriver:PerformActions', { actions: pointer('r', x, y, 2) });
-  await new Promise((r) => setTimeout(r, 1500));
+  await new Promise((r) => setTimeout(r, limit(1500)));
   const item = await m.send('WebDriver:ExecuteScript', { script: `const it = [...document.getElementById('contentAreaContextMenu').querySelectorAll('menuitem')].find((x) => x.label === 'Select a region with Power Loader'); if (!it) return null; const r = it.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2];`, args: [] });
   if (!item) { await m.send('WebDriver:ExecuteScript', { script: "document.getElementById('contentAreaContextMenu').hidePopup(); return true;", args: [] }); return 'no menu item'; }
   await m.send('WebDriver:PerformActions', { actions: pointer('l', item[0], item[1], 0) });
@@ -187,7 +188,8 @@ async function run(name, profile) {
   phase = name;
   const result = new Promise((resolve, reject) => {
     done = resolve;
-    setTimeout(() => reject(new Error(`Phase ${name} timed out`)), 240_000).unref();
+    const ms = phaseLimit(240_000);
+    setTimeout(() => reject(new Error(`Phase ${name} timed out after ${Math.round(ms / 1000)} s`)), ms).unref();
   });
   const log = await fs.open(path.join(temp, `${name}.log`), 'w');
   const driven = name === 'capture';
@@ -199,7 +201,7 @@ async function run(name, profile) {
   } finally {
     // A clean quit isn't needed: clear on close treats any start as a new session.
     try { process.kill(-child.pid, 'SIGTERM'); } catch { /* gone */ }
-    await new Promise((r) => { child.once('exit', r); setTimeout(r, 8000); });
+    await new Promise((r) => { child.once('exit', r); setTimeout(r, limit(8000)); });
     try { process.kill(-child.pid, 'SIGKILL'); } catch { /* gone */ }
     marionette?.close();
     marionette = null;

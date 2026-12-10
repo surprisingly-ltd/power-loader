@@ -10,11 +10,11 @@ import { syncLibrary } from '../lib/library-sync.js';
 // The runner's own address, written into the background bootstrap when the package was staged.
 const { orgBase: base } = await browser.storage.session.get('orgBase');
 const other = base.replace('localhost', '127.0.0.1'); // the same server, under a host outside build.hosts
-const { phase } = await (await fetch(`${base}/config`)).json();
+const { phase, timeScale = 1 } = await (await fetch(`${base}/config`)).json(); // tests/tools/test-time.mjs
 const results = [];
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, label, timeout = 20000) {
-  const end = Date.now() + timeout;
+  const end = Date.now() + timeout * timeScale;
   while (Date.now() < end) { const v = await fn(); if (v) return v; await pause(100); }
   throw new Error(`Timed out: ${label}`);
 }
@@ -82,7 +82,7 @@ if (phase === 'install') {
   });
   await check('fetch steps: only from a tab on build.hosts, and only to that tab’s own site', async () => {
     const { fetchFromTab } = await import('../lib/core.js');
-    const opts = (tab) => ({ atUrl: tab.url, accept: '*/*', timeoutMs: 10000, maxBytes: 1 << 20 });
+    const opts = (tab) => ({ atUrl: tab.url, accept: '*/*', timeoutMs: 10000 * timeScale, maxBytes: 1 << 20 });
     const same = await fetchFromTab(inside.id, `${base}/cors`, opts(inside));
     assert(same.status === 200 && same.bytes, `same site, from a tab on build.hosts: ${JSON.stringify({ ...same, bytes: !!same.bytes })}`);
     const cross = await fetchFromTab(inside.id, `${other}/cors`, opts(inside));
@@ -207,7 +207,7 @@ if (phase === 'install') {
     await startFlowCase(null, { ref: 'ORG-CAPTURE-TEST', libraryPath: 'flows/discretionary-housing-payment.flow.json' });
     const tab = await browser.tabs.create({ url: `${base}/demo/client-1042.html`, active: true });
     await until(async () => (await browser.tabs.get(tab.id)).status === 'complete', 'demo page');
-    await pause(800);
+    await pause(800 * timeScale);
     let before;
     try { await browser.tabs.captureVisibleTab(tab.windowId, { format: 'png' }); before = 'captured'; } catch (e) { before = e.message; }
     assert(/activeTab/.test(before), `before the menu, capture should be refused: ${before}`);
@@ -217,7 +217,7 @@ if (phase === 'install') {
     await until(overlay, 'the region box on the page (the sidebar opened and started selecting)', 20000);
     await fetch(`${base}/act/enter`);
     await until(async () => !(await overlay()), 'the box taken');
-    await pause(3000);
+    await pause(3000 * timeScale);
     const { capabilityFailures = {} } = await browser.storage.session.get('capabilityFailures');
     assert(!capabilityFailures['reader-region'], `region capture failed: ${JSON.stringify(capabilityFailures)}`);
     const after = (await browser.tabs.captureVisibleTab(tab.windowId, { format: 'png' })).slice(0, 22);

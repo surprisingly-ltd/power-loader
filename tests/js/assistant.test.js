@@ -478,6 +478,21 @@ test('the first message lists the other files there are to read: the library’s
   assert.match(JSON.stringify(none.gw.requests[0].body.messages[1]), /## Other files you can read\\n\\n- \/memory\/: no notes yet"/);
 });
 
+test('make_template on a page made and tested, with only a new name: refused, and the person isn’t asked', async () => {
+  const { canonical } = await import('../../extension/lib/hash.js');
+  const flow = draftOf(RSR, { harbourHomes: HARBOUR });
+  const p = pageOf(flow, 'p-s15');
+  const profile = { name: 'Tenancy details', fields: { monthlyRent: '#rent' } };
+  p.draft = { profile, tested: { snapshot: canonical(profile), ok: true } };
+  flow.fields.monthlyRent.bound = { page: 'p-s15', label: 'Monthly rent (£)', by: 'ai' };
+  const script = [{ calls: [call('make_template', { page: 'p-s15', name: 'Rent page', values: { monthlyRent: 'Monthly rent (£)' } })] }, { text: 'ok' }];
+  const { gw, host, session } = conversation('openai-completions', script, { flow, tab, template: () => ({ found: 1, test: { ok: true, failed: [] } }) });
+  assert.equal((await session.start()).ok, true);
+  assert.match(told(gw, 1), /`p-s15` is made and tested, and its values are as they were: only its name would change/);
+  assert.deepEqual(host.templatesMade, []);
+  assert.equal(pageOf(host.flowNow, 'p-s15').name, p.name);
+});
+
 test('open_page refuses a page to visit whose address is set: the person isn’t asked', async () => {
   const flow = draftOf(RSR, { harbourHomes: HARBOUR });
   const visit = flow.pages.find((p) => p.role === 'guide' && p.id === 'p-s4');

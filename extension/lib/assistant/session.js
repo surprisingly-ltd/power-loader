@@ -12,7 +12,7 @@ import { effectiveSettings } from '../privacy-detect.js';
 import { isAddress } from '../journey.js';
 import { escapeRe } from '../pii.js';
 import { leaksIn } from '../drafts.js';
-import { ROLES, keysOf, pageOf, renamePage, validateFlow } from '../flows.js';
+import { ROLES, keysOf, pageOf, renamePage, testCurrent, validateFlow } from '../flows.js';
 import { CHARS_PER_TOKEN, donePages, meteredFetch, trimReads } from './context.js';
 import { flattenSteps, groupOf, useSystemAddress } from '../procedures.js';
 import { createLedger, checkRequest, placeholdersIn, Refused } from './ledger.js';
@@ -389,8 +389,14 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   // make_template: the page's name and values first, each said, then its template. A refused value doesn't stop
   // the others; a refused name stops the template (a template carries its page's name).
   async function makePage({ page, name, values }) {
-    const p = pageOf(await host.flow(), page);
+    const flow = await host.flow();
+    const p = pageOf(flow, page);
     if (!p) throw new Refusal('There is no page with that id in the flow');
+    // Made and tested, and nothing new to bind: only a new name, which the person can give it in the flow builder.
+    const has = ([k, v]) => (isObj(flow.fields[k]?.bound) && flow.fields[k].bound.page === p.id && flow.fields[k].bound.label === v) || (v !== 'typed' && keysOf(p).includes(k)) || (v === 'typed' && flow.fields[k]?.bound === 'typed');
+    if (name !== undefined && p.draft && testCurrent(p.draft) && p.draft.tested?.ok && Object.entries(values || {}).every(has)) {
+      throw new Refusal(`${tag(p.id)} is made and tested, and its values are as they were: only its name would change. Leave the name as it is: the person can change it in the flow builder`);
+    }
     const said = [];
     const notDone = [];
     const refused = async (name, e) => {

@@ -370,8 +370,19 @@
    * The jq-style path a selector in the anchored form means, or null for any other selector. For the review
    * screen and the draft list, which show .person.dateOfBirth rather than the CSS.
    */
+  // A /2 locator that is one locator('css') (as pickFor() writes it) is shown by its CSS; anything else isn't a path.
+  function cssOfLocator(selector) {
+    const L = root.PowerLoaderLocators;
+    const p = L && /^\s*(page|row|item)\s*\./.test(String(selector)) ? L.parse(String(selector)) : null;
+    if (!p) return null;
+    const steps = p.ast?.chain?.steps || [];
+    return steps.length === 1 && steps[0].name === 'locator' && steps[0].args.length === 1 && !p.ast.terminal ? steps[0].args[0].value : '';
+  }
+
   function selectorToPath(selector) {
-    const loc = String(selector || '').split('|')[0].trim();
+    const css = cssOfLocator(selector);
+    if (css === '') return null;
+    const loc = css != null ? css.trim() : String(selector || '').split('|')[0].trim();
     const m = /^(:root|:scope)((?:\s*>\s*\[(?:key|index)='(?:[^'\\]|\\.)*'\])*)\s*(@\w+)?$/.exec(loc);
     if (!m) return null;
     const out = [];
@@ -411,12 +422,13 @@
    * the engine's own locate() on the locator before the pipes, so it's the element the field read. null for a
    * literal, a label() that found inline text, an @attribute read or a container.
    */
-  function jsonQuote(doc, spec) {
+  function jsonQuote(doc, spec, opts) {
     const E = root.PowerLoaderExtract;
     if (typeof spec !== 'string' || spec.startsWith('=') || !E) return null;
-    const loc = E.splitPipes(spec)[0];
-    if (E.parseLocator(loc).attr) return null;
-    const el = E.locate(doc, loc)[0];
+    const v2 = E.isV2 && E.isV2(opts && opts.profile);
+    const loc = E.locatorOf(spec, opts);
+    if (v2 ? /\.(getAttribute|isChecked|inputValue)\(/.test(loc) : E.parseLocator(loc).attr) return null;
+    const el = E.locate(doc, loc, opts)[0];
     if (!el || !SCALARS.has(el.localName)) return null;
     return `${pathOf(el)}: ${cut(rawValue(el), QUOTE_MAX)}`;
   }
@@ -426,7 +438,7 @@
     const out = {};
     for (const [k, spec] of Object.entries(profile?.fields || {})) {
       if (k.startsWith('@')) continue;
-      const q = jsonQuote(doc, spec);
+      const q = jsonQuote(doc, spec, { profile });
       if (q) out[k] = q;
     }
     return out;
@@ -440,9 +452,10 @@
     const E = root.PowerLoaderExtract;
     const p = E.probe(doc, spec, opts);
     if (typeof spec !== 'string' || spec.startsWith('=') || p.error || !p.count) return p;
-    const loc = E.splitPipes(spec)[0];
-    if (E.parseLocator(loc).attr) return p;
-    const el = E.locate(doc, loc)[0];
+    const v2 = E.isV2 && E.isV2(opts && (opts.schema || opts.profile));
+    const loc = E.locatorOf(spec, opts);
+    if (v2 ? /\.(getAttribute|isChecked|inputValue)\(/.test(loc) : E.parseLocator(loc).attr) return p;
+    const el = E.locate(doc, loc, opts)[0];
     return el && CONTAINERS.has(el.localName) ? { ...p, value: null, error: 'Pick a value inside it' } : p;
   }
 
@@ -525,14 +538,19 @@
    *           Just this one warning), or null.
    * Objects and arrays can't be picked as values: single and rows are null with why "Pick a value inside it".
    */
-  function pickFor(el, { isPersonal = null } = {}) {
+  function pickFor(el, { isPersonal = null, schema = null } = {}) {
+    // powerloader-profile/2 (lib/locators.js): the same selectors as locators, the rows' item within its row.
+    const v2 = schema === 'powerloader-profile/2';
+    const lit = (css) => root.PowerLoaderLocators.str(css);
+    const page = (css) => (v2 && css != null ? `page.locator(${lit(css)})` : css);
+    const row = (css) => (v2 && css != null ? `row.locator(${lit(css)})` : css);
     const out = { path: pathOf(el), key: el.getAttribute('key'), type: typeOf(el), single: null, rows: null, why: null };
     if (CONTAINERS.has(el.localName)) return { ...out, why: 'Pick a value inside it' };
     const chain = steps(el);
     const dataLike = (x) => dataLikeKey(x, { isPersonal });
     const unwritable = chain.some((x) => x.hasAttribute('key') && jsonKeySelector(x.getAttribute('key')) == null);
     if (unwritable) return { ...out, why: 'Power Loader can’t read this key' };
-    if (!chain.some(dataLike)) out.single = selectorFor(el);
+    if (!chain.some(dataLike)) out.single = page(selectorFor(el));
     // The nearest item of a list of objects: an object in an array, or a member of an object used as a map.
     const item = [...chain].reverse().find((x) => x !== el && x.localName === TAGS.object && (x.parentNode.localName === TAGS.array || dataLike(x)));
     if (item) {
@@ -541,8 +559,8 @@
       if (!inside.some(dataLike) && !above.some(dataLike)) {
         const list = item.parentNode;
         out.rows = {
-          group: nameFrom(list.getAttribute('key'), 'rows'), rows: `${selectorFor(list)} > *`, field: nameFrom(el.getAttribute('key'), 'value'),
-          item: selectorFor(el, { from: item }), position: item.hasAttribute('index') ? Number(item.getAttribute('index')) : null,
+          group: nameFrom(list.getAttribute('key'), 'rows'), rows: page(`${selectorFor(list)} > *`), field: nameFrom(el.getAttribute('key'), 'value'),
+          item: row(selectorFor(el, { from: item })), position: item.hasAttribute('index') ? Number(item.getAttribute('index')) : null,
         };
       }
     }

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import '../../extension/lib/extract.js';
+import '../../extension/lib/locators.js';
 import { REF_VALUE, chooseTemplateErrors, refFromAddress, refOnArrival, refPattern, stepStatus, validateSteps } from '../../extension/lib/journey.js';
 import { addClip, clearCaseRef, clipFromExtract, newCase, refChangeable, setCaseRef } from '../../extension/lib/case.js';
 import { compileFlow, exportFlow, importFlow, pagesOf, validateFlow } from '../../extension/lib/flows.js';

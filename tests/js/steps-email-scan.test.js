@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import '../../extension/lib/extract.js';
+import '../../extension/lib/locators.js';
 import { demoLibrary, demoSet } from './helpers/library.js';
 import { addClip, newCase, setManual } from '../../extension/lib/case.js';
 import { indexLibrary } from '../../extension/lib/library.js';

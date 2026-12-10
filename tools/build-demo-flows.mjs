@@ -4,6 +4,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import '../extension/lib/extract.js'; // defines globalThis.PowerLoaderExtract, which the library checks use
+import '../extension/lib/locators.js';
 import { indexLibrary, isTextPath } from '../extension/lib/library.js';
 import {
   addField, addLink, addListRequest, addNote, addPage, addRequest, exportFlow, flowFileName, flowFromLibrary, newFlow, pagesOf, removePage, setChoose, setEmail, setRequest, setShow, setStepText, setStepWhen, setThen, validateFlow,

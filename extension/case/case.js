@@ -3,6 +3,7 @@
 // scroll position and control the caseworker came from.
 /* global browser */
 import '../lib/extract.js';
+import '../lib/locators.js';
 import { h, rerender, announce, copyText, describeError, plural, time, draftInput, clearDraft, drafts } from '../ui/dom.js';
 import { tabList, tabPanel } from '../ui/tabs.js';
 import { CaseEnded, caseLibrary, currentAccess, updateCase } from '../lib/core.js';

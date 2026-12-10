@@ -50,7 +50,7 @@ test('a sync fetches the manifest by branch, then every file from the commit it 
 test('a file with the wrong hash, or that fails validation, rejects the whole set', async () => {
   await assert.rejects(fetchLibrary(cfg(), { fetchFn: server({ files: { 'forms/hsr.json': Buffer.from('{"tampered":true}') } }) }), /forms\/hsr\.json doesn’t match the library manifest/);
   // A profile that is valid JSON with the right hash but clicks: validation rejects it.
-  const bad = Buffer.from(JSON.stringify({ ...JSON.parse(demo('profiles/fill/dhp.json')), lists: [{ source: 'CaseData.x', rows: 'tr', add: '#go', fields: { a: '.b' } }] }));
+  const bad = Buffer.from(JSON.stringify({ ...JSON.parse(demo('profiles/fill/dhp.json')), lists: [{ source: 'CaseData.x', rows: "page.locator('tr')", add: "page.locator('#go')", fields: [{ target: "row.locator('.a')", value: '.b' }] }] }));
   const { createHash } = await import('node:crypto');
   const m2 = { ...manifest, files: manifest.files.map((f) => (f.path === 'profiles/fill/dhp.json' ? { ...f, sha256: createHash('sha256').update(bad).digest('hex') } : f)) };
   await assert.rejects(fetchLibrary(cfg(), { fetchFn: server({ files: { 'profiles/fill/dhp.json': bad }, manifestOverride: m2 }) }), /failed validation: Fill profiles can’t click/);

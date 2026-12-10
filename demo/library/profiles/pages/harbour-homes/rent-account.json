@@ -1,22 +1,32 @@
 {
-  "schema": "powerloader-profile/1",
+  "schema": "powerloader-profile/2",
   "id": "harbour-homes/rent-account",
   "kind": "extract",
   "name": "Rent account",
   "version": "v1",
-  "match": ["http://localhost:8787/demo/rent-account-*.html*"],
+  "match": [
+    "http://localhost:8787/demo/rent-account-*.html*"
+  ],
   "urlPattern": "http://localhost:8787/demo/rent-account-{tenancyRef}.html",
   "fields": {
-    "firstName": "dd.tenant | regex:^(\\S+)",
-    "lastName": "dd.tenant | regex:(\\S+)$",
-    "phone": "#tenancy label(Contact number)",
-    "address": "#tenancy label(Property)",
-    "postcode": "#tenancy label(Property) | regex:([A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2})$",
-    "landlord": "#tenancy label(Landlord)",
-    "tenancyStart": "#tenancy label(Tenancy start) | date",
-    "tenancyType": "#tenancy label(Tenancy type)",
-    "monthlyRent": "#tenancy label(Monthly rent) | number",
-    "arrears": "#tenancy label(Arrears) | number",
-    "payments": ["#payments tbody tr", { "@type": "money", "date": "td:nth-child(1) | date", "label": "td:nth-child(2)", "amount": "td:nth-child(3) | number" }]
+    "firstName": "page.locator('dd.tenant') | regex:^(\\S+)",
+    "lastName": "page.locator('dd.tenant') | regex:(\\S+)$",
+    "phone": "page.locator('#tenancy').valueFor('Contact number')",
+    "address": "page.locator('#tenancy').valueFor('Property')",
+    "postcode": "page.locator('#tenancy').valueFor('Property') | regex:([A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2})$",
+    "landlord": "page.locator('#tenancy').valueFor('Landlord')",
+    "tenancyStart": "page.locator('#tenancy').valueFor('Tenancy start') | date",
+    "tenancyType": "page.locator('#tenancy').valueFor('Tenancy type')",
+    "monthlyRent": "page.locator('#tenancy').valueFor('Monthly rent') | number",
+    "arrears": "page.locator('#tenancy').valueFor('Arrears') | number",
+    "payments": [
+      "page.locator('#payments tbody tr')",
+      {
+        "@type": "money",
+        "date": "row.locator('td:nth-child(1)') | date",
+        "label": "row.locator('td:nth-child(2)')",
+        "amount": "row.locator('td:nth-child(3)') | number"
+      }
+    ]
   }
 }

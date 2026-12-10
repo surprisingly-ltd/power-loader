@@ -77,13 +77,18 @@
   }
 
   /** The elements a field is read from: one for a value, each row for a list. A value typed into the template has none. */
+  // The template's schema (powerloader-profile/1 or /2), from the message that gave its fields: it decides
+  // which locator language the fields are in.
+  let schema = null;
+
   function elementsFor(spec) {
     const E = root.PowerLoaderExtract;
     if (!E) return [];
+    const opts = { schema };
     try {
-      if (Array.isArray(spec)) return typeof spec[0] === 'string' ? E.locate(document, spec[0]).slice(0, MAX_ROWS) : [];
+      if (Array.isArray(spec)) return typeof spec[0] === 'string' ? E.locate(document, spec[0], opts).slice(0, MAX_ROWS) : [];
       if (typeof spec !== 'string' || spec.startsWith('=')) return [];
-      return E.locate(document, E.locatorOf(spec)).slice(0, 1);
+      return E.locate(document, E.locatorOf(spec, opts), opts).slice(0, 1);
     } catch { return []; }
   }
 
@@ -662,11 +667,11 @@
   });
   function act(msg) {
     switch (msg.type) {
-      case 'powerloader:showValues': return Promise.resolve(show(msg.fields, msg.state, { flags: msg.flags, reveal: msg.reveal }));
-      case 'powerloader:gatherValues': return Promise.resolve(gather(msg.fields, msg.sidebar, msg.targets));
+      case 'powerloader:showValues': schema = msg.schema || null; return Promise.resolve(show(msg.fields, msg.state, { flags: msg.flags, reveal: msg.reveal }));
+      case 'powerloader:gatherValues': if (msg.schema !== undefined) schema = msg.schema || null; return Promise.resolve(gather(msg.fields, msg.sidebar, msg.targets));
       case 'powerloader:pointValue': return Promise.resolve(point(msg.key, !!msg.scroll, !!msg.hold));
       case 'powerloader:clearValues': clear(); return Promise.resolve(true);
-      case 'powerloader:revealBefore': return Promise.resolve(recordBefore(msg.spec));
+      case 'powerloader:revealBefore': schema = msg.schema || null; return Promise.resolve(recordBefore(msg.spec));
       case 'powerloader:revealAfter': return Promise.resolve(recordAfter());
       case 'powerloader:fetchBox': return Promise.resolve(fetchBox(msg));
       default: return undefined;

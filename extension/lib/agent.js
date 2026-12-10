@@ -91,6 +91,34 @@
     return parts.join(' > ');
   }
 
+  // ---------------------------------------------------------------- /2 targets
+  // Asked for powerloader-profile/2 (lib/locators.js), the picker and describeForm() give locators, checked here to
+  // find exactly the element they were made for: a box by its label (getByLabel), a value by its label
+  // (valueFor), else page.locator(css). Never by a value.
+  const SCHEMA_2 = 'powerloader-profile/2';
+  const isV2 = (schema) => schema === SCHEMA_2;
+  const L = () => root.PowerLoaderLocators;
+  const hitEl = (h) => (h && h.nodeType === 1 ? h : h && h.el) || null;
+  function hitsOf(expr, scope = document) {
+    try {
+      const r = L().all(expr, scope, { page: document, row: scope === document ? null : scope });
+      return r.error ? null : r.hits.map(hitEl).filter(Boolean);
+    } catch { return null; }
+  }
+  function findsOnly(expr, el, scope = document) {
+    const hits = hitsOf(expr, scope);
+    return !!hits && hits.length === 1 && (hits[0] === el || hits[0].contains(el) || el.contains(hits[0]));
+  }
+  function controlTarget(el, scope = document) {
+    const r = scope === document ? 'page' : 'row';
+    const label = labelFor(el);
+    if (label && label !== el.getAttribute('name') && label !== el.id && label !== el.localName) {
+      const t = `${r}.getByLabel(${L().str(label)}, { exact: true })`;
+      if (findsOnly(t, el, scope)) return t;
+    }
+    return `${r}.locator(${L().str(selectorFor(el, scope))})`;
+  }
+
   // The heading a person would read this element under: a fieldset legend, or the nearest heading before it.
   function nearestHeading(el) {
     const fs = el.closest('fieldset');
@@ -108,9 +136,9 @@
     return null;
   }
 
-  function describeControl(el, scope) {
+  function describeControl(el, scope, schema) {
     const d = {
-      selector: selectorFor(el, scope),
+      selector: isV2(schema) ? controlTarget(el, scope) : selectorFor(el, scope),
       label: labelFor(el),
       tag: el.localName,
       type: el.localName === 'input' ? (el.getAttribute('type') || 'text').toLowerCase() : el.localName,
@@ -126,31 +154,45 @@
   }
 
   // Controls, repeating table rows (e.g. household members) and buttons on the page.
-  function describeForm() {
+  // schema: the template's, so boxes are named as it names them. targets: a template's boxes, each resolved to the
+  // selector describeForm gives the box it finds (exactly one), so a template written another way still labels its
+  // rows and the boxes it covers.
+  function describeForm({ schema = null, targets = null } = {}) {
     const controls = [];
     const groups = new Map();
+    const byEl = new Map();
     for (const el of document.querySelectorAll('input, select, textarea')) {
       if (!isControl(el)) continue;
       const tr = el.closest('tbody tr, table > tr');
       if (tr && tr.parentElement) {
         const body = tr.parentElement;
-        const key = `${selectorFor(body, document)} > tr`;
+        const css = `${selectorFor(body, document)} > tr`;
+        const key = isV2(schema) ? `page.locator(${L().str(css)})` : css;
         if (!groups.has(key)) {
           const heading = nearestHeading(body.closest('table') || body);
           groups.set(key, { rows: key, rowCount: body.querySelectorAll(':scope > tr').length, controls: [], ...(heading ? { heading } : {}) });
         }
         const g = groups.get(key);
-        const d = describeControl(el, tr);
+        const d = describeControl(el, tr, schema);
         if (!g.controls.some((c) => c.selector === d.selector)) g.controls.push(d);
         continue;
       }
-      controls.push(describeControl(el, document));
+      const d = describeControl(el, document, schema);
+      byEl.set(el, d.selector);
+      controls.push(d);
+    }
+    const resolved = {};
+    for (const t of Array.isArray(targets) ? targets : []) {
+      let els = null;
+      if (isV2(schema)) els = hitsOf(String(t));
+      else { try { els = Array.from(document.querySelectorAll(String(t))); } catch { els = null; } }
+      if (els && els.length === 1 && byEl.has(els[0])) resolved[t] = byEl.get(els[0]);
     }
     const buttons = Array.from(document.querySelectorAll('button, input[type=button], input[type=submit], [role=button]'))
       .map((b) => ({ selector: selectorFor(b, document), text: clean(b.textContent || b.value || b.getAttribute('aria-label') || b.title) }))
       .filter((b) => b.text)
       .slice(0, 40);
-    return { url: location.href, title: document.title, documentId: root.__powerloaderDocumentId, controls, groups: Array.from(groups.values()), buttons };
+    return { url: location.href, title: document.title, documentId: root.__powerloaderDocumentId, controls, groups: Array.from(groups.values()), buttons, resolved };
   }
 
   // ---------------------------------------------------------------- filling
@@ -216,7 +258,8 @@
     const report = { filled: [], failed: [] };
     for (const { target, value } of plan.items || []) {
       let els = [];
-      try { els = Array.from(document.querySelectorAll(target)); } catch (e) { els = []; }
+      if (isV2(plan.schema)) els = hitsOf(target) || [];
+      else { try { els = Array.from(document.querySelectorAll(target)); } catch (e) { els = []; } }
       if (els.length !== 1) { report.failed.push({ target, label: target, reason: els.length ? `${els.length} boxes match` : 'Not on this page' }); continue; }
       const el = els[0];
       const label = labelFor(el);
@@ -360,20 +403,33 @@
     return '';
   }
 
-  // A selector that finds this value by its label or the page structure, never by the value itself.
-  function pickSelector(el) {
-    const scope = scopeOf(el);
-    const within = (s) => (scope ? `${scope} ${s}` : s);
-    if (isControl(el)) return selectorFor(el, document);
+  // The label a value is read by: a dt, a row's th, or "Client ID: NC-1042" (a bold or span label followed by the
+  // value as text). null when it has none.
+  function valueLabel(el) {
     const dd = el.closest('dd');
-    if (dd && dd.previousElementSibling?.localName === 'dt') return within(`label(${quoteLabel(dd.previousElementSibling.textContent)})`);
+    if (dd && dd.previousElementSibling?.localName === 'dt') return quoteLabel(dd.previousElementSibling.textContent);
     const td = el.closest('td');
     const rowHead = td && td.parentElement.querySelector(':scope > th');
-    if (td && rowHead) return within(`label(${quoteLabel(rowHead.textContent)})`);
-    // "Client ID: NC-1042": a bold or span label followed by the value as text.
+    if (td && rowHead) return quoteLabel(rowHead.textContent);
     const lead = Array.from(el.children).find((c) => /:\s*$/.test(c.textContent) && c.nextSibling?.nodeType === 3 && c.nextSibling.data.trim());
-    if (lead) return within(`label(${quoteLabel(lead.textContent)})`);
-    if (el.id && unique(`#${esc(el.id)}`, document)) return `#${esc(el.id)}`;
+    return lead ? quoteLabel(lead.textContent) : null;
+  }
+
+  // A selector that finds this value by its label or the page structure, never by the value itself. With /2, a
+  // locator that finds only this value; a label that doesn't (the same label twice) falls back to the structure.
+  function pickSelector(el, schema = picking?.schema) {
+    const scope = scopeOf(el);
+    const within = (s) => (scope ? `${scope} ${s}` : s);
+    const v2 = isV2(schema);
+    if (isControl(el)) return v2 ? controlTarget(el) : selectorFor(el, document);
+    const label = valueLabel(el);
+    if (label && !v2) return within(`label(${label})`);
+    if (label) {
+      const t = `${scope ? `page.locator(${L().str(scope)})` : 'page'}.valueFor(${L().str(label)})`;
+      if (findsOnly(t, el)) return t;
+    }
+    const css = (s) => (v2 ? `page.locator(${L().str(s)})` : s);
+    if (el.id && unique(`#${esc(el.id)}`, document)) return css(`#${esc(el.id)}`);
     const parts = [];
     let cur = el;
     const stop = scope ? document.querySelector(scope) : document.body;
@@ -382,7 +438,7 @@
       parts.unshift(same.length > 1 ? `${cur.localName}:nth-of-type(${same.indexOf(cur) + 1})` : cur.localName);
       cur = cur.parentElement;
     }
-    return within(parts.join(' > '));
+    return css(within(parts.join(' > ')));
   }
 
   // What a person would read as this value's label, and whether it sits in a repeating row (a household
@@ -451,7 +507,7 @@
   // What the profile would read with this selector ("NC-1042" for "Client ID: NC-1042"), or the element's text.
   function readValue(el, selector) {
     try {
-      const p = root.PowerLoaderExtract.probe(document, selector, { baseUrl: location.href });
+      const p = root.PowerLoaderExtract.probe(document, selector, { baseUrl: location.href, schema: picking?.schema || null });
       if (p.count === 1 && p.value != null && p.value !== '') return String(p.value);
     } catch { /* a selector the engine can't read: show the element's text */ }
     return valueOf(el);
@@ -496,10 +552,10 @@
   }
 
   // mode 'controls' outlines a form's boxes (for mapping a form to fill); otherwise the values on the page.
-  function pickStart(selected, fields, mode) {
+  function pickStart(selected, fields, mode, schema = null) {
     pickStop();
     const els = mode === 'controls' ? controlCandidates() : candidates();
-    picking = { els: [], sel: new Map(), tabindex: new Map(), draggable: new Map(), mode };
+    picking = { els: [], sel: new Map(), tabindex: new Map(), draggable: new Map(), mode, schema };
     if (!document.getElementById('powerloader-pick-style')) {
       const style = document.createElement('style');
       style.id = 'powerloader-pick-style';
@@ -621,13 +677,17 @@
   function overrideStop() { override?.cancel(); }
 
   // Labels on the page, for "Add a field by label": no pointer needed.
-  function pageLabels() {
+  function pageLabels(schema = null) {
     const out = new Map();
     const add = (labelEl, valueEl) => {
       const label = quoteLabel(labelEl.textContent);
       if (!label || label.length > 60 || out.has(label) || !valueEl) return;
       const value = isControl(valueEl) ? valueEl.value : clean(valueEl.textContent);
-      out.set(label, { label, selector: `${scopeOf(labelEl) ? `${scopeOf(labelEl)} ` : ''}label(${label})`, value: value.slice(0, 120) });
+      const scope = scopeOf(labelEl);
+      const selector = isV2(schema)
+        ? (isControl(valueEl) ? controlTarget(valueEl) : `${scope ? `page.locator(${L().str(scope)})` : 'page'}.valueFor(${L().str(label)})`)
+        : `${scope ? `${scope} ` : ''}label(${label})`;
+      out.set(label, { label, selector, value: value.slice(0, 120) });
     };
     document.querySelectorAll('dt').forEach((dt) => add(dt, dt.nextElementSibling?.localName === 'dd' ? dt.nextElementSibling : null));
     document.querySelectorAll('tr > th:first-child').forEach((th) => add(th, th.nextElementSibling));
@@ -861,7 +921,8 @@
         const el = target || e.target;
         if (!el || el === document.body) return;
         // A selector by label or structure, never by what the page shows: a note's place mustn't hold a value.
-        finish({ selector: pickSelector(el), label: describeValue(el).label || el.localName });
+        // Notes are placed with the old DSL's selectors (lib/extract.js locate()), not a template's locators.
+        finish({ selector: pickSelector(el, null), label: describeValue(el).label || el.localName });
       };
       const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); finish(null); } };
       document.addEventListener('mouseover', move, true);
@@ -893,19 +954,19 @@
         return Promise.resolve(msg.profiles.map((p) => E.profileApplies(p, location.href, document)));
       case 'powerloader:extract':
         return Promise.resolve({
-          ...E.extract(document, msg.profile, { baseUrl: location.href }),
+          ...E.extract(document, msg.profile, { baseUrl: location.href, url: location.href, vars: msg.vars }),
           url: location.href,
           title: document.title,
         });
       case 'powerloader:capture':
         return Promise.resolve(root.PowerLoaderCapture());
       case 'powerloader:describeForm':
-        return Promise.resolve(describeForm());
+        return Promise.resolve(describeForm({ schema: msg.schema || null, targets: msg.targets || null }));
       case 'powerloader:probe':
         return Promise.resolve(Object.fromEntries(Object.entries(msg.profile.fields || {}).filter(([k]) => !k.startsWith('@'))
-          .map(([k, spec]) => [k, E.probe(document, spec, { baseUrl: location.href })])));
+          .map(([k, spec]) => [k, E.probe(document, spec, { baseUrl: location.href, profile: msg.profile })])));
       case 'powerloader:pickStart':
-        return Promise.resolve(pickStart(msg.selected, msg.fields, msg.mode));
+        return Promise.resolve(pickStart(msg.selected, msg.fields, msg.mode, msg.schema || null));
       case 'powerloader:pickSelected':
         markPicked(msg.selected || [], msg.fields || {}, msg.current || null);
         return Promise.resolve(true);
@@ -925,7 +986,7 @@
       case 'powerloader:values':
         return Promise.resolve(candidates().filter((el) => isControl(el) || !el.closest(PAGE_WORDS)).map((el) => (isControl(el) ? el.value : clean(el.textContent)).slice(0, 200)));
       case 'powerloader:labels':
-        return Promise.resolve(pageLabels());
+        return Promise.resolve(pageLabels(msg.schema || null));
       case 'powerloader:pageText':
         clearHighlights();
         return Promise.resolve({ text: pageText().text, url: location.href, title: document.title });
@@ -950,7 +1011,7 @@
         return pickTarget();
       case 'powerloader:fill':
         if ((msg.documentId && msg.documentId !== root.__powerloaderDocumentId) || (msg.url && msg.url !== location.href)) return Promise.reject(new Error('The page changed before filling; try again'));
-        return Promise.resolve(fill({ items: (msg.plan?.items || []).map(({ target, value }) => ({ target: String(target), value })) }));
+        return Promise.resolve(fill({ schema: msg.plan?.schema || null, items: (msg.plan?.items || []).map(({ target, value }) => ({ target: String(target), value })) }));
       default:
         return undefined;
     }

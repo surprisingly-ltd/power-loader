@@ -57,6 +57,7 @@ export async function buildManifest({ dir = root, approvedHosts = ['localhost:87
  */
 export async function demoLibraryFlows(dir = root) {
   await import('../extension/lib/extract.js');
+  await import('../extension/lib/locators.js');
   const { indexLibrary, isTextPath } = await import('../extension/lib/library.js');
   const { libraryFlowFiles } = await import('./build-demo-flows.mjs');
   const manifest = await buildManifest({ dir });

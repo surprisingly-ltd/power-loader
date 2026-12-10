@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { JSDOM } from 'jsdom';
 import '../../extension/lib/extract.js';
+import '../../extension/lib/locators.js';
 import '../../extension/lib/json-dom.js';
 import { demoLibrary } from './helpers/library.js';
 import { addClip, clipFromExtract, fieldState, formProgress, newCase, ruleProblems } from '../../extension/lib/case.js';

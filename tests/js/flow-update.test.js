@@ -5,6 +5,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import '../../extension/lib/extract.js';
+import '../../extension/lib/locators.js';
 import { demoSet, demoLibrary } from './helpers/library.js';
 import { changedFlowFor, startFlowCase, updateCase, updateCaseFlow } from '../../extension/lib/core.js';
 import { markStep } from '../../extension/lib/journey.js';

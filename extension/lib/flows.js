@@ -33,7 +33,7 @@ import { allowed, globVerdict, isBackgroundRule } from './access.js';
 import { LIMITS as NOTE_LIMITS, annotationErrors, noteVars } from './annotations.js';
 import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, SHAPES, STEPS_SCHEMA, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, showErrors, emailErrors, fetchTemplateErrors, scanErrors, templateErrors, templateVars, whenErrors } from './journey.js';
 import {
-  editDraft, editPicks, exportBody, newFillDraft, newPageDraft, picksOf, randomDraftId, rowPicksOf, SCHEMA as PROFILE_SCHEMA, suggestPatterns,
+  editDraft, editPicks, exportBody, newFillDraft, newPageDraft, picksOf, randomDraftId, rowPicksOf, SCHEMA as PROFILE_SCHEMA, SCHEMA_1, suggestPatterns,
 } from './drafts.js';
 
 export const FLOW_SCHEMA = 'powerloader-flow/1';
@@ -490,18 +490,29 @@ const seriesComplete = (s) => (s.source.type === 'page'
   ? !!(s.source.pageId && s.source.rows && (s.kind === 'bar' ? s.source.start : s.source.at))
   : !!(s.kind === 'bar' ? s.source.start : s.source.at));
 
-/** The list a page profile reads for a series: one record per row, with its label and dates. */
-export function seriesSpec(s) {
+/**
+ * The list a page profile reads for a series: one record per row, with its label and dates. The series' rows and
+ * cells are CSS (picked, or typed); in a /2 template (schema) they are written as locators: page.locator(rows) and
+ * row.locator(cell), any | filter kept.
+ */
+export function seriesSpec(s, schema = SCHEMA_1) {
   const src = s.source;
-  const row = { '@type': s.kind === 'point' ? 'tlpoint' : 'tlbar', label: src.label ? src.label : `=${s.label}` };
-  if (s.kind === 'point') row.at = dateExpr(src.at);
-  else { row.start = dateExpr(src.start); if (src.end) row.end = dateExpr(src.end); }
-  return [src.rows, row];
+  const v2 = schema === PROFILE_SCHEMA;
+  const lit = (x) => globalThis.PowerLoaderLocators.str(x);
+  const cell = (sel) => {
+    if (!v2) return sel;
+    const i = sel.indexOf(' | ');
+    return i < 0 ? `row.locator(${lit(sel.trim())})` : `row.locator(${lit(sel.slice(0, i).trim())})${sel.slice(i)}`;
+  };
+  const row = { '@type': s.kind === 'point' ? 'tlpoint' : 'tlbar', label: src.label ? (src.label.startsWith('=') ? src.label : cell(src.label)) : `=${s.label}` };
+  if (s.kind === 'point') row.at = dateExpr(cell(src.at));
+  else { row.start = dateExpr(cell(src.start)); if (src.end) row.end = dateExpr(cell(src.end)); }
+  return [v2 ? `page.locator(${lit(src.rows)})` : src.rows, row];
 }
 
 // The series a page to clip reads, as profile fields.
-const seriesFields = (flow, pageId) => Object.fromEntries((flow.timelines || []).flatMap((t) => t.series)
-  .filter((s) => s.source.type === 'page' && s.source.pageId === pageId && seriesComplete(s)).map((s) => [seriesKey(s), seriesSpec(s)]));
+const seriesFields = (flow, pageId, schema) => Object.fromEntries((flow.timelines || []).flatMap((t) => t.series)
+  .filter((s) => s.source.type === 'page' && s.source.pageId === pageId && seriesComplete(s)).map((s) => [seriesKey(s), seriesSpec(s, schema)]));
 
 // ------------------------------------------------------------------ the contract
 
@@ -1100,14 +1111,14 @@ export function compileFlow(flow, { identifierTypes = null } = {}) {
         fields: keys.map((key) => ({ key, ...((p.required || []).includes(key) ? { required: true } : {}) })),
         ...(rules.length ? { rules } : {}), ...(meta.confirmation ? { confirmation: meta.confirmation } : {}), ...(meta.sideEffects?.length ? { sideEffects: meta.sideEffects } : {}),
       };
-      files[`profiles/fill/${id}.json`] = { ...body, schema: PROFILE_SCHEMA, id: `fill/${id}`, name: p.name, version: body.version || 'v1', form: { id, version } };
+      files[`profiles/fill/${id}.json`] = { ...body, id: `fill/${id}`, name: p.name, version: body.version || 'v1', form: { id, version } };
       compiled[p.id] = { formId: id };
     } else {
       const body = exportBody(p.draft);
       const host = String(body.id || 'page').split('/')[0];
       const id = uniq(p.profileId || `${host}/${slug(p.name)}`, pageIds);
       // Timeline series read on this page are lists in its profile, so a clip carries their rows.
-      files[`profiles/pages/${id}.json`] = { ...body, schema: PROFILE_SCHEMA, id, name: p.name, version: body.version || 'v1', fields: { ...body.fields, ...seriesFields(flow, p.id) } };
+      files[`profiles/pages/${id}.json`] = { ...body, id, name: p.name, version: body.version || 'v1', fields: { ...body.fields, ...seriesFields(flow, p.id, body.schema) } };
       compiled[p.id] = { profileId: id };
     }
   }
@@ -1282,7 +1293,8 @@ export function importFlow(doc, { keepIds = false } = {}) {
       const kind = p.role === 'output' ? 'fill' : 'extract';
       page.draft = {
         id: randomDraftId(), kind, base: null, from: 'you', created: now(), updated: now(), use: false, tested: null, second: null, exported: null, conflict: null,
-        profile: { ...structuredClone(p.profile), schema: PROFILE_SCHEMA, kind },
+        // Its own schema: an old (/1) template still reads, and is converted when it is first edited.
+        profile: { ...structuredClone(p.profile), schema: p.profile.schema === PROFILE_SCHEMA ? PROFILE_SCHEMA : SCHEMA_1, kind },
       };
       if (Array.isArray(p.picks)) page.draft.picks = structuredClone(p.picks).filter(isObj);
     }
@@ -1336,8 +1348,8 @@ function publishedDraft(profile, commit, kind) {
   const { path, draft, ...body } = structuredClone(profile); // eslint-disable-line no-unused-vars
   return {
     id: randomDraftId(), kind, base: { id: body.id, version: body.version, commit }, from: 'library', created: now(), updated: now(),
-    use: false, second: null, exported: null, conflict: null, profile: { ...body, schema: PROFILE_SCHEMA, kind },
-    tested: { at: now(), url: 'library', ok: true, fields: {}, leaks: [], snapshot: canonical({ ...body, schema: PROFILE_SCHEMA, kind }), library: commit },
+    use: false, second: null, exported: null, conflict: null, profile: { ...body, schema: body.schema || SCHEMA_1, kind },
+    tested: { at: now(), url: 'library', ok: true, fields: {}, leaks: [], snapshot: canonical({ ...body, schema: body.schema || SCHEMA_1, kind }), library: commit },
   };
 }
 

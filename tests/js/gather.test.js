@@ -10,16 +10,17 @@ import { demoLibrary } from './helpers/library.js';
 
 const lib = demoLibrary();
 const caseProfile = lib.profiles.find((p) => p.id === 'cm/case');
+const SCHEMA2 = 'powerloader-profile/2';
 const url = 'http://localhost:8787/demo/cm/case-1001.html';
 
 test('the fields found on a case page are the ones its template reads, and only keys and numbers come back', async () => {
   const a = agentOn('cm/case-1001.html');
   const before = a.doc.documentElement.outerHTML;
-  const res = await a.ask({ type: 'powerloader:showValues', fields: caseProfile.fields, state: 'pending', atUrl: url });
+  const res = await a.ask({ type: 'powerloader:showValues', schema: SCHEMA2, fields: caseProfile.fields, state: 'pending', atUrl: url });
   assert.deepEqual(Object.keys(res).sort(), ['found', 'shownIn']);
   assert.equal(typeof res.shownIn, 'number');
   assert.ok(res.found.every((k) => typeof k === 'string' && Object.hasOwn(caseProfile.fields, k)), 'keys of the template only');
-  assert.deepEqual([...res.found].sort(), Object.keys(caseProfile.fields).filter((k) => a.w.PowerLoaderExtract.locate(a.doc, a.w.PowerLoaderExtract.locatorOf(caseProfile.fields[k])).length).sort());
+  assert.deepEqual([...res.found].sort(), Object.keys(caseProfile.fields).filter((k) => a.w.PowerLoaderExtract.locate(a.doc, caseProfile.fields[k], { schema: SCHEMA2 }).length).sort());
   assert.ok(res.found.includes('clientId') && res.found.includes('lastName'));
   assert.doesNotMatch(JSON.stringify(res), /NC-|@|\d{4}-\d{2}/, 'no value from the page');
   // One host, aria-hidden, that the page can't click through to.
@@ -28,7 +29,7 @@ test('the fields found on a case page are the ones its template reads, and only 
   assert.equal(host.style.getPropertyValue('pointer-events'), 'none');
   // Pointing and gathering answer with keys and numbers, too.
   assert.equal(await a.ask({ type: 'powerloader:pointValue', key: 'lastName', atUrl: url }), true);
-  const g = await a.ask({ type: 'powerloader:gatherValues', fields: caseProfile.fields, sidebar: null, targets: {}, atUrl: url });
+  const g = await a.ask({ type: 'powerloader:gatherValues', schema: SCHEMA2, fields: caseProfile.fields, sidebar: null, targets: {}, atUrl: url });
   assert.equal(g.toLeft, true, 'without the window’s place on the screen, towards Firefox’s default side');
   assert.ok(g.items.every((i) => Object.keys(i).every((k) => ['key', 'at', 'y'].includes(k)) && typeof i.at === 'number'));
   assert.equal(host.getAttribute('data-state'), 'done');
@@ -39,15 +40,15 @@ test('the fields found on a case page are the ones its template reads, and only 
 
 test('a field the page doesn’t have is reported missing; a value typed into the template has no outline', async () => {
   const a = agentOn('cm/case-1001.html');
-  const fields = { ...caseProfile.fields, tenancyEndDate: '#nowhere label(Tenancy ends)', fixed: '=Typed in' };
-  const res = await a.ask({ type: 'powerloader:showValues', fields, state: 'pending', atUrl: url });
+  const fields = { ...caseProfile.fields, tenancyEndDate: "page.locator('#nowhere').valueFor('Tenancy ends')", fixed: '=Typed in' };
+  const res = await a.ask({ type: 'powerloader:showValues', schema: SCHEMA2, fields, state: 'pending', atUrl: url });
   assert.ok(!res.found.includes('tenancyEndDate'));
   assert.ok(!res.found.includes('fixed'));
 });
 
 test('a page that has moved on since the sidebar checked the rules isn’t drawn on', async () => {
   const a = agentOn('cm/case-1001.html');
-  await assert.rejects(a.ask({ type: 'powerloader:showValues', fields: caseProfile.fields, state: 'pending', atUrl: 'http://localhost:8787/demo/cm/case-1002.html' }), /page changed/);
+  await assert.rejects(a.ask({ type: 'powerloader:showValues', schema: SCHEMA2, fields: caseProfile.fields, state: 'pending', atUrl: 'http://localhost:8787/demo/cm/case-1002.html' }), /page changed/);
   assert.equal(a.doc.querySelector('[data-powerloader="values"]'), null);
 });
 
@@ -62,14 +63,14 @@ test('a value in conflict is outlined in orange with ⚠ and the word; decided, 
   const a = agentOn('cm/case-1001.html');
   openShadows(a);
   const fields = { lastName: caseProfile.fields.lastName, clientId: caseProfile.fields.clientId };
-  await a.ask({ type: 'powerloader:showValues', fields, state: 'done', flags: { lastName: 'conflict' }, atUrl: url });
+  await a.ask({ type: 'powerloader:showValues', schema: SCHEMA2, fields, state: 'done', flags: { lastName: 'conflict' }, atUrl: url });
   const [last, id] = boxesOf(a);
   assert.equal(last.style.getPropertyValue('border-color'), 'rgb(213, 90, 0)');
   assert.equal(last.firstChild.textContent, '⚠ Conflict');
   assert.equal(id.style.getPropertyValue('border-color'), 'rgb(0, 112, 60)');
   assert.equal(id.firstChild.textContent, '✓');
   // Decided: the sidebar sends no flag, and the outline is green with its tick.
-  await a.ask({ type: 'powerloader:showValues', fields, state: 'done', flags: {}, atUrl: url });
+  await a.ask({ type: 'powerloader:showValues', schema: SCHEMA2, fields, state: 'done', flags: {}, atUrl: url });
   assert.equal(boxesOf(a)[0].style.getPropertyValue('border-color'), 'rgb(0, 112, 60)');
 });
 
@@ -77,7 +78,7 @@ test('a conflict’s link holds its value in orange until the outlines are clear
   const a = agentOn('cm/case-1001.html');
   openShadows(a);
   const before = a.doc.documentElement.outerHTML;
-  await a.ask({ type: 'powerloader:showValues', fields: caseProfile.fields, state: 'done', atUrl: url });
+  await a.ask({ type: 'powerloader:showValues', schema: SCHEMA2, fields: caseProfile.fields, state: 'done', atUrl: url });
   assert.deepEqual(await a.ask({ type: 'powerloader:pointValue', key: 'lastName', scroll: true, hold: true, atUrl: url }), { found: true });
   // Pointing at other rows, and away, leaves it held.
   await a.ask({ type: 'powerloader:pointValue', key: 'clientId', atUrl: url });
@@ -203,7 +204,7 @@ test('the demo’s tenancy page: the arrears are in a closed accordion, and the 
   let clicks = 0;
   a.doc.addEventListener('click', () => { clicks++; }, true);
   const at = `http://localhost:8787/demo/harbour/${file}`;
-  const res = await a.ask({ type: 'powerloader:showValues', fields: profile.fields, state: 'pending', reveal: profile.reveal, atUrl: at });
+  const res = await a.ask({ type: 'powerloader:showValues', schema: SCHEMA2, fields: profile.fields, state: 'pending', reveal: profile.reveal, atUrl: at });
   assert.ok(res.found.includes('arrears'));
   assert.equal(res.closed, undefined, 'nothing left out of sight');
   assert.ok(a.doc.getElementById('balance').classList.contains('accordion--open'));
@@ -211,6 +212,6 @@ test('the demo’s tenancy page: the arrears are in a closed accordion, and the 
   await a.ask({ type: 'powerloader:clearValues' });
   assert.ok(!a.doc.getElementById('balance').classList.contains('accordion--open'), 'closed again');
   // Without the rule, the step's row would say where to open it, from the accordion's own button.
-  const closed = await a.ask({ type: 'powerloader:showValues', fields: { arrears: profile.fields.arrears }, state: 'pending', atUrl: at });
+  const closed = await a.ask({ type: 'powerloader:showValues', schema: SCHEMA2, fields: { arrears: profile.fields.arrears }, state: 'pending', atUrl: at });
   assert.deepEqual(closed.closed, { arrears: 'Rent account balance' });
 });

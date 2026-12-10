@@ -3,13 +3,14 @@
 // fixed schema. A result that needs another attempt is a new request, previewed again.
 /* global browser */
 import '../extract.js';
+import '../locators.js';
 import { complete } from './client.js';
 import { previewBeforeSend, restore, restoreText, forget } from './boundary.js';
 import { assertSafeData, review, validate } from './checks.js';
 import { cleanHtml, formForPrompt, parseSnapshot } from './snapshot.js';
 import { display, TYPES, validateValue } from '../fields.js';
 import { PERIOD_CATS } from '../timeline.js';
-import { suggestPatterns } from '../drafts.js';
+import { SCHEMA as SCHEMA_2, suggestPatterns } from '../drafts.js';
 import { WHEN_IS, whenErrors } from '../journey.js';
 import { GUIDANCE_CHARS, KINDS, procedureFromAnswer } from '../procedures.js';
 
@@ -42,7 +43,9 @@ export async function loadPrompt(name) {
     return res.text();
   };
   const [main, rules] = await Promise.all([read(name), read('placeholders')]);
-  return `${main.replace('{{DSL}}', name === 'profile' ? await read('dsl') : '')}\n\n${rules}`;
+  // Templates are written as /2 locators: the reference is prompts/locators.md (the old DSL's, dsl.md, is kept for
+  // reading old templates only).
+  return `${main.replace('{{DSL}}', name === 'profile' ? await read('locators') : '')}\n\n${rules}`;
 }
 
 export function parseReply(text) {
@@ -324,10 +327,12 @@ export function parseAnswer(purpose, payload, text, { lib, request, input }) {
     const fields = {};
     const dropped = [];
     for (const [key, spec] of Object.entries(reply.fields || {})) {
-      if (lib.fields[key] && (!input.keys?.length || input.keys.includes(key)) && typeof spec === 'string' && !placeholder.test(spec)) fields[key] = spec;
+      // A locator that doesn't read (lib/locators.js) is left out alone: the others are still used.
+      const reads = typeof spec === 'string' && !E.validateProfile({ schema: SCHEMA_2, name: 'x', match: ['https://example.invalid/*'], fields: { [key]: spec } }).length;
+      if (lib.fields[key] && (!input.keys?.length || input.keys.includes(key)) && reads && !placeholder.test(spec)) fields[key] = spec;
       else dropped.push(key);
     }
-    const profile = validate({ name: String(reply.name || input.title || 'Suggested profile').slice(0, 60), match: ['https://example.invalid/*'], fields });
+    const profile = validate({ schema: SCHEMA_2, name: String(reply.name || input.title || 'Suggested profile').slice(0, 60), match: ['https://example.invalid/*'], fields });
     const out = E.extract(request.doc, profile, { baseUrl: input.url });
     return { name: profile.name, fields, dropped, sample: out.data, problems: review(out.data, out.diagnostics), notes: typeof reply.notes === 'string' ? reply.notes.slice(0, 500) : '' };
   }

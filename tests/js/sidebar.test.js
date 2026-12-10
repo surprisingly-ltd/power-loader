@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import '../../extension/lib/extract.js';
+import '../../extension/lib/locators.js';
 import { registerStorageWriter } from '../../extension/lib/storage.js';
 import { demoSet, startDemoFlow } from './helpers/library.js';
 import { agentOnDom } from './helpers/agent.js';
@@ -64,20 +65,17 @@ globalThis.browser = {
       if (msg.type === 'powerloader:applies') return msg.profiles.map((p) => E.profileApplies(p, page.url, d));
       if (msg.type === 'powerloader:extract') return { ...E.extract(d, msg.profile, { baseUrl: page.url }), url: page.url, title: d.title };
       if (msg.type === 'powerloader:pageText') return { text: innerText(d.body), url: page.url, title: d.title };
-      if (msg.type === 'powerloader:probe') return Object.fromEntries(Object.entries(msg.profile.fields).map(([k, s]) => [k, E.probe(d, s)]));
+      // Probing, describing a form and filling it run the real lib/agent.js on the page's copy.
+      if (msg.type === 'powerloader:probe' || msg.type === 'powerloader:describeForm') return agentFor(page.url).ask(msg);
       if (/^powerloader:(pick|override)/.test(msg.type) || msg.type === 'powerloader:labels') return agentFor(page.url).ask(msg);
       // Outlining and holding a value run the real lib/gather.js on the page's copy.
       if (msg.type === 'powerloader:pointValue' && msg.hold) { holds.push({ url: page.url, key: msg.key }); return agentFor(page.url).ask(msg); }
       if (msg.type === 'powerloader:showValues') return agentFor(page.url).ask(msg);
       if (msg.type === 'powerloader:values') return [];
       if (msg.type === 'powerloader:capture') return { url: page.url, title: d.title, documentId: 'doc-1', html: `<!DOCTYPE html>\n${d.documentElement.outerHTML}` };
-      if (msg.type === 'powerloader:describeForm') {
-        const controls = [...d.querySelectorAll('input:not([type=hidden]), textarea, select')].map((el) => ({ selector: `#${el.id}`, label: d.querySelector(`label[for="${el.id}"]`)?.textContent || el.id }));
-        return { url: page.url, documentId: 'doc-1', controls, groups: [] };
-      }
       if (msg.type === 'powerloader:fill') {
         fills.push(msg);
-        return { filled: msg.plan.items.map((i) => { d.querySelector(i.target).value = i.value; return { target: i.target, label: i.target }; }), failed: [] };
+        return agentFor(page.url).ask(msg);
       }
       return null;
     },
@@ -358,7 +356,7 @@ test('filling shows the plan first, fills values only, keeps a text report, and 
   go2.click();
   await until(() => local.case.filled.dhp, 'filled');
   assert.equal(fills.length, 1);
-  assert.ok(!fills[0].plan.items.some((i) => i.target === '#d-reason'));
+  assert.ok(!fills[0].plan.items.some((i) => i.target === "page.locator('#d-reason')"));
   assert.equal(fills[0].url, 'http://localhost:8787/demo/dhp.html');
   await until(() => /filled/.test(doc.body.textContent) && button('Fill again'), 'report');
   assert.match(doc.body.textContent, /Power Loader never submits/);

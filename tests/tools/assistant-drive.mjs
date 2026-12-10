@@ -35,6 +35,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PROVIDERS, complete, evalModel } from './eval-model.mjs';
 import '../../extension/lib/extract.js';
+import '../../extension/lib/locators.js';
 import { validateFlow } from '../../extension/lib/flows.js';
 import { norm, typeOf } from '../../extension/lib/fields.js';
 import { buildData } from '../../tools/build-demo-systems.mjs';

@@ -114,6 +114,26 @@ jobs:
       - name: Every link, anchor and site address resolves
         run: pnpm check:site
 
+  playwright:
+    # Actions minutes: CI runs on the public repo only (free there); see tools/ci-local.sh.
+    if: github.repository == 'surprisingly-ltd/power-loader'
+    name: playwright
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+        with:
+          vendor: "false"
+      - name: Playwright's own Firefox
+        run: pnpm exec playwright install --with-deps firefox
+      # Every locator case, and every old template field converted, read by Power Loader in jsdom and by the
+      # exported Playwright code in Firefox, the same; then a demo flow exported and run against the demo.
+      - name: Locators against Playwright, the old templates converted, an exported flow
+        run: pnpm test:pw
+
   firefox:
     # Actions minutes: CI runs on the public repo only (free there); see tools/ci-local.sh.
     if: github.repository == 'surprisingly-ltd/power-loader'

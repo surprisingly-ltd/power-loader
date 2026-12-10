@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import '../../extension/lib/extract.js';
+import '../../extension/lib/locators.js';
 import { registerStorageWriter } from '../../extension/lib/storage.js';
 import { demoSet, demoLibrary, extractDemo, manifest } from './helpers/library.js';
 import { addClip, clipFromExtract, newCase } from '../../extension/lib/case.js';

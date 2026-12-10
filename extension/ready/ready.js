@@ -2,6 +2,7 @@
 // what it found and, when it fails, a specific fix. Standard features stay available whatever fails.
 /* global browser */
 import '../lib/extract.js';
+import '../lib/locators.js';
 import { h, rerender, announce } from '../ui/dom.js';
 import { getPolicy, policyKeysSet } from '../lib/policy.js';
 import { fetchLibrary, libraryConfig, libraryOrigin } from '../lib/library-sync.js';

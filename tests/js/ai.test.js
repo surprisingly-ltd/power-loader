@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { JSDOM, ResourceLoader } from 'jsdom';
 import '../../extension/lib/extract.js';
+import '../../extension/lib/locators.js';
 import { parseReply, runTask, buildRequest } from '../../extension/lib/ai/tasks.js';
 import { parseSnapshot, cleanHtml } from '../../extension/lib/ai/snapshot.js';
 import { registerPresenter } from '../../extension/lib/ai/boundary.js';
@@ -93,14 +94,15 @@ test('Map a form for a fill draft: only the target form’s fields are sent, and
   assert.deepEqual(out.dropped, ['#lastName']);
 });
 
-test('Suggest a profile: selectors holding a placeholder are dropped, and the rest is tried on the full page', async () => {
+test('Suggest a profile: locators holding a placeholder, or that don’t read, are dropped, and the rest is tried on the full page', async () => {
   const html = read('demo/client-1042.html');
   const fn = async (payload) => JSON.stringify({ name: 'Client', fields: {
-    firstName: 'table.details label(First name)', lastName: `td:contains("<redacted:last_name|ref:${payload.ns}.2>")`, nino: 'table.details label(NI number)', bogus: 'h1',
+    firstName: "page.locator('table.details').valueFor('First name')", lastName: `page.getByText('<redacted:last_name|ref:${payload.ns}.2>')`, nino: "page.locator('table.details').valueFor('NI number')", bogus: "page.locator('h1')",
+    dob: 'table.details label(Date of birth)', // the old DSL: not a locator
   } });
   const out = await runTask('profile', { html, url: 'http://localhost:8787/demo/client-1042.html', title: 'Client', document }, { lib, context: () => context, config: {}, completeFn: fn });
   assert.deepEqual(Object.keys(out.fields), ['firstName', 'nino']);
-  assert.deepEqual(out.dropped.sort(), ['bogus', 'lastName']);
+  assert.deepEqual(out.dropped.sort(), ['bogus', 'dob', 'lastName']);
   assert.equal(out.sample.firstName, 'Maria');
 });
 

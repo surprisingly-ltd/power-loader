@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import '../../extension/lib/extract.js';
+import '../../extension/lib/locators.js';
 import { registerStorageWriter } from '../../extension/lib/storage.js';
 import { addField, addPage, addRequest, bindPage, flowLib, mapPick, newFlow, pagesOf, removePage, setThen } from '../../extension/lib/flows.js';
 import { judgeFillTest, recordTest } from '../../extension/lib/drafts.js';
@@ -29,8 +30,8 @@ function makeFlow() {
   const flow = newFlow({ name: 'Client check' });
   const out = pagesOf(flow, 'output')[0];
   bindPage(flow, out.id, { url: `${base}dhp.html`, title: 'Discretionary housing payment' });
-  mapPick(out, addField(flow, { label: 'Last name' }), '#d-last');
-  mapPick(out, addField(flow, { label: 'Date of birth', type: 'date' }), '#d-dob');
+  mapPick(out, addField(flow, { label: 'Last name' }), "page.locator('#d-last')");
+  mapPick(out, addField(flow, { label: 'Date of birth', type: 'date' }), "page.locator('#d-dob')");
   const step = addPage(flow, 'fetch');
   bindPage(flow, step.id, { url: `${base}cases.html`, title: 'Cases' });
   step.name = 'Start case';
@@ -38,7 +39,7 @@ function makeFlow() {
   setThen(step, { to: out.id });
   removePage(flow, pagesOf(flow, 'input')[0].id);
   const dhp = pageDoc(`${base}dhp.html`);
-  recordTest(out.draft, judgeFillTest(out.draft, Object.fromEntries(Object.keys(out.draft.profile.fields).map((b) => [b, E.probe(dhp, b)])), { url: `${base}dhp.html`, lib: flowLib(flow) }));
+  recordTest(out.draft, judgeFillTest(out.draft, Object.fromEntries(out.draft.profile.fields.map(({ target }) => [target, E.probe(dhp, target, { profile: out.draft.profile })])), { url: `${base}dhp.html`, lib: flowLib(flow) }));
   return flow;
 }
 
@@ -147,7 +148,7 @@ test('a fetched page is made to read data: a sample, picks in the tree, and the 
   assert.equal(byKey('fl-json-field').value, fieldKey('Date of birth'), 'guessed from the key, humanised');
   byKey('fl-json-use').click();
   await until(() => jsonPage().draft.profile.fields[fieldKey('Date of birth')], 'dob picked');
-  assert.equal(jsonPage().draft.profile.fields[fieldKey('Date of birth')], ":root > [key='person'] > [key='dateOfBirth'] | date");
+  assert.equal(jsonPage().draft.profile.fields[fieldKey('Date of birth')], "page.locator(':root > [key=\\'person\\'] > [key=\\'dateOfBirth\\']') | date");
   // And the last name.
   (await until(() => byKey('jt-.person.lastName'), 'tree again')).click();
   type(await until(() => byKey('fl-json-field'), 'field select'), fieldKey('Last name'));
@@ -160,7 +161,7 @@ test('a fetched page is made to read data: a sample, picks in the tree, and the 
   assert.match(byKey('fl-json-pick').textContent, /picks item 2 by position/);
   byKey('fl-json-rows').click();
   await until(() => jsonPage().draft.profile.fields.payments, 'rows picked');
-  assert.deepEqual(jsonPage().draft.profile.fields.payments, [":root > [key='payments'] > *", { amount: ":scope > [key='amount']" }]);
+  assert.deepEqual(jsonPage().draft.profile.fields.payments, ["page.locator(':root > [key=\\'payments\\'] > *')", { amount: "row.locator(':scope > [key=\\'amount\\']')" }]);
   // A key that looks like data is never written into a selector.
   (await until(() => byKey('jt-fold-.accounts.["RA-10421"]'), 'map open')).click();
   (await until(() => byKey('jt-.accounts.["RA-10421"].status'), 'map value')).click();

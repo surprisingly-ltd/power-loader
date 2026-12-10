@@ -16,7 +16,7 @@ export function agentOnDom(dom) {
   const sent = [];
   w.browser = { runtime: { onMessage: { addListener: (fn) => { listeners.push(fn); } }, sendMessage: async (m) => { sent.push(m); } } };
   // The files ensureAgent() (lib/core.js) injects, in its order: the agent, and what a clip shows on the page.
-  for (const f of ['extract.js', 'capture.js', 'agent.js', 'gather.js']) w.eval(ext(f));
+  for (const f of ['extract.js', 'locators.js', 'capture.js', 'agent.js', 'gather.js']) w.eval(ext(f));
   // Each listener answers the messages it knows, as runtime messaging takes the first answer.
   const answer = (msg) => { for (const fn of listeners) { const out = fn(msg); if (out !== undefined) return out; } return undefined; };
   // Results are plain JSON, as they would be after runtime messaging.

@@ -1,5 +1,5 @@
 {
-  "schema": "powerloader-profile/1",
+  "schema": "powerloader-profile/2",
   "id": "messages/messages-data",
   "kind": "extract",
   "format": "json",
@@ -9,20 +9,26 @@
     "http://localhost:8787/demo/messages/api/*"
   ],
   "urlPattern": "http://localhost:8787/demo/messages/api/{clientId}.json",
-  "when": ":root > [key='clientId']",
   "fields": {
-    "clientId": ":root > [key='clientId']",
-    "changeEffectiveDate": ":root > [key='messages'] > * > [key='form'] > [key='answers'] > [key='effectiveDate'] | date",
-    "newWeeklyIncome": ":root > [key='messages'] > * > [key='form'] > [key='answers'] > [key='newWeeklyIncome'] | number",
-    "tenancyEndDate": ":root > [key='messages'] > * > [key='form'] > [key='answers'] > [key='tenancyEndDate'] | date",
+    "clientId": "page.locator(':root > [key=\\'clientId\\']')",
+    "changeEffectiveDate": "page.locator(':root > [key=\\'messages\\'] > * > [key=\\'form\\'] > [key=\\'answers\\'] > [key=\\'effectiveDate\\']') | date",
+    "newWeeklyIncome": "page.locator(':root > [key=\\'messages\\'] > * > [key=\\'form\\'] > [key=\\'answers\\'] > [key=\\'newWeeklyIncome\\']') | number",
+    "tenancyEndDate": "page.locator(':root > [key=\\'messages\\'] > * > [key=\\'form\\'] > [key=\\'answers\\'] > [key=\\'tenancyEndDate\\']') | date",
     "messages": [
-      ":root > [key='messages'] > *",
+      "page.locator(':root > [key=\\'messages\\'] > *')",
       {
         "@type": "message",
-        "date": ":scope > [key='received'] | date",
-        "label": ":scope > [key='subject']",
-        "cat": ":scope > [key='type']"
+        "date": "row.locator(':scope > [key=\\'received\\']') | date",
+        "label": "row.locator(':scope > [key=\\'subject\\']')",
+        "cat": "row.locator(':scope > [key=\\'type\\']')"
       }
     ]
-  }
+  },
+  "expect": [
+    {
+      "check": "expect(page.locator(':root > [key=\\'clientId\\']')).not.toHaveCount(0)",
+      "kind": "page",
+      "message": "This isn’t the page this template reads"
+    }
+  ]
 }

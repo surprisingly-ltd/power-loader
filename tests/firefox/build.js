@@ -39,7 +39,8 @@ export async function build() {
     await click('fl-manual');
     (await until(() => query('fl-add'), 'typeahead')).value = 'Landlord';
     await click('fl-add-go');
-    await until(async () => (await flowNamed('Firefox build')).pages.find((p) => p.id === out.id).draft.profile.fields['#d-landlord'], 'box mapped');
+    // The box as the real in-page agent names it for a /2 template: by its label.
+    await until(async () => (await flowNamed('Firefox build')).pages.find((p) => p.id === out.id).draft.profile.fields.some?.((f) => f.target === "page.getByLabel('Landlord', { exact: true })"), 'box mapped');
     await click('fl-test');
     await until(async () => (await flowNamed('Firefox build')).pages.find((p) => p.id === out.id).draft.tested?.ok, 'form tested');
     await click('fl-page-done');
@@ -53,7 +54,7 @@ export async function build() {
     (await until(() => query('fl-add'), 'typeahead')).value = 'Landlord';
     await click('fl-add-go');
     await until(() => /Now click the value for/.test(document.body.textContent), 'waiting for its value');
-    await inPage(tab, () => browser.runtime.sendMessage({ type: 'powerloader:picked', selector: '#tenancy label(Landlord)', value: 'Harbour Homes Ltd', label: 'Landlord' }));
+    await inPage(tab, () => browser.runtime.sendMessage({ type: 'powerloader:picked', selector: "page.locator('#tenancy').valueFor('Landlord')", value: 'Harbour Homes Ltd', label: 'Landlord' }));
     await until(async () => Object.keys((await flowNamed('Firefox build')).pages.find((p) => p.id === inp.id).draft.profile.fields).length, 'value mapped');
     await click('fl-test');
     await until(async () => (await flowNamed('Firefox build')).pages.find((p) => p.id === inp.id).draft.tested, 'page tested');
@@ -113,7 +114,7 @@ export async function build() {
     assert(/Add Current employer to the flow\?/.test(ask.textContent), `asked: ${ask.textContent}`);
     button('Add it', ask).click();
     await until(() => /Now click the value for/.test(document.body.textContent), 'waiting for its value');
-    await inPage(tab, () => browser.runtime.sendMessage({ type: 'powerloader:picked', selector: '#person label(Current employer)', value: 'Northshire Care Ltd', label: 'Current employer' }));
+    await inPage(tab, () => browser.runtime.sendMessage({ type: 'powerloader:picked', selector: "page.locator('#person').valueFor('Current employer')", value: 'Northshire Care Ltd', label: 'Current employer' }));
     await until(async () => Object.keys((await flowNamed('Firefox build')).pages.find((p) => p.id === added.id).draft.profile.fields).length, 'mapped');
     await click('fl-test');
     const t = await until(async () => (await flowNamed('Firefox build')).pages.find((p) => p.id === added.id).draft.tested, 'tested');

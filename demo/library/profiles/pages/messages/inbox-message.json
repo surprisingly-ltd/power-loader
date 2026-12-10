@@ -1,5 +1,5 @@
 {
-  "schema": "powerloader-profile/1",
+  "schema": "powerloader-profile/2",
   "id": "messages/inbox-message",
   "kind": "extract",
   "name": "Inbox message",
@@ -9,22 +9,28 @@
     "http://localhost:8787/demo/messages/message/*"
   ],
   "urlPattern": "http://localhost:8787/demo/messages/message/{messageId}.html",
-  "when": "#message",
   "fields": {
     "item": [
-      "main",
+      "page.locator('main')",
       {
         "@type": "inboxItem",
-        "messageId": "#message label(Message ID)",
-        "type": "#message label(Type)",
-        "client": "#message label(Client ID)",
-        "from": "#message label(From)",
-        "received": "#message label(Received) | date",
-        "urgency": "#referral label(Urgency)",
-        "status": "#referral label(Referral status)",
-        "reason": "#referral label(Reason)",
-        "respondBy": "#referral label(Respond by) | date"
+        "messageId": "row.locator('#message').valueFor('Message ID')",
+        "type": "row.locator('#message').valueFor('Type')",
+        "client": "row.locator('#message').valueFor('Client ID')",
+        "from": "row.locator('#message').valueFor('From')",
+        "received": "row.locator('#message').valueFor('Received') | date",
+        "urgency": "row.locator('#referral').valueFor('Urgency')",
+        "status": "row.locator('#referral').valueFor('Referral status')",
+        "reason": "row.locator('#referral').valueFor('Reason')",
+        "respondBy": "row.locator('#referral').valueFor('Respond by') | date"
       }
     ]
-  }
+  },
+  "expect": [
+    {
+      "check": "expect(page.locator('#message')).not.toHaveCount(0)",
+      "kind": "page",
+      "message": "This isn’t the page this template reads"
+    }
+  ]
 }

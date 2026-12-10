@@ -98,7 +98,9 @@ export function validateLibraryProfile(profile, { approvedHosts = [], fields = {
   if (profile.kind === 'fill') {
     // Filling sets values only. Row creation clicks page elements, so it is refused for the first release.
     if ((profile.lists || []).some((l) => l && l.add)) errors.push('Fill profiles can’t click: remove lists[].add');
-    for (const [box, path] of Object.entries(profile.fields || {})) {
+    // Fields as an object of box → value (powerloader-profile/1) or a list of { target, value } (/2).
+    const pairs = Array.isArray(profile.fields) ? profile.fields.map((f, i) => [f?.target ?? `[${i}]`, f?.value]) : Object.entries(profile.fields || {});
+    for (const [box, path] of pairs) {
       const m = /^CaseData\.([A-Za-z][A-Za-z0-9_]*)$/.exec(String(path));
       if (!m) errors.push(`fields.${box}: map to "CaseData.<field>"`);
       else if (Object.keys(fields).length && !fields[m[1]]) errors.push(`fields.${box}: "${m[1]}" isn’t defined in fields.json`);

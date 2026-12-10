@@ -1,12 +1,22 @@
 {
-  "schema": "powerloader-profile/1",
+  "schema": "powerloader-profile/2",
   "id": "cm/case-notes",
   "kind": "extract",
   "name": "Case notes",
   "version": "v2",
-  "match": ["http://localhost:8787/demo/case-notes-*.html*"],
+  "match": [
+    "http://localhost:8787/demo/case-notes-*.html*"
+  ],
   "urlPattern": "http://localhost:8787/demo/case-notes-{clientId}.html",
   "fields": {
-    "notes": [".note", { "@type": "note", "date": "small .date | date", "by": "small .by", "text": "p" }]
+    "notes": [
+      "page.locator('.note')",
+      {
+        "@type": "note",
+        "date": "row.locator('small .date') | date",
+        "by": "row.locator('small .by')",
+        "text": "row.locator('p')"
+      }
+    ]
   }
 }

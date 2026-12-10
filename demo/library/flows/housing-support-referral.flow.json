@@ -165,7 +165,7 @@
       },
       "kind": "fill",
       "profile": {
-        "schema": "powerloader-profile/1",
+        "schema": "powerloader-profile/2",
         "id": "fill/housing-referral",
         "kind": "fill",
         "name": "Housing support referral",
@@ -178,84 +178,135 @@
           "http://localhost:8787/demo/referral.html*"
         ],
         "urlPattern": "http://localhost:8787/demo/referral.html",
-        "when": "form#referral",
-        "fields": {
-          "#title": "CaseData.title",
-          "#firstName": "CaseData.firstName",
-          "#lastName": "CaseData.lastName",
-          "#dob": "CaseData.dob",
-          "#nino": "CaseData.nino",
-          "#clientId": "CaseData.clientId",
-          "#language": "CaseData.language",
-          "#phone": "CaseData.phone",
-          "#email": "CaseData.email",
-          "#contactPref": "CaseData.contactPref",
-          "#address": "CaseData.address",
-          "#postcode": "CaseData.postcode",
-          "#consent": "CaseData.consent",
-          "#risk": "CaseData.riskLevel",
-          "#reason": "CaseData.reason"
-        }
+        "fields": [
+          {
+            "target": "page.locator('#title')",
+            "value": "CaseData.title"
+          },
+          {
+            "target": "page.locator('#firstName')",
+            "value": "CaseData.firstName"
+          },
+          {
+            "target": "page.locator('#lastName')",
+            "value": "CaseData.lastName"
+          },
+          {
+            "target": "page.locator('#dob')",
+            "value": "CaseData.dob"
+          },
+          {
+            "target": "page.locator('#nino')",
+            "value": "CaseData.nino"
+          },
+          {
+            "target": "page.locator('#clientId')",
+            "value": "CaseData.clientId"
+          },
+          {
+            "target": "page.locator('#language')",
+            "value": "CaseData.language"
+          },
+          {
+            "target": "page.locator('#phone')",
+            "value": "CaseData.phone"
+          },
+          {
+            "target": "page.locator('#email')",
+            "value": "CaseData.email"
+          },
+          {
+            "target": "page.locator('#contactPref')",
+            "value": "CaseData.contactPref"
+          },
+          {
+            "target": "page.locator('#address')",
+            "value": "CaseData.address"
+          },
+          {
+            "target": "page.locator('#postcode')",
+            "value": "CaseData.postcode"
+          },
+          {
+            "target": "page.locator('#consent')",
+            "value": "CaseData.consent"
+          },
+          {
+            "target": "page.locator('#risk')",
+            "value": "CaseData.riskLevel"
+          },
+          {
+            "target": "page.locator('#reason')",
+            "value": "CaseData.reason"
+          }
+        ],
+        "expect": [
+          {
+            "check": "expect(page.locator('form#referral')).not.toHaveCount(0)",
+            "kind": "page",
+            "message": "This isn’t the page this template reads"
+          }
+        ]
       },
       "picks": [
         {
-          "box": "#title",
+          "box": "page.locator('#title')",
           "key": "title"
         },
         {
-          "box": "#firstName",
+          "box": "page.locator('#firstName')",
           "key": "firstName"
         },
         {
-          "box": "#lastName",
+          "box": "page.locator('#lastName')",
           "key": "lastName"
         },
         {
-          "box": "#dob",
+          "box": "page.locator('#dob')",
           "key": "dob"
         },
         {
-          "box": "#nino",
+          "box": "page.locator('#nino')",
           "key": "nino"
         },
         {
-          "box": "#clientId",
+          "box": "page.locator('#clientId')",
           "key": "clientId"
         },
         {
-          "box": "#language",
+          "box": "page.locator('#language')",
           "key": "language"
         },
         {
-          "box": "#phone",
+          "box": "page.locator('#phone')",
           "key": "phone"
         },
         {
-          "box": "#email",
+          "box": "page.locator('#email')",
           "key": "email"
         },
         {
-          "box": "#contactPref",
+          "box": "page.locator('#contactPref')",
           "key": "contactPref"
         },
         {
-          "box": "#address",
+          "box": "page.locator('#address')",
           "key": "address"
         },
         {
-          "box": "#postcode",
+          "box": "page.locator('#postcode')",
           "key": "postcode"
         },
         {
-          "box": "#consent",
+          "box": "page.locator('#consent')",
           "key": "consent"
         },
         {
-          "box": "#risk",
+          "box": "page.locator('#risk')",
           "key": "riskLevel"
         },
         {
-          "box": "#reason",
+          "box": "page.locator('#reason')",
           "key": "reason"
         }
       ]
@@ -273,7 +324,7 @@
       "profileId": "cm/client-record",
       "kind": "extract",
       "profile": {
-        "schema": "powerloader-profile/1",
+        "schema": "powerloader-profile/2",
         "id": "cm/client-record",
         "kind": "extract",
         "name": "Client record",
@@ -282,81 +333,87 @@
           "http://localhost:8787/demo/client-*.html*"
         ],
         "urlPattern": "http://localhost:8787/demo/client-{clientId}.html",
-        "when": "#client-header",
         "fields": {
-          "title": "table.details label(Title)",
-          "firstName": "table.details label(First name)",
-          "lastName": "table.details label(Last name)",
-          "dob": "table.details label(Date of birth) | date",
-          "nino": "table.details label(NI number)",
-          "clientId": "#client-header label(Client ID)",
-          "language": "table.details label(Preferred language)",
-          "phone": "#c-phone",
-          "email": "#c-email",
-          "contactPref": "#c-contact",
-          "address": "#c-address | oneline",
-          "postcode": "#c-address | regex:([A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2})"
-        }
+          "title": "page.locator('table.details').valueFor('Title')",
+          "firstName": "page.locator('table.details').valueFor('First name')",
+          "lastName": "page.locator('table.details').valueFor('Last name')",
+          "dob": "page.locator('table.details').valueFor('Date of birth') | date",
+          "nino": "page.locator('table.details').valueFor('NI number')",
+          "clientId": "page.locator('#client-header').valueFor('Client ID')",
+          "language": "page.locator('table.details').valueFor('Preferred language')",
+          "phone": "page.locator('#c-phone')",
+          "email": "page.locator('#c-email')",
+          "contactPref": "page.locator('#c-contact')",
+          "address": "page.locator('#c-address') | oneline",
+          "postcode": "page.locator('#c-address') | regex:([A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2})"
+        },
+        "expect": [
+          {
+            "check": "expect(page.locator('#client-header')).not.toHaveCount(0)",
+            "kind": "page",
+            "message": "This isn’t the page this template reads"
+          }
+        ]
       },
       "picks": [
         {
           "key": "title",
-          "selector": "table.details label(Title)",
+          "selector": "page.locator('table.details').valueFor('Title')",
           "part": "all"
         },
         {
           "key": "firstName",
-          "selector": "table.details label(First name)",
+          "selector": "page.locator('table.details').valueFor('First name')",
           "part": "all"
         },
         {
           "key": "lastName",
-          "selector": "table.details label(Last name)",
+          "selector": "page.locator('table.details').valueFor('Last name')",
           "part": "all"
         },
         {
           "key": "dob",
-          "selector": "table.details label(Date of birth) | date",
+          "selector": "page.locator('table.details').valueFor('Date of birth') | date",
           "part": "all"
         },
         {
           "key": "nino",
-          "selector": "table.details label(NI number)",
+          "selector": "page.locator('table.details').valueFor('NI number')",
           "part": "all"
         },
         {
           "key": "clientId",
-          "selector": "#client-header label(Client ID)",
+          "selector": "page.locator('#client-header').valueFor('Client ID')",
           "part": "all"
         },
         {
           "key": "language",
-          "selector": "table.details label(Preferred language)",
+          "selector": "page.locator('table.details').valueFor('Preferred language')",
           "part": "all"
         },
         {
           "key": "phone",
-          "selector": "#c-phone",
+          "selector": "page.locator('#c-phone')",
           "part": "all"
         },
         {
           "key": "email",
-          "selector": "#c-email",
+          "selector": "page.locator('#c-email')",
           "part": "all"
         },
         {
           "key": "contactPref",
-          "selector": "#c-contact",
+          "selector": "page.locator('#c-contact')",
           "part": "all"
         },
         {
           "key": "address",
-          "selector": "#c-address | oneline",
+          "selector": "page.locator('#c-address') | oneline",
           "part": "all"
         },
         {
           "key": "postcode",
-          "selector": "#c-address | regex:([A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2})",
+          "selector": "page.locator('#c-address') | regex:([A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2})",
           "part": "all"
         }
       ]
@@ -579,14 +636,14 @@
       ]
     },
     "profiles/fill/hsr.json": {
-      "schema": "powerloader-profile/1",
+      "schema": "powerloader-profile/2",
       "id": "fill/hsr",
       "kind": "fill",
       "name": "Housing support referral",
       "version": "v4",
       "basedOn": {
         "version": "v4",
-        "commit": "87bbe8e"
+        "commit": "36f4ac1"
       },
       "form": {
         "id": "hsr",
@@ -596,53 +653,110 @@
         "http://localhost:8787/demo/referral.html*"
       ],
       "urlPattern": "http://localhost:8787/demo/referral.html",
-      "when": "form#referral",
-      "fields": {
-        "#title": "CaseData.title",
-        "#firstName": "CaseData.firstName",
-        "#lastName": "CaseData.lastName",
-        "#dob": "CaseData.dob",
-        "#nino": "CaseData.nino",
-        "#clientId": "CaseData.clientId",
-        "#language": "CaseData.language",
-        "#phone": "CaseData.phone",
-        "#email": "CaseData.email",
-        "#contactPref": "CaseData.contactPref",
-        "#address": "CaseData.address",
-        "#postcode": "CaseData.postcode",
-        "#consent": "CaseData.consent",
-        "#risk": "CaseData.riskLevel",
-        "#reason": "CaseData.reason"
-      }
+      "expect": [
+        {
+          "check": "expect(page.locator('form#referral')).not.toHaveCount(0)",
+          "kind": "page",
+          "message": "This isn’t the page this template reads"
+        }
+      ],
+      "fields": [
+        {
+          "target": "page.locator('#title')",
+          "value": "CaseData.title"
+        },
+        {
+          "target": "page.locator('#firstName')",
+          "value": "CaseData.firstName"
+        },
+        {
+          "target": "page.locator('#lastName')",
+          "value": "CaseData.lastName"
+        },
+        {
+          "target": "page.locator('#dob')",
+          "value": "CaseData.dob"
+        },
+        {
+          "target": "page.locator('#nino')",
+          "value": "CaseData.nino"
+        },
+        {
+          "target": "page.locator('#clientId')",
+          "value": "CaseData.clientId"
+        },
+        {
+          "target": "page.locator('#language')",
+          "value": "CaseData.language"
+        },
+        {
+          "target": "page.locator('#phone')",
+          "value": "CaseData.phone"
+        },
+        {
+          "target": "page.locator('#email')",
+          "value": "CaseData.email"
+        },
+        {
+          "target": "page.locator('#contactPref')",
+          "value": "CaseData.contactPref"
+        },
+        {
+          "target": "page.locator('#address')",
+          "value": "CaseData.address"
+        },
+        {
+          "target": "page.locator('#postcode')",
+          "value": "CaseData.postcode"
+        },
+        {
+          "target": "page.locator('#consent')",
+          "value": "CaseData.consent"
+        },
+        {
+          "target": "page.locator('#risk')",
+          "value": "CaseData.riskLevel"
+        },
+        {
+          "target": "page.locator('#reason')",
+          "value": "CaseData.reason"
+        }
+      ]
     },
     "profiles/pages/cm/client-record.json": {
-      "schema": "powerloader-profile/1",
+      "schema": "powerloader-profile/2",
       "id": "cm/client-record",
       "kind": "extract",
       "name": "Client record",
       "version": "v3",
       "basedOn": {
         "version": "v3",
-        "commit": "87bbe8e"
+        "commit": "36f4ac1"
       },
       "match": [
         "http://localhost:8787/demo/client-*.html*"
       ],
       "urlPattern": "http://localhost:8787/demo/client-{clientId}.html",
-      "when": "#client-header",
+      "expect": [
+        {
+          "check": "expect(page.locator('#client-header')).not.toHaveCount(0)",
+          "kind": "page",
+          "message": "This isn’t the page this template reads"
+        }
+      ],
       "fields": {
-        "title": "table.details label(Title)",
-        "firstName": "table.details label(First name)",
-        "lastName": "table.details label(Last name)",
-        "dob": "table.details label(Date of birth) | date",
-        "nino": "table.details label(NI number)",
-        "clientId": "#client-header label(Client ID)",
-        "language": "table.details label(Preferred language)",
-        "phone": "#c-phone",
-        "email": "#c-email",
-        "contactPref": "#c-contact",
-        "address": "#c-address | oneline",
-        "postcode": "#c-address | regex:([A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2})"
+        "title": "page.locator('table.details').valueFor('Title')",
+        "firstName": "page.locator('table.details').valueFor('First name')",
+        "lastName": "page.locator('table.details').valueFor('Last name')",
+        "dob": "page.locator('table.details').valueFor('Date of birth') | date",
+        "nino": "page.locator('table.details').valueFor('NI number')",
+        "clientId": "page.locator('#client-header').valueFor('Client ID')",
+        "language": "page.locator('table.details').valueFor('Preferred language')",
+        "phone": "page.locator('#c-phone')",
+        "email": "page.locator('#c-email')",
+        "contactPref": "page.locator('#c-contact')",
+        "address": "page.locator('#c-address') | oneline",
+        "postcode": "page.locator('#c-address') | regex:([A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2})"
       }
     },
     "steps.json": {

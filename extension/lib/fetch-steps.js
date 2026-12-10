@@ -103,6 +103,8 @@ export function failureText(code, { name = 'This page', status = '', reason = ''
     problem: 'The system returned an error',
     unreadable: 'The page couldn’t be read',
     when: 'The page isn’t the one its profile reads',
+    case: 'This page looks like it’s for a different case',
+    data: 'The page doesn’t have what its template needs',
     timeout: 'The page took too long to answer',
     network: 'The page couldn’t be reached',
     moved: 'This tab moved to another page, so the request was stopped',
@@ -114,7 +116,7 @@ export function failureText(code, { name = 'This page', status = '', reason = ''
 
 // For the activity log: the kind of failure only, never the address or a value.
 const LOG_CODE = {
-  redirect: 'redirect', signin: 'sign-in', size: 'too large', type: 'not a page', unreadable: 'not a page', when: 'not its page', timeout: 'timeout', network: 'network', moved: 'moved', stopped: 'stopped', format: 'not a page',
+  redirect: 'redirect', signin: 'sign-in', size: 'too large', type: 'not a page', unreadable: 'not a page', when: 'not its page', case: 'different case', data: 'no data', timeout: 'timeout', network: 'network', moved: 'moved', stopped: 'stopped', format: 'not a page',
   notdata: 'not data', script: 'script', problem: 'error',
 };
 const JSON_LOG = { syntax: 'not data', encoding: 'encoding', depth: 'too deep', values: 'too large', members: 'too large', string: 'too large', key: 'too large', number: 'too large', bytes: 'too large' };
@@ -280,7 +282,9 @@ export function responseProblem(res, { url, profile, layers }) {
 export function readResponse(res, { url, profile, DOMParser }) {
   const got = responseDocument(res, { url, profile, DOMParser });
   if (got.problem) return got;
-  const out = E().extract(got.doc, profile, { baseUrl: got.url });
+  const out = E().extract(got.doc, profile, { baseUrl: got.url, url: got.url });
+  // A /2 template's checks: a response for a different case, or without the data, isn't read.
+  if (out.data == null && out.checks) return { problem: { code: !out.checks.applies ? 'when' : !out.checks.sameCase ? 'case' : 'data' } };
   const json = formatOf(profile) === 'json';
   const read = {
     data: out.data, url: got.url, title: FORMATS[formatOf(profile)].title(got.doc, profile).slice(0, 300),
@@ -321,7 +325,7 @@ export function keyIsPersonal(lib) {
 /** Each field's probe on a fetched response. JSON fields that land on an object or array fail. */
 export function probeFields(doc, profile, url) {
   const probe = formatOf(profile) === 'json' ? J().probeJson : E().probe;
-  return Object.fromEntries(Object.entries(profile.fields || {}).map(([k, spec]) => [k, probe(doc, spec, { baseUrl: url })]));
+  return Object.fromEntries(Object.entries(profile.fields || {}).map(([k, spec]) => [k, probe(doc, spec, { baseUrl: url, url, profile })]));
 }
 
 /**

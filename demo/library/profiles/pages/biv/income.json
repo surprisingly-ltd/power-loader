@@ -1,5 +1,5 @@
 {
-  "schema": "powerloader-profile/1",
+  "schema": "powerloader-profile/2",
   "id": "biv/income",
   "kind": "extract",
   "name": "Employment and income record",
@@ -8,26 +8,32 @@
     "http://localhost:8787/demo/biv/income-*.html*"
   ],
   "urlPattern": "http://localhost:8787/demo/biv/income-{clientId}.html",
-  "when": "#person",
   "fields": {
-    "firstName": "#person label(First names)",
-    "lastName": "#person label(Surname)",
-    "nino": "#person label(NI number)",
-    "dob": "#person label(Date of birth) | date",
-    "clientId": "#person label(Council reference)",
-    "employmentStatus": "#person label(Employment status)",
-    "currentEmployer": "#person label(Current employer)",
-    "weeklyIncome": "#person label(Weekly income) | number",
-    "ucClaim": "#person label(Universal Credit)",
+    "firstName": "page.locator('#person').valueFor('First names')",
+    "lastName": "page.locator('#person').valueFor('Surname')",
+    "nino": "page.locator('#person').valueFor('NI number')",
+    "dob": "page.locator('#person').valueFor('Date of birth') | date",
+    "clientId": "page.locator('#person').valueFor('Council reference')",
+    "employmentStatus": "page.locator('#person').valueFor('Employment status')",
+    "currentEmployer": "page.locator('#person').valueFor('Current employer')",
+    "weeklyIncome": "page.locator('#person').valueFor('Weekly income') | number",
+    "ucClaim": "page.locator('#person').valueFor('Universal Credit')",
     "periods": [
-      "#history tbody tr",
+      "page.locator('#history tbody tr')",
       {
         "@type": "period",
-        "cat": "td:nth-child(1)",
-        "label": "td:nth-child(2)",
-        "start": "td:nth-child(3) | date",
-        "end": "td:nth-child(4) | date"
+        "cat": "row.locator('td:nth-child(1)')",
+        "label": "row.locator('td:nth-child(2)')",
+        "start": "row.locator('td:nth-child(3)') | date",
+        "end": "row.locator('td:nth-child(4)') | date"
       }
     ]
-  }
+  },
+  "expect": [
+    {
+      "check": "expect(page.locator('#person')).not.toHaveCount(0)",
+      "kind": "page",
+      "message": "This isn’t the page this template reads"
+    }
+  ]
 }

@@ -1,6 +1,6 @@
 {
   "schema": "powerloader-library/1",
-  "commit": "2fb5527",
+  "commit": "f9df2c2",
   "message": "Demo library for the fictional Northshire pages",
   "approvedHosts": [
     "localhost:8787",
@@ -26,27 +26,27 @@
     },
     {
       "path": "flows/change-of-circumstances.flow.json",
-      "sha256": "dff7b5cd28ee678203e5881e7abcf28010fdee90559a84db30a694bc5661c537"
+      "sha256": "a6f98cb7897b8abeb5202ba0ec050474738b5cb4856da6a275a39f6b6b3427fd"
     },
     {
       "path": "flows/discretionary-housing-payment.flow.json",
-      "sha256": "6af76beb3a4abbb4dba6ea92d6fbeeac49329974044e76cd5a5a625311f91328"
+      "sha256": "b76fc08bfbaf51a2fe5fcafa4e40cefb5b865ab46030e08eefdf94291b0295a2"
     },
     {
       "path": "flows/housing-support-referral.flow.json",
-      "sha256": "f3340f6976027a5b02d56505f987d1a1863d105a80cf607e2526a3ffdb30d9a7"
+      "sha256": "a1c86017ebe51363fd5bf368c91b1de0cdebf32c027389389e206c287a9de3eb"
     },
     {
       "path": "flows/inbox-triage.flow.json",
-      "sha256": "ac36cb0c7da65a37849fa76fe5f7f7406d496c187d44dc1c6f6b0db542744b64"
+      "sha256": "a53102bce85130ea5ded00b5bfaaf187fb1f8e520169ffebf935005533656bf5"
     },
     {
       "path": "flows/rent-support-review-messages-as-data.flow.json",
-      "sha256": "e1458464fd64902b4d36a0d4f040aa2dce01d152dbbfc52339ad49faebe419b8"
+      "sha256": "2924f4df050eac0ed0447b8fd4beeacb9e2c6b78ef0767cb194cea4589e6a76d"
     },
     {
       "path": "flows/rent-support-review.flow.json",
-      "sha256": "7b92ce4d5173344f4740352fd97c86d3f34884611c035a2e59d721323061dbba"
+      "sha256": "f58c1d8279ee70c794228ceb24bbd7a5b1fce7af53c49fd3a72292b155a2b6bd"
     },
     {
       "path": "forms/coc.json",
@@ -86,67 +86,67 @@
     },
     {
       "path": "profiles/fill/dhp.json",
-      "sha256": "a6cd1e0e46d6d808ecc26ca1ab770fd0280f3cf2b8b190328b7ceab8ab4e3768"
+      "sha256": "8a39bd098afc9b3ec2e2de1db90642dc4c0581f3cd5f443d28f4c8aeaad3b1e4"
     },
     {
       "path": "profiles/fill/housing-referral.json",
-      "sha256": "5129cc0f1dae49be585d28e4213d8a4085281ff193fed90a8e1a3af6814792b4"
+      "sha256": "334e845cc4640e7115246818798d7a7b6acee5434bb1417cc9ae22ae53cc438c"
     },
     {
       "path": "profiles/fill/rent-review.json",
-      "sha256": "8d70777139721c209f119b786a37c577d997c9d4a0aa4775c05a95e15e458d60"
+      "sha256": "d0cf70833c116746153b0eefdb241e8ecb9642e33ba229ee5841183d6c912bc4"
     },
     {
       "path": "profiles/pages/biv/employment.json",
-      "sha256": "1b34907e5567c1299b856de78cb5f95ce32cb8e352743975f23035add4bc3261"
+      "sha256": "2bef8266d1b626fe6dad47c26791ffe16084def32007da63ddd2c2fa16ed95b4"
     },
     {
       "path": "profiles/pages/biv/income.json",
-      "sha256": "3b4574737754cf12af3d05f41127a6d70a9673ccc4eeac5e48e0d7912a0d3898"
+      "sha256": "1c0fcde8b2ff6209614eadceee697634242893765a2a0da38eb7061d6421106d"
     },
     {
       "path": "profiles/pages/cm/case-notes.json",
-      "sha256": "a06d394db2630a299a3ecd7f6a73919cc1f034be64089fcf047fa05b3a30725d"
+      "sha256": "b70da02175a0204a9b2b610c87a809320f5e1d5bcb397a7d3fe8d2988d0487e1"
     },
     {
       "path": "profiles/pages/cm/case.json",
-      "sha256": "d4cd7a1a4b452d52b5ad31fee3398df742a404a0aed3dc6a4d229674eef05b69"
+      "sha256": "15cb06589809f9716712cb6eeefde30a8a521ba632670119e7f44da553635f39"
     },
     {
       "path": "profiles/pages/cm/client-record.json",
-      "sha256": "f62531075da761ba22cc89451fcde6225fb4843e90a607772978eb70f9ebb3fc"
+      "sha256": "0317877d0123a35e27ebd28ef7083f157a7cb89a4490ea2cbea647a5f437f28e"
     },
     {
       "path": "profiles/pages/cm/notes.json",
-      "sha256": "72828e36e1e3c70d53ae0f1cb1adabf9dc11ce157dd4b6ed1f79ecebf9a6855a"
+      "sha256": "47e2c8e470f6c6f13de06266f973aa72401a39b7c57a48d5acb522978085bf08"
     },
     {
       "path": "profiles/pages/harbour-homes/rent-account.json",
-      "sha256": "025fbe83531c0f4535feb318e75c19cad0d883f1343dadbfa6ab032c490059a5"
+      "sha256": "acc61dd2e349b74c65ef0bd467b6b4147ce0b2872d10f93b2a88ff0e4a0145c5"
     },
     {
       "path": "profiles/pages/harbour-homes/tenancy.json",
-      "sha256": "000aae27b07343a6ceca2ac9f22b342054de7bfd821beab257018c864c49dc3d"
+      "sha256": "453adb1f7eb960ed21c750a88ee03926d64e06f3344094d451ff538e3836bc48"
     },
     {
       "path": "profiles/pages/messages/inbox-message.json",
-      "sha256": "db5cb05ab3f57a3e095290599e8c3b2c31bc04b568408b98c4322ca82ea6b7b7"
+      "sha256": "a4406c46acfb8b8c40f77fb4bcb495d037053884d42f0bae28018e08253e1105"
     },
     {
       "path": "profiles/pages/messages/inbox.json",
-      "sha256": "e28b657f60eec0a8e8340801c93ac98e6ece67f44d9e1e08e5896fd2c16b5198"
+      "sha256": "7b2fcc818ff33a3794968cc41416800828e0a47055ddb014968495fab3065e0b"
     },
     {
       "path": "profiles/pages/messages/message.json",
-      "sha256": "8da4514396631bf7a2dbee0ce0e31de7b65427a9a27c3d48667c3677c9524a18"
+      "sha256": "24241974d8eaa071898b5efdbd66b0352356d405ebf652c5956e76cc9ded7e12"
     },
     {
       "path": "profiles/pages/messages/messages-data.json",
-      "sha256": "d0096b626db28c1c1d983ec21b224de8dfdb522753d1c3122fc333231986769f"
+      "sha256": "2a6596743fa7da69e6693b24cb0a8aeb31c5b067da738f0326cb879f84c47d31"
     },
     {
       "path": "profiles/pages/messages/referral.json",
-      "sha256": "c4dacb4e5b7718dd99cf8cbc96d99cf061c1c25edad28349a02b29166c8cc433"
+      "sha256": "ad68c3600176d2aecf0e808a48f3e99fa6ff5e9027b8dc1a203c3e6ff742d75d"
     }
   ],
   "history": {

@@ -5,11 +5,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import '../../extension/lib/extract.js';
+import '../../extension/lib/locators.js';
 import {
   addField, addLink, addPage, addSeries, addTimeline, bindPage, compileFlow, exportFlow, flowLib, importFlow, journeyOf, linkUrl, mapPick, moveStep,
   newFlow, pageOf, pagesOf, removePage, setSeries, setStepText, splitRowSelector, startable, validateFlow,
 } from '../../extension/lib/flows.js';
-import { judgeFillTest, judgeTest, recordTest } from '../../extension/lib/drafts.js';
+import { judgeFillTest, judgeTest, picksOf, recordTest } from '../../extension/lib/drafts.js';
 import { indexLibrary } from '../../extension/lib/library.js';
 import { addClip, clipFromExtract, newCase, setManual } from '../../extension/lib/case.js';
 import { caseVars, currentStep, datePoints, fillTemplate, markStep, seriesLanes, stepForPage, stepStatus, templateErrors } from '../../extension/lib/journey.js';
@@ -37,7 +38,7 @@ function guidedFlow() {
   const employer = addField(flow, { label: 'Current employer' });
   const lastName = addField(flow, { label: 'Last name' });
   const dob = addField(flow, { label: 'Date of birth', type: 'date' });
-  for (const [k, box, sel] of [[employer, '#d-employer', '#person label(Current employer)'], [lastName, '#d-last', '#person label(Surname)'], [dob, '#d-dob', '#person label(Date of birth) | date']]) {
+  for (const [k, box, sel] of [[employer, "page.locator('#d-employer')", "page.locator('#person').valueFor('Current employer')"], [lastName, "page.locator('#d-last')", "page.locator('#person').valueFor('Surname')"], [dob, "page.locator('#d-dob')", "page.locator('#person').valueFor('Date of birth') | date"]]) {
     mapPick(out, k, box);
     mapPick(inp, k, sel, { filter: k === dob ? 'date' : '' });
   }
@@ -49,7 +50,8 @@ function testAll(flow) {
   for (const p of flow.pages.filter((x) => x.draft)) {
     const file = p.role === 'output' ? 'dhp.html' : 'employment-1042.html';
     const doc = pageDoc(file);
-    const probes = Object.fromEntries(Object.entries(p.draft.profile.fields).map(([k, spec]) => [k, E.probe(doc, p.role === 'output' ? k : spec)]));
+    const opts = { profile: p.draft.profile };
+    const probes = p.role === 'output' ? Object.fromEntries(picksOf(p.draft).map(({ box }) => [box, E.probe(doc, box, opts)])) : Object.fromEntries(Object.entries(p.draft.profile.fields).map(([k, spec]) => [k, E.probe(doc, spec, opts)]));
     recordTest(p.draft, p.role === 'output' ? judgeFillTest(p.draft, probes, { url: base + file, lib }) : judgeTest(p.draft, probes, { url: base + file, lib, pageValues: ['Maria Kowalska'] }));
   }
 }
@@ -181,7 +183,7 @@ test('a flow’s timeline draws series of bars and pointers from page rows and d
   assert.ok(!validateFlow(flow).some((i) => i.code === 'unused'), 'a field a timeline uses isn’t unused');
   const { files, hosts } = compileFlow(flow);
   const profile = Object.entries(files).find(([p]) => p.startsWith('profiles/pages/'))[1];
-  assert.deepEqual(profile.fields[`tl_${jobs.id}`], ['#history > tbody > tr', { '@type': 'tlbar', label: 'td:nth-of-type(2)', start: 'td:nth-of-type(3) | date', end: 'td:nth-of-type(4) | date' }]);
+  assert.deepEqual(profile.fields[`tl_${jobs.id}`], ["page.locator('#history > tbody > tr')", { '@type': 'tlbar', label: "row.locator('td:nth-of-type(2)')", start: "row.locator('td:nth-of-type(3)') | date", end: "row.locator('td:nth-of-type(4)') | date" }]);
   assert.deepEqual(files['timelines.json'].timelines[0].series.map((s) => [s.kind, s.colour, s.source]), [
     ['bar', 'purple', { profile: profile.id, group: `tl_${jobs.id}` }], ['point', '#123456', { at: keys.dob }]]);
   const lib = indexLibrary({ files }, { approvedHosts: hosts });

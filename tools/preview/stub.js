@@ -71,11 +71,15 @@
         if (msg.type === 'powerloader:applies') return msg.profiles.map((p) => E().profileApplies(p, page.url, d));
         if (msg.type === 'powerloader:extract') return { ...E().extract(d, msg.profile, { baseUrl: page.url }), url: page.url, title: d.title };
         if (msg.type === 'powerloader:pageText') return { text: d.body.textContent, url: page.url, title: d.title };
-        if (msg.type === 'powerloader:probe') return Object.fromEntries(Object.entries(msg.profile.fields).map(([k, s]) => [k, E().probe(d, s)]));
+        if (msg.type === 'powerloader:probe') return Object.fromEntries(Object.entries(msg.profile.fields).map(([k, s]) => [k, E().probe(d, s, { profile: msg.profile })]));
         if (msg.type === 'powerloader:describeForm') {
-          const controls = [...d.querySelectorAll('input:not([type=hidden]), textarea, select')].map((el) => ({ selector: `#${el.id}`, label: d.querySelector(`label[for="${el.id}"]`)?.textContent || el.id }));
+          // Boxes named as the in-page agent names them: by label for a /2 template (lib/agent.js controlTarget()).
+          const v2 = msg.schema === 'powerloader-profile/2';
+          const named = (el, label) => (v2 ? (label ? `page.getByLabel(${globalThis.PowerLoaderLocators.str(label)}, { exact: true })` : `page.locator('#${el.id}')`) : `#${el.id}`);
+          const controls = [...d.querySelectorAll('input:not([type=hidden]), textarea, select')].map((el) => { const label = d.querySelector(`label[for="${el.id}"]`)?.textContent.trim(); return { selector: named(el, label), label: label || el.id }; });
           return { url: page.url, documentId: 'doc-1', controls, groups: [] };
         }
+        if (msg.type === 'powerloader:values') return [...d.querySelectorAll('dd, td, h1')].map((el) => el.textContent.trim());
         if (msg.type === 'powerloader:fill') return { filled: msg.plan.items.map((i) => ({ target: i.target, label: i.target })), failed: [] };
         return null;
       },

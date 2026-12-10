@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import '../../extension/lib/extract.js';
+import '../../extension/lib/locators.js';
 import { registerStorageWriter } from '../../extension/lib/storage.js';
 import {
   addField, addPage, addRequest, bindPage, flowLib, mapPick, newFlow, pagesOf, recordFetchedTest, removePage, setRequest, setThen,
@@ -31,21 +32,21 @@ function makeFlow() {
   const unused = pagesOf(flow, 'input')[0];
   bindPage(flow, out.id, { url: `${base}dhp.html`, title: 'Discretionary housing payment' });
   const last = addField(flow, { label: 'Last name' });
-  mapPick(out, last, '#d-lastname');
+  mapPick(out, last, "page.locator('#d-lastname')");
   const step = addPage(flow, 'fetch');
   bindPage(flow, step.id, { url: `${base}cases.html`, title: 'Cases' });
   step.name = 'Start case';
   const { request, page } = addRequest(flow, step.id, { name: 'Client details' });
   bindPage(flow, page.id, { url: `${base}client-1042.html`, title: 'Client' });
-  mapPick(page, last, 'table.details label(Last name)');
+  mapPick(page, last, "page.locator('table.details').valueFor('Last name')");
   setRequest(flow, step.id, request.id, { url: `${base}client-{ref}.html` });
   setThen(step, { to: out.id });
   removePage(flow, unused.id);
   const lib = flowLib(flow);
   const dhp = pageDoc(`${base}dhp.html`);
-  recordTest(out.draft, judgeFillTest(out.draft, Object.fromEntries(Object.keys(out.draft.profile.fields).map((b) => [b, E.probe(dhp, b)])), { url: `${base}dhp.html`, lib }));
+  recordTest(out.draft, judgeFillTest(out.draft, Object.fromEntries(out.draft.profile.fields.map(({ target }) => [target, E.probe(dhp, target, { profile: out.draft.profile })])), { url: `${base}dhp.html`, lib }));
   const client = pageDoc(`${base}client-1042.html`);
-  recordTest(page.draft, judgeTest(page.draft, Object.fromEntries(Object.entries(page.draft.profile.fields).map(([k, s]) => [k, E.probe(client, s)])), { url: `${base}client-1042.html`, lib }));
+  recordTest(page.draft, judgeTest(page.draft, Object.fromEntries(Object.entries(page.draft.profile.fields).map(([k, s]) => [k, E.probe(client, s, { profile: page.draft.profile })])), { url: `${base}client-1042.html`, lib }));
   recordFetchedTest(page.draft, { ok: true });
   return flow;
 }

@@ -1,0 +1,1478 @@
+{
+ "pages": {
+  "account": "<html><head><title>Rent account</title><style>.gone{display:none}.ghost{visibility:hidden}</style></head><body><header><h1>Harbour Homes</h1><nav><a href=\"/\">Home</a> <a href=\"/accounts\">Accounts</a></nav></header><main><h2 id=\"acc-h\">Rent account</h2><section id=\"tenancy\" aria-labelledby=\"acc-h\"><dl><dt>Tenancy reference</dt><dd>T-1042</dd><dt>Monthly rent</dt><dd>£650.00</dd><dt>Start date:</dt><dd>1 March 2021</dd><dt>Email</dt><dd><a href=\"mailto:jane@example.org\">jane@example.org</a></dd></dl><p><b>Name:</b> Jane Doe <span>(tenant)</span></p><ul><li>Status: Open</li><li>Arrears: £120.50</li></ul><table class=\"kv\"><tr><td><b>Landlord</b></td><td>Harbour Homes Ltd</td></tr></table></section><section id=\"payments\"><h3>Payments</h3><table><thead><tr><th>Date</th><th>Reference</th><th>Amount</th><th>Balance</th></tr></thead><tbody><tr><td>01/03/2024</td><td>1042</td><td>£650.00</td><td>£0.00</td></tr><tr><td>01/04/2024</td><td>10421</td><td>£600.00</td><td>£50.00</td></tr><tr class=\"gone\"><td>01/05/2024</td><td>2001</td><td>£650.00</td><td>£50.00</td></tr></tbody></table></section><div class=\"gone\"><span class=\"bday\">1980-03-12</span></div><p class=\"ghost\">Ghost text</p><p hidden>Hidden note</p><p aria-hidden=\"true\">Decoration</p><details><summary>More</summary><p>Closed section text</p></details><button type=\"button\">Save</button><button type=\"button\" disabled>Delete</button><input type=\"submit\" value=\"Send it\"><img src=\"x.png\" alt=\"Logo of Harbour\"><span title=\"Account status\">OK</span><div data-testid=\"case-id\">C-77</div></main><footer><p>© Harbour</p></footer></body></html>",
+  "form": "<html><body><form id=\"f\" aria-label=\"Referral\"><label for=\"dob\">Date of birth</label><input id=\"dob\" value=\"12/03/1980\"><label>First name <input id=\"first\" value=\"Jane\"></label><span id=\"ln\">Last name</span><input id=\"last\" aria-labelledby=\"ln\" value=\"Doe\"><input id=\"nino\" aria-label=\"NI number\" value=\"QQ123456C\"><input id=\"ph\" placeholder=\"Phone number\" value=\"\"><label for=\"lang\">Language</label><select id=\"lang\"><option value=\"en\">English</option><option value=\"cy\" selected>Welsh</option></select><label for=\"notes\">Notes</label><textarea id=\"notes\">Line one\nLine two</textarea><fieldset><legend>Contact by</legend><label><input type=\"radio\" name=\"c\" value=\"phone\"> Phone</label><label><input type=\"radio\" name=\"c\" value=\"email\" checked> Email</label></fieldset><label><input type=\"checkbox\" id=\"agree\" checked> I agree</label><label><input type=\"checkbox\" id=\"news\"> Newsletter</label><input type=\"hidden\" id=\"tok\" value=\"secret\"><h4 aria-level=\"5\">Odd</h4><div role=\"heading\" aria-level=\"3\">Role heading</div><button aria-pressed=\"true\">Bold</button><button aria-expanded=\"false\">Menu</button><div role=\"tab\" aria-selected=\"true\">Tab one</div><div role=\"checkbox\" aria-checked=\"true\">Custom tick</div></form></body></html>",
+  "moving1": "<html><body><h1>Client</h1><table id=\"t\"><tr><th>Reference</th><th>Name</th><th>Balance</th></tr><tr><td>1042</td><td>Jane Doe</td><td>£10.00</td></tr><tr><td>2001</td><td>John Roe</td><td>£20.00</td></tr></table></body></html>",
+  "moving2": "<html><body><h1>Client</h1><div class=\"notice\">Payments are updated daily</div><table id=\"t\"><thead><tr><th>Name</th><th>Balance</th><th>Reference</th></tr></thead><tbody><tr><td>John Roe</td><td>£20.00</td><td>2001</td></tr><tr><td>Mary Poe</td><td>£5.00</td><td>10421</td></tr><tr><td>Jane Doe</td><td>£10.00</td><td>1042</td></tr></tbody></table></body></html>",
+  "moving3": "<html><body><h1>Client</h1><table id=\"t\"><caption>Accounts</caption><tr><th>Balance (£)</th><th>Reference</th></tr><tr><td>£10.00</td><td> 1042 </td></tr></table><table id=\"other\"><tr><th>Reference</th></tr><tr><td>1042</td></tr></table></body></html>",
+  "labels1": "<html><body><div class=\"panel\"><span class=\"k\">Date of birth</span><span class=\"v\">12/03/1980</span></div></body></html>",
+  "labels2": "<html><body><table><tr><th>Date of Birth:</th><td>12/03/1980</td></tr></table></body></html>",
+  "labels3": "<html><body><p>Born: 12 March 1980</p></body></html>",
+  "nested": "<html><body><div id=\"a\"><div id=\"b\"><span>one</span></div><span>two</span></div><article><h2>News</h2><p>Hello <em>world</em></p></article><article><h2>Sport</h2><p>Goodbye world</p></article></body></html>",
+  "colspan": "<html><body><table><tr><th colspan=\"2\">Name</th><th>Balance</th></tr><tr><td>Jane</td><td>Doe</td><td>£10</td></tr></table></body></html>",
+  "rowspan": "<html><body><table><thead><tr><th>Week</th><th>Day</th><th>Hours</th></tr></thead><tbody><tr><td rowspan=\"2\">1</td><td>Mon</td><td>7</td></tr><tr><td>Tue</td><td>8</td></tr><tr><td colspan=\"2\">Total</td><td>15</td></tr></tbody></table></body></html>",
+  "json": "@json"
+ },
+ "cases": [
+  {
+   "name": "locator css",
+   "page": "account",
+   "expr": "page.locator('#tenancy dd').first()",
+   "value": "T-1042",
+   "count": 1
+  },
+  {
+   "name": "locator css strict",
+   "page": "account",
+   "expr": "page.locator('#tenancy dd')",
+   "count": 4,
+   "error": "Matched 4 elements: a field reads one. Add .first(), .nth(i) or a filter"
+  },
+  {
+   "name": "locator chained",
+   "page": "account",
+   "expr": "page.locator('#payments').locator('tbody tr').nth(1).locator('td').last()",
+   "value": "£50.00",
+   "count": 1
+  },
+  {
+   "name": "locator parent ..",
+   "page": "account",
+   "expr": "page.locator('#acc-h').locator('..').locator('h2')",
+   "value": "Rent account",
+   "count": 1
+  },
+  {
+   "name": "locator includes hidden text",
+   "page": "account",
+   "expr": "page.locator('.bday') | date",
+   "value": "1980-03-12",
+   "count": 1
+  },
+  {
+   "name": "locator with hasText option",
+   "page": "account",
+   "expr": "page.locator('tbody tr', { hasText: '10421' }).locator('td').nth(3) | number",
+   "value": 50,
+   "count": 1
+  },
+  {
+   "name": "locator nothing",
+   "page": "account",
+   "expr": "page.locator('#nope')",
+   "value": null,
+   "count": 0
+  },
+  {
+   "name": "locator bad css",
+   "page": "account",
+   "expr": "page.locator('p[[[')",
+   "error": "\"p[[[\" isn’t a CSS selector this browser can read"
+  },
+  {
+   "name": "getByText lax",
+   "page": "account",
+   "expr": "page.getByText('payments')",
+   "value": "Payments",
+   "count": 1
+  },
+  {
+   "name": "getByText lax substring many",
+   "page": "account",
+   "expr": "page.getByText('rent')",
+   "count": 2,
+   "error": "Matched 2 elements: a field reads one. Add .first(), .nth(i) or a filter"
+  },
+  {
+   "name": "getByText exact",
+   "page": "account",
+   "expr": "page.getByText('Monthly rent', { exact: true })",
+   "value": "Monthly rent",
+   "count": 1
+  },
+  {
+   "name": "getByText exact case",
+   "page": "account",
+   "expr": "page.getByText('monthly rent', { exact: true })",
+   "value": null,
+   "count": 0
+  },
+  {
+   "name": "getByText regex",
+   "page": "account",
+   "expr": "page.getByText(/^T-\\d+$/)",
+   "value": "T-1042",
+   "count": 1
+  },
+  {
+   "name": "getByText regex i",
+   "page": "account",
+   "expr": "page.getByText(/jane DOE/i)",
+   "value": "Name: Jane Doe (tenant)",
+   "count": 1
+  },
+  {
+   "name": "getByText smallest element",
+   "page": "account",
+   "expr": "page.getByText('Jane Doe')",
+   "value": "Name: Jane Doe (tenant)",
+   "count": 1
+  },
+  {
+   "name": "getByText includes hidden",
+   "page": "account",
+   "expr": "page.getByText('Hidden note')",
+   "value": "Hidden note",
+   "count": 1
+  },
+  {
+   "name": "getByText input button value",
+   "page": "account",
+   "expr": "page.getByText('Send it')",
+   "value": "Send it",
+   "count": 1
+  },
+  {
+   "name": "getByText skips head",
+   "page": "account",
+   "expr": "page.getByText('Rent account', { exact: true })",
+   "value": "Rent account",
+   "count": 1
+  },
+  {
+   "name": "getByText within scope includes scope",
+   "page": "account",
+   "expr": "page.locator('dd').getByText('T-1042')",
+   "value": "T-1042",
+   "count": 1
+  },
+  {
+   "name": "getByText across children",
+   "page": "nested",
+   "expr": "page.getByText('Hello world')",
+   "value": "Hello world",
+   "count": 1
+  },
+  {
+   "name": "getByRole heading",
+   "page": "account",
+   "expr": "page.getByRole('heading')",
+   "count": 3,
+   "error": "Matched 3 elements: a field reads one. Add .first(), .nth(i) or a filter"
+  },
+  {
+   "name": "getByRole heading level",
+   "page": "account",
+   "expr": "page.getByRole('heading', { level: 3 })",
+   "value": "Payments",
+   "count": 1
+  },
+  {
+   "name": "getByRole heading name",
+   "page": "account",
+   "expr": "page.getByRole('heading', { name: 'rent account' })",
+   "value": "Rent account",
+   "count": 1
+  },
+  {
+   "name": "getByRole heading name exact",
+   "page": "account",
+   "expr": "page.getByRole('heading', { name: 'Rent account', exact: true })",
+   "value": "Rent account",
+   "count": 1
+  },
+  {
+   "name": "getByRole heading name exact case",
+   "page": "account",
+   "expr": "page.getByRole('heading', { name: 'rent account', exact: true })",
+   "value": null,
+   "count": 0
+  },
+  {
+   "name": "getByRole aria-level",
+   "page": "form",
+   "expr": "page.getByRole('heading', { level: 5 })",
+   "value": null,
+   "count": 0
+  },
+  {
+   "name": "getByRole explicit heading",
+   "page": "form",
+   "expr": "page.getByRole('heading', { name: 'Role heading' })",
+   "value": "Role heading",
+   "count": 1
+  },
+  {
+   "name": "getByRole link name",
+   "page": "account",
+   "expr": "page.getByRole('link', { name: 'Accounts' })",
+   "value": "Accounts",
+   "count": 1
+  },
+  {
+   "name": "getByRole links",
+   "page": "account",
+   "expr": "page.getByRole('link')",
+   "count": 3,
+   "error": "Matched 3 elements: a field reads one. Add .first(), .nth(i) or a filter"
+  },
+  {
+   "name": "getByRole button excludes hidden",
+   "page": "account",
+   "expr": "page.getByRole('button')",
+   "count": 3,
+   "error": "Matched 3 elements: a field reads one. Add .first(), .nth(i) or a filter"
+  },
+  {
+   "name": "getByRole button name",
+   "page": "account",
+   "expr": "page.getByRole('button', { name: 'Save' })",
+   "value": "Save",
+   "count": 1
+  },
+  {
+   "name": "getByRole input submit",
+   "page": "account",
+   "expr": "page.getByRole('button', { name: 'Send it' })",
+   "value": "Send it",
+   "count": 1
+  },
+  {
+   "name": "getByRole disabled",
+   "page": "account",
+   "expr": "page.getByRole('button', { disabled: true })",
+   "value": "Delete",
+   "count": 1
+  },
+  {
+   "name": "getByRole not disabled",
+   "page": "account",
+   "expr": "page.getByRole('button', { disabled: false })",
+   "count": 2,
+   "error": "Matched 2 elements: a field reads one. Add .first(), .nth(i) or a filter"
+  },
+  {
+   "name": "getByRole row hidden excluded",
+   "page": "account",
+   "expr": "page.getByRole('row')",
+   "count": 4,
+   "error": "Matched 4 elements: a field reads one. Add .first(), .nth(i) or a filter"
+  },
+  {
+   "name": "getByRole row includeHidden",
+   "page": "account",
+   "expr": "page.getByRole('row', { includeHidden: true })",
+   "count": 5,
+   "error": "Matched 5 elements: a field reads one. Add .first(), .nth(i) or a filter"
+  },
+  {
+   "name": "getByRole row name",
+   "page": "account",
+   "expr": "page.getByRole('row', { name: '10421' })",
+   "value": "01/04/2024 10421 £600.00 £50.00",
+   "count": 1
+  },
+  {
+   "name": "getByRole cell",
+   "page": "account",
+   "expr": "page.getByRole('cell', { name: '£50.00' })",
+   "value": "£50.00",
+   "count": 1
+  },
+  {
+   "name": "getByRole columnheader",
+   "page": "account",
+   "expr": "page.getByRole('columnheader', { name: 'Balance' })",
+   "value": "Balance",
+   "count": 1
+  },
+  {
+   "name": "getByRole region by labelledby",
+   "page": "account",
+   "expr": "page.getByRole('region', { name: 'Rent account' })",
+   "value": "Tenancy reference\nT-1042\nMonthly rent\n£650.00\nStart date:\n1 March 2021\nEmail\njane@example.org\nName: Jane Doe (tenant)\nStatus: Open\nArrears: £120.50\nLandlord Harbour Homes Ltd",
+   "count": 1
+  },
+  {
+   "name": "getByRole section without name",
+   "page": "account",
+   "expr": "page.getByRole('region')",
+   "value": "Tenancy reference\nT-1042\nMonthly rent\n£650.00\nStart date:\n1 March 2021\nEmail\njane@example.org\nName: Jane Doe (tenant)\nStatus: Open\nArrears: £120.50\nLandlord Harbour Homes Ltd",
+   "count": 1
+  },
+  {
+   "name": "getByRole banner contentinfo",
+   "page": "account",
+   "expr": "page.getByRole('banner').or(page.getByRole('contentinfo'))",
+   "count": 2,
+   "error": "Matched 2 elements: a field reads one. Add .first(), .nth(i) or a filter"
+  },
+  {
+   "name": "getByRole navigation",
+   "page": "account",
+   "expr": "page.getByRole('navigation').getByRole('link').last()",
+   "value": "Accounts",
+   "count": 1
+  },
+  {
+   "name": "getByRole img alt",
+   "page": "account",
+   "expr": "page.getByRole('img', { name: 'Logo' })",
+   "value": null,
+   "count": 1
+  },
+  {
+   "name": "getByRole list items",
+   "page": "account",
+   "expr": "page.getByRole('listitem')",
+   "count": 2,
+   "error": "Matched 2 elements: a field reads one. Add .first(), .nth(i) or a filter"
+  },
+  {
+   "name": "getByRole term definition",
+   "page": "account",
+   "expr": "page.getByRole('definition').first()",
+   "value": "T-1042",
+   "count": 1
+  },
+  {
+   "name": "getByRole aria-hidden excluded",
+   "page": "account",
+   "expr": "page.getByRole('paragraph')",
+   "count": 2,
+   "error": "Matched 2 elements: a field reads one. Add .first(), .nth(i) or a filter"
+  },
+  {
+   "name": "getByRole closed details excluded",
+   "page": "account",
+   "expr": "page.getByRole('group')",
+   "value": "More\nClosed section text",
+   "count": 1
+  },
+  {
+   "name": "getByRole textbox by label",
+   "page": "form",
+   "expr": "page.getByRole('textbox', { name: 'Date of birth' }).inputValue()",
+   "value": "12/03/1980",
+   "count": 1
+  },
+  {
+   "name": "getByRole textbox by wrapping label",
+   "page": "form",
+   "expr": "page.getByRole('textbox', { name: 'First name' }).inputValue()",
+   "value": "Jane",
+   "count": 1
+  },
+  {
+   "name": "getByRole textbox by labelledby",
+   "page": "form",
+   "expr": "page.getByRole('textbox', { name: 'Last name' }).inputValue()",
+   "value": "Doe",
+   "count": 1
+  },
+  {
+   "name": "getByRole textbox by aria-label",
+   "page": "form",
+   "expr": "page.getByRole('textbox', { name: 'NI number' }).inputValue()",
+   "value": "QQ123456C",
+   "count": 1
+  },
+  {
+   "name": "getByRole textbox by placeholder",
+   "page": "form",
+   "expr": "page.getByRole('textbox', { name: 'Phone number' })",
+   "value": null,
+   "count": 1
+  },
+  {
+   "name": "getByRole textboxes",
+   "page": "form",
+   "expr": "page.getByRole('textbox')",
+   "count": 6,
+   "error": "Matched 6 elements: a field reads one. Add .first(), .nth(i) or a filter"
+  },
+  {
+   "name": "getByRole combobox",
+   "page": "form",
+   "expr": "page.getByRole('combobox', { name: 'Language' })",
+   "value": "Welsh",
+   "count": 1
+  },
+  {
+   "name": "getByRole option selected",
+   "page": "form",
+   "expr": "page.getByRole('option', { selected: true })",
+   "value": "Welsh",
+   "count": 1
+  },
+  {
+   "name": "getByRole radio checked",
+   "page": "form",
+   "expr": "page.getByRole('radio', { checked: true }).inputValue()",
+   "value": "email",
+   "count": 1
+  },
+  {
+   "name": "getByRole radio name",
+   "page": "form",
+   "expr": "page.getByRole('radio', { name: 'Phone' }).isChecked()",
+   "value": "false",
+   "count": 1
+  },
+  {
+   "name": "getByRole checkbox unchecked",
+   "page": "form",
+   "expr": "page.getByRole('checkbox', { checked: false })",
+   "value": "false",
+   "count": 1
+  },
+  {
+   "name": "getByRole custom checkbox",
+   "page": "form",
+   "expr": "page.getByRole('checkbox', { name: 'Custom tick', checked: true })",
+   "value": "Custom tick",
+   "count": 1
+  },
+  {
+   "name": "getByRole group legend",
+   "page": "form",
+   "expr": "page.getByRole('group', { name: 'Contact by' }).getByRole('radio')",
+   "count": 2,
+   "error": "Matched 2 elements: a field reads one. Add .first(), .nth(i) or a filter"
+  },
+  {
+   "name": "getByRole form named",
+   "page": "form",
+   "expr": "page.getByRole('form', { name: 'Referral' }).getByRole('textbox').first()",
+   "value": "12/03/1980",
+   "count": 1
+  },
+  {
+   "name": "getByRole pressed",
+   "page": "form",
+   "expr": "page.getByRole('button', { pressed: true })",
+   "value": "Bold",
+   "count": 1
+  },
+  {
+   "name": "getByRole expanded false",
+   "page": "form",
+   "expr": "page.getByRole('button', { expanded: false })",
+   "value": "Menu",
+   "count": 1
+  },
+  {
+   "name": "getByRole tab selected",
+   "page": "form",
+   "expr": "page.getByRole('tab', { selected: true })",
+   "value": "Tab one",
+   "count": 1
+  },
+  {
+   "name": "getByRole name regex",
+   "page": "account",
+   "expr": "page.getByRole('button', { name: /^sav/i })",
+   "value": "Save",
+   "count": 1
+  },
+  {
+   "name": "getByLabel for",
+   "page": "form",
+   "expr": "page.getByLabel('Date of birth') | date",
+   "value": "1980-03-12",
+   "count": 1
+  },
+  {
+   "name": "getByLabel wrapping",
+   "page": "form",
+   "expr": "page.getByLabel('First name')",
+   "value": "Jane",
+   "count": 1
+  },
+  {
+   "name": "getByLabel labelledby",
+   "page": "form",
+   "expr": "page.getByLabel('Last name')",
+   "value": "Doe",
+   "count": 1
+  },
+  {
+   "name": "getByLabel aria-label",
+   "page": "form",
+   "expr": "page.getByLabel('NI number')",
+   "value": "QQ123456C",
+   "count": 1
+  },
+  {
+   "name": "getByLabel select",
+   "page": "form",
+   "expr": "page.getByLabel('Language')",
+   "value": "Welsh",
+   "count": 1
+  },
+  {
+   "name": "getByLabel select inputValue",
+   "page": "form",
+   "expr": "page.getByLabel('Language').inputValue()",
+   "value": "cy",
+   "count": 1
+  },
+  {
+   "name": "getByLabel textarea",
+   "page": "form",
+   "expr": "page.getByLabel('Notes') | lines",
+   "value": [
+    "Line one",
+    "Line two"
+   ],
+   "count": 1
+  },
+  {
+   "name": "getByLabel exact",
+   "page": "form",
+   "expr": "page.getByLabel('date of birth', { exact: true })",
+   "value": null,
+   "count": 0
+  },
+  {
+   "name": "getByLabel checkbox",
+   "page": "form",
+   "expr": "page.getByLabel('I agree')",
+   "value": "true",
+   "count": 1
+  },
+  {
+   "name": "getByLabel substring many",
+   "page": "form",
+   "expr": "page.getByLabel('name')",
+   "count": 2,
+   "error": "Matched 2 elements: a field reads one. Add .first(), .nth(i) or a filter"
+  },
+  {
+   "name": "getByLabel hidden input not labelable",
+   "page": "form",
+   "expr": "page.locator('#tok').getAttribute('value')",
+   "value": "secret",
+   "count": 1
+  },
+  {
+   "name": "getByPlaceholder",
+   "page": "form",
+   "expr": "page.getByPlaceholder('phone')",
+   "value": null,
+   "count": 1
+  },
+  {
+   "name": "getByAltText",
+   "page": "account",
+   "expr": "page.getByAltText('logo of harbour', { exact: false }).getAttribute('src')",
+   "value": "x.png",
+   "count": 1
+  },
+  {
+   "name": "getByTitle",
+   "page": "account",
+   "expr": "page.getByTitle('Account status')",
+   "value": "OK",
+   "count": 1
+  },
+  {
+   "name": "getByTestId",
+   "page": "account",
+   "expr": "page.getByTestId('case-id')",
+   "value": "C-77",
+   "count": 1
+  },
+  {
+   "name": "filter hasText",
+   "page": "account",
+   "expr": "page.locator('tbody tr').filter({ hasText: '10421' }).locator('td').first() | date",
+   "value": "2024-04-01",
+   "count": 1
+  },
+  {
+   "name": "filter hasText substring",
+   "page": "account",
+   "expr": "page.locator('tbody tr').filter({ hasText: '1042' })",
+   "count": 2,
+   "error": "Matched 2 elements: a field reads one. Add .first(), .nth(i) or a filter"
+  },
+  {
+   "name": "filter hasNotText",
+   "page": "account",
+   "expr": "page.locator('tbody tr').filter({ hasNotText: '£650' })",
+   "count": 2,
+   "error": "Matched 2 elements: a field reads one. Add .first(), .nth(i) or a filter"
+  },
+  {
+   "name": "filter has exact text",
+   "page": "account",
+   "expr": "page.locator('tbody tr').filter({ has: page.getByText('1042', { exact: true }) }).locator('td').nth(2) | number",
+   "value": 650,
+   "count": 1
+  },
+  {
+   "name": "filter hasNot",
+   "page": "account",
+   "expr": "page.locator('tbody tr').filter({ hasNot: page.getByText('1042', { exact: true }) })",
+   "count": 3,
+   "error": "Matched 3 elements: a field reads one. Add .first(), .nth(i) or a filter"
+  },
+  {
+   "name": "filter has css",
+   "page": "account",
+   "expr": "page.locator('section').filter({ has: page.locator('table') })",
+   "count": 2,
+   "error": "Matched 2 elements: a field reads one. Add .first(), .nth(i) or a filter"
+  },
+  {
+   "name": "filter nested has",
+   "page": "account",
+   "expr": "page.locator('section').filter({ has: page.locator('tr').filter({ has: page.getByText('2001') }) }).locator('h3')",
+   "value": "Payments",
+   "count": 1
+  },
+  {
+   "name": "filter regex",
+   "page": "account",
+   "expr": "page.locator('li').filter({ hasText: /^Arrears/ }) | number",
+   "value": 120.5,
+   "count": 1
+  },
+  {
+   "name": "filter has role",
+   "page": "nested",
+   "expr": "page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Sport' }) }).getByRole('paragraph')",
+   "value": "Goodbye world",
+   "count": 1
+  },
+  {
+   "name": "filter has self text",
+   "page": "account",
+   "expr": "page.locator('td').filter({ has: page.getByText('1042', { exact: true }) })",
+   "value": "1042",
+   "count": 1
+  },
+  {
+   "name": "or union",
+   "page": "account",
+   "expr": "page.locator('h3').or(page.locator('h2'))",
+   "count": 2,
+   "error": "Matched 2 elements: a field reads one. Add .first(), .nth(i) or a filter"
+  },
+  {
+   "name": "or alternatives one present",
+   "page": "labels1",
+   "expr": "page.locator('#dob').or(page.locator('.panel .v')) | date",
+   "value": "1980-03-12",
+   "count": 1
+  },
+  {
+   "name": "and intersection",
+   "page": "account",
+   "expr": "page.getByRole('button').and(page.getByText('Save'))",
+   "value": "Save",
+   "count": 1
+  },
+  {
+   "name": "first",
+   "page": "account",
+   "expr": "page.locator('dt').first()",
+   "value": "Tenancy reference",
+   "count": 1
+  },
+  {
+   "name": "last",
+   "page": "account",
+   "expr": "page.locator('dt').last()",
+   "value": "Email",
+   "count": 1
+  },
+  {
+   "name": "nth",
+   "page": "account",
+   "expr": "page.locator('dt').nth(2)",
+   "value": "Start date:",
+   "count": 1
+  },
+  {
+   "name": "nth negative",
+   "page": "account",
+   "expr": "page.locator('dt').nth(-2)",
+   "value": "Start date:",
+   "count": 1
+  },
+  {
+   "name": "nth out of range",
+   "page": "account",
+   "expr": "page.locator('dt').nth(9)",
+   "value": null,
+   "count": 0
+  },
+  {
+   "name": "nth after filter",
+   "page": "account",
+   "expr": "page.locator('tbody tr').filter({ hasText: '£650.00' }).nth(1).locator('td').first()",
+   "value": "01/05/2024",
+   "count": 1
+  },
+  {
+   "name": "nested locators order",
+   "page": "nested",
+   "expr": "page.locator('div').locator('span')",
+   "count": 2,
+   "error": "Matched 2 elements: a field reads one. Add .first(), .nth(i) or a filter"
+  },
+  {
+   "name": "terminal textContent",
+   "page": "account",
+   "expr": "page.locator('#tenancy p').textContent()",
+   "value": "Name: Jane Doe (tenant)",
+   "count": 1
+  },
+  {
+   "name": "terminal innerText",
+   "page": "account",
+   "expr": "page.locator('#tenancy ul').innerText() | lines",
+   "value": [
+    "Status: Open",
+    "Arrears: £120.50"
+   ],
+   "count": 1
+  },
+  {
+   "name": "terminal getAttribute",
+   "page": "account",
+   "expr": "page.getByRole('link', { name: 'jane@example.org' }).getAttribute('href') | remove:mailto:",
+   "value": "jane@example.org",
+   "count": 1
+  },
+  {
+   "name": "terminal isChecked",
+   "page": "form",
+   "expr": "page.getByLabel('Newsletter').isChecked() | bool",
+   "value": false,
+   "count": 1
+  },
+  {
+   "name": "terminal inputValue on div",
+   "page": "account",
+   "expr": "page.locator('h2').inputValue()",
+   "count": 1,
+   "error": "inputValue() needs an input, select or textarea"
+  },
+  {
+   "name": "valueFor dt dd",
+   "page": "account",
+   "expr": "page.valueFor('Monthly rent') | number",
+   "value": 650,
+   "count": 1
+  },
+  {
+   "name": "valueFor trailing colon",
+   "page": "account",
+   "expr": "page.valueFor('Start date') | date",
+   "value": "2021-03-01",
+   "count": 1
+  },
+  {
+   "name": "valueFor then locator",
+   "page": "account",
+   "expr": "page.valueFor('Email').locator('a').getAttribute('href')",
+   "value": "mailto:jane@example.org",
+   "count": 1
+  },
+  {
+   "name": "valueFor text after label",
+   "page": "account",
+   "expr": "page.valueFor('Name')",
+   "value": "Jane Doe",
+   "count": 1
+  },
+  {
+   "name": "valueFor Label: value",
+   "page": "account",
+   "expr": "page.valueFor('Arrears') | number",
+   "value": 120.5,
+   "count": 1
+  },
+  {
+   "name": "valueFor td climbing",
+   "page": "account",
+   "expr": "page.valueFor('Landlord')",
+   "value": "Harbour Homes Ltd",
+   "count": 1
+  },
+  {
+   "name": "valueFor in scope",
+   "page": "account",
+   "expr": "page.locator('#tenancy').valueFor('Tenancy reference')",
+   "value": "T-1042",
+   "count": 1
+  },
+  {
+   "name": "valueFor label for",
+   "page": "form",
+   "expr": "page.valueFor('Date of birth')",
+   "value": "12/03/1980",
+   "count": 1
+  },
+  {
+   "name": "valueFor label wrapping",
+   "page": "form",
+   "expr": "page.valueFor('First name')",
+   "value": "Jane",
+   "count": 1
+  },
+  {
+   "name": "valueFor exact case",
+   "page": "account",
+   "expr": "page.valueFor('monthly rent', { exact: true })",
+   "value": null,
+   "count": 0
+  },
+  {
+   "name": "valueFor alt label 1",
+   "page": "labels1",
+   "expr": "page.valueFor('Date of birth').or(page.valueFor('Born')) | date",
+   "value": "1980-03-12",
+   "count": 1
+  },
+  {
+   "name": "valueFor alt label 2",
+   "page": "labels2",
+   "expr": "page.valueFor('Date of birth').or(page.valueFor('Born')) | date",
+   "value": "1980-03-12",
+   "count": 1
+  },
+  {
+   "name": "valueFor alt label 3",
+   "page": "labels3",
+   "expr": "page.valueFor('Date of birth').or(page.valueFor('Born')) | date",
+   "value": "1980-03-12",
+   "count": 1
+  },
+  {
+   "name": "valueFor missing",
+   "page": "account",
+   "expr": "page.valueFor('Nope')",
+   "value": null,
+   "count": 0
+  },
+  {
+   "name": "cell by column",
+   "page": "account",
+   "expr": "page.locator('#payments tbody tr').first().cell({ column: 'Balance' }) | number",
+   "value": 0,
+   "count": 1
+  },
+  {
+   "name": "cell header lax",
+   "page": "account",
+   "expr": "page.locator('tbody tr').nth(1).cell({ column: 'amount' }) | number",
+   "value": 650,
+   "count": 1
+  },
+  {
+   "name": "cell exact",
+   "page": "account",
+   "expr": "page.locator('tbody tr').nth(1).cell({ column: 'amount', exact: true })",
+   "value": null,
+   "count": 0
+  },
+  {
+   "name": "cell in filtered row",
+   "page": "account",
+   "expr": "page.getByRole('row').filter({ has: page.getByRole('cell', { name: '1042', exact: true }) }).cell({ column: 'Amount' }) | number",
+   "value": 650,
+   "count": 1
+  },
+  {
+   "name": "cell on many rows",
+   "page": "account",
+   "expr": "page.locator('tbody tr').cell({ column: 'Reference' })",
+   "count": 3,
+   "error": "Matched 3 elements: a field reads one. Add .first(), .nth(i) or a filter"
+  },
+  {
+   "name": "cell not a row",
+   "page": "account",
+   "expr": "page.locator('table').first().cell({ column: 'Date' })",
+   "value": null,
+   "count": 0
+  },
+  {
+   "name": "cell colspan: the column after a merged heading",
+   "page": "colspan",
+   "expr": "page.locator('tr').nth(1).cell({ column: 'Balance' })",
+   "value": "£10",
+   "count": 1
+  },
+  {
+   "name": "cell colspan: a heading over two columns finds both",
+   "page": "colspan",
+   "expr": "page.locator('tr').nth(1).cell({ column: 'Name' })",
+   "error": "Matched 2 elements: a field reads one. Add .first(), .nth(i) or a filter",
+   "count": 2
+  },
+  {
+   "name": "cell colspan: one of the two",
+   "page": "colspan",
+   "expr": "page.locator('tr').nth(1).cell({ column: 'Name' }).nth(1)",
+   "value": "Doe",
+   "count": 1
+  },
+  {
+   "name": "cell rowspan: a cell held from the row above",
+   "page": "rowspan",
+   "expr": "page.locator('tbody tr').nth(1).cell({ column: 'Hours' })",
+   "value": "8",
+   "count": 1
+  },
+  {
+   "name": "cell rowspan: the row's own first cell is under the second column",
+   "page": "rowspan",
+   "expr": "page.locator('tbody tr').nth(1).cell({ column: 'Day' })",
+   "value": "Tue",
+   "count": 1
+  },
+  {
+   "name": "cell colspan: a cell across two columns is under each",
+   "page": "rowspan",
+   "expr": "page.locator('tbody tr').last().cell({ column: 'Day' })",
+   "value": "Total",
+   "count": 1
+  },
+  {
+   "name": "cell quote in column",
+   "page": "account",
+   "expr": "page.locator('#payments tbody tr').first().cell({ column: \"Bob's\" })",
+   "value": null,
+   "count": 0
+  },
+  {
+   "name": "moving 1",
+   "page": "moving1",
+   "expr": "page.getByRole('row').filter({ has: page.getByRole('cell', { name: case.ref, exact: true }) }).cell({ column: 'Balance' }) | number",
+   "vars": {
+    "case": {
+     "ref": "1042"
+    }
+   },
+   "value": 10,
+   "count": 1
+  },
+  {
+   "name": "moving 2",
+   "page": "moving2",
+   "expr": "page.getByRole('row').filter({ has: page.getByRole('cell', { name: case.ref, exact: true }) }).cell({ column: 'Balance' }) | number",
+   "vars": {
+    "case": {
+     "ref": "1042"
+    }
+   },
+   "value": 10,
+   "count": 1
+  },
+  {
+   "name": "moving 3",
+   "page": "moving3",
+   "expr": "page.getByRole('row').filter({ has: page.getByRole('cell', { name: case.ref, exact: true }) }).cell({ column: 'Balance' }) | number",
+   "vars": {
+    "case": {
+     "ref": "1042"
+    }
+   },
+   "value": 10,
+   "count": 1
+  },
+  {
+   "name": "moving 3 by text",
+   "page": "moving3",
+   "expr": "page.locator('#t tr').filter({ has: page.getByText(case.ref, { exact: true }) }).cell({ column: 'Balance' }) | number",
+   "vars": {
+    "case": {
+     "ref": "1042"
+    }
+   },
+   "value": 10,
+   "count": 1
+  },
+  {
+   "name": "var getByText",
+   "page": "account",
+   "expr": "page.getByText(case.ref, { exact: true })",
+   "vars": {
+    "case": {
+     "ref": "T-1042"
+    }
+   },
+   "value": "T-1042",
+   "count": 1
+  },
+  {
+   "name": "var getByLabel",
+   "page": "form",
+   "expr": "page.getByLabel(case.label)",
+   "vars": {
+    "case": {
+     "label": "Date of birth"
+    }
+   },
+   "value": "12/03/1980",
+   "count": 1
+  },
+  {
+   "name": "var role name",
+   "page": "account",
+   "expr": "page.getByRole('link', { name: url.section })",
+   "vars": {
+    "url": {
+     "section": "Accounts"
+    }
+   },
+   "value": "Accounts",
+   "count": 1
+  },
+  {
+   "name": "var hasText",
+   "page": "account",
+   "expr": "page.locator('tbody tr').filter({ hasText: case.ref }).first()",
+   "vars": {
+    "case": {
+     "ref": "1042"
+    }
+   },
+   "value": "01/03/2024 1042 £650.00 £0.00",
+   "count": 1
+  },
+  {
+   "name": "var hasNotText",
+   "page": "account",
+   "expr": "page.locator('tbody tr').filter({ hasNotText: case.ref })",
+   "vars": {
+    "case": {
+     "ref": "1042"
+    }
+   },
+   "count": 2,
+   "error": "Matched 2 elements: a field reads one. Add .first(), .nth(i) or a filter"
+  },
+  {
+   "name": "var valueFor",
+   "page": "account",
+   "expr": "page.valueFor(case.label)",
+   "vars": {
+    "case": {
+     "label": "Monthly rent"
+    }
+   },
+   "value": "£650.00",
+   "count": 1
+  },
+  {
+   "name": "var cell column",
+   "page": "account",
+   "expr": "page.locator('#payments tbody tr').first().cell({ column: case.col, exact: true })",
+   "vars": {
+    "case": {
+     "col": "Amount"
+    }
+   },
+   "value": "£650.00",
+   "count": 1
+  },
+  {
+   "name": "var number value",
+   "page": "moving1",
+   "expr": "page.getByText(case.ref, { exact: true })",
+   "vars": {
+    "case": {
+     "ref": 1042
+    }
+   },
+   "value": "1042",
+   "count": 1
+  },
+  {
+   "name": "var missing",
+   "page": "account",
+   "expr": "page.getByText(case.ref)",
+   "vars": {
+    "case": {}
+   },
+   "error": "case.ref has no value for this case"
+  },
+  {
+   "name": "var empty",
+   "page": "account",
+   "expr": "page.getByText(case.ref)",
+   "vars": {
+    "case": {
+     "ref": "  "
+    }
+   },
+   "error": "case.ref is empty for this case"
+  },
+  {
+   "name": "var object",
+   "page": "account",
+   "expr": "page.getByText(case.ref)",
+   "vars": {
+    "case": {
+     "ref": {
+      "a": 1
+     }
+    }
+   },
+   "error": "case.ref isn’t a single value"
+  },
+  {
+   "name": "row root",
+   "page": "account",
+   "expr": "row.locator('td').nth(1)",
+   "row": "tbody tr",
+   "value": "Harbour Homes Ltd",
+   "count": 1
+  },
+  {
+   "name": "row root itself",
+   "page": "account",
+   "expr": "row",
+   "row": "li",
+   "value": "Status: Open",
+   "count": 1
+  },
+  {
+   "name": "row getByText includes row",
+   "page": "account",
+   "expr": "row.getByText('Status: Open')",
+   "row": "li",
+   "value": "Status: Open",
+   "count": 1
+  },
+  {
+   "name": "json locator",
+   "page": "json",
+   "expr": "page.locator('[key=person] > [key=name]')",
+   "pw": "data documents are not web pages",
+   "value": "Jane",
+   "count": 1
+  },
+  {
+   "name": "json getByRole refused",
+   "page": "json",
+   "expr": "page.getByRole('heading')",
+   "pw": "data documents are not web pages",
+   "error": "getByRole() reads a web page’s labels and roles: on data, use locator()"
+  },
+  {
+   "name": "json getByText",
+   "page": "json",
+   "expr": "page.getByText('Jane', { exact: true })",
+   "pw": "data documents are not web pages",
+   "value": "Jane",
+   "count": 1
+  },
+  {
+   "name": "parse error unknown call",
+   "page": "account",
+   "expr": "page.getElementById('x')",
+   "error": "Unknown call getElementById() at character 6"
+  },
+  {
+   "name": "parse error root",
+   "page": "account",
+   "expr": "document.locator('x')",
+   "error": "A locator starts with page or row, not \"document\" at character 1"
+  },
+  {
+   "name": "parse error string",
+   "page": "account",
+   "expr": "page.getByText('open",
+   "error": "A string isn’t closed at character 16"
+  },
+  {
+   "name": "parse error terminal middle",
+   "page": "account",
+   "expr": "page.locator('a').textContent().first()",
+   "error": "textContent() reads a value: it can only come last at character 19"
+  },
+  {
+   "name": "parse error var in css",
+   "page": "account",
+   "expr": "page.locator(case.ref)",
+   "error": "locator()’s argument must be a string at character 14"
+  },
+  {
+   "name": "parse error has css",
+   "page": "account",
+   "expr": "page.locator('tr:has(td)')",
+   "error": "locator() can’t use :has(), :text() or other non-standard selectors: use filter() at character 14"
+  },
+  {
+   "name": "parse error xpath",
+   "page": "account",
+   "expr": "page.locator('//tr')",
+   "error": "locator() takes plain CSS (or '..' for the parent), not \"//tr\" at character 14"
+  },
+  {
+   "name": "parse error role",
+   "page": "account",
+   "expr": "page.getByRole('banana')",
+   "error": "\"banana\" isn’t an ARIA role at character 16"
+  },
+  {
+   "name": "parse error option",
+   "page": "account",
+   "expr": "page.getByText('x', { exakt: true })",
+   "error": "getByText() has no option \"exakt\" at character 23"
+  },
+  {
+   "name": "parse error inner row",
+   "page": "account",
+   "expr": "page.locator('tr').filter({ has: row.locator('td') })",
+   "error": "A locator inside another starts with page at character 34"
+  },
+  {
+   "name": "parse error regex flags",
+   "page": "account",
+   "expr": "page.getByText(/x/g)",
+   "error": "A /regex/ can only have the i flag, not \"g\" at character 16"
+  },
+  {
+   "name": "parse error lookbehind",
+   "page": "account",
+   "expr": "page.getByText(/(?<=a)b/)",
+   "error": "A /regex/ can’t use lookbehind or named groups at character 16"
+  },
+  {
+   "name": "parse error nth",
+   "page": "account",
+   "expr": "page.locator('tr').nth(1.5)",
+   "error": "nth() takes a whole number at character 20"
+  },
+  {
+   "name": "parse error trailing",
+   "page": "account",
+   "expr": "page.locator('tr') extra",
+   "error": "Unexpected \"e\": a locator is page.… or row.… followed by | filters at character 20"
+  },
+  {
+   "name": "string escapes and pipes",
+   "page": "account",
+   "expr": "page.getByText('Status: Open') | regex:(Open|Closed)",
+   "value": "Open",
+   "count": 1
+  },
+  {
+   "name": "check heading visible",
+   "page": "account",
+   "check": "expect(page.getByRole('heading', { name: 'Rent account' })).toBeVisible()",
+   "pass": true
+  },
+  {
+   "name": "check not visible display none",
+   "page": "account",
+   "check": "expect(page.locator('.bday')).toBeVisible()",
+   "pass": false
+  },
+  {
+   "name": "check not visible visibility",
+   "page": "account",
+   "check": "expect(page.locator('.ghost')).not.toBeVisible()",
+   "pass": true
+  },
+  {
+   "name": "check closed details",
+   "page": "account",
+   "check": "expect(page.getByText('Closed section text')).toBeVisible()",
+   "pass": false
+  },
+  {
+   "name": "check summary visible",
+   "page": "account",
+   "check": "expect(page.getByText('More')).toBeVisible()",
+   "pass": true
+  },
+  {
+   "name": "check hidden attribute",
+   "page": "account",
+   "check": "expect(page.getByText('Hidden note')).not.toBeVisible()",
+   "pass": true
+  },
+  {
+   "name": "check aria-hidden still visible",
+   "page": "account",
+   "check": "expect(page.getByText('Decoration')).toBeVisible()",
+   "pass": true
+  },
+  {
+   "name": "check empty not visible",
+   "page": "account",
+   "check": "expect(page.locator('body > nothing')).toBeVisible()",
+   "pass": false
+  },
+  {
+   "name": "check visible strict",
+   "page": "account",
+   "check": "expect(page.locator('dt')).toBeVisible()",
+   "pass": false,
+   "error": "Matched 4 elements: this check needs one. Add .first(), .nth(i) or a filter"
+  },
+  {
+   "name": "check count",
+   "page": "account",
+   "check": "expect(page.locator('#payments').getByRole('row')).toHaveCount(3)",
+   "pass": true
+  },
+  {
+   "name": "check not count 0",
+   "page": "account",
+   "check": "expect(page.locator('#payments').getByRole('row')).not.toHaveCount(0)",
+   "pass": true
+  },
+  {
+   "name": "check count fails",
+   "page": "account",
+   "check": "expect(page.locator('dt')).toHaveCount(2)",
+   "pass": false
+  },
+  {
+   "name": "check text",
+   "page": "account",
+   "check": "expect(page.locator('#tenancy dd').first()).toHaveText('T-1042')",
+   "pass": true
+  },
+  {
+   "name": "check text whitespace",
+   "page": "account",
+   "check": "expect(page.locator('#tenancy p')).toHaveText('Name: Jane Doe (tenant)')",
+   "pass": true
+  },
+  {
+   "name": "check text regex",
+   "page": "account",
+   "check": "expect(page.locator('#tenancy dd').first()).toHaveText(/^T-\\d{4}$/)",
+   "pass": true
+  },
+  {
+   "name": "check text var",
+   "page": "account",
+   "check": "expect(page.locator('#tenancy').valueFor('Tenancy reference')).toHaveText(url.ref)",
+   "vars": {
+    "url": {
+     "ref": "T-1042"
+    }
+   },
+   "pass": true
+  },
+  {
+   "name": "check text var other case",
+   "page": "account",
+   "check": "expect(page.locator('#tenancy').valueFor('Tenancy reference')).toHaveText(url.ref)",
+   "vars": {
+    "url": {
+     "ref": "T-9999"
+    }
+   },
+   "pass": false
+  },
+  {
+   "name": "check text var missing",
+   "page": "account",
+   "check": "expect(page.locator('#tenancy').valueFor('Tenancy reference')).toHaveText(url.ref)",
+   "vars": {
+    "url": {}
+   },
+   "pass": false,
+   "error": "url.ref has no value for this case"
+  },
+  {
+   "name": "check valueFor text hit",
+   "page": "account",
+   "check": "expect(page.valueFor('Name')).toHaveText('Jane Doe')",
+   "pass": true
+  },
+  {
+   "name": "check not text",
+   "page": "account",
+   "check": "expect(page.locator('#tenancy dd').first()).not.toHaveText('T-1')",
+   "pass": true
+  },
+  {
+   "name": "check contain text",
+   "page": "account",
+   "check": "expect(page.locator('#tenancy p')).toContainText('Jane')",
+   "pass": true
+  },
+  {
+   "name": "check contain text case",
+   "page": "account",
+   "check": "expect(page.locator('#tenancy p')).toContainText('jane')",
+   "pass": false
+  },
+  {
+   "name": "check value",
+   "page": "form",
+   "check": "expect(page.getByLabel('First name')).toHaveValue('Jane')",
+   "pass": true
+  },
+  {
+   "name": "check value regex",
+   "page": "form",
+   "check": "expect(page.getByLabel('NI number')).toHaveValue(/^QQ/)",
+   "pass": true
+  },
+  {
+   "name": "check not value",
+   "page": "form",
+   "check": "expect(page.getByLabel('First name')).not.toHaveValue('John')",
+   "pass": true
+  },
+  {
+   "name": "check attribute present",
+   "page": "account",
+   "check": "expect(page.getByRole('link', { name: 'Home' })).toHaveAttribute('href')",
+   "pass": true
+  },
+  {
+   "name": "check attribute value",
+   "page": "account",
+   "check": "expect(page.getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/')",
+   "pass": true
+  },
+  {
+   "name": "check not attribute",
+   "page": "account",
+   "check": "expect(page.getByRole('button', { name: 'Save' })).not.toHaveAttribute('disabled')",
+   "pass": true
+  },
+  {
+   "name": "check checked",
+   "page": "form",
+   "check": "expect(page.getByLabel('I agree')).toBeChecked()",
+   "pass": true
+  },
+  {
+   "name": "check not checked",
+   "page": "form",
+   "check": "expect(page.getByLabel('Newsletter')).not.toBeChecked()",
+   "pass": true
+  },
+  {
+   "name": "check parse error",
+   "page": "account",
+   "check": "expect(page.locator('x')).toBeShiny()",
+   "pass": false,
+   "error": "Unknown check toBeShiny(): use toBeVisible, toBeChecked, toHaveCount, toHaveText, toContainText, toHaveValue, toHaveAttribute at character 27"
+  },
+  {
+   "name": "check parse error not expect",
+   "page": "account",
+   "check": "page.locator('x').toBeVisible()",
+   "pass": false,
+   "error": "A check starts with expect( at character 1"
+  }
+ ]
+}

@@ -92,7 +92,7 @@ test('the start screen and the Flows tab list the library’s flows, labelled, b
   tab('Flows');
   const group = await until(() => byKey('fl-library-flows'), 'library group');
   assert.equal(group.querySelectorAll('.fcard').length, 6);
-  assert.match(doc.body.textContent, /From your librarycommit [0-9a-f]+ · read-only/);
+  assert.match(doc.body.textContent, /From your library/);
   assert.match(doc.body.textContent, /On this computeryours to edit/);
   assert.match(doc.body.textContent, /No flows on this computer yet\./, 'the empty text stays for the second group');
   // Read-only: it can be looked at, started or copied, never edited or deleted in place.

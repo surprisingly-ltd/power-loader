@@ -19,9 +19,9 @@ export const TOOL_NAMES = Object.keys(TOOLS);
 // Switched elsewhere already: shown in the same list, never switched twice.
 export const OTHER_SWITCHES = [
   { key: 'gateway.enabled', label: '✦ Remote AI', where: 'Settings → ✦ Remote AI' },
-  { key: 'siteAccess.backgroundReading', label: 'Reading pages in the background (fetch steps)', where: 'Settings → Sites Power Loader works on' },
+  { key: 'siteAccess.backgroundReading', label: 'Reading pages in the background (fetch steps)', where: 'Settings → Sites' },
   { key: 'assistModel.enabled', label: 'On-device profile assistant', where: 'the template editor' },
-  { key: 'privacyModel.use', label: 'On-device privacy model', where: 'Settings → On-device privacy model' },
+  { key: 'privacyModel.use', label: 'On-device privacy model', where: 'Settings → Privacy model' },
 ];
 
 /** Is this tool on, and who decided? { on, locked }. */

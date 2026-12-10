@@ -18,17 +18,24 @@ export function refuseOutside(policy, setting, value) {
   throw new Error(`Your organisation doesn’t allow this ${setting === 'gateway.model' ? 'model' : 'address'}. It allows ${list.join(' or ') || 'none'}.`);
 }
 
-/** Settings' card: whose rules these are, and which keys they set (never their values). */
-export function policyCard({ data }) {
+/** Settings' section: whose rules these are, and which keys they set (never their values). { title, body } or null. */
+export function policyBody({ data }) {
   const policy = data.policy || {};
   const locked = [...(policy.locked || [])].sort();
   const constrained = ALLOWED_SETTINGS.filter((k) => allowedFor(policy, k));
   if (!policy.builtIn && !locked.length) return null;
-  return h('div', { class: 'card', 'data-key': 'org-policy' },
-    h('h2', {}, policy.builtIn ? `🔒 Rules built in by ${policy.builtIn.name}` : '🔒 Set by your organisation'),
-    policy.builtIn ? Paragraph({ muted: true }, 'This is your organisation’s version of Power Loader. Its rules are part of it: they change when your organisation ships a new version.') : null,
-    locked.length ? h('ul', { class: 'impact' }, locked.map((k) => h('li', {}, h('code', {}, k)))) : null,
-    constrained.length ? [Paragraph({}, 'You choose these, from the addresses your organisation allows:'),
-      h('ul', { class: 'impact' }, constrained.map((k) => h('li', {}, h('code', {}, k))))] : null,
-    Paragraph({ muted: true }, policy.builtIn ? 'These can’t be changed here.' : 'These can’t be changed here. A change to them takes effect after Firefox restarts.'));
+  return {
+    title: policy.builtIn ? `🔒 Rules built in by ${policy.builtIn.name}` : '🔒 Set by your organisation',
+    body: h('div', { class: 'stack', 'data-key': 'org-policy' },
+      Paragraph({ muted: true }, policy.builtIn ? 'Part of your organisation’s version of Power Loader. They change when it ships a new version.' : 'They can’t be changed here, and take effect after Firefox restarts.'),
+      locked.length ? h('ul', { class: 'impact' }, locked.map((k) => h('li', {}, h('code', {}, k)))) : null,
+      constrained.length ? [Paragraph({}, 'You choose these, from the addresses your organisation allows:'),
+        h('ul', { class: 'impact' }, constrained.map((k) => h('li', {}, h('code', {}, k))))] : null),
+  };
+}
+
+/** The same on its own card. */
+export function policyCard(context) {
+  const p = policyBody(context);
+  return p ? h('div', { class: 'card' }, h('h2', {}, p.title), p.body) : null;
 }

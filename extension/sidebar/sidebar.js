@@ -17,13 +17,13 @@ import { clearValues, followSource, gather, gatherUi, outlineFirst, syncValues }
 import { renderTemplates } from './templates.js';
 import { proceduresTabName, renderProcedures } from './procedures.js';
 import { caseOpened, onPreviewMessage, resumeAssistant, useContext } from './assistant.js';
+import { renderWelcome } from './welcome.js';
 import { renderSettings } from './settings.js';
 import { libraryConfig, libraryOrigin as libraryOriginOf, syncLibrary } from '../lib/library-sync.js';
 import { openFullPage, returnToSidebar } from '../lib/pages.js';
 import { openRemoveClip, openFinish, openDiscard } from './case-dialogs.js';
 import { fillBlock } from './fill-ui.js';
 import { cancelRunning, extractWithAI, installPresenter, privacyUi, renderPrivacy, watchModel } from './privacy.js';
-import { aiSettingsCard } from './ai-settings.js';
 import { renderTools, resetTools, tools } from './tools/tools.js';
 import { onPaste, onStepPaste, startPendingRegion } from './tools/reader-ui.js';
 import { cancelScans, resumeModel } from '../lib/privacy-client.js';
@@ -391,7 +391,7 @@ export const act = {
   },
 };
 
-export const ctx = () => ({ ui, data, lib: activeLib(), act, renderFill: (f, o) => fillBlock(ctx(), f, o), extraSettings: (c) => aiSettingsCard(c), aiBusy: !!privacyUi.running });
+export const ctx = () => ({ ui, data, lib: activeLib(), act, renderFill: (f, o) => fillBlock(ctx(), f, o), aiBusy: !!privacyUi.running });
 
 // Pick mode on the page belongs to the flow editor, on the Flows tab in Build.
 async function syncPages() {
@@ -502,10 +502,15 @@ function render() {
     // How long the case is kept: a standing line, at the end of the case, where it scrolls away with it.
     closeNote(data)];
   else panel = renderStart(ctx());
+  // The welcome, over everything: the rest is inert while it shows.
+  const welcome = renderWelcome(ctx());
+  const inert = welcome ? true : undefined;
   rerender(app,
-    header(tabs),
-    h('main', { class: 'sb-body', 'data-scroll': 'body' }, tabPanel('sb', ui.tab, errorPlaced() ? null : errorNotice(), panel)),
-    footer());
+    h('div', { class: 'sb-frame', 'data-key': 'sb-frame', inert },
+      header(tabs),
+      h('main', { class: 'sb-body', 'data-scroll': 'body' }, tabPanel('sb', ui.tab, errorPlaced() ? null : errorNotice(), panel)),
+      footer()),
+    welcome);
   // An action's focus that the steps didn't take (no case, another tab): forgotten, not used later.
   if (ui.focusMain === true) ui.focusMain = false;
   // The values the open step's page gives, outlined on the page: asked for only when that changes.
@@ -580,9 +585,9 @@ async function init() {
   useContext(ctx);
   watchModel(act);
   await load();
-  // The first time the sidebar opens, it starts on Settings with what to set up.
+  // The first time the sidebar opens, the welcome shows what to set up.
   if (!data.settings?.welcomed) {
-    Object.assign(ui, { tab: 'settings', welcome: true });
+    ui.welcome = { plan: [], at: -1 };
     await saveSettings({ welcomed: new Date().toISOString() }).catch(() => {});
   }
   // Notes go when the sidebar closes: they belong to the case, and the sidebar is what keeps them current.

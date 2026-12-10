@@ -6,6 +6,7 @@
 // page), what to do on each page with templated links to the next, and timelines drawn from its dates.
 // See docs/plans/flow-authoring.md at v1.1.0 and lib/flows.js.
 /* global browser, DOMParser */
+import { openSection } from './settings.js';
 import { h, plural, time, announce, describeError, draftInput, clearDraft } from '../ui/dom.js';
 import { confirmDialog } from '../ui/dialog.js';
 import { saveFile } from '../ui/download.js';
@@ -284,9 +285,8 @@ function typeahead(context, flow, page) {
 // ------------------------------------------------------------------ the AI
 
 function toAiSettings(context) {
-  context.act.setTab('settings');
+  openSection(context, 'ai-setup');
   announce('The ✦ Remote AI is off. Turn it on under ✦ Remote AI here in Settings, then come back to the Flows tab.');
-  setTimeout(() => document.getElementById('ai-setup')?.scrollIntoView({ block: 'start' }), 50);
 }
 
 function aiUnavailable(context) {
@@ -581,7 +581,7 @@ function libraryFlowCard(context, { path, flow }) {
   const steps = journeyOf(flow);
   return h('div', { class: 'fcard flow', 'data-key': `fl-lib-${flow.id}` },
     h('span', { class: 'nm' }, flow.name || 'Untitled flow'),
-    h('span', { class: 'meta' }, `${pagesOf(flow, 'output').map((p) => p.name).join(' + ') || 'No form to fill'} · ${plural(steps.length, 'step')} · read-only, from your library`),
+    h('span', { class: 'meta' }, `${pagesOf(flow, 'output').map((p) => p.name).join(' + ') || 'No form to fill'} · ${plural(steps.length, 'step')}`),
     h('span', { class: 'acts' },
       Button({ icon: open ? 'eye-off' : 'eye', size: 's', 'data-key': `fl-lib-view-${flow.id}`, 'aria-expanded': String(open), 'aria-label': `${open ? 'Hide' : 'View'} ${flow.name || 'Untitled flow'}`, onclick: () => { flowUi.libView = open ? null : path; context.act.render(); } }, open ? 'Hide' : 'View'),
       Button({
@@ -617,7 +617,7 @@ function listView(context) {
       Button({ icon: 'upload', 'aria-label': 'Import a flow', size: 's', 'data-key': 'fl-import-btn', onclick: () => document.getElementById('fl-import')?.click() }, 'Import…'),
       h('input', { type: 'file', id: 'fl-import', accept: '.json,application/json', hidden: true, 'aria-label': 'Flow file to import', onchange: (e) => { const f = e.target.files?.[0]; if (f) importFile(context, f); } })),
     libraryFlows(context).length ? [
-      h('div', { class: 'sec-title' }, h('span', {}, 'From your library'), h('span', {}, `commit ${data.lib.commit} · read-only`)),
+      h('div', { class: 'sec-title' }, h('span', {}, 'From your library')),
       h('div', { class: 'stack', 'data-key': 'fl-library-flows' }, libraryFlows(context).map((x) => libraryFlowCard(context, x))),
     ] : null,
     h('div', { class: 'sec-title' }, h('span', {}, 'On this computer'), h('span', {}, 'yours to edit')),
@@ -830,7 +830,6 @@ function whereCard(context, flow, page) {
     await act.openUrl(url);
     announce(`Opening ${url}. When it has loaded, choose Use the current ${kind}.`);
   };
-  const host = (() => { try { return new URL(ui.page.url).host; } catch { return ''; } })();
   return h('div', { class: 'notice magic stack', style: 'gap:10px' },
     Paragraph({}, h('b', {}, page.draft ? `This ${kind} is made on another page. Go back to it to change it, or use a different one.` : page.role === 'output' ? 'Which form does this flow fill?' : 'Which page has the values?')),
     h('div', { class: 'stack', style: 'gap:4px' },
@@ -839,8 +838,7 @@ function whereCard(context, flow, page) {
         title: blocked ? BLOCKED_SITE : undefined, onclick: useCurrent,
       }, page.draft ? `Use the current ${kind} instead` : `Use the current ${kind}`),
       blocked ? h('span', { 'data-key': 'fl-blocked' }, `${BLOCKED_SITE}.`) : null,
-      onWeb ? h('span', {}, 'This tab: ', h('b', {}, ui.page.title || ui.page.url), host ? h('span', { class: 'muted' }, ` · ${host}`) : null,
-        ui.info?.access ? null : h('span', { class: 'muted' }, '. Firefox asks you to allow Power Loader on this site first.'))
+      onWeb ? (ui.info?.access ? null : h('span', { class: 'muted' }, 'Firefox asks you to allow Power Loader on this site first.'))
         : h('span', { class: 'muted' }, `This tab isn’t showing a web page. Go to the ${kind}, or paste its address below.`)),
     h('div', { class: 'stack', style: 'gap:4px' },
       h('label', { for: 'fl-goto-url' }, page.draft && known ? `Or go back to it:` : `Or paste the ${kind}’s address:`),
@@ -1418,7 +1416,7 @@ function fetchEditor(context, flow, page, issues) {
       page.url ? Paragraph({}, 'Starts on: ', h('code', {}, page.url), here ? h('span', { class: 'pill ok', style: 'margin-left:6px' }, '✓ This tab') : null) : null,
       here ? null : h('div', { class: 'row' },
         Button({ class: page.url ? 'sm' : 'primary sm', 'data-key': 'fl-bind', disabled: !onWeb || !!ui.info?.blocked?.navigate, title: ui.info?.blocked?.navigate ? BLOCKED_SITE : undefined, onclick: use }, page.url ? 'Start on the current page instead' : 'Use the current page'),
-        onWeb ? h('span', {}, 'This tab: ', h('b', {}, ui.page.title || ui.page.url)) : h('span', { class: 'muted' }, 'Go to the page this step starts on.'))),
+        onWeb ? null : h('span', { class: 'muted' }, 'Go to the page this step starts on.'))),
     h('div', { class: 'card stack', style: 'gap:8px' },
       h('h3', {}, `Pages it fetches · ${reqs.filter((r) => !isListRequest(r)).length} of at most ${MAX_REQUESTS}${reqs.some(isListRequest) ? ', and a list of links' : ''}`),
       reqs.length ? reqs.map(row) : Paragraph({ muted: true }, 'None yet. Add one, then make its page on the real page, as for a page to clip.'),
@@ -1482,7 +1480,7 @@ function guideEditor(context, flow, page, issues) {
       here ? null : h('div', { class: 'notice magic stack', style: 'gap:8px' },
         Button({ variant: 'primary', 'data-key': 'fl-bind', style: 'align-self:flex-start', disabled: !onWeb || !!ui.info?.blocked?.navigate, title: ui.info?.blocked?.navigate ? BLOCKED_SITE : undefined, onclick: use }, page.url ? 'Use the current page instead' : 'Use the current page'),
         onWeb && ui.info?.blocked?.navigate ? h('span', { 'data-key': 'fl-blocked' }, `${BLOCKED_SITE}.`) : null,
-        onWeb ? h('span', {}, 'This tab: ', h('b', {}, ui.page.title || ui.page.url)) : h('span', { class: 'muted' }, 'This tab isn’t showing a web page.'),
+        onWeb ? null : h('span', { class: 'muted' }, 'This tab isn’t showing a web page.'),
         h('label', { for: 'fl-goto-url' }, 'Or paste its address:'),
         h('div', { class: 'row', style: 'flex-wrap:nowrap' },
           h('input', { type: 'url', id: 'fl-goto-url', 'data-key': 'fl-goto-url', value: page.url || '', placeholder: 'https://…', onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } } }),

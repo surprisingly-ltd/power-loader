@@ -45,3 +45,24 @@ export function Tag({ colour = 'grey', class: extra, ...attrs } = {}, ...childre
   const tone = { green: 'ok', yellow: 'warn', red: 'bad', purple: 'magic', blue: 'acc' }[colour];
   return h('strong', { ...attrs, class: classes('pill', tone, extra) }, ...children);
 }
+
+/**
+ * Info({ label }, ...children): an ⓘ that opens a short explanation under it, for the detail most people don't need
+ * to read to act. A <details>, so it opens with a click or the keyboard and a screen reader says it's collapsed.
+ * label: what the ⓘ is about, said by screen readers and shown as its tooltip ("About the privacy model").
+ */
+export function Info({ label = 'More about this', class: extra, ...attrs } = {}, ...children) {
+  return h('details', { ...attrs, class: classes('info', extra) },
+    h('summary', { 'aria-label': label, title: label }, h('span', { 'aria-hidden': 'true' }, 'i')),
+    h('div', { class: 'info-body body body-s' }, ...children));
+}
+
+/**
+ * Section({ id, title, status, open, ontoggle }, ...children): a card that folds to its title and a status Tag, so a
+ * long page reads as a list of what's set. open and ontoggle keep it open across re-renders.
+ */
+export function Section({ id, title, status = null, open = false, ontoggle, class: extra, ...attrs } = {}, ...children) {
+  return h('details', { ...attrs, id, open, ontoggle, class: classes('card', 'section', extra) },
+    h('summary', {}, h('h2', {}, title), h('span', { class: 'spacer' }), status),
+    h('div', { class: 'section-body' }, ...children));
+}

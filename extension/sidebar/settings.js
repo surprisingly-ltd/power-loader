@@ -9,15 +9,14 @@ import { libraryAt, saveSettings } from '../lib/core.js';
 import { saveFile } from '../ui/download.js';
 import { collectFacts, diagnosticsReport } from '../lib/diagnostics.js';
 import { getPolicy, policyKeysSet } from '../lib/policy.js';
-import { modelSetupCard } from './privacy.js';
-import { modelUse } from '../lib/model-fetch.js';
-import { aiReady } from '../lib/ai/settings.js';
-import { siteRulesCard } from './site-rules.js';
+import { modelSetupBody, modelStatus } from './privacy.js';
+import { aiSettingsBody, aiStatusTag } from './ai-settings.js';
+import { siteRulesBody, siteRulesStatus } from './site-rules.js';
 import { cleanHours, clearsAfter, clearsOnClose, hoursError, hoursText } from '../lib/teardown.js';
-import { allowedNote, policyCard, refuseOutside } from './org-policy.js';
+import { allowedNote, policyBody, refuseOutside } from './org-policy.js';
 import { allowedFor } from '../lib/policy.js';
 import { OTHER_SWITCHES, TOOLS, TOOL_NAMES, setTool, toolState } from '../lib/tools.js';
-import { Button, Paragraph } from '../ui/components.js';
+import { Button, Info, Paragraph, Section, Tag } from '../ui/components.js';
 
 function download(name, obj) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' }));
@@ -36,11 +35,11 @@ function libraryAddressOk(value) {
 }
 
 // The address form, its status line, and Sync and Connect: shared by the Settings card and the first-run card.
-function libraryActions({ data, act }) {
+function libraryActions({ data, act }, key = 'lib-status') {
   const cfg = data.libraryCfg || {};
   const form = data.libraryForm || (data.libraryForm = { baseUrl: cfg.baseUrl || '', branch: cfg.branch || 'main' });
-  const status = Paragraph({ role: 'status', 'aria-live': 'polite', 'data-key': 'lib-status' });
-  const say = (text) => sayIn('lib-status', text);
+  const status = Paragraph({ role: 'status', 'aria-live': 'polite', 'data-key': key });
+  const say = (text) => sayIn(key, text);
   const sync = async () => {
     say('Syncing…');
     const out = await syncLibrary();
@@ -67,50 +66,65 @@ function libraryActions({ data, act }) {
   return { cfg, form, status, sync, connect };
 }
 
-export function libraryCard(context) {
+/** The library's status as a Tag, for its folded section. */
+export function libraryStatus({ data }) {
+  if (!data.lib) return h('span', { class: 'pill warn' }, 'Not connected');
+  if (syncFailureShown(data.library)) return h('span', { class: 'pill warn' }, 'Sync failed');
+  return h('span', { class: 'pill ok' }, data.libraryCfg?.locked?.baseUrl ? '🔒 Connected' : 'Connected');
+}
+
+export function libraryBody(context) {
   const { data, act } = context;
   const state = data.library;
   const lib = data.lib;
   const { cfg, form, status, connect } = libraryActions(context);
-  const lockedNote = cfg.locked?.baseUrl ? h('span', { class: 'pill' }, '🔒 Set by your organisation') : null;
   const last = state?.lastSync;
-  return h('div', { class: 'card' },
-    h('div', { class: 'row between' }, h('h2', {}, 'Forms library'), lockedNote),
-    h('label', { class: 'field' }, 'Library address',
-      h('span', { class: 'hint' }, 'Where the library publishes library.json. Power Loader only downloads from it; it never writes to it.'),
-      h('input', { type: 'url', 'data-key': 'lib-url', value: form.baseUrl, disabled: !!cfg.locked?.baseUrl, placeholder: 'https://git.example.gov.uk/team/power-loader-library/-/raw/{ref}/', oninput: (e) => { form.baseUrl = e.target.value; } })),
+  return [
+    cfg.locked?.baseUrl ? Paragraph({ muted: true }, '🔒 Set by your organisation.') : null,
+    h('div', { class: 'stack', style: 'gap:4px' },
+      h('div', { class: 'with-info' }, h('label', { for: 'lib-url', style: 'font-weight:700' }, 'Library address'),
+        Info({ label: 'About the library address' }, 'Where your team publishes library.json. Your team lead or IT can give you it. Power Loader only downloads from it; it never writes to it.')),
+      h('input', { type: 'url', id: 'lib-url', 'data-key': 'lib-url', value: form.baseUrl, disabled: !!cfg.locked?.baseUrl, placeholder: 'https://git.example.gov.uk/team/library/-/raw/{ref}/', oninput: (e) => { form.baseUrl = e.target.value; } })),
     cfg.locked?.baseUrl ? null : allowedNote(allowedFor(data.policy, 'library.baseUrl'), { 'data-key': 'lib-allowed' }),
     h('label', { class: 'field' }, 'Branch',
       h('input', { type: 'text', 'data-key': 'lib-branch', value: form.branch, disabled: !!cfg.locked?.branch, oninput: (e) => { form.branch = e.target.value; } })),
     h('div', { class: 'row' },
-      Button({ class: lib ? '' : 'primary', 'data-key': 'lib-connect', onclick: connect }, lib ? 'Sync now' : 'Connect'),
-      lib ? Button({ icon: 'external', 'data-key': 'lib-open', onclick: () => act.openPage('library') }, 'Open the library') : null),
+      Button({ variant: lib ? 'secondary' : 'primary', size: 's', 'data-key': 'lib-connect', onclick: connect }, lib ? 'Sync now' : 'Connect'),
+      lib ? Button({ icon: 'external', size: 's', 'data-key': 'lib-open', onclick: () => act.openPage('library') }, 'Open the library') : null),
     status,
-    lib ? Paragraph({}, `Using commit ${lib.commit}${lib.syncedAt ? ` from ${when(lib.syncedAt)}` : ''}.`) : null,
-    syncFailureShown(state) ? Paragraph({ class: 'notice warn' }, `Latest sync failed at ${when(last.at)}: ${last.error}${lib ? ' Power Loader keeps using the last good copy.' : ''}`) : null,
-    cfg.pinCommit ? Paragraph({}, `🔒 Pinned to commit ${cfg.pinCommit} by your organisation.`) : null,
-    lib ? Paragraph({ muted: true }, `${plural(Object.keys(lib.forms).length, 'form')} · ${plural(lib.profiles.length + lib.fill.length, 'template')}`) : null);
+    lib ? Paragraph({ muted: true }, `${plural(Object.keys(lib.forms).length, 'form')} · ${plural(lib.profiles.length + lib.fill.length, 'template')} · commit ${lib.commit}${lib.syncedAt ? `, ${when(lib.syncedAt)}` : ''}`) : null,
+    syncFailureShown(state) ? Paragraph({ class: 'notice warn' }, `Sync failed at ${when(last.at)}: ${last.error}${lib ? ' The last good copy is still used.' : ''}`) : null,
+    cfg.pinCommit ? Paragraph({ muted: true }, `🔒 Pinned to commit ${cfg.pinCommit} by your organisation.`) : null,
+  ];
 }
 
-// First run: the Case tab asks for the library address before anything else.
+/** Just the address and Connect, for the welcome and the start screen. prefix: the data-keys' start. */
+export function libraryConnectBody(context, prefix = 'welcome') {
+  const { cfg, form, status, connect } = libraryActions(context, `${prefix}-lib-status`);
+  const lib = context.data.lib;
+  return [
+    h('label', { class: 'field' }, 'Library address',
+      h('input', { type: 'url', 'data-key': `${prefix}-url`, value: form.baseUrl, disabled: !!cfg.locked?.baseUrl, placeholder: 'https://git.example.gov.uk/team/library/-/raw/{ref}/', oninput: (e) => { form.baseUrl = e.target.value; } })),
+    Button({ variant: lib ? 'secondary' : 'primary', size: 's', 'data-key': `${prefix}-connect`, style: 'align-self:flex-start', onclick: connect }, lib ? 'Sync now' : 'Connect'),
+    status,
+    lib ? Paragraph({ muted: true }, `${plural(Object.keys(lib.forms).length, 'form')} · ${plural(lib.profiles.length + lib.fill.length, 'template')}`) : null,
+  ];
+}
+
+// First run with no library and no flows: the Case tab asks for the library address.
 export function onboardCard(context) {
-  const { cfg, form, status, connect } = libraryActions(context);
   return h('div', { class: 'card' },
     h('h2', {}, 'Connect your team’s forms library'),
-    Paragraph({ muted: true }, 'Power Loader reads your team’s flows, and the forms and pages they use, from one library. Your team lead or IT can give you the address. You only do this once.'),
-    h('label', { class: 'field' }, 'Library address',
-      h('input', { type: 'url', 'data-key': 'onboard-url', value: form.baseUrl, disabled: !!cfg.locked?.baseUrl, placeholder: 'https://git.example.gov.uk/team/power-loader-library/-/raw/{ref}/', oninput: (e) => { form.baseUrl = e.target.value; } })),
-    Button({ variant: 'primary', 'data-key': 'onboard-connect', style: 'align-self:flex-start', onclick: connect }, 'Connect'),
-    status,
-    Paragraph({ muted: true }, 'Power Loader only downloads from this address. It never writes to it.'));
+    Paragraph({ muted: true }, 'Your team’s flows and forms. Ask your team lead or IT for the address.'),
+    libraryConnectBody(context, 'onboard'));
 }
 
-function legacyCard({ data, act }) {
+function legacyCard(context) {
+  const { data, act } = context;
   const cases = Object.values(data.cases || {});
   const profiles = Object.values(data.profiles || {});
   if (!cases.length && !profiles.length) return null;
-  return h('div', { class: 'card' },
-    h('h2', {}, 'Data from an earlier version'),
+  return section(context, 'legacy', 'Data from an earlier version', Tag({ colour: 'yellow' }, 'To tidy'),
     Paragraph({}, `${cases.length ? plural(cases.length, 'case') : ''}${cases.length && profiles.length ? ' and ' : ''}${profiles.length ? plural(profiles.length, 'profile') : ''} from Power Loader 0.5 ${cases.length + profiles.length === 1 ? 'is' : 'are'} still stored in this browser. This version can’t open ${cases.length + profiles.length === 1 ? 'it' : 'them'}: every case now starts from a flow.`),
     h('div', { class: 'row' },
       Button({ icon: 'download', size: 's', 'data-key': 'legacy-dl', onclick: () => download('power-loader-0.5-data.json', { cases: data.cases || {}, profiles: data.profiles || {} }) }, 'Download it'),
@@ -125,58 +139,51 @@ function legacyCard({ data, act }) {
       }, 'Delete it')));
 }
 
-// Every template in the library.
-function profilesCard({ data, act }) {
-  const lib = data.lib;
-  if (!lib) return null;
-  const list = [...lib.profiles.map((p) => ({ ...p, kind: 'page' })), ...lib.fill.map((p) => ({ ...p, kind: 'fill' }))];
-  return h('div', { class: 'card' },
-    h('h2', {}, 'Templates'),
-    h('ul', { class: 'plain' }, list.map((p) => h('li', { class: 'row between', style: 'flex-wrap:nowrap' },
-      h('span', {}, p.name, ' ', h('span', { class: 'muted' }, p.kind)), h('span', { class: 'muted' }, p.version)))),
-    Button({ icon: 'external', size: 's', 'data-key': 'lib-open-2', style: 'align-self:flex-start', onclick: () => act.openPage('library') }, 'Open the library'));
-}
-
 // Clip recognised pages as soon as they open, while a case is active. The identity check still warns first.
-function autoClipCard({ data, act }) {
+function autoClipCard(context) {
+  const { data, act } = context;
   const on = !!data.settings?.autoClip;
-  return h('div', { class: 'card' },
-    h('div', { class: 'row between' }, h('h2', {}, 'Auto-clip'),
+  return section(context, 'auto-clip', 'Auto-clip', Tag({ colour: on ? 'green' : 'grey' }, on ? 'On' : 'Off'),
+    h('div', { class: 'with-info' },
       h('label', { class: 'check' }, h('input', {
         type: 'checkbox', 'data-key': 'auto-clip', checked: on,
         onchange: async (e) => { await saveSettings({ autoClip: e.target.checked }); announce(e.target.checked ? 'Auto-clip is on' : 'Auto-clip is off'); act.refresh(); },
-      }), h('span', {}, 'On'))),
-    Paragraph({ muted: true }, 'Clip recognised pages as soon as you open them while a case is active. A page about a different person still warns you before anything else.'));
+      }), h('span', {}, 'Clip recognised pages as soon as they open')),
+      Info({ label: 'About auto-clip' }, 'Only while a case is active. A page about a different person still warns you first.')));
 }
 
 // One list of every tool and its switch. Those with a switch elsewhere say where it is, and aren't switched twice.
-function toolsCard({ data, act }) {
+function toolsCard(context) {
+  const { data, act } = context;
   const row = (name) => {
     const { on, locked } = toolState(data.policy, data.settings, name);
-    return h('li', { class: 'stack', style: 'gap:2px' },
+    return h('li', { class: 'with-info' },
       h('label', { class: 'check' }, h('input', {
         type: 'checkbox', 'data-key': `tool-${name}`, checked: on, disabled: locked,
         onchange: async (e) => { await saveSettings(setTool(data.settings, name, e.target.checked)); announce(`${TOOLS[name].label} is ${e.target.checked ? 'on' : 'off'}`); act.refresh(); },
-      }), h('span', {}, h('b', {}, TOOLS[name].label), locked ? ' 🔒' : '')),
-      h('span', { class: 'muted' }, TOOLS[name].what, locked ? ' Set by your organisation.' : ''));
+      }), h('span', {}, TOOLS[name].label, locked ? ' 🔒' : '')),
+      Info({ label: `About ${TOOLS[name].label}` }, TOOLS[name].what, locked ? ' Set by your organisation.' : ''));
   };
   const other = (o) => {
     const locked = data.policy?.locked instanceof Set && data.policy.locked.has(o.key);
-    return h('li', {}, h('b', {}, o.label), locked ? ' 🔒 Set by your organisation.' : ` Switched in ${o.where}.`);
+    return h('li', { class: 'muted' }, o.label, locked ? ': 🔒 set by your organisation' : `: in ${o.where}`);
   };
-  return h('div', { class: 'card', 'data-key': 'tools-card' },
-    h('h2', {}, 'Tools'),
-    Paragraph({ muted: true }, 'Turn off a tool you don’t use. Off, it isn’t offered anywhere. Making and changing flows isn’t affected.'),
+  const onCount = TOOL_NAMES.filter((n) => toolState(data.policy, data.settings, n).on).length;
+  return section(context, 'tools-card', 'Tools', Tag({}, `${onCount} of ${TOOL_NAMES.length} on`),
+    Paragraph({ muted: true }, 'Turn off a tool you don’t use, and it isn’t offered anywhere.'),
     h('ul', { class: 'plain stack' }, TOOL_NAMES.map(row)),
-    h('ul', { class: 'plain stack', style: 'gap:2px' }, OTHER_SWITCHES.map(other)));
+    h('details', { 'data-key': 'tools-other' }, h('summary', {}, 'Switched elsewhere'),
+      h('ul', { class: 'plain stack', style: 'gap:2px;margin-top:6px' }, OTHER_SWITCHES.map(other))));
 }
 
-function logCard({ data, act }) {
+function logCard(context) {
+  const { data, act } = context;
   const kept = data.processLog || [];
   const events = kept.reduce((n, l) => n + l.events.length, 0);
-  return h('div', { class: 'card' },
-    h('h2', {}, 'Activity log'),
-    Paragraph({ muted: true }, 'Each case records the approved pages you visit and what you do, for process improvement. After a case ends, its log is kept without case values, with links reduced to patterns such as /clients/{clientId}. Other browsing is not recorded.'),
+  return section(context, 'activity-log', 'Activity log', Tag({}, kept.length ? `${kept.length} kept` : 'Empty'),
+    h('div', { class: 'with-info' },
+      Paragraph({ muted: true }, 'What you do in a case, to improve the process.'),
+      Info({ label: 'About the activity log' }, 'Each case records the approved pages you visit and what you do. After a case ends its log is kept without case values, with links reduced to patterns such as /clients/{clientId}. Other browsing is never recorded.')),
     Paragraph({}, `${kept.length ? `${plural(kept.length, 'ended case')} · ${plural(events, 'event')} kept` : 'No ended cases yet.'}${data.case ? ` · open case: ${plural(data.case.log.length, 'event')}` : ''}`),
     h('div', { class: 'row' },
       Button({ icon: 'file', 'aria-label': 'Open the activity log', size: 's', 'data-key': 'open-log', onclick: () => act.openPage('log') }, 'Activity log'),
@@ -199,7 +206,7 @@ function clearOnCloseSwitch({ data, act }) {
       type: 'checkbox', 'data-key': 'clear-on-close', checked: on, disabled: locked,
       onchange: async (e) => { await saveSettings({ clearCaseOnClose: e.target.checked }); announce(e.target.checked ? 'The open case is deleted when you close Firefox' : 'The open case is kept when you close Firefox'); act.refresh(); },
     }), h('span', {}, 'Delete the open case when I close Firefox')),
-    Paragraph({ muted: true }, locked ? '🔒 Set by your organisation.' : 'On, nothing about a case stays on this computer once Firefox is closed. Off, the case is still there when you start Firefox again.'),
+    locked ? Paragraph({ muted: true }, '🔒 Set by your organisation.') : null,
     clearAfterChoice({ data, act }));
 }
 
@@ -221,16 +228,16 @@ function clearAfterChoice({ data, act }) {
   return h('div', { class: 'stack', style: 'gap:4px' },
     h('label', { class: 'field' }, 'Delete the open case after this many hours without use', input),
     max || locked ? null : h('label', { class: 'check' }, h('input', { type: 'checkbox', 'data-key': 'clear-never', checked: !hours, onchange: (e) => save(e.target.checked ? 0 : 24) }), h('span', {}, 'Never')),
-    Paragraph({ muted: true }, locked ? `🔒 Set by your organisation: ${hours ? `after ${hoursText(hours)}` : 'never'}.`
-      : max ? `Your organisation allows ${hoursText(max)} at most. Now: after ${hoursText(hours)} without use.`
-        : hours ? `Now: after ${hoursText(hours)} without use. In half hours, from 0.5.` : 'Now: never.'),
+    locked ? Paragraph({ muted: true }, `🔒 Set by your organisation: ${hours ? `after ${hoursText(hours)}` : 'never'}.`)
+      : max ? Paragraph({ muted: true }, `Your organisation allows ${hoursText(max)} at most.`) : null,
     status);
 }
 
-function dataCard({ data, act }) {
-  return h('div', { class: 'card' },
-    h('h2', {}, 'Your data'),
-    Paragraph({ muted: true }, 'You work on one case at a time. Its data stays in this browser until you finish or discard the case.'),
+function dataCard(context) {
+  const { data, act } = context;
+  const { on } = clearsOnClose(data.policy, data.settings);
+  return section(context, 'your-data', 'Your data', Tag({}, on ? 'Cleared on close' : 'Kept on close'),
+    Paragraph({ muted: true }, 'A case’s data stays in this browser until you finish or discard it.'),
     clearOnCloseSwitch({ data, act }),
     Button({
       icon: 'trash', size: 's', 'data-key': 'wipe', style: 'align-self:flex-start',
@@ -252,11 +259,9 @@ function dataCard({ data, act }) {
     }, 'Delete all data'));
 }
 
-// Settings set by the organisation are shown, locked: sidebar/org-policy.js policyCard.
-
-function supportCard({ data, act }) {
-  return h('div', { class: 'card' },
-    h('h2', {}, 'Support'),
+function supportCard(context) {
+  const { data, act } = context;
+  return section(context, 'support', 'Support', null,
     h('div', { class: 'row' },
       Button({ icon: 'check', size: 's', 'data-key': 'open-ready', onclick: () => act.openPage('ready') }, 'Readiness check'),
       Button({
@@ -280,39 +285,42 @@ function supportCard({ data, act }) {
           await saveFile(`power-loader-backup-${backup.made.slice(0, 10)}.json`, JSON.stringify(backup, null, 2)).then(() => announce('Backup saved'), (e) => announce(describeError(e)));
         },
       }, 'Back up')),
-    Paragraph({ muted: true }, 'Diagnostics list versions, policy keys set, the library commit, how many site rules are set, the model and gateway status and failure counts. They never include page links, case values, notes or keys. Backups include settings, starred flows, your flows, the procedures you imported and where their systems are, and the assistant’s notes, never the case, logs or keys.'));
+    h('div', { class: 'with-info' },
+      Paragraph({ muted: true }, 'Neither includes case data, links or keys.'),
+      Info({ label: 'About diagnostics and backups' }, 'Diagnostics list versions, policy keys set, the library commit, how many site rules are set, the model and gateway status and failure counts. Backups hold settings, starred flows, your flows, the procedures you imported and where their systems are, and the assistant’s notes.')));
 }
 
-// The first time the sidebar opens it starts here: what to set up, in order, all on this page.
-function welcomeCard({ ui, data, act }) {
-  if (!ui.welcome) return null;
-  const go = (id) => document.getElementById(id)?.scrollIntoView({ block: 'start' });
-  const step = (done, text, id) => h('li', {}, done ? '✓ ' : '', id ? Button({ variant: 'link', onclick: () => go(id) }, text) : text);
-  return h('div', { class: 'card', style: 'border:2px solid var(--accent)', role: 'region', 'aria-label': 'Welcome' },
-    h('h2', {}, 'Welcome to Power Loader'),
-    Paragraph({}, 'Set it up here first. Everything you need is on this page:'),
-    h('ol', {},
-      modelUse(data.policy, data.lib, data.settings).on ? step(false, 'Download the on-device privacy model (recommended if you use the ✦ AI). It finds personal data before anything is sent to the AI.', 'model-setup') : null,
-      step(!!data.lib, 'Connect your team’s forms library, if you have one. Without one you can make flows yourself in the Flows tab.', 'library-setup'),
-      step(aiReady(data.settings), 'Turn on the ✦ Remote AI, if your organisation uses one.', 'ai-setup')),
-    Button({ size: 's', 'data-key': 'welcome-done', onclick: () => { ui.welcome = false; act.setTab('case'); } }, 'Done for now'));
+// Which sections are open, for this sidebar: a re-render keeps them as they were.
+const openSections = new Set();
+
+function section(context, id, title, status, ...children) {
+  return Section({
+    id, 'data-key': id, title, status, open: openSections.has(id),
+    ontoggle: (e) => { if (e.target.open) openSections.add(id); else openSections.delete(id); },
+  }, ...children);
+}
+
+/** Go to Settings with one section open and in view: where another tab sends someone to set something up. */
+export function openSection(context, id) {
+  openSections.add(id);
+  context.act.setTab('settings');
+  setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }), 50);
 }
 
 export function renderSettings(context) {
+  const policy = policyBody(context);
   return [
-    welcomeCard(context),
-    policyCard(context),
-    modelSetupCard(context),
-    h('div', { id: 'library-setup' }, libraryCard(context)),
-    siteRulesCard(context),
-    profilesCard(context),
-    context.extraSettings ? h('div', { id: 'ai-setup' }, context.extraSettings(context)) : null,
+    policy ? section(context, 'org-policy', policy.title, null, policy.body) : null,
+    section(context, 'model-setup', 'Privacy model', modelStatus(context), modelSetupBody(context)),
+    section(context, 'library-setup', 'Forms library', libraryStatus(context), libraryBody(context)),
+    section(context, 'ai-setup', '✦ Remote AI', aiStatusTag(context), aiSettingsBody(context)),
+    section(context, 'site-rules', 'Sites', siteRulesStatus(context), siteRulesBody(context)),
     autoClipCard(context),
     toolsCard(context),
     logCard(context),
+    dataCard(context),
     supportCard(context),
     legacyCard(context),
-    dataCard(context),
     Paragraph({ muted: true }, `Power Loader ${browser.runtime.getManifest().version}`),
   ];
 }

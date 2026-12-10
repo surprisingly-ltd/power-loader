@@ -212,7 +212,7 @@ test('Settings: the choice of api beside the model, locked by policy, gone with 
   const select = card.querySelector('[data-key=ai-api]');
   assert.deepEqual([...select.options].map((o) => [o.value, o.selected]), [['openai-completions', false], ['anthropic-messages', true]]);
   assert.equal(select.disabled, false);
-  assert.match(card.textContent, /How this AI is called/);
+  assert.match(card.textContent, /How the assistant calls it/);
   const locked = draw(aiSettingsCard({ data: { policy: resolvePolicy(org({ gateway: { api: 'anthropic-messages' } })), settings: saved() }, act: {} }));
   assert.equal(locked.querySelector('[data-key=ai-api]').disabled, true);
   assert.equal(locked.querySelector('[data-key=ai-api]').value, 'anthropic-messages');
@@ -220,7 +220,7 @@ test('Settings: the choice of api beside the model, locked by policy, gone with 
   assert.equal(off.querySelector('[data-key=ai-api]'), null);
   const check = { baseUrl: BASE, model: 'fast', api: 'openai-completions', ok: false, why: 'The model answered without calling the tool' };
   const said = draw(aiSettingsCard({ data: { policy: resolvePolicy(org({})), settings: saved({}, { toolCalling: check }) }, act: {} }));
-  assert.match(said.querySelector('[data-key=ai-tool-calling]').textContent, /No tool calling with this connection \(The model answered without calling the tool\): the assistant isn’t offered/);
+  assert.match(said.querySelector('[data-key=ai-tool-calling]').textContent, /No tool calling \(The model answered without calling the tool\), so the assistant isn’t offered/);
 });
 
 // Test the connection, in the card, against the fake gateway: the status it shows and the check it keeps.

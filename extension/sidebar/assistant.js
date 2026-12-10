@@ -36,6 +36,7 @@ export const asUi = {
   message: '', // what the person is typing
   pending: null, // a question for the person: { kind: 'ask' | 'open' | 'look', …, resolve }
   approved: new Set(), // what has been let in from the tab, exactly, in this conversation: not asked about again (look.js)
+  pagesIn: new Map(), // the pages let in from the tab, by address: their text and the person's choices (look.js)
   seenOpen: false,
   openRuns: new Set(), // the runs of the assistant's changes opened to read, by their first entry's n
   noteEdit: null, // the note being edited on the Procedures tab: { path, text }
@@ -146,7 +147,7 @@ function hostFor(start, flowId) {
       const ctx = await boundaryContext({ ...live(), extraKnown }, request.parts);
       if (!fromBrowser) return approveUnseen(request, ctx);
       // A page read from the tab is shown on the page itself, with the pane's card to decide (look.js).
-      return previewBeforeSend(request, ctx, tab && typeof page === 'string' ? { present: lookPresenter({ tab, page, ask, context: live, approved: asUi.approved }) } : {});
+      return previewBeforeSend(request, ctx, tab && typeof page === 'string' ? { present: lookPresenter({ tab, page, ask, context: live, approved: asUi.approved, pages: asUi.pagesIn }) } : {});
     },
     tab: async () => { const { ui } = live(); return ui.page && isWeb(ui.page.url) ? { id: ui.page.id, url: ui.page.url, title: ui.page.title } : null; },
     pageText: (tab) => pageTextOf(tab.id),
@@ -157,7 +158,7 @@ function hostFor(start, flowId) {
     // already let in isn't asked about again.
     makeTemplate: (pageId) => templateForAssistant(live(), flowId, pageId, {
       presentFor: (page) => (typeof page === 'string' && isWeb(live().ui.page?.url)
-        ? lookPresenter({ tab: { id: live().ui.page.id, url: live().ui.page.url }, page, ask, context: live, match: true, approved: asUi.approved }) : null),
+        ? lookPresenter({ tab: { id: live().ui.page.id, url: live().ui.page.url }, page, ask, context: live, match: true, approved: asUi.approved, pages: asUi.pagesIn }) : null),
     }),
     // Each entry is said once, by say().
     onEvent: (e) => {
@@ -175,7 +176,7 @@ function hostFor(start, flowId) {
 function endConversation() {
   asUi.pending?.resolve(null);
   asUi.session?.close();
-  Object.assign(asUi, { flowId: null, session: null, starting: false, log: [], message: '', pending: null, seenOpen: false, openRuns: new Set(), view: null, interrupted: null, approved: new Set() });
+  Object.assign(asUi, { flowId: null, session: null, starting: false, log: [], message: '', pending: null, seenOpen: false, openRuns: new Set(), view: null, interrupted: null, approved: new Set(), pagesIn: new Map() });
   heard = n;
 }
 

@@ -555,13 +555,17 @@ moves the preview to **where content enters the conversation**, and adds a check
   title and address) wherever their words are on the page. A sweep down the window draws it in, a note says what it
   is and then shrinks to a corner tag; let in or not, it is said on the page for a moment and taken away. Nothing of
   the page's own DOM changes: the tint is a CSS highlight and the rest is drawn in a closed shadow root, so the page
-  is put back exactly. The pane's card says it in words (how many redacted, what is sent as written, what else goes
-  with it) with *Let it in* (or *Send it*), *Show the exact text* (the dialog, on the same choices) and *Don't*. A
-  click on a value on the page switches it, and text the person selects there can be redacted (a *Redact* button by
-  the selection; its kind chosen in the card), only when the click is the person's own (`isTrusted`), and the
+  is put back exactly. While it is checked the page is paused: no click, key, form or typing reaches it (each is
+  stopped as it enters the window, before the page's handlers), so nothing on it is pressed or followed by mistake;
+  scrolling, selecting text and the browser's shortcuts still work, and it all comes back when the check ends. The pane's card says it in words (how many redacted, what is sent as written, what else goes
+  with it) with *Send it*, *Show the exact text* (the dialog, on the same choices) and *Don't send it*. A click on a
+  covered value switches it; a click on any other text redacts it, and a selection gets a *Redact* button (its kind
+  chosen in the card; redacted by the person and clicked again, it is simply not redacted). Only when the click is the person's own (`isTrusted`), and the
   settings still decide (`canSwitch()`, `decide()`). The page only draws what it is told: the payload is approved by
   `lib/ai/boundary.js` from the pane's state. A request exactly like one let in already in the conversation (its
-  placeholders' namespace aside) isn't asked about again. A page that changes after it was read, or a tab that
+  placeholders' namespace aside) isn't asked about again, and nor is `make_template`'s request on a page just let in,
+  unchanged: the person's choices there carry over, and it goes without asking unless something in it would be sent
+  as written that wasn't sent as written there. A page that changes after it was read, or a tab that
   moves on, is said, and it is then let in only from the exact text. Where the page can't show it (the page no
   longer shows what was read, the real-time privacy filter is on, a required model isn't ready) the dialog is shown.
 - **Values beside a label are personal.** With no case open there are no known values, so every value beside a

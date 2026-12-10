@@ -395,20 +395,25 @@ test('a look shown on the page: a value clicked there switched, the exact text, 
     kind.value = 'person_name';
     kind.dispatchEvent(new window.Event('change', { bubbles: true }));
     await until(() => /Monthly rent → Name \d/.test(byKey('as-look-covered').textContent), 'its kind changed');
+    // Sent as written again: simply not redacted, as before (no outline as a value found and sent as written).
+    [...byKey('as-look-covered').querySelectorAll('li')].find((li) => /Monthly rent/.test(li.textContent)).querySelector('[data-key^="as-look-switch-"]').click();
+    await until(() => !/Monthly rent/.test(byKey('as-look-covered')?.textContent || ''), 'not redacted');
+    assert.doesNotMatch(byKey('as-look-plain')?.textContent || '', /Monthly rent/);
+    await until(() => !toPage.findLast((m) => m.type === 'powerloader:previewUpdate').spans.some((x) => x.start === pageText.indexOf('Monthly rent')), 'not drawn on the page');
     // The exact text: the dialog on the same choices; cancelled, back to the card.
     byKey('as-look-exact').click();
     const dlg = await until(() => doc.querySelector('[role=dialog]'), 'the exact text');
     assert.match(dlg.textContent, /\(£\) 850\.00/);
     [...dlg.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').click();
     await until(() => !doc.querySelector('[role=dialog]') && byKey('as-look-send'), 'the card again');
-    // The page changed under it: Let it in only from the exact text.
+    // The page changed under it: sent only from the exact text.
     fromPage({ type: 'powerloader:previewChanged', id: shown.id });
     await until(() => byKey('as-look-changed'), 'said');
     assert.equal(byKey('as-look-send').disabled, true);
     byKey('as-look-cancel').click();
     await until(() => /All right, I won’t read it\./.test(byKey('as-log').textContent), 'the turn goes on');
     assert.equal((await until(() => toPage.findLast((m) => m.type === 'powerloader:previewEnd'), 'the page put back')).outcome, 'cancelled');
-    assert.match(byKey('as-log').textContent, /You: Didn’t let it read the page\./);
+    assert.match(byKey('as-log').textContent, /You: Didn’t send it the page\./);
     assert.doesNotMatch(JSON.stringify(gateway.requests.map((r) => r.body)), /850\.00|Contact jo|jo\.bloggs/, 'nothing of the page sent');
     // Where the page can't show it: the dialog, as before.
     showFails = true;
@@ -455,6 +460,34 @@ test('a request from the tab: drawn by its words for a template; exactly one let
   const other = state();
   other.over[review(other).parts[1].findings[0].key] = false;
   await present(other, { review, dialog });
+  assert.equal(asked.length, 2);
+});
+
+test('a template request on a page just let in, unchanged: the person’s choices carried over, not asked again', async () => {
+  const { lookPresenter } = await import('../../extension/sidebar/look.js');
+  const { prepare, review } = await import('../../extension/lib/ai/boundary.js');
+  const { effectiveSettings } = await import('../../extension/lib/privacy-detect.js');
+  const text = 'Client\nName\tSophie Harrison\nCase type\tTenancy sustainment\nAllocated worker\tB. Officer';
+  const context = (extra = []) => ({ known: [{ category: 'person_name', text: 'Sophie Harrison' }, ...extra], patterns: [], modelSpans: {}, settings: effectiveSettings({}), identifierTypes: {}, model: { ready: true } });
+  const pages = new Map();
+  const approved = new Set();
+  const asked = [];
+  const tab = { id: page.id, url: page.url };
+  const dialog = async () => { throw new Error('no dialog'); };
+  // The look: the person redacts the worker's name on the page, then sends it.
+  const look = prepare({ purpose: 'assistant-look', title: 't', parts: [{ id: 'page', label: 'p', kind: 'text', text: `The page at x\n\n${text}` }], compose: () => [] }, context());
+  const showLook = lookPresenter({ tab, page: text, ask: async (p) => { asked.push(p); p.look.state.extra.push({ text: 'B. Officer', category: 'person_name' }); return true; }, context: ctx, approved, pages });
+  assert.equal(await showLook(look, { review, dialog }), true);
+  // The template request on it: the same choices, nothing new sent as written, so not asked.
+  const template = (t = text) => prepare({ purpose: 'profile', title: 't', parts: [{ id: 'meta', label: 'Page', kind: 'text', text: 'Title: Client' }, { id: 'html', label: 'Reduced page HTML', kind: 'html', text: `<td>Sophie Harrison</td><td>Tenancy sustainment</td><td>B. Officer</td>` }], compose: () => [] }, context());
+  const showTemplate = (t = text) => lookPresenter({ tab, page: t, ask: async (p) => { asked.push(p); return true; }, context: ctx, match: true, approved, pages });
+  const st = template();
+  assert.equal(await showTemplate()(st, { review, dialog }), true);
+  assert.equal(asked.length, 1, 'not asked twice for the same page');
+  const sent = review(st).parts[1].sent;
+  assert.doesNotMatch(sent, /B\. Officer|Sophie Harrison/, 'what the person redacted on the page is redacted here too');
+  // The page changed since: asked.
+  await showTemplate(`${text}\nPriority\tHigh`)(template(), { review, dialog });
   assert.equal(asked.length, 2);
 });
 

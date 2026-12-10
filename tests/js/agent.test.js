@@ -124,6 +124,10 @@ test('what the assistant would read is drawn over the page, values covered by th
   assert.ok(covers[0].hasAttribute('data-toggle'));
   assert.ok(!covers[1].hasAttribute('data-toggle'), 'not switchable: not clickable');
   covers[0].dispatchEvent(new a.w.MouseEvent('click', { bubbles: true }));
+  // Nor does a page script's click on the page's own text (the person's redacts it): stopped, as the page is paused.
+  const h1Click = new a.w.MouseEvent('click', { bubbles: true, cancelable: true });
+  a.doc.querySelector('h1').dispatchEvent(h1Click);
+  assert.equal(h1Click.defaultPrevented, true);
   assert.equal(a.sent.length, 0);
   // Switched in the sidebar: drawn again.
   assert.equal(await a.ask({ type: 'powerloader:previewUpdate', id: 'other', spans }), false, 'another look’s update is ignored');
@@ -164,4 +168,28 @@ test('values beside a label are what is treated as personal while authoring; a t
   for (const v of ['Maria', 'QQ 12 34 56 C', '07700 900123', 'maria.k@example.org']) assert.ok(labelled.includes(v), v);
   assert.ok(all.includes('Maria Kowalska') && !labelled.includes('Maria Kowalska'), 'the page’s title: left to the detectors');
   assert.ok(labelled.length < all.length);
+});
+
+test('while a look is on the page, the page is paused: its buttons, links, forms and keys do nothing, and come back after', async () => {
+  const a = previewOn('client-1042.html');
+  const said = [];
+  const button = a.doc.createElement('button');
+  button.textContent = 'Delete case';
+  button.addEventListener('click', () => said.push('button'));
+  const form = a.doc.createElement('form');
+  form.addEventListener('submit', (e) => { e.preventDefault(); said.push('submit'); });
+  a.doc.body.append(button, form);
+  a.doc.addEventListener('keydown', () => said.push('key'));
+  const { text } = await a.ask({ type: 'powerloader:pageText' });
+  await a.ask({ type: 'powerloader:previewShow', id: 'p3', text, spans: [] });
+  const fire = () => {
+    button.dispatchEvent(new a.w.MouseEvent('click', { bubbles: true, cancelable: true }));
+    form.dispatchEvent(new a.w.Event('submit', { bubbles: true, cancelable: true }));
+    a.doc.body.dispatchEvent(new a.w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  };
+  fire();
+  assert.deepEqual(said, [], 'nothing on the page heard or did anything');
+  await a.ask({ type: 'powerloader:previewEnd', id: 'p3', outcome: 'cancelled' });
+  fire();
+  assert.deepEqual(said, ['button', 'submit', 'key'], 'put back as it was');
 });

@@ -8,7 +8,9 @@
 // - a template request (make_template): the request is the page's reduced HTML, with the procedure step and the
 //   page's title and address, so each value is drawn wherever its words are on the page, and the exact HTML is in
 //   the dialog.
-// A request with exactly the content of one already let in in this conversation isn't asked about again. When
+// A request with exactly the content of one already let in in this conversation isn't asked about again, and nor is
+// a template request on a page the person has just let in, unchanged: their choices there carry over, and it goes
+// without asking when nothing in it would be sent as written that they didn't see sent as written there. When
 // the page can't show it (the page no longer shows what was read, the real-time privacy filter is on, the privacy
 // model is required and not ready), the dialog is shown as before. Either way lib/ai/boundary.js approves the
 // payload, from the state the person left: the page only draws what it is told, and what it sends back (a value
@@ -68,10 +70,20 @@ const sentKey = (state, r) => JSON.stringify([state.purpose, r.parts.map((p) => 
  * The presenter for a request built from the page in the tab (previewBeforeSend's present): shown on the page,
  * with the pane's card to decide. tab: the tab; page: its text as pageText() gives it, now; ask(pending): shows the
  * card and resolves with the person's answer; context(): the sidebar's context now; match: a template request
- * (its values drawn by their words); approved: a Set, for the conversation, of what has been let in.
+ * (its values drawn by their words); approved: a Set, for the conversation, of what has been let in; pages: a Map,
+ * for the conversation, of the pages let in from the tab (address → { page, decided, extra }).
  */
-export function lookPresenter({ tab, page, ask, context, match = false, approved = null }) {
+export function lookPresenter({ tab, page, ask, context, match = false, approved = null, pages = null }) {
   return async (state, { review, dialog }) => {
+    const where = noHash(tab.url);
+    const before = match && typeof page === 'string' ? pages?.get(where) : null;
+    // The same page as the person let in, unchanged: what they chose there, here too.
+    if (before && before.page === page) {
+      for (const x of before.extra) if (!state.extra.some((y) => y.text === x.text)) state.extra.push({ ...x });
+      for (const f of textParts(review(state)).flatMap((p) => p.findings)) {
+        if (before.decided.has(f.text) && before.decided.get(f.text) !== f.redact) state.over[f.key] = before.decided.get(f.text);
+      }
+    }
     const r0 = review(state);
     const part = state.parts.length === 1 ? state.parts[0] : null;
     const offset = match ? 0 : part && part.kind === 'text' && typeof page === 'string' ? part.text.length - page.length : -1;
@@ -79,11 +91,25 @@ export function lookPresenter({ tab, page, ask, context, match = false, approved
     // Exactly what was let in before: not asked again (a required model not ready still says why, in the dialog).
     if (approved?.has(sentKey(state, r0)) && !r0.blocked && !r0.needsAck) return true;
     const look = { id: crypto.randomUUID(), tab, state, review, dialog, page, offset, match, changed: false, gone: false };
-    const decide = async (ok) => { if (ok && approved) approved.add(sentKey(state, review(state))); return ok; };
+    const decide = async (ok) => {
+      if (!ok) return ok;
+      const r = review(state);
+      approved?.add(sentKey(state, r));
+      // What the person let in of this page: their choices, for a template request on it next.
+      if (pages && typeof page === 'string') {
+        const decided = new Map(pages.get(where)?.page === page ? pages.get(where).decided : []);
+        for (const f of textParts(r).flatMap((p) => p.findings)) decided.set(f.text, f.redact);
+        pages.set(where, { page, decided, extra: state.extra.map((x) => ({ ...x })) });
+      }
+      return ok;
+    };
+    // Nothing new to see: everything sent as written here was seen sent as written on this page.
+    if (before && before.page === page && !r0.blocked && !r0.needsAck && !r0.images
+      && textParts(r0).flatMap((p) => p.findings).every((f) => f.redact || before.decided.get(f.text) === false)) return decide(true);
     // The dialog, as before, where the page can't show it.
     if (!shows) return decide(await dialog(state, { review }));
     try {
-      const words = match ? { title: 'Highlighted: what the AI gets to make the template', note: 'Personal details are covered by what it gets in their place. Decide in the Power Loader sidebar.', sent: 'Sent: the AI makes the template now' } : null;
+      const words = match ? { title: 'Highlighted: what the AI gets to make the template', note: 'Personal details are covered by what it gets in their place. The page is paused while you check it: click any text to redact it. Decide in the Power Loader sidebar.', sent: 'Sent: the AI makes the template now' } : null;
       await tell(look, { type: 'powerloader:previewShow', text: page, spans: spansOf(look).spans, words });
     } catch {
       return decide(await dialog(state, { review }));
@@ -106,6 +132,15 @@ const findingOf = (look, key) => textParts(look.review(look.state)).flatMap((p) 
 function toggle(look, key, render) {
   const f = findingOf(look, key);
   if (!f) return;
+  // Something the person redacted themselves, sent as written again: simply not redacted, as before they chose it.
+  if (f.by === 'you' && f.redact) {
+    look.state.extra = look.state.extra.filter((x) => x.text !== f.text);
+    delete look.state.over[key];
+    announce(`${f.text}: not redacted`);
+    void sync(look);
+    render();
+    return;
+  }
   if (!canSwitch(f, look.state.context.settings)) { announce('Your organisation doesn’t allow sending this as written', { error: true }); return; }
   look.state.over[key] = !f.redact;
   announce(`${f.text}: ${f.redact ? 'sent as written' : 'redacted'}`);
@@ -157,7 +192,7 @@ export function lookCard(context, p, { card, title, said }) {
   const plain = all.filter((f) => !f.redact);
   const here = context.ui.page;
   const moved = look.gone || !here || here.id !== look.tab.id || noHash(here.url) !== noHash(look.tab.url);
-  const answer = (ok) => { said(ok ? (look.match ? 'Let the template request go.' : 'Let it read the page in my tab.') : (look.match ? 'Didn’t let the template request go.' : 'Didn’t let it read the page.')); p.resolve(ok); };
+  const answer = (ok) => { said(ok ? (look.match ? 'Sent the template request.' : 'Sent it the page in my tab.') : (look.match ? 'Didn’t send the template request.' : 'Didn’t send it the page.')); p.resolve(ok); };
   const exact = async () => {
     const sent = await look.dialog(look.state, { review: look.review });
     if (sent) { answer(true); return; }
@@ -193,16 +228,16 @@ export function lookCard(context, p, { card, title, said }) {
     h('div', { class: 'row', style: 'gap:6px' },
       Tag({ colour: 'purple' }, `${plural(r.counts.redacted, 'value')} redacted`),
       plain.length ? Tag({ colour: 'yellow' }, `${plain.length} sent as written`) : null),
-    moved ? h('div', { class: 'notice warn', 'data-key': 'as-look-moved' }, 'Your tab has moved on, so the highlights are gone. Show the exact text to check what would be sent, and let it in from there.')
-      : look.changed ? h('div', { class: 'notice warn', 'data-key': 'as-look-changed' }, 'This page changed after it was read. What would be sent is what was read before: show the exact text to check it, and let it in from there.') : null,
+    moved ? h('div', { class: 'notice warn', 'data-key': 'as-look-moved' }, 'Your tab has moved on, so the highlights are gone. Show the exact text to check what would be sent, and send it from there.')
+      : look.changed ? h('div', { class: 'notice warn', 'data-key': 'as-look-changed' }, 'This page changed after it was read. What would be sent is what was read before: show the exact text to check it, and send it from there.') : null,
     model.off ? h('div', { class: 'notice warn' }, `The on-device privacy model is switched off ${OFF_BY[model.offBy] || ''}. Names and addresses that aren’t in the case may be missed: look through the page.`)
       : !model.ready ? h('div', { class: 'notice warn' }, 'The on-device model isn’t ready, so names and addresses that aren’t in the case may be missed: look through the page.') : null,
     list('as-look-plain', 'Sent as written', plain, true),
     list('as-look-covered', 'Redacted', covered, false),
-    live ? Paragraph({ muted: true, size: 's', 'data-key': 'as-look-hint' }, `${all.some((f) => canSwitch(f, s)) ? 'Click a covered value on the page to send it as written, or an outlined one to redact it. ' : ''}Select any other text on the page to redact it too.`) : null,
+    live ? Paragraph({ muted: true, size: 's', 'data-key': 'as-look-hint' }, `The page is paused while you check it, so nothing on it is pressed by mistake. Click any text on it to redact it, or select part of it.${all.some((f) => canSwitch(f, s)) ? ' Click a covered value to send it as written.' : ''}`) : null,
     h('div', { class: 'row' },
       // Let in only what was seen: when the page no longer shows it, from the exact text.
-      Button({ variant: 'magic', size: 's', 'data-key': 'as-look-send', disabled: !live, title: live ? undefined : 'Show the exact text to check it first', onclick: () => answer(true) }, look.match ? 'Send it' : 'Let it in'),
+      Button({ variant: 'magic', size: 's', 'data-key': 'as-look-send', disabled: !live, title: live ? undefined : 'Show the exact text to check it first', onclick: () => answer(true) }, 'Send it'),
       Button({ size: 's', 'data-key': 'as-look-exact', onclick: exact }, look.match && r.parts.some((x) => x.kind === 'html') ? 'Show the exact HTML' : 'Show the exact text'),
-      Button({ variant: 'link', size: 's', 'data-key': 'as-look-cancel', onclick: () => answer(false) }, look.match ? 'Don’t send it' : 'Don’t let it in')));
+      Button({ variant: 'link', size: 's', 'data-key': 'as-look-cancel', onclick: () => answer(false) }, 'Don’t send it')));
 }

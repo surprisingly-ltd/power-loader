@@ -368,7 +368,7 @@
 .cover.on>i{clip-path:inset(0 0 0 0)}
 .cover.on>b{opacity:1}
 .cover.sent>i{animation:pulse .5s}
-.plain{pointer-events:auto;outline:2px dashed #f47738;outline-offset:1px;background:rgba(244,119,56,.12);opacity:0;transition:opacity .3s}
+.plain{pointer-events:auto;box-shadow:inset 0 -2px 0 rgba(76,44,146,.55);opacity:0;transition:opacity .3s}
 .plain.on{opacity:1}
 [data-toggle]{cursor:pointer}
 .flash{animation:flash 1.3s}
@@ -553,13 +553,13 @@
     const b = document.createElement('b');
     const s = document.createElement('span');
     if (p.ended) {
-      b.textContent = p.ended === 'sent' ? (p.words?.sent || 'Let in: the assistant reads this page now') : 'Not let in: nothing of this page was sent';
+      b.textContent = p.ended === 'sent' ? (p.words?.sent || 'Sent: the assistant reads this page now') : 'Not sent: nothing of this page left this computer';
     } else if (p.changed) {
       b.textContent = 'This page changed after it was read';
       s.textContent = 'What would be sent is what was read before. Check it in the Power Loader sidebar.';
     } else {
       b.textContent = p.words?.title || 'Highlighted: what the assistant will read';
-      s.textContent = p.words?.note || 'Personal details are covered by what it sees in their place. Decide in the Power Loader sidebar.';
+      s.textContent = p.words?.note || 'Personal details are covered by what it sees in their place. The page is paused while you check it: click any text to redact it. Decide in the Power Loader sidebar.';
     }
     p.banner.classList.toggle('warn', !!p.changed && !p.ended);
     // Said in full when it changes; a moment later, a small tag in the corner, out of the page's way.
@@ -582,6 +582,7 @@
     root.removeEventListener('scroll', p.onMove, true);
     root.removeEventListener('resize', p.onMove);
     if (p.onSelect) document.removeEventListener('selectionchange', p.onSelect);
+    p.paused?.();
     p.host.remove();
     try { if (root.CSS?.highlights?.get(PREVIEW_HL) === p.highlight) root.CSS.highlights.delete(PREVIEW_HL); } catch { /* gone */ }
     document.getElementById(PREVIEW_STYLE)?.remove();
@@ -609,6 +610,54 @@
     if (!document.body.contains(range.commonAncestorContainer)) return null;
     const text = sel.toString().replace(/\s+/g, ' ').trim();
     return text.length >= 2 && text.length <= 200 ? { text, range } : null;
+  }
+  // While the page is checked it is paused: nothing on it acts on a click, a key or a form being sent, so nothing is
+  // pressed, followed or typed into by mistake. The page's own scripts don't hear the person at all (each event is
+  // stopped as it enters the window, before any element's handler; only a listener the page put on the window
+  // itself, before this, would still hear it). Scrolling, selecting text and the browser's own shortcuts (copy,
+  // find) still work, and so does what Power Loader draws. Returns the function that puts it all back.
+  const SCROLL_KEYS = new Set([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End', 'Escape']);
+  const CONTROL = 'input,textarea,select,option,button,summary,label,[contenteditable]:not([contenteditable=false]),[tabindex],a[href],video,audio,iframe';
+  function pausePage(p, host) {
+    const ours = (e) => e.composedPath().includes(host);
+    const swallow = (e) => { if (!ours(e)) { e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault(); } };
+    const quiet = (e) => { if (!ours(e)) e.stopImmediatePropagation(); };
+    const handlers = {
+      // Clicks: none reaches the page; a click on its text is a redaction.
+      click: (e) => { if (ours(e)) return; e.stopImmediatePropagation(); e.preventDefault(); p.onClick(e); },
+      auxclick: swallow, dblclick: swallow, submit: swallow, reset: swallow, dragstart: swallow, drop: swallow, beforeinput: swallow,
+      // A press: heard by no script; on a control it does nothing (no focus, no menu), elsewhere it can start a selection.
+      mousedown: (e) => { if (ours(e)) return; e.stopImmediatePropagation(); if (e.target.closest?.(CONTROL)) e.preventDefault(); },
+      pointerdown: quiet, pointerup: quiet, mouseup: quiet, touchstart: quiet, touchend: quiet, contextmenu: quiet,
+      mouseover: quiet, mouseout: quiet, mouseenter: quiet, mouseleave: quiet, pointerover: quiet, pointerout: quiet, pointerenter: quiet, pointerleave: quiet,
+      input: quiet, change: quiet,
+      keydown: (e) => {
+        if (ours(e)) return;
+        e.stopImmediatePropagation();
+        // Scrolling keys away from a control, and the browser's shortcuts (not Enter): as they are. Anything else does nothing.
+        const scrolls = SCROLL_KEYS.has(e.key) && !e.target.closest?.(CONTROL);
+        const shortcut = (e.ctrlKey || e.metaKey) && e.key !== 'Enter';
+        if (!scrolls && !shortcut) e.preventDefault();
+      },
+      keyup: quiet, keypress: swallow,
+      // Focus doesn't settle on a control of the page's while it is paused.
+      focusin: (e) => { if (!ours(e) && e.target.closest?.(CONTROL)) e.target.blur?.(); },
+    };
+    for (const [type, fn] of Object.entries(handlers)) root.addEventListener(type, fn, true);
+    // Whatever had focus on the page (a box being typed in) is left: typing goes nowhere.
+    const had = document.activeElement;
+    if (had && had !== host && had.closest?.(CONTROL)) had.blur?.();
+    return () => { for (const [type, fn] of Object.entries(handlers)) root.removeEventListener(type, fn, true); };
+  }
+
+  // The text under a click: the words of the text node there, when it is short enough to be a value or a heading.
+  function clickedText(e) {
+    const pos = document.caretPositionFromPoint?.(e.clientX, e.clientY);
+    const node = pos?.offsetNode;
+    if (!node || node.nodeType !== 3 || !document.body.contains(node)) return '';
+    if (node.parentElement?.closest('input,textarea,select,option,button')) return '';
+    const text = node.data.replace(/\s+/g, ' ').trim();
+    return text.length >= 2 && text.length <= 200 ? text : '';
   }
   function placeRedactButton(p) {
     const s = p.ended ? null : selectedText();
@@ -701,6 +750,15 @@
     p.onSelect = () => { if (preview === p) root.requestAnimationFrame(() => placeRedactButton(p)); };
     document.addEventListener('selectionchange', p.onSelect);
     redact.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
+    // A click on the page's own text (not a drag that selected some): that text redacted.
+    p.onClick = (e) => {
+      if (!e.isTrusted || preview !== p || p.ended || e.button !== 0) return;
+      const sel = root.getSelection?.();
+      if (sel && !sel.isCollapsed) return;
+      const text = clickedText(e);
+      if (text) browser.runtime.sendMessage({ type: 'powerloader:previewRedact', id: p.id, text }).catch(() => {});
+    };
+    p.paused = pausePage(p, host);
     redact.addEventListener('click', (e) => {
       if (!e.isTrusted || preview !== p || !p.selected) return;
       e.preventDefault();

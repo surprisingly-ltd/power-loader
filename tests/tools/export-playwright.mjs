@@ -56,11 +56,20 @@ const passed = await new Promise((resolve) => {
 });
 const run = JSON.parse(fs.readFileSync(path.join(dir, 'run.json'), 'utf8'));
 
+// Power Loader's own reading is of the demo's page as this checkout has it (what the demo serves on 8787).
+await ensureSystems();
+const demoDir = path.join(root, 'demo');
+function demoPage(url) {
+  const rel = decodeURIComponent(new URL(url).pathname).replace(/^\/demo\//, '');
+  const file = path.resolve(demoDir, rel);
+  if (!file.startsWith(demoDir + path.sep)) throw new Error(`Not a demo page: ${url}`);
+  return fs.readFileSync(file, 'utf8');
+}
 const expected = {};
 for (const step of flow.files['steps.json'].steps.filter((s) => s.role === 'input' && s.profileId)) {
   const p = flow.files[`profiles/pages/${step.profileId}.json`];
   const url = p.urlPattern.replace(/\{(\w+)\}/g, (_, k) => encodeURIComponent(expected[k] ?? vars[k]));
-  const doc = new JSDOM(await (await fetch(url)).text(), { url }).window.document;
+  const doc = new JSDOM(demoPage(url), { url }).window.document;
   const data = globalThis.PowerLoaderExtract.extract(doc, p, { baseUrl: url, url }).data || {};
   for (const [k, v] of Object.entries(data)) if (!k.startsWith('@')) expected[k] = v;
 }

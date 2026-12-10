@@ -15,27 +15,46 @@
 # ~/.cache/power-loader/models (POWERLOADER_MODEL_CACHE), then from disk in every run and profile. The privacy model
 # loads as the sidebar first opens, as it does once it has been loaded before, so there is nothing to click.
 #
-#   tools/try-local.sh            # a new, empty profile
-#   tools/try-local.sh --keep     # keep the last run's profile
+#   tools/try-local.sh             # a new, empty profile
+#   tools/try-local.sh --keep      # keep the last run's profile
+#   tools/try-local.sh --port 8790 # the demo on another port, beside something already on 8787
 #   POWERLOADER_FIREFOX=/path/to/firefox tools/try-local.sh   # another Firefox (140 or newer)
+#
+# --port n (or POWERLOADER_DEMO_PORT): the demo is served on that port with every address in it moved there
+# (tools/serve-demo.mjs), and this run has its own copy (dist/try-local-n) and profile (firefox-profile-n), so it
+# runs beside another on 8787 (a driven assistant, another checkout's try-local) without touching it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# One at a time: a second copy would rebuild dist/try-local under the first one's Firefox.
-if curl -sf -o /dev/null http://localhost:8787/demo/; then
-  echo "Something is already serving http://localhost:8787 (tools/try-local.sh or pnpm demo running?). Stop it first." >&2
+keep=; port="${POWERLOADER_DEMO_PORT:-8787}"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --keep) keep=1 ;;
+    --port) port="${2:-}"; shift ;;
+    --port=*) port="${1#--port=}" ;;
+    *) echo "Unknown option: $1 (tools/try-local.sh [--keep] [--port n])" >&2; exit 2 ;;
+  esac
+  shift
+done
+if ! [[ "$port" =~ ^[0-9]+$ ]] || (( port < 1024 || port > 65535 )); then echo "--port must be a number from 1024 to 65535" >&2; exit 2; fi
+demo="http://localhost:$port"
+suffix=; [[ "$port" == 8787 ]] || suffix="-$port"
+
+# One at a time on a port: a second copy would rebuild dist/try-local under the first one's Firefox.
+if curl -sf -o /dev/null "$demo/demo/"; then
+  echo "Something is already serving $demo (tools/try-local.sh, pnpm demo or a driven assistant running?). Stop it, or use another: tools/try-local.sh --port $((port + 3))" >&2
   exit 1
 fi
 
-profile="${POWERLOADER_PROFILE:-$HOME/.cache/power-loader/firefox-profile}"
-if [[ "${1:-}" != "--keep" ]]; then rm -rf "$profile"; fi
+profile="${POWERLOADER_PROFILE:-$HOME/.cache/power-loader/firefox-profile$suffix}"
+if [[ -z "$keep" ]]; then rm -rf "$profile"; fi
 mkdir -p "$profile"
 
 [[ -d node_modules ]] || pnpm install --frozen-lockfile
 # Third-party runtime files and the aquarium bundle: written again only when missing or out of date.
 node tools/check-vendor.mjs >/dev/null 2>&1 || pnpm vendor
 
-dev=dist/try-local
+dev="dist/try-local$suffix"
 server=; watcher=
 # The AI key is written into the copy only for the extension to read at startup: deleted when this stops.
 trap 'kill $server $watcher 2>/dev/null || true; rm -f "$dev/try-local.ai.json"' EXIT INT TERM
@@ -70,10 +89,19 @@ if (!settings.library?.baseUrl) {
   console.log('try-local: demo library', out.ok ? 'connected' : `not connected: ${out.error}`);
 }
 JS
+# The bundled templates and the setup above name the demo's port: moved to this run's.
+node --input-type=module -e "
+  import fs from 'node:fs'; import path from 'node:path'; import { movePort } from './tools/serve-demo.mjs';
+  const [dev, port] = process.argv.slice(1);
+  for (const f of ['try-local.js', ...fs.readdirSync(path.join(dev, 'templates')).map((t) => path.join('templates', t))]) {
+    const file = path.join(dev, f);
+    if (f.endsWith('.js') || f.endsWith('.json')) fs.writeFileSync(file, movePort(fs.readFileSync(file, 'utf8'), Number(port)));
+  }" "$dev" "$port"
 # Writes the manifest, then (with --watch) copies each change under extension/ into the copy.
 mirror='
   const fs = require("node:fs"), path = require("node:path");
-  const [dev, watch] = process.argv.slice(1);
+  const [dev, port, watch] = process.argv.slice(1);
+  const moved = (t) => (port === "8787" ? t : t.replace(/\b(localhost|127\.0\.0\.1):8787\b/g, `$1:${port}`));
   const manifest = () => {
     const m = JSON.parse(fs.readFileSync("extension/manifest.json", "utf8"));
     m.background.scripts = ["try-local.js"];
@@ -88,24 +116,28 @@ mirror='
       if (file === "manifest.json") return manifest();
       const from = path.join("extension", file), to = path.join(dev, file);
       if (!fs.existsSync(from)) fs.rmSync(to, { recursive: true, force: true });
-      else if (fs.statSync(from).isFile()) { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to); }
+      else if (fs.statSync(from).isFile()) {
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        if (file.startsWith(`templates${path.sep}`) && file.endsWith(".json")) fs.writeFileSync(to, moved(fs.readFileSync(from, "utf8")));
+        else fs.copyFileSync(from, to);
+      }
     } catch (e) { console.error(`try-local: could not copy ${file}: ${e.message}`); }
   });
 '
-node -e "$mirror" "$dev"
-node -e "$mirror" "$dev" --watch &
+node -e "$mirror" "$dev" "$port"
+node -e "$mirror" "$dev" "$port" --watch &
 watcher=$!
 
-POWERLOADER_MODEL_CACHE="${POWERLOADER_MODEL_CACHE:-$HOME/.cache/power-loader/models}" node tools/serve-demo.mjs &
+PORT="$port" POWERLOADER_MODEL_CACHE="${POWERLOADER_MODEL_CACHE:-$HOME/.cache/power-loader/models}" node tools/serve-demo.mjs &
 server=$!
-for _ in $(seq 50); do curl -sf -o /dev/null http://localhost:8787/demo/ && break; sleep 0.1; done
+for _ in $(seq 50); do curl -sf -o /dev/null "$demo/demo/" && break; sleep 0.1; done
 
-cat <<'EOF'
+cat <<EOF
 
-The demo library (http://localhost:8787/demo/library/) is connected at start; Settings → Forms library
+The demo library ($demo/demo/library/) is connected at start; Settings → Forms library
 changes it. So is the remote AI, set up at start from this machine's environment if a key is set:
 Settings → Remote AI changes or turns it off. The privacy model and the profile assistant come from a local
-mirror of Hugging Face (http://localhost:8787/hf/) that keeps them in ~/.cache/power-loader/models. Changes last until the next run (--keep keeps them). Procedures are under Build, on the tab named after the library's source ("Northshire Handbook").
+mirror of Hugging Face ($demo/hf/) that keeps them in ~/.cache/power-loader/models. Changes last until the next run (--keep keeps them). Procedures are under Build, on the tab named after the library's source ("Northshire Handbook").
 
 EOF
 
@@ -113,4 +145,4 @@ pnpm exec web-ext run --source-dir "$dev" \
   ${POWERLOADER_FIREFOX:+--firefox "$POWERLOADER_FIREFOX"} \
   --firefox-profile "$profile" --profile-create-if-missing --keep-profile-changes \
   --pref dom.webgpu.enabled=true \
-  --start-url http://localhost:8787/demo/
+  --start-url "$demo/demo/"

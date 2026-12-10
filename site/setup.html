@@ -61,7 +61,7 @@
 <h2 id="privacy-model">4. Download the privacy model (optional; recommended if you use the ✦ AI)</h2>
 <p>Before anything goes to an AI, Power Loader finds personal data such as names, addresses, dates of birth and reference numbers, and swaps them for placeholders. Part of that is a small AI model that runs entirely on your computer: <b>OpenAI Privacy Filter</b>, about 920 MB, downloaded once.</p>
 <ol class="steps">
-<li><h3>Open Settings → On-device privacy model</h3><p>It says where the model comes from. By default that’s Hugging Face, at a fixed version (<code>{{MODEL_REVISION}}</code>). Every file is checked against a known SHA-256 hash as it downloads, so a changed file is refused.</p></li>
+<li><h3>Open Settings → Privacy model</h3><p>It says where the model comes from. By default that’s Hugging Face, at a fixed version (<code>{{MODEL_REVISION}}</code>). Every file is checked against a known SHA-256 hash as it downloads, so a changed file is refused.</p></li>
 <li><h3>Press <b>Download and test the model</b></h3><p>Power Loader downloads the files, starts the model on your graphics card and runs a test scan. When it’s done it says <b>Ready</b>. You can keep working while it downloads.</p></li>
 <li><h3>Check it works</h3><p>Open the <b>Privacy</b> tab, choose <b>Check some text</b>, paste a made-up sentence such as “Maria Kowalska of 14 Dock Road, born 3 March 1984, called about her rent” and press <b>Check text</b>. The name and address are highlighted, and the redacted text shows what an AI would receive instead.</p></li>
 </ol>

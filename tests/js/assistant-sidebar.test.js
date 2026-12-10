@@ -167,7 +167,9 @@ test('a conversation: the check, the start preview, a system’s first page open
   await until(() => byKey('as-pending'), 'the request');
   assert.equal(doc.activeElement, byKey('as-pending-title'), 'focus on the request');
   // The card says the tab's address is kept and its shape shared, so its shape goes without a preview.
-  assert.match(byKey('as-open-system').textContent, /This tells the assistant where Harbour Homes partner portal is: the address of this tab, up to its first part with a number in it, is kept on this computer, and the assistant sees its shape\./);
+  assert.match(byKey('as-open-system').textContent, /Power Loader keeps where Harbour Homes partner portal is on this computer, from this tab’s address\. The assistant only sees its shape\./);
+  // The system's name is bold in the request.
+  assert.ok([...byKey('as-pending').querySelectorAll('.as-ask-text b')].every((b) => /partner portal|Harbour Homes/.test(b.textContent)));
   byKey('as-open-done').click();
   await until(() => local.procedureSystems.harbourHomes, 'the address kept');
   assert.equal(local.procedureSystems.harbourHomes, 'http://localhost:8787/demo/harbour/');
@@ -235,7 +237,7 @@ test('make_template through the pane: the page’s editor opens and the pane sta
   await until(() => byKey('as-look-cancel'), 'the template request’s card');
   assert.equal(byKey('as-pending-title').textContent, 'Check what the AI gets to make the template');
   assert.equal(doc.querySelector('[role=dialog]'), null, 'no dialog');
-  assert.match(byKey('as-look-also').textContent, /^With it: .*Show the exact (text|HTML) to read it all\.$/);
+  assert.match(byKey('as-look-also').textContent, /^With it: .*\.$/);
   const shown = toPage.findLast((m) => m.type === 'powerloader:previewShow');
   assert.equal(shown.text, pageText, 'drawn on the page as it reads now');
   assert.match(shown.words.title, /what the AI gets to make the template/);
@@ -334,7 +336,7 @@ test('the assistant asks for a page and waits: It’s open shows the person what
   assert.equal(doc.activeElement, byKey('as-pending-title'), 'focus on the request');
   assert.equal(byKey('as-pending-title').textContent, 'Open a page in your tab');
   assert.match(byKey('as-pending').textContent, /Please open a tenancy from the partner portal\./);
-  assert.match(byKey('as-pending').textContent, /This tab: Tenancy HH-10234/);
+  assert.doesNotMatch(byKey('as-pending').textContent, /This tab:/, 'the tab’s title is in Firefox’s title bar, not repeated');
   assert.equal(byKey('as-message'), null, 'no message box: the answer is the request’s');
   assert.equal(byKey('as-working'), null, 'not working while the assistant waits for the person');
   assert.ok(byKey('as-stop'), 'Stop is still there');

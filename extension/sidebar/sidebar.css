@@ -331,3 +331,19 @@ div.fcard.proc-grp-head { cursor: default; }
 /* The assistant's offer of the flow to check */
 .as-offer { align-self: stretch; gap: 8px; padding: 10px 12px; border-radius: 14px; border-bottom-left-radius: 4px; background: var(--magic-soft); border-left: 4px solid var(--magic); }
 .proc-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* The sidebar's own content, in one frame the welcome can make inert. */
+.sb-frame { display: flex; flex-direction: column; flex: 1; min-height: 100vh; }
+
+/* The welcome: a modal over the whole sidebar, one thing to set up a step. */
+.welcome-back { position: fixed; inset: 0; z-index: 100; background: rgba(11, 12, 12, .55); overflow: auto; padding: 12px 8px; display: flex; align-items: flex-start; justify-content: center; }
+.welcome { background: var(--panel); width: 100%; max-width: 520px; padding: 20px 16px 16px; display: flex; flex-direction: column; gap: 12px; border-top: 5px solid var(--accent); box-shadow: 0 0 0 1px var(--border); }
+.welcome > h2, .welcome .row > h2 { font-size: 27px; margin: 0; padding-right: 32px; }
+.welcome .row > h2 { font-size: 24px; padding-right: 0; }
+.welcome-count { margin: 0 0 -8px; }
+.welcome-close { position: absolute; top: 6px; right: 6px; }
+.welcome-list { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 6px; }
+.welcome-list li > span:first-child { margin-right: 8px; font-weight: 700; }
+.welcome-body { border-top: 1px solid var(--border); padding-top: 12px; }
+.welcome-nav { border-top: 1px solid var(--border); padding-top: 12px; }
+.welcome-nav .spacer { flex: 1; }

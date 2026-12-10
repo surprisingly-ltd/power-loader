@@ -90,7 +90,7 @@ test('the Procedures tab lists the library’s procedures, says which were skipp
   await until(() => byKey('proc-library'), 'the library’s procedures');
   assert.deepEqual(all('[data-key="proc-library"] .fcard').map((r) => r.dataset.key), ['proc-library-change-of-circumstances', 'proc-library-rent-support-review']);
   assert.match(text('proc-library-rent-support-review'), new RegExp(`version 2026-12-09 · ${stepCount} steps`));
-  assert.match(doc.querySelector('main').textContent, new RegExp(`Northshire Handbook · 2commit ${set.commit} · read-only`));
+  assert.match(doc.querySelector('main').textContent, /Northshire Handbook · 2Change of circumstances/);
   // Named after the one source the library's procedures come from, with nothing imported.
   assert.equal(text('proc-title'), 'Northshire Handbook');
   assert.match(doc.querySelector('main').textContent, /Start with a procedure from Northshire Handbook\./);
@@ -159,7 +159,7 @@ test('import: several files, one bad and one too big; each says why, and the bad
   // With imported ones too, the tab is Procedures, and the library's are under their source's name.
   assert.deepEqual(all('[role=tab]').map((t) => t.textContent), ['Flows', 'Templates', 'Procedures']);
   assert.equal(text('proc-title'), 'Procedures');
-  assert.match(text('proc-group-northshire-handbook'), /^Northshire Handbook · 2commit/);
+  assert.match(text('proc-group-northshire-handbook'), /^Northshire Handbook · 2Change/);
   assert.match(text('proc-file-claim-review'), /<img src=x onerror/);
   assert.equal(doc.querySelector('#app img, #app b b'), null, 'no element made from a procedure’s text');
   assert.equal(globalThis.pwned, undefined);
@@ -562,7 +562,7 @@ test('the backup has the imported procedures and where their systems are', async
   assert.deepEqual(backup.procedures.map((b) => b.id), ['claim-review', 'rough']);
   assert.deepEqual(backup.procedureSystems, local.procedureSystems);
   assert.equal(backup.flows.length, local.flows.length);
-  assert.match(doc.querySelector('main').textContent, /Backups include settings, starred flows, your flows, the procedures you imported and where their systems are/);
+  assert.match(doc.querySelector('main').textContent, /Backups hold settings, starred flows, your flows, the procedures you imported and where their systems are/);
 });
 
 // A library set like the demo's, with its procedures moved: { path in the demo: new path }.
@@ -596,8 +596,8 @@ test('a mixed library: a named source’s group, then those with no source under
   await browser.storage.local.set({ library: { current: mixed.commit, sets: { [mixed.commit]: mixed } }, procedures: [] });
   (await until(() => tabNamed('Procedures'), 'Procedures: some have no source')).click();
   await until(() => byKey('proc-ungrouped') && byKey('proc-group-northshire-handbook'), 'two groups');
-  assert.match(text('proc-group-northshire-handbook'), /^Northshire Handbook · 1commit m1c0000 · read-only.*Rent support review/);
-  assert.match(text('proc-ungrouped'), /^Procedures · 1commit m1c0000 · read-only.*Change of circumstances/);
+  assert.match(text('proc-group-northshire-handbook'), /^Northshire Handbook · 1.*Rent support review/);
+  assert.match(text('proc-ungrouped'), /^Procedures · 1.*Change of circumstances/);
   assert.ok(byKey('proc-group-northshire-handbook').compareDocumentPosition(byKey('proc-ungrouped')) & window.Node.DOCUMENT_POSITION_FOLLOWING, 'those with no source last');
   await browser.storage.local.set({ library: was, procedures: imported });
   await until(() => tabNamed('Procedures') && byKey('proc-group-northshire-handbook') && !byKey('proc-ungrouped'), 'as it was');

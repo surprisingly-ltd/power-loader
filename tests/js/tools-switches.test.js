@@ -66,6 +66,6 @@ test('off, it isn’t offered: the Tools tab, the reader, a scan step and Settin
     assert.equal(cap.checked, false);
     assert.equal(cap.disabled, true, 'locked by the organisation');
     assert.equal(root.querySelector('[data-key=tool-reader]').disabled, false);
-    assert.match(root.querySelector('[data-key=tools-card]').textContent, /✦ Remote AI.*Switched in Settings → ✦ Remote AI/s);
+    assert.match(root.querySelector('[data-key=tools-card]').textContent, /✦ Remote AI: in Settings → ✦ Remote AI/s);
   }
 });

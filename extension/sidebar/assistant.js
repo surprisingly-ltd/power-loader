@@ -25,7 +25,7 @@ import { createSession } from '../lib/assistant/session.js';
 import { noteProblem, notesStore, otherNotes, writeNote } from '../lib/assistant/notes.js';
 import { boundaryContext } from './privacy.js';
 import { libraryFlows, makePageHere, openFlowAt, pageToMakeHere, templateForAssistant } from './flows.js';
-import { Button, Paragraph } from '../ui/components.js';
+import { Button, Info, Paragraph } from '../ui/components.js';
 import { lookCard, lookHeading, lookPresenter, onLookMessage } from './look.js';
 
 export const asUi = {
@@ -297,8 +297,29 @@ function pageWords(context, page) {
   return step && name && String(step.text).replace(/\s+/g, ' ').trim().startsWith(name) ? step.text : page.name;
 }
 
-// The tab, for a question that needs it: its title, or that it isn't a web page.
-const tabLine = (context, here) => (here ? h('span', {}, 'This tab: ', h('b', {}, context.ui.page.title || context.ui.page.url)) : h('span', { class: 'muted' }, 'This tab isn’t showing a web page.'));
+// The tab, for a question that needs it: only that it isn't a web page (its title is in Firefox's own title bar).
+const tabLine = (context, here) => (here ? null : h('span', { class: 'muted' }, 'This tab isn’t showing a web page.'));
+
+// The names of the systems the flow's procedure works in, longest first, so one inside another isn't split.
+function systemNames(context, extra) {
+  const flow = (context.data.flows || []).find((f) => f.id === asUi.flowId);
+  const systems = Array.isArray(flow?.procedure?.doc?.systems) ? flow.procedure.doc.systems : [];
+  const names = [...systems.map((x) => x?.name), extra].filter((x) => typeof x === 'string' && x.trim().length > 1);
+  return [...new Set(names)].sort((a, b) => b.length - a.length);
+}
+
+/** The assistant's words with each system's name in bold, so where to go stands out. Text only, never HTML. */
+export function boldSystems(text, names) {
+  let parts = [String(text ?? '')];
+  for (const name of names) {
+    parts = parts.flatMap((part) => {
+      if (typeof part !== 'string') return [part];
+      const bits = part.split(name);
+      return bits.flatMap((b, i) => (i ? [h('b', {}, name), b] : [b])).filter((x) => x !== '');
+    });
+  }
+  return parts;
+}
 
 function pendingCard(context) {
   const p = asUi.pending;
@@ -321,25 +342,23 @@ function pendingCard(context) {
     };
     return card(
       title,
-      Paragraph({ class: 'as-ask-text' }, p.request),
+      Paragraph({ class: 'as-ask-text' }, boldSystems(p.request, systemNames(context, p.system?.name))),
+      // The step the page is for, in the procedure's own words, whole: never on the button.
+      make ? Paragraph({ muted: true, 'data-key': 'as-open-for' }, 'For the step: ', h('span', { style: 'white-space:pre-wrap' }, pageWords(context, make))) : null,
       tabLine(context, here),
-      // The page it becomes is said here, by its name, never on the button.
-      make ? Paragraph({ 'data-key': 'as-open-for' }, 'It becomes the page for: ', h('b', { style: 'white-space:pre-wrap' }, pageWords(context, make))) : null,
-      // Its system's first page: the tab says where the system is, which is said here and kept on this computer.
-      p.system ? Paragraph({ 'data-key': 'as-open-system' }, `This tells the assistant where ${p.system.name} is: the address of this tab, up to its first part with a number in it, is kept on this computer, and the assistant sees its shape.`) : null,
       h('div', { class: 'row' },
         Button({ variant: 'magic', size: 's', 'data-key': 'as-open-done', disabled: !here, onclick: open }, make ? 'It’s open: use this tab' : 'It’s open'),
-        skip('Skip')),
-      h('span', { class: 'muted' }, make ? `This tab becomes the ${make.role === 'output' ? 'form' : 'page'} the flow uses for that step, as Use the current ${make.role === 'output' ? 'form' : 'page'} does. Then what the assistant would read of it is highlighted in your tab, for you to let in or not.` : 'Then what the assistant would read of it is highlighted in your tab, for you to let in or not.'));
+        skip('Skip'),
+        // A system's first page: where the system is comes from this tab, and is kept on this computer.
+        p.system ? Info({ label: `About where ${p.system.name} is`, 'data-key': 'as-open-system' }, `Power Loader keeps where ${p.system.name} is on this computer, from this tab’s address. The assistant only sees its shape.`) : null));
   }
   if (p.answerTo) {
     // An email's recipient: typed, kept on this computer, and the assistant is told only that it was set.
     const send = () => { const v = document.getElementById('as-answer')?.value.trim(); if (!v) { announce('Type the address, or choose not to answer', { error: true }); return; } answered(p, 'Answered (kept on this computer).'); p.resolve({ answer: v }); };
     return card(
       title,
-      Paragraph({ class: 'as-ask-text' }, p.question),
-      h('span', { class: 'muted' }, `Your answer goes into the email’s ${p.answerTo.part === 'to' ? 'recipient' : 'copy'} on this computer. The assistant is told only that it was set.`),
-      h('label', { for: 'as-answer' }, 'Email address'),
+      Paragraph({ class: 'as-ask-text' }, boldSystems(p.question, systemNames(context))),
+      h('label', { for: 'as-answer' }, 'Email address', h('span', { class: 'hint' }, ' · stays on this computer')),
       h('input', { type: 'email', id: 'as-answer', 'data-key': 'as-answer', multiple: true, onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } } }),
       h('div', { class: 'row' }, Button({ variant: 'primary', size: 's', 'data-key': 'as-answer-send', onclick: send }, 'Answer'), skip('Don’t answer')));
   }
@@ -368,7 +387,7 @@ function choices(context, p) {
   });
   if (!options.length) {
     p.other = true;
-    return [Paragraph({ class: 'as-ask-text', id: 'as-question' }, p.question), h('label', { class: 'sr', for: 'as-other' }, 'Your answer'), box()];
+    return [Paragraph({ class: 'as-ask-text', id: 'as-question' }, boldSystems(p.question, systemNames(context))), h('label', { class: 'sr', for: 'as-other' }, 'Your answer'), box()];
   }
   const item = (i, label) => {
     const id = `as-option-${i}`;
@@ -378,7 +397,7 @@ function choices(context, p) {
       h('label', { for: id }, label));
   };
   return h('fieldset', { class: 'pl-choices', 'aria-describedby': p.multiple ? 'as-choice-hint' : undefined },
-    h('legend', { class: 'as-ask-text' }, p.question),
+    h('legend', { class: 'as-ask-text' }, boldSystems(p.question, systemNames(context))),
     p.multiple ? h('span', { class: 'muted', id: 'as-choice-hint' }, 'Select all that apply.') : null,
     options.map((o, i) => item(i, o)),
     item('other', OTHER),

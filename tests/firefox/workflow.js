@@ -6,14 +6,24 @@ const DHP = 'start-flow-f-lib-discretionary-housing-payment';
 
 export async function workflow() {
   await test('Connect a library through real HTTP and render its flows', async () => {
-    // The first time it opens, the sidebar starts on Settings with the library form.
-    await until(() => query('lib-url'), 'first run opens Settings with the library form');
-    equal(document.querySelector('[data-key="sb-tab-settings"]')?.getAttribute('aria-pressed'), 'true', 'First-run panel: Settings');
+    // The first time it opens, the welcome shows over the sidebar; Set up goes through each step, the library's in it.
+    (await until(() => query('welcome-start'), 'first run shows the welcome')).click();
+    const stepNow = () => document.querySelector('[data-key^="welcome-step-"]');
+    let step = await until(stepNow, 'a welcome step');
+    while (!query('welcome-url')) {
+      const was = step.dataset.key;
+      query('welcome-next').click();
+      step = await until(() => stepNow()?.dataset.key !== was && stepNow(), 'the next welcome step');
+    }
     // Origins are pre-granted only in the temporary test extension. Native permission prompts
     // need trusted browser input and remain a manual check; no permissions API is mocked here.
     await saveSettings({ library: { baseUrl: `${config.base}/demo/library/`, branch: 'main' } });
     const synced = await syncLibrary();
     assert(synced.ok, synced.error);
+    // Connected, the step says so; the welcome closes and the sidebar is as it was.
+    await until(() => query('welcome')?.textContent.includes('Connected'), 'the welcome says the library is connected');
+    query('welcome-close').click();
+    await until(() => !query('welcome'), 'the welcome closed');
     [...document.querySelectorAll('[role=tab]')].find((tab) => tab.textContent === 'Case').click();
     await until(() => query(DHP), 'library flows appear');
     assert((await state()).library.current === synced.commit, 'Verified library was persisted');

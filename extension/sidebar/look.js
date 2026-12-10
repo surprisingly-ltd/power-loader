@@ -16,7 +16,7 @@
 // payload, from the state the person left: the page only draws what it is told, and what it sends back (a value
 // clicked, text to redact) the pane checks, and the settings may refuse.
 import { h, plural, announce, describeError } from '../ui/dom.js';
-import { Button, Paragraph, Tag } from '../ui/components.js';
+import { Button, Info, Paragraph, Tag } from '../ui/components.js';
 import { CATEGORIES } from '../lib/pii.js';
 import { ask as askTab } from '../lib/core.js';
 import { filterSettings } from '../lib/page-filter.js';
@@ -220,21 +220,25 @@ export function lookCard(context, p, { card, title, said }) {
   const live = !moved && !look.changed;
   return card(
     title,
-    look.match
-      ? Paragraph({ class: 'as-ask-text' }, `To make this ${r.parts.some((x) => x.kind === 'html') ? 'page’s template, the AI gets its structure and words' : 'form’s template, the AI gets its boxes’ labels and options, not what’s typed in'}, highlighted in your tab. Personal details are covered by the placeholder it gets in their place, and Power Loader puts the real value back on this computer.`)
-      : Paragraph({ class: 'as-ask-text' }, 'What the assistant would read of this page is highlighted in your tab. Personal details are covered by the placeholder it gets in their place, and Power Loader puts the real value back on this computer.'),
-    address ? Paragraph({ muted: true, size: 's', 'data-key': 'as-look-address' }, 'It also sees the page’s address as its shape: ', h('code', {}, address)) : null,
-    others.length ? Paragraph({ muted: true, size: 's', 'data-key': 'as-look-also' }, `With it: ${others.join(', ')}. Show the exact ${r.parts.some((x) => x.kind === 'html') ? 'HTML' : 'text'} to read it all.`) : null,
+    h('div', { class: 'with-info' },
+      // The heading says what it is: here, only where to look and what's hidden.
+      Paragraph({ class: 'as-ask-text' }, 'It’s highlighted in your tab. Personal details are swapped for placeholders.'),
+      Info({ label: 'About what is sent' },
+        look.match ? (r.parts.some((x) => x.kind === 'html') ? 'It gets the page’s structure and words. ' : 'It gets the form’s labels and options, not what’s typed in. ') : '',
+        'Power Loader puts the real values back on this computer. ',
+        live ? `The page is paused while you check it. Click or select text on it to redact it.${all.some((f) => canSwitch(f, s)) ? ' Click a covered value to send it as written.' : ''} ` : '',
+        address ? [h('span', { 'data-key': 'as-look-address' }, 'It also sees the page’s address as its shape: ', h('code', {}, address)), '. '] : null,
+        others.length ? h('span', { 'data-key': 'as-look-also' }, `With it: ${others.join(', ')}.`) : null)),
     h('div', { class: 'row', style: 'gap:6px' },
       Tag({ colour: 'purple' }, `${plural(r.counts.redacted, 'value')} redacted`),
       plain.length ? Tag({ colour: 'yellow' }, `${plain.length} sent as written`) : null),
     moved ? h('div', { class: 'notice warn', 'data-key': 'as-look-moved' }, 'Your tab has moved on, so the highlights are gone. Show the exact text to check what would be sent, and send it from there.')
-      : look.changed ? h('div', { class: 'notice warn', 'data-key': 'as-look-changed' }, 'This page changed after it was read. What would be sent is what was read before: show the exact text to check it, and send it from there.') : null,
+      : look.changed ? h('div', { class: 'notice warn', 'data-key': 'as-look-changed' }, 'This page changed after it was read. Show the exact text to check what would be sent, and send it from there.') : null,
     model.off ? h('div', { class: 'notice warn' }, `The on-device privacy model is switched off ${OFF_BY[model.offBy] || ''}. Names and addresses that aren’t in the case may be missed: look through the page.`)
       : !model.ready ? h('div', { class: 'notice warn' }, 'The on-device model isn’t ready, so names and addresses that aren’t in the case may be missed: look through the page.') : null,
     list('as-look-plain', 'Sent as written', plain, true),
     list('as-look-covered', 'Redacted', covered, false),
-    live ? Paragraph({ muted: true, size: 's', 'data-key': 'as-look-hint' }, `The page is paused while you check it, so nothing on it is pressed by mistake. Click any text on it to redact it, or select part of it.${all.some((f) => canSwitch(f, s)) ? ' Click a covered value to send it as written.' : ''}`) : null,
+    live ? Paragraph({ muted: true, size: 's', 'data-key': 'as-look-hint' }, 'Click text on the page to redact it.') : null,
     h('div', { class: 'row' },
       // Let in only what was seen: when the page no longer shows it, from the exact text.
       Button({ variant: 'magic', size: 's', 'data-key': 'as-look-send', disabled: !live, title: live ? undefined : 'Show the exact text to check it first', onclick: () => answer(true) }, 'Send it'),

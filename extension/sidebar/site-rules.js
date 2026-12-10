@@ -7,7 +7,7 @@ import {
   addMine, backgroundReading, changeDelegated, describePattern, editMine, keepMineRule, patternError, patternHints, removeMine, setBackgroundReading,
   setDelegatedOff, settingsRows, tryAddress, useLibraryRule,
 } from '../lib/access.js';
-import { Button, Paragraph } from '../ui/components.js';
+import { Button, Info, Paragraph } from '../ui/components.js';
 
 const SOURCE = {
   policy: '🔒 Set by your organisation', library: '🔒 Set by your library', delegated: 'From your library', mine: 'Yours',
@@ -59,12 +59,11 @@ function ruleRow(context, row) {
     controls.push(
       Button({ variant: 'link', size: 's', 'data-key': `sa-change-${rule.id}`, onclick: () => { Object.assign(form, { editing: `mine:${rule.id}`, editText: rule.pattern }); act.render(); } }, 'Change'),
       Button({ icon: 'trash', variant: 'link', size: 's', 'data-key': `sa-rm-${rule.id}`, onclick: () => save(context, (s) => removeMine(s, rule.id), 'Rule removed') }, 'Remove'));
-  } else if (source === 'library') controls.push(h('span', { class: 'muted' }, 'Your library team manages this.'));
-  return h('li', { class: 'stack', style: 'gap:2px', 'data-key': `sa-row-${source}-${rule.id}`, 'data-source': source },
-    h('div', { class: 'row between', style: 'flex-wrap:nowrap' },
-      h('code', { style: off ? 'text-decoration:line-through' : '' }, rule.pattern || '(no address)'),
-      h('span', { class: 'pill' }, SOURCE[source])),
-    h('span', { class: 'muted' }, `${describePattern(rule.pattern)}${actions}${rule.note ? ` · ${rule.note}` : ''}`),
+  }
+  return h('li', { class: 'stack sa-rule', style: 'gap:2px', 'data-key': `sa-row-${source}-${rule.id}`, 'data-source': source },
+    h('code', { style: `overflow-wrap:anywhere;${off ? 'text-decoration:line-through' : ''}` }, rule.pattern || '(no address)'),
+    h('div', { class: 'with-info' }, h('span', { class: 'pill' }, SOURCE[source]),
+      Info({ label: `About the rule ${rule.pattern || ''}` }, `${describePattern(rule.pattern)}${actions}${rule.note ? `. ${rule.note}` : ''}`)),
     controls.length ? h('div', { class: 'row', style: 'gap:8px' }, controls) : null);
 }
 
@@ -78,7 +77,8 @@ function addBox(context, effect) {
   const hints = value.trim() && !err ? patternHints(value, effect) : [];
   const id = `sa-add-${effect}`;
   return h('div', { class: 'stack', style: 'gap:4px' },
-    h('label', { for: id }, effect === 'allow' ? 'Add an allowed address' : 'Add a blocked address'),
+    h('div', { class: 'with-info' }, h('label', { for: id }, effect === 'allow' ? 'Add an allowed address' : 'Add a blocked address'),
+      Info({ label: 'How to write an address' }, '*.example.gov.uk is example.gov.uk and every site under it. A site name on its own is that site only.')),
     h('div', { class: 'row', style: 'flex-wrap:nowrap' },
       h('input', { type: 'text', id, 'data-key': id, value, placeholder: effect === 'allow' ? 'https://*.example.gov.uk*' : 'https://finance.example.gov.uk*', oninput: (e) => { form[key] = e.target.value; act.render(); } }),
       Button({
@@ -102,13 +102,22 @@ function backgroundRow(context) {
         onchange: (e) => save(context, (s) => setBackgroundReading(s, e.target.checked), e.target.checked ? 'Power Loader can read pages in the background' : 'Power Loader won’t read pages in the background'),
       }), h('span', {}, 'Read pages in the background (pages you’re not on)')),
       lockedBy ? h('span', { class: 'pill' }, lockedBy) : null),
-    h('span', { class: 'muted' }, bg.on
-      ? 'A step can fetch pages from the system you’re on, when you press its button, and clip them for you. You don’t see those pages, but the system logs them as opened by you.'
-      : 'Steps don’t fetch pages for you: open each page and clip it yourself.'),
+    h('div', { class: 'with-info' },
+      h('span', { class: 'muted' }, bg.on ? 'Steps can fetch and clip pages for you.' : 'Open each page and clip it yourself.'),
+      Info({ label: 'About reading pages in the background' }, 'When you press a step’s button, it fetches pages from the system you’re on and clips them. You don’t see those pages, but the system logs them as opened by you.')),
     bg.locked ? h('span', { class: 'muted' }, bg.by === 'policy' ? 'Your organisation sets this, so you can’t change it here.' : 'Your library team sets this, so you can’t change it here.') : null);
 }
 
-export function siteRulesCard(context) {
+/** How many rules there are, as a Tag, for the folded section. */
+export function siteRulesStatus({ data }) {
+  const rows = settingsRows({ policy: data.policy, settings: data.settings, caseLib: data.caseLib, currentLib: data.lib }).filter((r) => r.state !== 'off');
+  if (data.access?.some((l) => l.broken !== undefined)) return h('span', { class: 'pill bad' }, 'Broken rule');
+  const allow = rows.filter((r) => r.rule.effect === 'allow').length;
+  const deny = rows.length - allow;
+  return h('span', { class: 'pill' }, allow ? `${allow} allowed${deny ? `, ${deny} blocked` : ''}` : deny ? `All but ${deny}` : 'All sites');
+}
+
+export function siteRulesBody(context) {
   const { data, act } = context;
   data.siteForm = data.siteForm || { addAllow: '', addDeny: '', tryUrl: '', editing: null, editText: '' };
   const form = data.siteForm;
@@ -119,7 +128,7 @@ export function siteRulesCard(context) {
     const locked = mine.filter((r) => r.source === 'policy' || r.source === 'library');
     const own = mine.filter((r) => r.source === 'delegated' || r.source === 'mine');
     return [
-      locked.length ? h('div', { class: 'stack', style: 'gap:2px' }, h('span', {}, h('b', {}, 'Locked: '), 'set for everyone, so you can’t change them here.'),
+      locked.length ? h('div', { class: 'stack', style: 'gap:2px' },
         h('ul', { class: 'plain stack', 'data-key': `sa-locked-${effect}` }, locked.map((r) => ruleRow(context, r)))) : null,
       own.length ? h('div', { class: 'stack', style: 'gap:2px' }, h('span', {}, h('b', {}, 'Yours to manage')),
         h('ul', { class: 'plain stack', 'data-key': `sa-own-${effect}` }, own.map((r) => ruleRow(context, r)))) : null,
@@ -127,21 +136,20 @@ export function siteRulesCard(context) {
   };
   const anyAllow = rows.some((r) => r.rule.effect === 'allow' && r.state !== 'off');
   const tried = form.tryUrl.trim() ? tryAddress(data.access || [], form.tryUrl.trim()) : null;
-  return h('div', { class: 'card', id: 'site-rules' },
-    h('h2', {}, 'Sites Power Loader works on'),
+  return [
     broken !== undefined ? Paragraph({ class: 'notice bad', role: 'alert' }, `Your organisation’s site rules have an address Power Loader can’t read: ${String(broken).slice(0, 120)}. Until it’s corrected Power Loader doesn’t read, fill, capture or open pages anywhere. Ask IT to correct it.`) : null,
     backgroundRow(context),
     h('h3', {}, 'Allowed'),
-    Paragraph({ muted: true }, anyAllow ? 'Power Loader only reads, fills and fetches on these sites.' : 'Every site, except those blocked below.'),
+    Paragraph({ muted: true }, anyAllow ? 'Power Loader only works on these sites.' : 'Every site, except those blocked below.'),
     list('allow'),
     addBox(context, 'allow'),
     h('h3', {}, 'Blocked'),
-    Paragraph({ muted: true }, 'Power Loader never reads, fills, captures or fetches on these, even if they’re allowed above. You can still open them yourself.'),
+    Paragraph({ muted: true }, 'Never read, filled or fetched, even if allowed above. You can still open them yourself.'),
     list('deny'),
     addBox(context, 'deny'),
-    Paragraph({ muted: true }, '*.example.gov.uk is example.gov.uk and every site under it. A site name on its own is that site only.'),
     h('div', { class: 'stack', style: 'gap:4px' },
       h('label', { for: 'sa-try' }, 'Try an address (it isn’t saved)'),
       h('input', { type: 'url', id: 'sa-try', 'data-key': 'sa-try', value: form.tryUrl, placeholder: 'https://…', oninput: (e) => { form.tryUrl = e.target.value; act.render(); } }),
-      tried ? h('span', { class: `${tried.ok ? 'ok' : 'warn'}`, 'data-key': 'sa-try-result', role: 'status' }, tried.text) : null));
+      tried ? h('span', { class: `${tried.ok ? 'ok' : 'warn'}`, 'data-key': 'sa-try-result', role: 'status' }, tried.text) : null),
+  ];
 }

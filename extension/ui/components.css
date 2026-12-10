@@ -121,3 +121,27 @@
 button.finding { display: inline; font: inherit; white-space: pre-wrap; text-align: left; border: 0; padding: 0 2px; color: inherit; background: var(--g); box-shadow: inset 0 -2px 0 rgba(11, 12, 12, .35); }
 button.finding:hover:not(:disabled) { background: var(--g); outline: 2px solid var(--text); }
 button.finding.low { background: none; box-shadow: none; text-decoration: underline dotted var(--muted) 2px; text-underline-offset: 3px; }
+
+/* Info: an ⓘ that opens a short explanation over what follows it. */
+details.info { display: inline-block; vertical-align: middle; position: static; }
+details.info > summary { list-style: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; min-height: 24px;
+  border: 2px solid var(--accent); border-radius: 50%; color: var(--accent); font: 700 16px/1 Georgia, serif; text-decoration: none; }
+details.info > summary::-webkit-details-marker { display: none; }
+details.info > summary:hover { background: var(--accent-soft); color: var(--accent); }
+details.info[open] > summary { background: var(--accent); color: #fff; }
+details.info > .info-body { position: absolute; left: 8px; right: 8px; z-index: 30; margin-top: 6px; padding: 10px 12px; background: var(--panel);
+  border: 1px solid var(--border); border-left: 5px solid var(--accent); box-shadow: 0 4px 12px rgba(11, 12, 12, .18); font-weight: 400; color: var(--text); white-space: normal; text-align: left; }
+.card, .as-ask, .welcome { position: relative; }
+
+/* Section: a card folded to its title and status. */
+details.section { gap: 0; padding: 0; }
+details.section > summary { list-style: none; display: flex; align-items: center; gap: 8px; padding: 11px 12px; color: var(--text); text-decoration: none; }
+details.section > summary::-webkit-details-marker { display: none; }
+details.section > summary::before { content: ''; flex: none; width: 0; height: 0; border-style: solid; border-width: 6px 0 6px 9px; border-color: transparent transparent transparent currentColor; transition: transform .1s; }
+details.section[open] > summary::before { transform: rotate(90deg); }
+details.section > summary:hover h2 { text-decoration: underline; text-underline-offset: .15em; }
+details.section > summary > h2 { font-size: 21px; margin: 0; }
+details.section > summary > .spacer { flex: 1; }
+details.section > .section-body { display: flex; flex-direction: column; gap: 10px; padding: 0 12px 12px 29px; }
+details.section > .section-body h3 { font-size: 19px; margin: 4px 0 0; }
+.with-info { display: flex; align-items: center; gap: 6px; }

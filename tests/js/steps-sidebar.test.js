@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import '../../extension/lib/extract.js';
+import '../../extension/lib/locators.js';
 import { registerStorageWriter } from '../../extension/lib/storage.js';
 import { demoLibrary } from './helpers/library.js';
 import { DEMO_FLOWS, makeDemoFlow } from '../../tools/build-demo-flows.mjs';
@@ -52,7 +53,7 @@ globalThis.browser = {
     sendMessage: async (id, msg) => {
       sent.push({ type: msg.type, url: page.url });
       const d = pageDoc(page.url);
-      if (msg.type === 'powerloader:showValues') return { found: Object.keys(msg.fields).filter((k) => typeof msg.fields[k] !== 'string' || E.locate(d, E.locatorOf(msg.fields[k])).length), shownIn: 0 };
+      if (msg.type === 'powerloader:showValues') return { found: Object.keys(msg.fields).filter((k) => typeof msg.fields[k] !== 'string' || (msg.schema === 'powerloader-profile/2' ? E.locate(d, msg.fields[k], { schema: msg.schema }) : E.locate(d, E.locatorOf(msg.fields[k]))).length), shownIn: 0 };
       if (msg.type === 'powerloader:gatherValues') { if (gatherFails) throw new Error('gone'); return { toLeft: true, items: Object.keys(msg.fields).map((key) => ({ key, at: 0, y: null })) }; }
       if (msg.type === 'powerloader:ping') return true;
       if (msg.type === 'powerloader:applies') return msg.profiles.map((p) => E.profileApplies(p, page.url, d));

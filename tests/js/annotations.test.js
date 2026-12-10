@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import '../../extension/lib/extract.js';
+import '../../extension/lib/locators.js';
 import { agentOn } from './helpers/agent.js';
 import { limit } from '../tools/test-time.mjs';
 import { annotationErrors, cleanStyle, fillNote, notesForPage, parseMarkup } from '../../extension/lib/annotations.js';

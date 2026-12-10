@@ -4,12 +4,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import '../../extension/lib/extract.js';
+import '../../extension/lib/locators.js';
 import {
   addField, addPage, applyFormAnswer, applyPageAnswer, bindJsonPage, bindPage, compileFlow, contract, exportBlocked, exportFlow, fieldKey, flowLib, flowReady,
   guessType, importFlow, mapPick, newFlow, pageOf, pagesOf, removeField, removePage, setField, validateFlow,
   applyStepsAnswer, flowSnapshot, renamePage, setEmail, setStepText, setStepWhen,
 } from '../../extension/lib/flows.js';
-import { judgeFillTest, judgeTest, recordTest, testedNow } from '../../extension/lib/drafts.js';
+import { judgeFillTest, judgeTest, picksOf, recordTest, testedNow } from '../../extension/lib/drafts.js';
 import { indexLibrary } from '../../extension/lib/library.js';
 import { buildRequest, runTask } from '../../extension/lib/ai/tasks.js';
 import { registerPresenter } from '../../extension/lib/ai/boundary.js';
@@ -26,9 +27,11 @@ const codes = (issues) => issues.map((i) => i.code);
 
 // The DHP form's boxes, as the agent describes them.
 const dhp = pageDoc('dhp.html');
-const boxes = [...dhp.querySelectorAll('input:not([type=hidden]), textarea, select')].map((el) => ({ selector: `#${el.id}`, label: dhp.querySelector(`label[for="${el.id}"]`)?.textContent.trim(), tag: el.localName }));
-const fillProbe = (doc, draft) => Object.fromEntries(Object.entries(draft.profile.fields).map(([box]) => [box, E.probe(doc, box)]));
-const pageProbe = (doc, draft) => Object.fromEntries(Object.entries(draft.profile.fields).map(([k, s]) => [k, E.probe(doc, s)]));
+// A box or value by CSS, as a /2 locator (what the picker and describeForm give for a box with no label to use).
+const at = (css) => `page.locator('${css}')`;
+const boxes = [...dhp.querySelectorAll('input:not([type=hidden]), textarea, select')].map((el) => ({ selector: at(`#${el.id}`), label: dhp.querySelector(`label[for="${el.id}"]`)?.textContent.trim(), tag: el.localName }));
+const fillProbe = (doc, draft) => Object.fromEntries(picksOf(draft).map(({ box }) => [box, E.probe(doc, box, { profile: draft.profile })]));
+const pageProbe = (doc, draft) => Object.fromEntries(Object.entries(draft.profile.fields).map(([k, s]) => [k, E.probe(doc, s, { profile: draft.profile })]));
 
 const files = {};
 function rentFlow() {
@@ -41,11 +44,11 @@ function rentFlow() {
   const landlord = addField(flow, { label: 'Landlord' });
   const arrears = addField(flow, { label: 'Rent arrears', type: 'money' });
   const reason = addField(flow, { label: 'Reason', manual: true });
-  mapPick(out, landlord, '#d-landlord');
-  mapPick(out, arrears, '#d-arrears');
-  mapPick(out, reason, '#d-reason');
-  mapPick(inp, landlord, 'dl label(Landlord)');
-  mapPick(inp, arrears, 'dl label(Arrears)', { filter: 'number' });
+  mapPick(out, landlord, at('#d-landlord'));
+  mapPick(out, arrears, at('#d-arrears'));
+  mapPick(out, reason, at('#d-reason'));
+  mapPick(inp, landlord, "page.valueFor('Landlord')");
+  mapPick(inp, arrears, "page.valueFor('Arrears')", { filter: 'number' });
   return { flow, out, inp };
 }
 
@@ -105,7 +108,7 @@ test('a flow is checked at each stage: untested pages, ungathered fields, then r
   assert.ok(flowReady(issues));
   // A required field no page gathers is an error that the AI can help with; the caseworker typing it fixes it too.
   const nino = addField(flow, { label: 'NI number', type: 'nino' });
-  mapPick(out, nino, '#d-nino');
+  mapPick(out, nino, at('#d-nino'));
   testAll(flow);
   issues = validateFlow(flow);
   const missing = issues.find((i) => i.code === 'not-gathered');
@@ -116,7 +119,7 @@ test('a flow is checked at each stage: untested pages, ungathered fields, then r
   assert.deepEqual(validateFlow(flow), []);
   // A page that reads something no form uses gets a warning.
   const tenancy = addField(flow, { label: 'Tenancy type' });
-  mapPick(inp, tenancy, 'dl label(Tenancy type)');
+  mapPick(inp, tenancy, "page.valueFor('Tenancy type')");
   testAll(flow);
   assert.deepEqual(codes(validateFlow(flow)), ['not-used']);
   // Unless something other than a form uses it: an email, or a step's condition.
@@ -139,8 +142,9 @@ test('a flow is checked at each stage: untested pages, ungathered fields, then r
   const form = lib.forms['discretionary-housing-payment'];
   assert.deepEqual(form.fields, [{ key: 'landlord', required: true }, { key: 'rentArrears', required: true }, { key: 'reason', required: true }, { key: nino, required: true }]);
   assert.equal(form.fill, 'fill/discretionary-housing-payment');
-  assert.equal(lib.fill[0].fields['#d-arrears'], 'CaseData.rentArrears');
-  assert.equal(lib.profiles[0].fields.rentArrears, 'dl label(Arrears) | number');
+  assert.equal(lib.fill[0].schema, 'powerloader-profile/2');
+  assert.deepEqual(lib.fill[0].fields.find((f) => f.target === at('#d-arrears')), { target: at('#d-arrears'), value: 'CaseData.rentArrears' });
+  assert.equal(lib.profiles[0].fields.rentArrears, "page.valueFor('Arrears') | number");
   assert.equal(lib.fields.rentArrears.section, 'Rent arrears help');
   // The extracted value passes the field's validator, as a clip would.
   assert.equal(E.extract(pageDoc('rent-account-1042.html'), lib.profiles[0], { baseUrl: `${base}rent-account-1042.html` }).data.landlord, 'Harbour Homes Ltd');
@@ -148,12 +152,12 @@ test('a flow is checked at each stage: untested pages, ungathered fields, then r
 
 test('a failing field and a profile holding page values are errors; a leak blocks export', () => {
   const { flow, inp } = rentFlow();
-  mapPick(inp, 'landlord', 'dd:contains("Harbour Homes Ltd")');
+  mapPick(inp, 'landlord', "page.getByText('Harbour Homes Ltd')");
   testAll(flow);
   const issues = validateFlow(flow);
   assert.ok(issues.some((i) => i.code === 'leaks'));
   assert.ok(exportBlocked(issues));
-  mapPick(inp, 'landlord', '#nothing-here');
+  mapPick(inp, 'landlord', at('#nothing-here'));
   testAll(flow);
   const broken = validateFlow(flow).find((i) => i.code === 'broken');
   assert.deepEqual([broken.key, broken.ai], ['landlord', true]);
@@ -204,23 +208,23 @@ test('every flow has steps: one with no instructions, links or pages to visit co
 test('the AI’s answers: form fields join the contract, own picks stay, unknown boxes are dropped', () => {
   const { flow, out, inp } = rentFlow();
   const r = applyFormAnswer(flow, out.id, { fields: [
-    { box: '#d-landlord', key: 'landlordName', label: 'Landlord', type: 'text' }, // the author mapped it already
-    { box: '#d-dob', key: 'dob', label: 'Date of birth', type: 'date' },
-    { box: '#d-postcode', key: 'post', label: 'rent arrears' }, // same label as a field the flow has
-    { box: '#invented', key: 'x', label: 'Invented' },
-    { box: '#d-uc', key: 'uc', label: 'Universal Credit', typed: true, required: false },
+    { box: at('#d-landlord'), key: 'landlordName', label: 'Landlord', type: 'text' }, // the author mapped it already
+    { box: at('#d-dob'), key: 'dob', label: 'Date of birth', type: 'date' },
+    { box: at('#d-postcode'), key: 'post', label: 'rent arrears' }, // same label as a field the flow has
+    { box: at('#invented'), key: 'x', label: 'Invented' },
+    { box: at('#d-uc'), key: 'uc', label: 'Universal Credit', typed: true, required: false },
   ] }, boxes);
   assert.equal(r.added, 2, 'Date of birth and Universal Credit');
-  assert.deepEqual(r.dropped, ['#d-landlord', '#invented']);
+  assert.deepEqual(r.dropped, [at('#d-landlord'), at('#invented')]);
   const picks = out.draft.picks;
-  assert.equal(picks.find((p) => p.box === '#d-landlord').by, 'you');
-  assert.deepEqual(picks.find((p) => p.box === '#d-dob'), { box: '#d-dob', key: 'dob', by: 'ai', check: true });
-  assert.equal(picks.find((p) => p.box === '#d-postcode').key, 'rentArrears');
+  assert.equal(picks.find((p) => p.box === at('#d-landlord')).by, 'you');
+  assert.deepEqual(picks.find((p) => p.box === at('#d-dob')), { box: at('#d-dob'), key: 'dob', by: 'ai', check: true });
+  assert.equal(picks.find((p) => p.box === at('#d-postcode')).key, 'rentArrears');
   assert.ok(flow.fields.uc.manual);
   assert.ok(!out.required.includes('uc'));
-  applyPageAnswer(inp, { landlord: 'h1', dob: 'dl label(Date of birth)' }, { only: ['dob'] });
-  assert.equal(inp.draft.profile.fields.landlord, 'dl label(Landlord)', 'the author’s pick stays');
-  assert.equal(inp.draft.profile.fields.dob, 'dl label(Date of birth)');
+  applyPageAnswer(inp, { landlord: at('h1'), dob: "page.valueFor('Date of birth')" }, { only: ['dob'] });
+  assert.equal(inp.draft.profile.fields.landlord, "page.valueFor('Landlord')", 'the author’s pick stays');
+  assert.equal(inp.draft.profile.fields.dob, "page.valueFor('Date of birth')");
   assert.ok(contract(flow).find((c) => c.key === 'dob').gathered.length);
 });
 
@@ -233,10 +237,10 @@ test('✦ for a form to fill sends the guidance and the boxes, never typed value
   const context = { known: [], patterns: [], settings: effectiveSettings(), identifierTypes: {}, model: { ready: true, required: false } };
   const calls = [];
   const completeFn = async (payload) => { calls.push(payload); return JSON.stringify({ name: 'DHP', fields: [
-    { box: '#d-landlord', key: 'landlord', label: 'Landlord', type: 'text', required: true },
-    { box: '#d-arrears', key: 'arrears', label: 'Arrears', type: 'money' },
-    { box: '#nope', key: 'x', label: 'X' },
-    { box: '#d-first', key: 'firstName', label: `<redacted:first_name|ref:${payload.ns}.1>` },
+    { box: at('#d-landlord'), key: 'landlord', label: 'Landlord', type: 'text', required: true },
+    { box: at('#d-arrears'), key: 'arrears', label: 'Arrears', type: 'money' },
+    { box: at('#nope'), key: 'x', label: 'X' },
+    { box: at('#d-first'), key: 'firstName', label: `<redacted:first_name|ref:${payload.ns}.1>` },
   ] }); };
   const out = await runTask('flowForm', { form, title: 'DHP', url: `${base}dhp.html`, guidance: flow.guidance }, { lib, context: () => context, config: {}, completeFn });
   const sent = calls[0].messages[1].content;
@@ -244,8 +248,8 @@ test('✦ for a form to fill sends the guidance and the boxes, never typed value
   assert.match(sent, /"key":"landlord"/);
   assert.doesNotMatch(JSON.stringify(calls[0].messages), /typed by the caseworker/);
   assert.match(calls[0].messages[0].content, /You help an author build a Power Loader flow/);
-  assert.deepEqual(out.fields.map((f) => f.box), ['#d-landlord', '#d-arrears']);
-  assert.deepEqual(out.dropped, ['#nope', '#d-first']);
+  assert.deepEqual(out.fields.map((f) => f.box), [at('#d-landlord'), at('#d-arrears')]);
+  assert.deepEqual(out.dropped, [at('#nope'), at('#d-first')]);
   assert.equal(out.fields[1].type, 'money');
   // The page profile request carries the guidance as its own part, so it is previewed and redacted too.
   const req = buildRequest('profile', { html: '<p>x</p>', url: `${base}rent-account-1042.html`, title: 'Rent', document: new JSDOM('').window.document, keys: ['landlord'], guidance: flow.guidance }, { lib, system: '' });
@@ -280,7 +284,7 @@ test('a flow from a library form copies its fill profile and the pages that read
   assert.deepEqual(flowLibrary.problems, []);
   assert.equal(flowLibrary.forms.dhp.version, 'v2');
   assert.deepEqual(flowLibrary.forms.dhp.confirmation, lib.forms.dhp.confirmation);
-  assert.equal(flowLibrary.fill[0].fields['#d-nino'], 'CaseData.nino');
+  assert.ok(flowLibrary.fill[0].fields.some((f) => f.target === "page.locator('#d-nino')" && f.value === 'CaseData.nino'));
   assert.ok(flowLibrary.privacy, 'the library’s privacy patterns come along');
   assert.deepEqual([...new Set(validateFlow(flow).filter((i) => i.level === 'error').map((i) => i.code))], ['untested']);
   // A new flow with nothing made can't start a case.
@@ -448,8 +452,8 @@ function draftedFlow() {
   const inp = pageOf(flow, 'p-s3');
   bindPage(flow, out.id, { url: `${base}dhp.html`, title: 'Discretionary housing payment' });
   bindPage(flow, inp.id, { url: `${base}rent-account-1042.html`, title: 'Rent account' });
-  mapPick(out, 'claimAmount', '#d-rent');
-  mapPick(inp, 'claimAmount', 'dl label(Monthly rent)');
+  mapPick(out, 'claimAmount', at('#d-rent'));
+  mapPick(inp, 'claimAmount', "page.valueFor('Monthly rent')");
   flow.fields.claimAmount.bound = { page: inp.id, label: 'Monthly rent' };
   flow.procedure.notNeeded = ['s10'];
   return { flow, out, inp };

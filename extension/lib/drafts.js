@@ -9,8 +9,13 @@
 import { canonical } from './hash.js';
 import { validateValue } from './fields.js';
 import { profileHostsApproved, validateLibraryProfile } from './library.js';
+import { convertProfile } from './convert-profile.js';
 
-export const SCHEMA = 'powerloader-profile/1';
+// What every draft is written in: Playwright-shaped locators (lib/locators.js, docs/plans/local/playwright-locators.md).
+// The old DSL (SCHEMA_1) is still read, never written: a draft in it is converted when it is first edited (upgrade()).
+export const SCHEMA = 'powerloader-profile/2';
+export const SCHEMA_1 = 'powerloader-profile/1';
+export const isV2 = (profile) => profile?.schema === SCHEMA;
 const nextVersion = (v) => `v${Number(String(v || 'v0').slice(1)) + 1}`;
 const now = () => new Date().toISOString();
 export const randomDraftId = () => `d-${Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('')}`;
@@ -53,15 +58,39 @@ export function nameWithout(d, values, lib) {
   return true;
 }
 
-// "Make a new version": a copy of the published profile with the next version, remembering its base.
+/**
+ * A /1 template as /2 (lib/convert-profile.js), for a draft about to be edited: { profile } or, when the converter
+ * reports something it can't convert faithfully, { error } with its first reason. A /2 template is returned as it is.
+ */
+export function upgradeProfile(profile) {
+  if (isV2(profile)) return { profile };
+  const { profile: out, report } = convertProfile({ ...profile, schema: SCHEMA_1 });
+  if (report.length) return { error: `This template is in the old format, and part of it can’t be converted: ${report[0].problem}` };
+  return { profile: out };
+}
+
+/** Upgrade a draft in place before an edit: its picks are made again from the converted fields. Throws { error }. */
+export function upgrade(d) {
+  if (isV2(d.profile)) return d;
+  const r = upgradeProfile(d.profile);
+  if (r.error) throw new Error(r.error);
+  d.profile = r.profile;
+  delete d.picks;
+  return d;
+}
+
+// "Make a new version": a copy of the published profile with the next version, remembering its base. An old
+// template is converted to /2 when it can be, and kept as it is otherwise (it still reads; editing it says why not).
 export function draftFromProfile(published, commit) {
-  const { path, draft, ...profile } = structuredClone(published); // eslint-disable-line no-unused-vars
-  delete profile.exported;
+  const { path, draft, ...was } = structuredClone(published); // eslint-disable-line no-unused-vars
+  delete was.exported;
+  const up = upgradeProfile(was);
+  const profile = up.profile || { ...was, schema: was.schema || SCHEMA_1 };
   return {
     id: randomDraftId(), kind: profile.kind === 'fill' ? 'fill' : 'extract', from: 'you', created: now(), updated: now(),
     use: false, tested: null, second: null, exported: null, conflict: null,
     base: { id: profile.id, version: profile.version, commit },
-    profile: { ...profile, schema: SCHEMA, version: nextVersion(profile.version) },
+    profile: { ...profile, version: nextVersion(profile.version) },
   };
 }
 
@@ -73,8 +102,9 @@ export function newFillDraft(form, { url, from = 'you' } = {}) {
   };
 }
 
-// Any edit sets the draft back to "Not tested" and out of use.
+// Any edit sets the draft back to "Not tested" and out of use. An old (/1) draft is converted first.
 export function editDraft(d, change) {
+  upgrade(d);
   change(d.profile);
   Object.assign(d, { updated: now(), tested: null, second: null, use: false });
   return d;
@@ -86,7 +116,8 @@ export function editDraft(d, change) {
 // engine); filter is one the field's type needs (date, oneline). by/score/check say how a pick was matched
 // (label, type, model, derived, you) and whether the caseworker should check it. Row lists and other
 // structures from a base profile stay as they are; picking can't author them yet.
-// A fill draft's picks are { box, key, by?, check? }: form box selector → case field.
+// A fill draft's picks are { box, key, by?, check? }: form box (a locator, as describeForm names it) → case field.
+// Selectors and boxes are /2 locators (SCHEMA); only a /1 draft not yet edited has the old DSL's.
 
 export const PARTS = { all: 'Whole text', first: 'First word', last: 'Last word', postcode: 'The postcode' };
 const FILTERS = new Set(['date', 'oneline', 'trim', 'number']);
@@ -103,14 +134,18 @@ export function partFilter(part) {
 export function picksOf(d) {
   if (d.picks) return d.picks;
   const fields = d.profile.fields || {};
-  if (d.kind === 'fill') return Object.entries(fields).map(([box, path]) => ({ box, key: String(path).replace(/^CaseData\./, '') }));
+  if (d.kind === 'fill') {
+    const pairs = Array.isArray(fields) ? fields.filter((f) => f && typeof f === 'object').map((f) => [f.target, f.value]) : Object.entries(fields);
+    return pairs.map(([box, path]) => ({ box, key: String(path).replace(/^CaseData\./, '') }));
+  }
   return Object.entries(fields).filter(([, spec]) => typeof spec === 'string').map(([key, selector]) => ({ key, selector, part: 'all' }));
 }
 
 function rebuild(d) {
   const picks = picksOf(d);
   if (d.kind === 'fill') {
-    d.profile.fields = Object.fromEntries(picks.filter((p) => p.key).map((p) => [p.box, `CaseData.${p.key}`]));
+    const mapped = picks.filter((p) => p.key);
+    d.profile.fields = isV2(d.profile) ? mapped.map((p) => ({ target: p.box, value: `CaseData.${p.key}` })) : Object.fromEntries(mapped.map((p) => [p.box, `CaseData.${p.key}`]));
     return;
   }
   const kept = Object.fromEntries(Object.entries(d.profile.fields || {}).filter(([, spec]) => typeof spec !== 'string'));
@@ -120,6 +155,7 @@ function rebuild(d) {
 
 // Change the picks; the profile is rebuilt and the draft goes back to "Not tested".
 export function editPicks(d, change) {
+  upgrade(d);
   const picks = structuredClone(picksOf(d));
   change(picks);
   d.picks = picks;
@@ -154,6 +190,7 @@ const GROUP = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
  * the group used. The draft goes back to "Not tested".
  */
 export function addRowField(d, { group, rows, field, item }) {
+  upgrade(d);
   if (!GROUP.test(field)) throw new Error('A row’s field name is letters and digits, starting with a letter');
   let g = GROUP.test(group) ? group : 'rows';
   const taken = (k) => picksOf(d).some((p) => p.key === k) || (d.profile.fields?.[k] !== undefined && !(Array.isArray(d.profile.fields[k]) && d.profile.fields[k][0] === rows));
@@ -269,12 +306,14 @@ export function leaksIn(text, values) {
 }
 
 // Fields as [key, spec] for extraction drafts, or [box, CaseData path] for fill drafts.
-const fieldMap = (p) => p?.fields || {};
+const fieldMap = (p) => (Array.isArray(p?.fields) ? Object.fromEntries(p.fields.filter((f) => f && typeof f === 'object').map((f) => [f.target, f.value])) : p?.fields || {});
 const rowSpec = (spec) => (Array.isArray(spec) ? spec : null);
 
 /** Compare a draft with its base: fields added, removed or remapped, and metadata changes. */
 export function diffDraft(d, base) {
   if (!base) return null;
+  // A draft converted from an old (/1) base is compared with the base converted the same way, so only real changes show.
+  if (isV2(d.profile) && !isV2(base)) base = upgradeProfile(base).profile || base;
   const now_ = fieldMap(d.profile);
   const was = fieldMap(base);
   const isFill = d.kind === 'fill';
@@ -284,7 +323,7 @@ export function diffDraft(d, base) {
   const remapped = Object.keys(now_).filter((k) => k in was && canonical(now_[k]) !== canonical(was[k]))
     .map((k) => ({ key: k, from: was[k], to: now_[k], rows: !isFill && !!(rowSpec(now_[k]) || rowSpec(was[k])) }));
   const meta = [];
-  for (const k of ['name', 'format', 'match', 'urlPattern', 'when']) {
+  for (const k of ['name', 'format', 'match', 'urlPattern', 'when', 'expect']) {
     if (canonical(d.profile[k] ?? null) !== canonical(base[k] ?? null)) meta.push({ what: k, from: base[k] ?? null, to: d.profile[k] ?? null });
   }
   return { added, removed, remapped, meta, same: !added.length && !removed.length && !remapped.length && !meta.length };
@@ -293,13 +332,14 @@ export function diffDraft(d, base) {
 export function exportBody(d) {
   const p = d.profile;
   const body = {
-    schema: SCHEMA, id: p.id, kind: d.kind === 'fill' ? 'fill' : 'extract', name: p.name, version: p.version,
+    schema: p.schema || SCHEMA_1, id: p.id, kind: d.kind === 'fill' ? 'fill' : 'extract', name: p.name, version: p.version,
     ...(d.base ? { basedOn: { version: d.base.version, commit: d.base.commit } } : {}),
     ...(p.form ? { form: p.form } : {}),
     // Only a format other than the default is written, so an HTML profile's file is as it always was.
     ...(p.format && p.format !== 'html' ? { format: p.format } : {}),
     match: p.match, urlPattern: p.urlPattern,
     ...(p.when ? { when: p.when } : {}),
+    ...(Array.isArray(p.expect) && p.expect.length ? { expect: p.expect } : {}),
     ...(p.fetchOnly ? { fetchOnly: true } : {}),
     // How to open a closed part of the page (class names only): part of the template, so it travels with it.
     ...(Array.isArray(p.reveal) && p.reveal.length && d.kind !== 'fill' ? { reveal: p.reveal } : {}),

@@ -7,7 +7,8 @@ import { agentOn } from '../js/helpers/agent.js';
 import { demoLibrary } from '../js/helpers/library.js';
 import { boxCandidates, categorise, joinValues, matchFields, targetFields } from '../../extension/lib/assist.js';
 import { detect, patternsFor } from '../../extension/lib/privacy-detect.js';
-import { editPicks, newPageDraft } from '../../extension/lib/drafts.js';
+import { editPicks, newPageDraft, SCHEMA } from '../../extension/lib/drafts.js';
+import { fillPairs } from '../../extension/lib/fill.js';
 
 const PAGES = [
   ['client-1042.html', 'cm/client-record'],
@@ -21,7 +22,7 @@ const norm = (v) => (v == null ? null : String(v).replace(/\s+/g, ' ').trim());
 export async function evalPage(page, profileId, lib = demoLibrary()) {
   const a = agentOn(page);
   const E = a.w.PowerLoaderExtract;
-  const { candidates } = await a.ask({ type: 'powerloader:pickStart', selected: [] });
+  const { candidates } = await a.ask({ type: 'powerloader:pickStart', selected: [], schema: SCHEMA });
   const { text, at } = joinValues(candidates);
   const cands = categorise(candidates, detect(text, { patterns: patternsFor(lib) }), at);
   const fields = targetFields(lib, Object.keys(lib.forms));
@@ -31,7 +32,7 @@ export async function evalPage(page, profileId, lib = demoLibrary()) {
   // Only what the target forms need: the library profile may read more.
   const need = new Set(fields.map((f) => f.key));
   const want = Object.fromEntries(Object.entries(lib.profiles.find((p) => p.id === profileId).fields).filter(([k, s]) => typeof s === 'string' && need.has(k)));
-  const read = (spec) => norm(E.probe(a.doc, spec, { baseUrl: a.w.location.href }).value);
+  const read = (spec) => norm(E.probe(a.doc, spec, { baseUrl: a.w.location.href, schema: SCHEMA }).value);
   const rows = [];
   for (const [key, spec] of Object.entries(want)) {
     const got = d.profile.fields[key];
@@ -49,10 +50,15 @@ export async function evalForm(page, formId, lib = demoLibrary()) {
   const form = await a.ask({ type: 'powerloader:describeForm' });
   const fields = targetFields(lib, [formId], { manual: true });
   const { matches } = matchFields(boxCandidates(form), fields);
-  const want = lib.fill.find((p) => p.form?.id === formId || p.id === lib.forms[formId].fill).fields;
-  const got = Object.fromEntries(matches.map((m) => [m.selector, `CaseData.${m.key}`]));
-  const rows = Object.entries(want).map(([box, path]) => ({ key: box, ok: got[box] === path, missing: !got[box], expected: path, value: got[box] || null }));
-  return { page, rows, extra: Object.keys(got).filter((b) => !(b in want)), correct: rows.filter((r) => r.ok).length, total: rows.length, wrong: rows.filter((r) => !r.ok && !r.missing).length };
+  const profile = lib.fill.find((p) => p.form?.id === formId || p.id === lib.forms[formId].fill);
+  // Compared by the box each finds: the library's targets and the boxes matched are written differently.
+  const E = a.w.PowerLoaderExtract;
+  const box = (target) => E.locate(a.doc, target, { profile })[0] || null;
+  const got = new Map(matches.map((m) => [a.doc.querySelector(m.selector), `CaseData.${m.key}`]));
+  const want = fillPairs(profile.fields).map(([target, value]) => ({ target, value, el: box(target) }));
+  const rows = want.map(({ target, value, el }) => ({ key: target, ok: got.get(el) === value, missing: !got.has(el), expected: value, value: got.get(el) || null }));
+  const extra = matches.filter((m) => !want.some((w) => w.el === a.doc.querySelector(m.selector))).map((m) => m.selector);
+  return { page, rows, extra, correct: rows.filter((r) => r.ok).length, total: rows.length, wrong: rows.filter((r) => !r.ok && !r.missing).length };
 }
 
 export async function evalAll() {

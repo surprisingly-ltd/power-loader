@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import '../../extension/lib/extract.js';
+import '../../extension/lib/locators.js';
 import {
   accessLayers, addMine, allowed, changeDelegated, delegatedView, describePattern, globVerdict, keepMineRule, literalOrigin, originVerdict, parsePattern,
   patternError, patternHints, policyLayer, removeMine, restricts, ruleHash, setDelegatedOff, settingsRows, tryAddress, useLibraryRule, validateAccess,
@@ -338,7 +339,7 @@ test('validateFlow reports pages, matches and links the rules block; startable r
   const s = newFlow({ name: 'Start' });
   const form = pagesOf(s, 'output')[0];
   bindPage(s, form.id, { url: 'https://finance.casework.example/apply', title: 'Apply' });
-  mapPick(form, addField(s, { label: 'Landlord' }), '#x');
+  mapPick(form, addField(s, { label: 'Landlord' }), "page.locator('#x')");
   assert.equal(startable(s).ok, true);
   assert.deepEqual([startable(s, { access: layers }).ok, startable(s, { access: layers }).reason], [false, 'The site rules block every form this flow fills, so Power Loader can’t fill any of them']);
   assert.equal(globVerdict(layers, 'https://finance.casework.example/apply*', 'fill').verdict, 'blocked');

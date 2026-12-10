@@ -11,8 +11,11 @@ import { h, plural, time, announce, describeError, draftInput, clearDraft } from
 import { confirmDialog } from '../ui/dialog.js';
 import { saveFile } from '../ui/download.js';
 import { contentHash } from '../lib/hash.js';
+import { exportPlaywright } from '../lib/playwright-export.js';
+import { convertProfile } from '../lib/convert-profile.js';
+import { zipFiles } from '../lib/zip.js';
 import { TYPES } from '../lib/fields.js';
-import { addRowField, guessKey, judgeFillTest, judgeTest, leaksIn, picksOf, recordTest, removeRowField, rowPicksOf, testedNow } from '../lib/drafts.js';
+import { addRowField, guessKey, judgeFillTest, judgeTest, leaksIn, picksOf, recordTest, removeRowField, rowPicksOf, SCHEMA as PROFILE_SCHEMA, testedNow } from '../lib/drafts.js';
 import {
   addField, addLink, addPage, addSeries, addTimeline, applyFormAnswer, applyPageAnswer, applyStepsAnswer, bindPage, contract, exportBlocked, exportedNow, exportFlow, flowFileName, flowLib,
   choosesFrom, setChoose, copyLibraryFlow, libraryFlow, flowFromLibrary, flowReady, flowSnapshot, guessType, importFlow, journeyOf, startable, keysOf, linkUrl, linkVars, mapPick, moveStep, newFlow, pageAddress, pageMatches, pageOf, pagesOf,
@@ -145,9 +148,10 @@ async function syncPicking(context) {
     Object.assign(flowUi, { picking: false, overriding: false, selected: null, target: null });
   }
   if (!want) return;
-  if (page.role === 'output' && flowUi.url !== ui.page.url) flowUi.form = await describeForm(want).catch(() => null);
+  if (page.role === 'output' && flowUi.url !== ui.page.url) flowUi.form = await describeForm(want, { schema: PROFILE_SCHEMA }).catch(() => null);
   if (!flowUi.picking) {
-    const out = await startPicking(want, selectorsOf(page), badgesOf(flow, page), page.role === 'output' ? 'controls' : 'values').catch(() => null);
+    // Picks are written as /2 locators (lib/agent.js); an old draft is converted when the first one is added.
+    const out = await startPicking(want, selectorsOf(page), badgesOf(flow, page), page.role === 'output' ? 'controls' : 'values', PROFILE_SCHEMA).catch(() => null);
     if (!out) return;
     Object.assign(flowUi, { picking: true, tabId: want, url: ui.page.url, mode: page.role, candidates: out.candidates, probes: {} });
   } else {
@@ -314,7 +318,7 @@ async function askAi(context, keys = flowUi.aiKeys, { presentFor = null } = {}) 
   const ai = { ...context, lib, extraKnown };
   const present = presentFor ? presentFor((await pageTextOf(ui.page.id).catch(() => null))?.text ?? null) : null;
   if (page.role === 'output') {
-    const form = flowUi.form || await describeForm(ui.page.id);
+    const form = flowUi.form || await describeForm(ui.page.id, { schema: PROFILE_SCHEMA });
     const boxes = [...(form.controls || []), ...(form.groups || []).flatMap((g) => g.controls)];
     await runAi(ai, 'flowForm', { form, title: ui.page.title, url: ui.page.url, guidance: flow.guidance, procedure: procedureGuidance(flow, page) }, async (out) => {
       const r = await updateFlow(flow.id, (f) => {
@@ -353,7 +357,7 @@ async function runTest(context) {
     let test;
     if (page.role === 'output') {
       const boxes = Object.fromEntries(picksOf(page.draft).filter((p) => p.key).map((p) => [p.box, p.box]));
-      test = judgeFillTest(page.draft, await probeTab(ui.page.id, { fields: boxes }), { url: ui.page.url, lib });
+      test = judgeFillTest(page.draft, await probeTab(ui.page.id, { schema: page.draft.profile.schema, fields: boxes }), { url: ui.page.url, lib });
     } else {
       const probes = await probeTab(ui.page.id, page.draft.profile);
       flowUi.probes = probes;
@@ -713,6 +717,29 @@ async function exportNow(context, flow, issues) {
   context.act.refresh();
 }
 
+// Advanced: the flow as a Playwright test, a .zip of one folder (lib/playwright-export.js says what is in it).
+// It holds the flow's templates and Power Loader's own engine, never a case's values.
+async function exportPlaywrightNow(flow, issues) {
+  const blocked = exportBlocked(issues);
+  if (blocked) { announce(`Can’t export: ${blocked.text}`); return; }
+  try {
+    const engine = await Promise.all(['lib/extract.js', 'lib/locators.js'].map(async (p) => (await fetch(browser.runtime.getURL(p))).text()));
+    const files = exportPlaywright(exportFlow(flow, issues), { engineSource: engine.join('\n;\n'), convertProfile });
+    const folder = flowFileName(flow).replace(/\.flow\.json$/, '-playwright');
+    await saveFile(`${folder}.zip`, zipFiles(Object.entries(files).map(([name, text]) => [`${folder}/${name}`, text])), 'application/zip');
+    const left = (files['flow.spec.ts'].match(/^test\.fixme\(/gm) || []).length;
+    announce(left ? `Saved. ${plural(left, 'step')} couldn’t be written as a test: its README says why.` : 'Saved. Its README says how to run it.');
+  } catch (e) { announce(`Couldn’t save: ${describeError(e)}`, { error: true }); }
+}
+
+function advancedExport(flow, issues) {
+  return h('details', { 'data-key': 'fl-advanced' },
+    h('summary', {}, 'Advanced'),
+    h('div', { class: 'stack', style: 'margin-top:6px' },
+      Paragraph({ muted: true }, 'Download this flow as a Playwright test, for a developer to run outside Power Loader. It opens each page, reads its values and fills each form, but never submits. It holds no case data.'),
+      Button({ icon: 'download', size: 's', 'data-key': 'fl-export-pw', style: 'align-self:flex-start', onclick: () => exportPlaywrightNow(flow, issues) }, 'Download as a Playwright test')));
+}
+
 // The flow's name and guidance save as they're typed (shortly after typing stops) and when you leave the box.
 const pending = new Map();
 function saveText(context, flowId, field, value, now = false) {
@@ -785,6 +812,7 @@ function overview(context, flow, issues, { back = true, add = null } = {}) {
           act.refresh();
         },
       }, 'Delete flow')),
+    advancedExport(flow, issues),
     Paragraph({ muted: true }, `Saved on this computer as you go${flow.exported ? `. Exported ${time(flow.exported.at)}${exportedNow(flow) ? '' : ', changed since'}` : ''}.`),
   ];
 }
@@ -1272,7 +1300,7 @@ function jsonEditor(context, flow, page, issues) {
   const isPersonal = isPersonalFor(lib);
   const picked = new Map(picksOf(page.draft).filter((p) => p.key).map((p) => [p.selector, flow.fields[p.key]?.label || p.key]));
   const onPick = (el) => {
-    const pick = globalThis.PowerLoaderJson.pickFor(el, { isPersonal });
+    const pick = globalThis.PowerLoaderJson.pickFor(el, { isPersonal, schema: PROFILE_SCHEMA });
     flowUi.jsonPick = { ...pick, multiline: !!el.querySelector('br') };
     act.render();
   };
@@ -1768,7 +1796,7 @@ function revealCard(context, flow, page, here) {
     const pick = picks.find((p) => p.key === key);
     if (!pick) return;
     try {
-      const got = await ask(ui.page.id, { type: 'powerloader:revealBefore', spec: pick.selector });
+      const got = await ask(ui.page.id, { type: 'powerloader:revealBefore', schema: page.draft.profile?.schema, spec: pick.selector });
       if (!got?.found) { announce('That value isn’t on this page'); return; }
       flowUi.reveal = { pageId: page.id, key, step: 'opening' };
       announce('Open that part of the page yourself, then press I’ve opened it');
@@ -1973,7 +2001,8 @@ async function testSeries(context, s) {
   try {
     const snap = await captureTab(ui.page.id);
     const doc = parseSnapshot(snap.html, document);
-    const out = E.extract(doc, { name: 'Test', match: '*', fields: { rows: seriesSpec(s) } }, { baseUrl: ui.page.url });
+    const schema = pageOf(currentFlow(context.data), s.source.pageId)?.draft?.profile?.schema || PROFILE_SCHEMA;
+    const out = E.extract(doc, { schema, name: 'Test', match: '*', fields: { rows: seriesSpec(s, schema) } }, { baseUrl: ui.page.url });
     const rows = (out.data.rows || []).filter((r) => r && (r.start || r.at));
     flowUi.seriesTest[s.id] = { at: Date.now(), count: rows.length, rows: rows.slice(0, 4), undated: (out.data.rows || []).length - rows.length };
     announce(rows.length ? `Found ${plural(rows.length, 'dated row')} on this page` : 'No dated rows found on this page');

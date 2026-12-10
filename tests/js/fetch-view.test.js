@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import '../../extension/lib/extract.js';
+import '../../extension/lib/locators.js';
 import { demoLibrary } from './helpers/library.js';
 import { VIEW_LIMITS, boxLines, excerptsOf, textView, validExcerpts } from '../../extension/lib/fetch-view.js';
 

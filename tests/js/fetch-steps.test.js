@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import '../../extension/lib/extract.js';
+import '../../extension/lib/locators.js';
 import {
   addField, addPage, addRequest, bindPage, compileFlow, contract, exportFlow, fetchedNow, flowLib, importFlow, journeyOf, mapPick, newFlow, pageOf, pagesOf,
   recordFetchedTest, removePage, removeRequest, requestUrl, setRequest, setThen, startable, validateFlow,
@@ -20,7 +21,7 @@ const E = globalThis.PowerLoaderExtract;
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 const base = 'http://localhost:8787/demo/';
 const pageDoc = (file) => new JSDOM(read(`demo/${file}`), { url: base + file }).window.document;
-const probe = (doc, draft) => Object.fromEntries(Object.entries(draft.profile.fields).map(([k, s]) => [k, E.probe(doc, s)]));
+const probe = (doc, draft) => Object.fromEntries(Object.entries(draft.profile.fields).map(([k, s]) => [k, E.probe(doc, s, { profile: draft.profile })]));
 const codes = (issues) => issues.map((i) => i.code);
 const fields = { clientId: { label: 'Client ID' }, lastName: { label: 'Last name' } };
 
@@ -32,16 +33,16 @@ export function fetchFlow() {
   const last = addField(flow, { label: 'Last name' });
   const dob = addField(flow, { label: 'Date of birth', type: 'date' });
   const clientId = addField(flow, { label: 'Client ID' });
-  mapPick(out, last, '#d-lastname');
-  mapPick(out, dob, '#d-dob');
+  mapPick(out, last, "page.locator('#d-lastname')");
+  mapPick(out, dob, "page.locator('#d-dob')");
   const unused = pagesOf(flow, 'input')[0];
   const step = addPage(flow, 'fetch');
   bindPage(flow, step.id, { url: `${base}cases.html`, title: 'Cases' });
   const { request, page } = addRequest(flow, step.id, { name: 'Client details' });
   bindPage(flow, page.id, { url: `${base}client-1042.html`, title: 'Maria Kowalska – client', values: ['Maria Kowalska'] });
-  mapPick(page, last, 'table.details label(Last name)');
-  mapPick(page, dob, 'table.details label(Date of birth)');
-  mapPick(page, clientId, '#client-header label(Client ID)');
+  mapPick(page, last, "page.locator('table.details').valueFor('Last name')");
+  mapPick(page, dob, "page.locator('table.details').valueFor('Date of birth')");
+  mapPick(page, clientId, "page.locator('#client-header').valueFor('Client ID')");
   setRequest(flow, step.id, request.id, { url: `${base}client-{ref}.html` });
   // The new flow's empty page to clip isn't needed: the fetched page gathers the values.
   removePage(flow, unused.id);

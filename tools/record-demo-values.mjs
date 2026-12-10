@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import '../extension/lib/extract.js';
+import '../extension/lib/locators.js';
 import '../extension/lib/json-dom.js';
 import { demoLibrary } from '../tests/js/helpers/library.js';
 import { buildData, buildFiles, MESSAGES_PER_CLIENT } from './build-demo-systems.mjs';

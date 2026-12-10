@@ -92,6 +92,16 @@ Requests are limited by the site rules, the library's approved hosts and fixed c
 A fetch step can also take up to 25 addresses from links on the page the caseworker is on; each must be on the
 same site, match the library's page profile and pass the site rules.
 
+Templates (page and fill profiles) say where a value is with locators written as Playwright writes them, such as
+`page.locator('#tenancy').valueFor('Landlord')` (`powerloader-profile/2`), or, in older templates, with the earlier
+selector language (`powerloader-profile/1`, still read, no longer written). Both are data: `lib/locators.js` parses a
+locator into a syntax tree by a fixed grammar and only the calls it lists, and interprets the tree against the page.
+Nothing in a template is ever run as code (no `eval`, no `Function`, no `import()`): its CSS goes only to
+`querySelectorAll`; a table `cell()` and `valueFor()` compare text in the engine's own code.
+A flow can be downloaded as a Playwright test (*Advanced* in the flow's overview, in Build): `lib/playwright-export.js`
+writes its templates and the two engine files above as a script, which `lib/zip.js` saves as one .zip through
+`downloads`. It holds no case data, and the extension never runs it: it is for a person to run themselves.
+
 The real-time privacy filter is off until the user turns it on (Privacy tab). While it is on, the background
 registers one packaged content script (`lib/filter-page.js` with `lib/filter-page.css`, by
 `scripting.registerContentScripts` in `lib/filter-scripts.js`) at `document_start` in all frames, only on origins

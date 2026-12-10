@@ -1,27 +1,80 @@
 {
-  "schema": "powerloader-profile/1",
+  "schema": "powerloader-profile/2",
   "id": "fill/dhp",
   "kind": "fill",
   "name": "Discretionary housing payment",
   "version": "v2",
-  "form": { "id": "dhp", "version": "v2" },
-  "match": ["http://localhost:8787/demo/dhp.html*"],
+  "form": {
+    "id": "dhp",
+    "version": "v2"
+  },
+  "match": [
+    "http://localhost:8787/demo/dhp.html*"
+  ],
   "urlPattern": "http://localhost:8787/demo/dhp.html",
-  "when": "form#dhp",
-  "fields": {
-    "#d-first": "CaseData.firstName",
-    "#d-last": "CaseData.lastName",
-    "#d-dob": "CaseData.dob",
-    "#d-nino": "CaseData.nino",
-    "#d-address": "CaseData.address",
-    "#d-postcode": "CaseData.postcode",
-    "#d-landlord": "CaseData.landlord",
-    "#d-start": "CaseData.tenancyStart",
-    "#d-rent": "CaseData.monthlyRent",
-    "#d-arrears": "CaseData.arrears",
-    "#d-employer": "CaseData.currentEmployer",
-    "#d-income": "CaseData.weeklyIncome",
-    "#d-uc": "CaseData.ucClaim",
-    "#d-reason": "CaseData.reason"
-  }
+  "fields": [
+    {
+      "target": "page.locator('#d-first')",
+      "value": "CaseData.firstName"
+    },
+    {
+      "target": "page.locator('#d-last')",
+      "value": "CaseData.lastName"
+    },
+    {
+      "target": "page.locator('#d-dob')",
+      "value": "CaseData.dob"
+    },
+    {
+      "target": "page.locator('#d-nino')",
+      "value": "CaseData.nino"
+    },
+    {
+      "target": "page.locator('#d-address')",
+      "value": "CaseData.address"
+    },
+    {
+      "target": "page.locator('#d-postcode')",
+      "value": "CaseData.postcode"
+    },
+    {
+      "target": "page.locator('#d-landlord')",
+      "value": "CaseData.landlord"
+    },
+    {
+      "target": "page.locator('#d-start')",
+      "value": "CaseData.tenancyStart"
+    },
+    {
+      "target": "page.locator('#d-rent')",
+      "value": "CaseData.monthlyRent"
+    },
+    {
+      "target": "page.locator('#d-arrears')",
+      "value": "CaseData.arrears"
+    },
+    {
+      "target": "page.locator('#d-employer')",
+      "value": "CaseData.currentEmployer"
+    },
+    {
+      "target": "page.locator('#d-income')",
+      "value": "CaseData.weeklyIncome"
+    },
+    {
+      "target": "page.locator('#d-uc')",
+      "value": "CaseData.ucClaim"
+    },
+    {
+      "target": "page.locator('#d-reason')",
+      "value": "CaseData.reason"
+    }
+  ],
+  "expect": [
+    {
+      "check": "expect(page.locator('form#dhp')).not.toHaveCount(0)",
+      "kind": "page",
+      "message": "This isn’t the page this template reads"
+    }
+  ]
 }

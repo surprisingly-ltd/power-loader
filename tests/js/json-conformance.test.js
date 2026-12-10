@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import '../../extension/lib/extract.js';
+import '../../extension/lib/locators.js';
 import '../../extension/lib/json-dom.js';
 
 const { extract, profileApplies } = globalThis.PowerLoaderExtract;

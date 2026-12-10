@@ -20,7 +20,8 @@ test('the plan fills settled valid values and lists everything it leaves empty, 
   const c = dhpCase();
   setManual(c, 'weeklyIncome', 'lots');
   const profile = fillProfileForCase(lib, 'dhp');
-  const plan = buildFillPlan(c, lib, 'dhp', profile, [{ selector: '#d-first', label: 'First name' }, { selector: '#extra', label: 'Something else' }]);
+  // The boxes on the page as describeForm gives them, and the template's targets resolved to them.
+  const plan = buildFillPlan(c, lib, 'dhp', profile, [{ selector: '#d-first', label: 'First name' }, { selector: '#extra', label: 'Something else' }], { "page.locator('#d-first')": '#d-first' });
   const by = Object.fromEntries(plan.rows.map((r) => [r.key, r]));
   assert.equal(by.firstName.status, 'fill');
   assert.equal(by.firstName.label, 'First name');
@@ -34,7 +35,7 @@ test('the plan fills settled valid values and lists everything it leaves empty, 
   assert.match(plan.sideEffects[0], /looks the claimant up/);
   const items = approvedItems(plan);
   assert.ok(items.every((i) => plan.rows.find((r) => r.target === i.target).status === 'fill'));
-  assert.ok(!items.some((i) => i.target === '#d-last'));
+  assert.ok(!items.some((i) => i.target === "page.locator('#d-last')"));
 });
 
 test('filling sets values only: it clicks nothing, and refuses buttons and ambiguous boxes', async () => {
@@ -46,7 +47,7 @@ test('filling sets values only: it clicks nothing, and refuses buttons and ambig
   a.doc.addEventListener('click', () => clicks++, true);
   let submitted = 0;
   a.doc.getElementById('dhp').addEventListener('submit', () => submitted++);
-  const report = await a.ask({ type: 'powerloader:fill', url: 'http://localhost:8787/demo/dhp.html', plan: { items: [...approvedItems(plan), { target: 'button[type=submit]', value: 'x' }, { target: 'input', value: 'x' }] } });
+  const report = await a.ask({ type: 'powerloader:fill', url: 'http://localhost:8787/demo/dhp.html', plan: { schema: plan.profile.schema, items: [...approvedItems(plan), { target: "page.locator('button[type=submit]')", value: 'x' }, { target: "page.locator('input')", value: 'x' }] } });
   assert.equal(clicks, 0);
   assert.equal(submitted, 0);
   assert.equal(a.doc.getElementById('d-last').value, 'Kowalska');

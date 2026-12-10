@@ -67,8 +67,8 @@ export async function procedures() {
     (await until(() => query('fl-add'), 'typeahead')).value = 'Monthly rent';
     await click('fl-add-go');
     await until(() => /Now click the box for/.test(document.body.textContent), 'waiting for its box');
-    await inPage(form, () => browser.runtime.sendMessage({ type: 'powerloader:picked', selector: '#r-rent', value: '', label: 'Monthly rent (£)' }));
-    await until(async () => (await flowOf()).pages.find((p) => p.id === 'p-s36').draft.profile.fields['#r-rent'], 'box mapped');
+    await inPage(form, () => browser.runtime.sendMessage({ type: 'powerloader:picked', selector: "page.getByLabel('Monthly rent (£)', { exact: true })", value: '', label: 'Monthly rent (£)' }));
+    await until(async () => (await flowOf()).pages.find((p) => p.id === 'p-s36').draft.profile.fields.some?.((f) => f.target === "page.getByLabel('Monthly rent (£)', { exact: true })"), 'box mapped');
     await click('fl-test');
     await until(async () => (await flowOf()).pages.find((p) => p.id === 'p-s36').draft.tested?.ok, 'form tested');
     await click('fl-page-done');
@@ -166,7 +166,7 @@ export async function procedures() {
     await browser.storage.session.set({ aiCredential: { baseUrl: gateway, key: 'synthetic-key' } });
     const { settings } = await browser.storage.local.get('settings');
     await browser.storage.local.set({ settings: { ...settings, aiConsent: AI_ACK, ai: { ...settings.ai, baseUrl: gateway, model: 'synthetic', auth: 'bearer', api: 'openai-completions' }, toolCalling: { baseUrl: gateway, model: 'synthetic', api: 'openai-completions', ok: true, at: '2026-12-04T00:00:00.000Z' }, privacy: { ...settings.privacy, useModel: false } } });
-    const answer = { fields: [{ box: '#r-rent', label: 'Monthly rent (£)', key: 'monthlyRent', type: 'money' }] };
+    const answer = { fields: [{ box: "page.getByLabel('Monthly rent (£)', { exact: true })", label: 'Monthly rent (£)', key: 'monthlyRent', type: 'money' }] };
     await control({
       gateway: 'script', scriptAt: 0,
       gatewayScript: [

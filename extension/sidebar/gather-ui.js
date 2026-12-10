@@ -147,7 +147,7 @@ export async function syncValues(context, want) {
   }
   try {
     if (!before.startsWith(`${tab.id}|${tab.url}|${want.profile.id}|`)) gatherUi.shownAt = Date.now();
-    const asked = ask(tab.id, { type: 'powerloader:showValues', fields: want.profile.fields, state: want.state, flags: want.flags || {}, reveal: want.profile.reveal || [] });
+    const asked = ask(tab.id, { type: 'powerloader:showValues', schema: want.profile.schema, fields: want.profile.fields, state: want.state, flags: want.flags || {}, reveal: want.profile.reveal || [] });
     gatherUi.syncing = asked.catch(() => {});
     const res = await asked;
     if (gatherUi.shown !== key) return;
@@ -298,7 +298,7 @@ export async function gather(context, profile, source) {
     const targets = me.y == null ? {} : Object.fromEntries([...rows()].map(([key, el]) => [key, el.getBoundingClientRect().top + me.y]));
     let res = null;
     try {
-      res = await ask(ui.page.id, { type: 'powerloader:gatherValues', fields: profile.fields, sidebar: me.x == null ? null : { x: me.x, width: window.innerWidth }, targets });
+      res = await ask(ui.page.id, { type: 'powerloader:gatherValues', schema: profile.schema, fields: profile.fields, sidebar: me.x == null ? null : { x: me.x, width: window.innerWidth }, targets });
     } catch { /* the page has gone or can't be drawn on: the values simply appear */ }
     await Promise.all((res?.items || []).map(async (item) => {
       if (!still()) await sleep(Math.max(0, item.at - 40));

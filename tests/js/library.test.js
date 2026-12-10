@@ -35,10 +35,10 @@ test('library profiles are untrusted: bad hosts, clicking and broken forms are s
   const set = demoSet();
   const files = structuredClone(set.files);
   files['profiles/pages/evil.json'] = { ...files['profiles/pages/cm/client-record.json'], id: 'evil', match: ['https://attacker.example/*'] };
-  files['profiles/fill/click.json'] = { ...files['profiles/fill/dhp.json'], id: 'click', lists: [{ source: 'CaseData.x', rows: 'tr', add: 'button[type=submit]', fields: { input: '.a' } }] };
-  files['profiles/fill/path.json'] = { ...files['profiles/fill/dhp.json'], id: 'path', fields: { '#x': 'Person.name' } };
+  files['profiles/fill/click.json'] = { ...files['profiles/fill/dhp.json'], id: 'click', lists: [{ source: 'CaseData.x', rows: "page.locator('tr')", add: "page.locator('button[type=submit]')", fields: [{ target: "row.locator('input')", value: '.a' }] }] };
+  files['profiles/fill/path.json'] = { ...files['profiles/fill/dhp.json'], id: 'path', fields: [{ target: "page.locator('#x')", value: 'Person.name' }] };
   files['forms/broken.json'] = { schema: 'powerloader-form/1', id: 'broken', name: 'Broken', version: 'v1', fields: [{ key: 'notAField' }] };
-  files['profiles/pages/bad-regex.json'] = { ...files['profiles/pages/cm/client-record.json'], id: 'bad', fields: { firstName: 'h1 | regex:(' } };
+  files['profiles/pages/bad-regex.json'] = { ...files['profiles/pages/cm/client-record.json'], id: 'bad', fields: { firstName: "page.locator('h1') | regex:(" } };
   const lib = indexLibrary({ ...set, files });
   const by = Object.fromEntries(lib.problems.map((p) => [p.path, p.errors.join(' ')]));
   assert.match(by['profiles/pages/evil.json'], /attacker\.example isn’t on the approved systems list/);

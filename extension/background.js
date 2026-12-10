@@ -3,6 +3,7 @@
 // closed, so it can't be the only place logging happens.
 /* global browser */
 import './lib/extract.js';
+import './lib/locators.js';
 import { mutateStorage, registerStorageWriter } from './lib/storage.js';
 import { clearCaseAtStart, clearExpiredCase, clearsAfter, clearsAt, completeTeardown } from './lib/teardown.js';
 import { registerPageRoutes } from './lib/pages.js';

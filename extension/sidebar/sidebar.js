@@ -1,6 +1,7 @@
 // The Power Loader sidebar: start a case from a flow, work its steps, clip pages, decide conflicts, finish.
 /* global browser */
 import '../lib/extract.js';
+import '../lib/locators.js';
 import { h, rerender, announce, describeError, plural, drafts, focusFallback, clearError, errorNotice, errorPlaced, watchErrors } from '../ui/dom.js';
 import { tabList, tabPanel } from '../ui/tabs.js';
 import {

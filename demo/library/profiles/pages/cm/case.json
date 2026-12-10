@@ -1,5 +1,5 @@
 {
-  "schema": "powerloader-profile/1",
+  "schema": "powerloader-profile/2",
   "id": "cm/case",
   "kind": "extract",
   "name": "Case",
@@ -8,19 +8,25 @@
     "http://localhost:8787/demo/cm/case-*.html*"
   ],
   "urlPattern": "http://localhost:8787/demo/cm/case-{ref}.html",
-  "when": "#case-header",
   "fields": {
-    "clientId": "#client label(Client ID)",
-    "title": "#client label(Title)",
-    "firstName": "#client label(First name)",
-    "lastName": "#client label(Last name)",
-    "dob": "#client label(Date of birth) | date",
-    "nino": "#client label(NI number)",
-    "phone": "#client label(Telephone)",
-    "email": "#client label(Email)",
-    "address": "#client label(Address)",
-    "postcode": "#client label(Address) | regex:([A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2})$",
-    "landlord": "#client label(Landlord)",
-    "tenancyRef": "#client label(Landlord reference)"
-  }
+    "clientId": "page.locator('#client').valueFor('Client ID')",
+    "title": "page.locator('#client').valueFor('Title')",
+    "firstName": "page.locator('#client').valueFor('First name')",
+    "lastName": "page.locator('#client').valueFor('Last name')",
+    "dob": "page.locator('#client').valueFor('Date of birth') | date",
+    "nino": "page.locator('#client').valueFor('NI number')",
+    "phone": "page.locator('#client').valueFor('Telephone')",
+    "email": "page.locator('#client').valueFor('Email')",
+    "address": "page.locator('#client').valueFor('Address')",
+    "postcode": "page.locator('#client').valueFor('Address') | regex:([A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2})$",
+    "landlord": "page.locator('#client').valueFor('Landlord')",
+    "tenancyRef": "page.locator('#client').valueFor('Landlord reference')"
+  },
+  "expect": [
+    {
+      "check": "expect(page.locator('#case-header')).not.toHaveCount(0)",
+      "kind": "page",
+      "message": "This isn’t the page this template reads"
+    }
+  ]
 }

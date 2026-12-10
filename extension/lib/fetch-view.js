@@ -105,11 +105,12 @@ function jsonLines(doc) {
 }
 
 // The element a field reads (the part before its filters), or each row of a list.
-function elementsOf(doc, spec) {
+function elementsOf(doc, spec, profile) {
+  const opts = { profile };
   try {
-    if (Array.isArray(spec)) return typeof spec[0] === 'string' ? E().locate(doc, spec[0]).slice(0, VIEW_LIMITS.marksPerField) : [];
+    if (Array.isArray(spec)) return typeof spec[0] === 'string' ? E().locate(doc, spec[0], opts).slice(0, VIEW_LIMITS.marksPerField) : [];
     if (typeof spec !== 'string' || spec.startsWith('=')) return [];
-    return E().locate(doc, E().locatorOf(spec)).slice(0, 1);
+    return E().locate(doc, E().locatorOf(spec, opts), opts).slice(0, 1);
   } catch { return []; }
 }
 
@@ -124,7 +125,7 @@ export function textView(doc, profile) {
   const marks = [];
   for (const [key, spec] of Object.entries(profile?.fields || {})) {
     if (key.startsWith('@')) continue;
-    for (const el of elementsOf(doc, spec)) {
+    for (const el of elementsOf(doc, spec, profile)) {
       let line = out.lineOf.get(el);
       // An element with no text of its own (an empty cell): the line of the first element in it that has some.
       if (line == null) for (const d of el.querySelectorAll?.('*') || []) { if (out.lineOf.has(d)) { line = out.lineOf.get(d); break; } }

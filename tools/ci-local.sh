@@ -21,7 +21,7 @@
 # test, and AMO signing (they need GitHub or AMO). The runners are Ubuntu 24.04; this machine may differ.
 set -uo pipefail
 
-ALL_JOBS=(test lint-ext build reproducible policy site firefox-esr firefox-latest aquarium codeql osv gitleaks zizmor actionlint licences)
+ALL_JOBS=(test lint-ext build reproducible policy site firefox-esr firefox-latest playwright aquarium codeql osv gitleaks zizmor actionlint licences)
 PUBLIC_REPO=surprisingly-ltd/power-loader
 
 # Tool versions: keep in step with .github/workflows (CI pins them by action SHA; these are what those run).
@@ -64,10 +64,11 @@ affected() { # file -> jobs
   case $1 in
     # case patterns: * matches / too. The first match wins, so the narrow folders come first.
     extension/*|tools/*|amo-metadata.json|server/*|.gitignore)
-                                                    echo test lint-ext build reproducible policy site firefox-esr firefox-latest codeql ;;
+                                                    echo test lint-ext build reproducible policy site firefox-esr firefox-latest playwright codeql ;;
     policies/*)                                     echo test policy ;;
-    demo/*)                                         echo test site build firefox-esr firefox-latest codeql ;;
-    tests/*|prototype/*|fixtures/*)                 echo test firefox-esr firefox-latest codeql ;;
+    demo/*)                                         echo test site build firefox-esr firefox-latest playwright codeql ;;
+    tests/*|fixtures/*)                             echo test firefox-esr firefox-latest playwright codeql ;;
+    prototype/*)                                    echo test firefox-esr firefox-latest codeql ;;
     # aquarium (the agent harness, a subtree) is bundled into the extension: everything, its own checks too.
     vendor/aquarium/*)                              echo ALL ;;
     # The UX lab is a local tool: nothing ships from it and no CI job builds it (lab/README.md says so).
@@ -346,6 +347,7 @@ job_actionlint() {
 }
 # aquarium's own checks (.github/workflows/aquarium.yml): typecheck and its offline tests, in its own folder.
 job_aquarium() { setup false && pnpm check:aquarium; }
+job_playwright() { setup false && pnpm exec playwright install firefox && pnpm test:pw; } # CI adds --with-deps (apt)
 job_licences() { setup false && node tools/ci-local-licences.mjs "$PUBLIC_REPO"; }
 
 # --- run -----------------------------------------------------------------------------------------------

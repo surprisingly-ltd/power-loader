@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import '../../extension/lib/extract.js';
+import '../../extension/lib/locators.js';
 import { registerStorageWriter } from '../../extension/lib/storage.js';
 import { agentOnDom } from './helpers/agent.js';
 import { indexLibrary } from '../../extension/lib/library.js';
@@ -43,6 +44,19 @@ let page = { id: 1, windowId: 1, active: true, url: 'http://localhost:8787/demo/
 const runtime = events(), tabsUpdated = events(), tabsActivated = events();
 const E = globalThis.PowerLoaderExtract;
 const saved = [];
+// The files of a stored .zip (lib/zip.js), by path.
+const unzip = (bytes) => {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const out = {};
+  for (let i = 0; v.getUint32(i, true) === 0x04034b50;) {
+    const size = v.getUint32(i + 18, true);
+    const n = v.getUint16(i + 26, true);
+    const name = new TextDecoder().decode(bytes.subarray(i + 30, i + 30 + n));
+    out[name] = new TextDecoder().decode(bytes.subarray(i + 30 + n, i + 30 + n + size));
+    i += 30 + n + size;
+  }
+  return out;
+};
 let allowed = true;
 let requests = 0;
 const blobs = new Map();
@@ -57,7 +71,7 @@ globalThis.browser = {
   windows: { getCurrent: async () => ({ id: 1 }) },
   permissions: { contains: async () => allowed, request: async () => { requests++; allowed = true; return true; }, onAdded: events() },
   scripting: { executeScript: async () => [] },
-  downloads: { download: async ({ url, filename }) => { saved.push({ filename, text: await blobs.get(url).text() }); return saved.length; }, onChanged: events() },
+  downloads: { download: async ({ url, filename }) => { const blob = blobs.get(url); saved.push({ filename, text: await blob.text(), bytes: new Uint8Array(await blob.arrayBuffer()) }); return saved.length; }, onChanged: events() },
   tabs: {
     query: async () => [page], get: async () => page, onUpdated: tabsUpdated, onActivated: tabsActivated,
     update: async (id, { url }) => { page = { ...page, url }; },
@@ -67,14 +81,10 @@ globalThis.browser = {
       if (msg.type === 'powerloader:applies') return msg.profiles.map((p) => E.profileApplies(p, page.url, d));
       if (msg.type === 'powerloader:extract') return { ...E.extract(d, msg.profile, { baseUrl: page.url }), url: page.url, title: d.title };
       if (msg.type === 'powerloader:pageText') return { text: d.body.textContent, url: page.url, title: d.title };
-      if (msg.type === 'powerloader:probe') return Object.fromEntries(Object.entries(msg.profile.fields).map(([k, s]) => [k, E.probe(d, s)]));
-      if (/^powerloader:(pick|override)/.test(msg.type) || ['powerloader:labels', 'powerloader:labelledValues'].includes(msg.type)) return agentFor(page.url).ask(msg);
+      if (msg.type === 'powerloader:probe') return Object.fromEntries(Object.entries(msg.profile.fields).map(([k, s]) => [k, E.probe(d, s, { profile: msg.profile })]));
+      if (/^powerloader:(pick|override)/.test(msg.type) || ['powerloader:labels', 'powerloader:labelledValues', 'powerloader:describeForm'].includes(msg.type)) return agentFor(page.url).ask(msg);
       if (msg.type === 'powerloader:values') return [...d.querySelectorAll('dd, td, h1')].map((el) => el.textContent.trim());
       if (msg.type === 'powerloader:capture') return { url: page.url, title: d.title, documentId: 'doc-1', html: `<!DOCTYPE html>\n${d.documentElement.outerHTML}` };
-      if (msg.type === 'powerloader:describeForm') {
-        const controls = [...d.querySelectorAll('input:not([type=hidden]), textarea, select')].map((el) => ({ selector: `#${el.id}`, label: d.querySelector(`label[for="${el.id}"]`)?.textContent.trim() || el.id, tag: el.localName }));
-        return { url: page.url, documentId: 'doc-1', controls, groups: [], buttons: [] };
-      }
       return null;
     },
   },
@@ -85,7 +95,7 @@ globalThis.fetch = async (url, init) => {
   if (!String(url).startsWith('http')) return new Response(read(`extension/${url}`));
   const body = JSON.parse(init.body);
   gatewayCalls.push(body);
-  const reply = { name: 'Rent account', fields: { landlord: 'dl label(Landlord)', rentArrears: 'dl label(Arrears) | number', rentPerMonth: 'dl label(Monthly rent) | number', bogus: 'h1' } };
+  const reply = { name: 'Rent account', fields: { landlord: "page.valueFor('Landlord')", rentArrears: "page.valueFor('Arrears') | number", rentPerMonth: "page.valueFor('Monthly rent') | number", bogus: "page.locator('h1')" } };
   return new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(reply) } }] }));
 };
 globalThis.Worker = class { postMessage() {} terminate() {} };
@@ -104,6 +114,9 @@ const go = async (file) => {
 const type = (el, value, ev = 'change') => { el.value = value; el.dispatchEvent(new window.Event(ev, { bubbles: true })); };
 const pick = (selector, extra = {}) => Promise.all(runtime.listeners.map((fn) => fn({ type: 'powerloader:picked', selector, ...extra }, { tab: { id: 1 } })));
 const flow = () => local.flows[0];
+// A form's box as the picker and describeForm name it (/2: by its label), and what a fill draft maps it to.
+const box = (label) => `page.getByLabel('${label}', { exact: true })`;
+const fills = (target) => (out().draft.profile.fields || []).find?.((f) => f.target === target)?.value;
 const out = () => flow().pages.find((p) => p.role === 'output');
 const inp = () => flow().pages.find((p) => p.role === 'input');
 
@@ -199,25 +212,25 @@ test('with no library, a flow is authored: the form by hand, the page with the A
   // A name the form itself uses maps its box straight away.
   add.value = 'Landlord';
   byKey('fl-add-go').click();
-  await until(() => out().draft.profile.fields['#d-landlord'] === 'CaseData.landlord', 'mapped from the form’s label');
+  await until(() => fills(box('Landlord')) === 'CaseData.landlord', 'mapped from the form’s label');
   // A new name waits for its box.
   byKey('fl-add').value = 'Rent arrears';
   byKey('fl-add-go').click();
   await until(() => /Now click the box for Rent arrears/.test(doc.body.textContent), 'waiting for its box');
-  await pick('#d-arrears', { label: 'Arrears (£)', value: '' });
-  await until(() => out().draft.profile.fields['#d-arrears'] === 'CaseData.rentArrears', 'mapped');
+  await pick(box('Arrears (£)'), { label: 'Arrears (£)', value: '' });
+  await until(() => fills(box('Arrears (£)')) === 'CaseData.rentArrears', 'mapped');
   assert.equal(flow().fields.rentArrears.type, 'money');
   // Or click a box first, then name its field.
-  await pick('#d-rent', { label: 'Monthly rent (£)', value: '' });
+  await pick(box('Monthly rent (£)'), { label: 'Monthly rent (£)', value: '' });
   await until(() => /Selected on the page/.test(doc.body.textContent), 'selection');
   byKey('fl-add').value = 'Rent per month';
   byKey('fl-add-go').click();
-  await until(() => out().draft.profile.fields['#d-rent'] === 'CaseData.rentPerMonth', 'mapped by selection');
+  await until(() => fills(box('Monthly rent (£)')) === 'CaseData.rentPerMonth', 'mapped by selection');
   // A label from the form maps its own box straight away; the caseworker types this one.
   byKey('fl-add').value = 'Why is help needed';
   byKey('fl-add-go').click();
-  await until(() => out().draft.profile.fields['#d-reason'], 'mapped from the form’s label');
-  const key = out().draft.profile.fields['#d-reason'].replace('CaseData.', '');
+  await until(() => fills(box('Why is help needed?')), 'mapped from the form’s label');
+  const key = fills(box('Why is help needed?')).replace('CaseData.', '');
   (await until(() => byKey(`fl-r-${key}-manual`), 'typed checkbox')).click();
   await until(() => flow().fields[key].manual, 'typed by the caseworker');
   await until(() => agentDoc.querySelector('#d-landlord').getAttribute('data-powerloader-field') === 'Landlord', 'badge on the page');
@@ -247,7 +260,7 @@ test('with no library, a flow is authored: the form by hand, the page with the A
   const dlg = await until(() => doc.querySelector('[role=dialog]'), 'preview');
   assert.match(dlg.textContent, /Flow guidance/);
   [...dlg.querySelectorAll('button')].find((b) => /✦ Send/.test(b.textContent)).click();
-  await until(() => inp().draft.profile.fields.landlord === 'dl label(Landlord)', 'AI profile applied');
+  await until(() => inp().draft.profile.fields.landlord === "page.valueFor('Landlord')", 'AI profile applied');
   const sent = gatewayCalls[0].messages[1].content;
   assert.match(sent, /^Guidance from the flow's author:\nFill the DHP form/);
   assert.match(sent, /"key":"landlord"/);
@@ -269,6 +282,20 @@ test('with no library, a flow is authored: the form by hand, the page with the A
   assert.match(file.exported.contentHash, /^[0-9a-f]{64}$/);
   assert.deepEqual(indexLibrary({ files: file.files }, { approvedHosts: file.hosts }).problems, []);
   assert.doesNotMatch(saved[0].text, /Kowalska/);
+
+  // Advanced, closed until opened: the flow as a Playwright test, one .zip of a folder.
+  assert.equal(byKey('fl-advanced').open, false);
+  byKey('fl-export-pw').click();
+  await until(() => saved.length === 2, 'the Playwright test saved');
+  assert.equal(saved[1].filename, 'rent-arrears-help-playwright.zip');
+  const zipped = unzip(saved[1].bytes);
+  assert.deepEqual(Object.keys(zipped).sort(), ['README.md', 'case.example.json', 'flow.spec.ts', 'playwright.config.ts', 'powerloader.ts'].map((f) => `rent-arrears-help-playwright/${f}`));
+  const spec = zipped['rent-arrears-help-playwright/flow.spec.ts'];
+  assert.match(spec, /data\["landlord"\] = \(await pl\.value\(\(await pl\.valueFor\(page, 'Landlord'\)\), null, \[\]\)\);/, 'the page read');
+  assert.match(spec, /await pl\.fill\(page\.getByLabel\('Landlord', \{ exact: true \}\), x\)/, 'the form filled');
+  assert.doesNotMatch(spec, /\.(click|press|submit)\(/, 'never a click or a submit');
+  assert.doesNotMatch(saved[1].text, /Kowalska/, 'no case data');
+  assert.match(doc.body.textContent, /Saved\. (Its README says how to run it|\d+ steps? couldn’t be written)/);
   byKey('fl-done').click();
   await until(() => byKey('fl-new') && /✓ Exported/.test(doc.body.textContent), 'list');
   // Edited again from the list, the saved guidance is shown.

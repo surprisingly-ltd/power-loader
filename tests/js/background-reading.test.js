@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import '../../extension/lib/extract.js';
+import '../../extension/lib/locators.js';
 import {
   BACKGROUND_READING_DEFAULT, BACKGROUND_RULE, accessLayers, allowed, backgroundOffText, backgroundReading, isBackgroundRule, originVerdict, restricts,
   setBackgroundReading, settingsRows, validateAccess,

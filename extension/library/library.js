@@ -3,6 +3,7 @@
 // changed in a flow, in the sidebar's Build mode, and the flow is exported for the library team.
 /* global browser */
 import '../lib/extract.js';
+import '../lib/locators.js';
 import { h, rerender, announce, plural, when } from '../ui/dom.js';
 import { tabList, tabPanel } from '../ui/tabs.js';
 import { ask, currentAccess, libraryAt } from '../lib/core.js';
@@ -10,6 +11,7 @@ import { accessIssues, formList, fillProfileFor } from '../lib/library.js';
 import { libraryConfig, syncFailureShown, syncLibrary } from '../lib/library-sync.js';
 import { fieldState, settled } from '../lib/case.js';
 import { display } from '../lib/fields.js';
+import { fillPairs } from '../lib/fill.js';
 import { returnToSidebar } from '../lib/pages.js';
 import { Button, Paragraph } from '../ui/components.js';
 
@@ -39,7 +41,7 @@ async function readOrigin(profile) {
   try {
     const tab = await browser.tabs.get(from.tabId);
     if (tab.url !== from.url) return null;
-    return await ask(from.tabId, { type: 'powerloader:probe', profile: { fields: Object.fromEntries(Object.entries(profile.fields || {}).filter(([, s]) => typeof s === 'string')) } });
+    return await ask(from.tabId, { type: 'powerloader:probe', profile: { schema: profile.schema, fields: Object.fromEntries(Object.entries(profile.fields || {}).filter(([, s]) => typeof s === 'string')) } });
   } catch { return null; }
 }
 
@@ -83,7 +85,7 @@ function formsList() {
 
 function fieldsTable(p, values) {
   const isFill = p.kind === 'fill';
-  const rows = Object.entries(p.fields || {}).map(([k, spec]) => {
+  const rows = (isFill ? fillPairs(p.fields) : Object.entries(p.fields || {})).map(([k, spec]) => {
     if (isFill) {
       const key = String(spec).replace(/^CaseData\./, '');
       const st = data.case ? fieldState(data.case, data.lib, key) : null;

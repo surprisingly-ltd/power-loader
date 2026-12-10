@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import '../../extension/lib/extract.js';
+import '../../extension/lib/locators.js';
 import { registerStorageWriter } from '../../extension/lib/storage.js';
 import { demoSet } from './helpers/library.js';
 
@@ -51,7 +52,7 @@ test('a published template shows its fields and history, and offers no way to ch
   button('Client record').click();
   await until(() => button('Back to the list'), 'detail');
   assert.match(doc.body.textContent, /Read preferred language/);
-  assert.match(doc.body.textContent, /table\.details label\(First name\)/);
+  assert.match(doc.body.textContent, /page\.locator\('table\.details'\)\.valueFor\('First name'\)/);
   assert.equal(button('Make a new version'), undefined);
   button('Back to the list').click();
   await until(() => button('Client record'), 'list again');

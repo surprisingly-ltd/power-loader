@@ -2,6 +2,7 @@
 // CSP is the build's own. Results go back to the runner, which restarts Firefox for the second phase.
 /* global browser */
 import '../lib/extract.js';
+import '../lib/locators.js';
 import { getPolicy } from '../lib/policy.js';
 import { startFlowCase, updateCase } from '../lib/core.js';
 import { addClip } from '../lib/case.js';

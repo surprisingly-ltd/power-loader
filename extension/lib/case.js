@@ -118,6 +118,20 @@ export function fieldState(c, lib, key) {
   return st;
 }
 
+/**
+ * The case's settled, valid values, { key: value }: what a /2 template's case.x variables are (lib/locators.js).
+ * Only for the keys asked for (the ones the template names), so nothing else is sent to the page.
+ */
+export function caseVars(c, lib, keys) {
+  const out = {};
+  for (const key of keys || []) {
+    if (!lib.fields[key]) continue;
+    const st = fieldState(c, lib, key);
+    if (settled(st.status) && st.valid) out[key] = st.normalised;
+  }
+  return out;
+}
+
 export function decide(c, lib, key, value) {
   c.resolved[key] = value;
   c.resolvedOn[key] = candidateSignature(fieldState(c, lib, key).cands);

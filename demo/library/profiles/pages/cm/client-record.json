@@ -1,24 +1,32 @@
 {
-  "schema": "powerloader-profile/1",
+  "schema": "powerloader-profile/2",
   "id": "cm/client-record",
   "kind": "extract",
   "name": "Client record",
   "version": "v3",
-  "match": ["http://localhost:8787/demo/client-*.html*"],
+  "match": [
+    "http://localhost:8787/demo/client-*.html*"
+  ],
   "urlPattern": "http://localhost:8787/demo/client-{clientId}.html",
-  "when": "#client-header",
   "fields": {
-    "title": "table.details label(Title)",
-    "firstName": "table.details label(First name)",
-    "lastName": "table.details label(Last name)",
-    "dob": "table.details label(Date of birth) | date",
-    "nino": "table.details label(NI number)",
-    "clientId": "#client-header label(Client ID)",
-    "language": "table.details label(Preferred language)",
-    "phone": "#c-phone",
-    "email": "#c-email",
-    "contactPref": "#c-contact",
-    "address": "#c-address | oneline",
-    "postcode": "#c-address | regex:([A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2})"
-  }
+    "title": "page.locator('table.details').valueFor('Title')",
+    "firstName": "page.locator('table.details').valueFor('First name')",
+    "lastName": "page.locator('table.details').valueFor('Last name')",
+    "dob": "page.locator('table.details').valueFor('Date of birth') | date",
+    "nino": "page.locator('table.details').valueFor('NI number')",
+    "clientId": "page.locator('#client-header').valueFor('Client ID')",
+    "language": "page.locator('table.details').valueFor('Preferred language')",
+    "phone": "page.locator('#c-phone')",
+    "email": "page.locator('#c-email')",
+    "contactPref": "page.locator('#c-contact')",
+    "address": "page.locator('#c-address') | oneline",
+    "postcode": "page.locator('#c-address') | regex:([A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2})"
+  },
+  "expect": [
+    {
+      "check": "expect(page.locator('#client-header')).not.toHaveCount(0)",
+      "kind": "page",
+      "message": "This isn’t the page this template reads"
+    }
+  ]
 }

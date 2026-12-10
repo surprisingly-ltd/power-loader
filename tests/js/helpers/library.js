@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import '../../../extension/lib/extract.js';
+import '../../../extension/lib/locators.js';
 import { indexLibrary, isTextPath } from '../../../extension/lib/library.js';
 
 const read = (p) => readFileSync(new URL(`../../../${p}`, import.meta.url), 'utf8');

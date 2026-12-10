@@ -253,7 +253,7 @@ test('Power Loader reads what the site wrote, and the page is covered again in t
   w.HTMLElement.prototype.getClientRects = function () { return [1]; };
   const listeners = [];
   w.browser.runtime.onMessage.addListener = (fn) => listeners.push(fn);
-  for (const f of ['extract.js', 'capture.js', 'agent.js', 'gather.js']) w.eval(readFileSync(new URL(`../../extension/lib/${f}`, import.meta.url), 'utf8'));
+  for (const f of ['extract.js', 'locators.js', 'capture.js', 'agent.js', 'gather.js']) w.eval(readFileSync(new URL(`../../extension/lib/${f}`, import.meta.url), 'utf8'));
   const ask = (msg) => { for (const fn of listeners) { const out = fn(msg); if (out !== undefined) return out; } return undefined; };
   const { text } = await ask({ type: 'powerloader:pageText', atUrl: w.location.href });
   assert.match(text, /Client QQ123456C/);
@@ -271,7 +271,7 @@ test('the page’s text joins a table row’s cells with tabs, so a date of birt
   w.HTMLElement.prototype.getClientRects = function () { return [1]; };
   const listeners = [];
   w.browser.runtime.onMessage.addListener = (fn) => listeners.push(fn);
-  for (const f of ['extract.js', 'capture.js', 'agent.js', 'gather.js']) w.eval(readFileSync(new URL(`../../extension/lib/${f}`, import.meta.url), 'utf8'));
+  for (const f of ['extract.js', 'locators.js', 'capture.js', 'agent.js', 'gather.js']) w.eval(readFileSync(new URL(`../../extension/lib/${f}`, import.meta.url), 'utf8'));
   const ask = (msg) => { for (const fn of listeners) { const out = fn(msg); if (out !== undefined) return out; } return undefined; };
   const { text } = await ask({ type: 'powerloader:pageText', atUrl: w.location.href });
   assert.equal(text, 'Find a person\nName\tDate of birth\tLast updated\nAdeyemi, Ioana\t10 Mar 1992\t15/09/2026');
@@ -287,7 +287,7 @@ test('the page’s values are what it says about someone, never its own words: i
   w.HTMLElement.prototype.getClientRects = function () { return [1]; };
   const listeners = [];
   w.browser.runtime.onMessage.addListener = (fn) => listeners.push(fn);
-  for (const f of ['extract.js', 'capture.js', 'agent.js', 'gather.js']) w.eval(readFileSync(new URL(`../../extension/lib/${f}`, import.meta.url), 'utf8'));
+  for (const f of ['extract.js', 'locators.js', 'capture.js', 'agent.js', 'gather.js']) w.eval(readFileSync(new URL(`../../extension/lib/${f}`, import.meta.url), 'utf8'));
   const ask = (msg) => { for (const fn of listeners) { const out = fn(msg); if (out !== undefined) return out; } return undefined; };
   assert.deepEqual([...await ask({ type: 'powerloader:values' })], ['Ioana Green', 'Accepted', 'Green', 'Rent account HH-37571']);
 });

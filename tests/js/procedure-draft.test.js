@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
 import { readFileSync, readdirSync } from 'node:fs';
 import '../../extension/lib/extract.js';
+import '../../extension/lib/locators.js';
 import {
   GUIDANCE_CHARS, KINDS, procedureChanges, procedureGuidance, coverage, dismissNote, draftFromProcedure, flattenSteps, kindOf, makeOptions, makeStep, setNotNeeded, useSystemAddress, validateProcedure,
 } from '../../extension/lib/procedures.js';

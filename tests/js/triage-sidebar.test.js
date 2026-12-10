@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import '../../extension/lib/extract.js';
+import '../../extension/lib/locators.js';
 import { demoSet } from './helpers/library.js';
 import { indexLibrary } from '../../extension/lib/library.js';
 import { libraryFlow } from '../../extension/lib/flows.js';

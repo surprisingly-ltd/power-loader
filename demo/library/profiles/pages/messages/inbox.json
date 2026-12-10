@@ -1,5 +1,5 @@
 {
-  "schema": "powerloader-profile/1",
+  "schema": "powerloader-profile/2",
   "id": "messages/inbox",
   "kind": "extract",
   "name": "Team inbox",
@@ -9,15 +9,21 @@
     "http://localhost:8787/demo/messages/index*"
   ],
   "urlPattern": "http://localhost:8787/demo/messages/index.html",
-  "when": "#inbox",
   "fields": {
     "items": [
-      "#inbox tbody tr",
+      "page.locator('#inbox tbody tr')",
       {
         "@type": "inboxItem",
-        "href": "a @href | abs",
-        "messageId": "@data-message"
+        "href": "row.locator('a').getAttribute('href') | abs",
+        "messageId": "row.getAttribute('data-message')"
       }
     ]
-  }
+  },
+  "expect": [
+    {
+      "check": "expect(page.locator('#inbox')).not.toHaveCount(0)",
+      "kind": "page",
+      "message": "This isn’t the page this template reads"
+    }
+  ]
 }

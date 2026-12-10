@@ -4,7 +4,7 @@
 import { assertTool } from './tools.js';
 import { mutateStorage } from './storage.js';
 import { indexLibrary, pageProfiles, fillProfileFor, confirmationFor } from './library.js';
-import { addClip, clipFromExtract, newCase } from './case.js';
+import { addClip, caseVars, clipFromExtract, newCase } from './case.js';
 import { logEvent } from './activity.js';
 import { flowSet, isFlowCommit, libraryFlow, startable } from './flows.js';
 import { contentHash } from './hash.js';
@@ -141,7 +141,7 @@ async function ensureAgent(tabId, url, layers) {
   }
   const verdicts = PAGE_ACTIONS.map((a) => allowed(layers, url, a));
   if (verdicts.every((v) => !v.ok)) throw new Blocked('read', verdicts[0].rule);
-  await browser.scripting.executeScript({ target: { tabId }, files: ['/lib/extract.js', '/lib/capture.js', '/lib/agent.js', '/lib/gather.js'] });
+  await browser.scripting.executeScript({ target: { tabId }, files: ['/lib/extract.js', '/lib/locators.js', '/lib/capture.js', '/lib/agent.js', '/lib/gather.js'] });
 }
 
 /**
@@ -174,14 +174,15 @@ export async function pruneBlockedOrigins({ keep = [] } = {}) {
 // The library's profiles that read this page, narrowed in-page by their `when` selectors.
 export async function profilesForTab(tabId, url, lib) {
   const candidates = pageProfiles(lib, url);
-  if (!candidates.length || !candidates.some((p) => p.when)) return candidates;
+  if (!candidates.length || !candidates.some((p) => globalThis.PowerLoaderExtract.checksPage(p))) return candidates;
   const ok = await ask(tabId, { type: 'powerloader:applies', profiles: candidates });
   return candidates.filter((_, i) => ok[i]);
 }
 
 export const extractFromTab = (tabId, profile) => ask(tabId, { type: 'powerloader:extract', profile });
 export const captureTab = (tabId) => ask(tabId, { type: 'powerloader:capture' });
-export const describeForm = (tabId) => ask(tabId, { type: 'powerloader:describeForm' });
+// schema: the template's (powerloader-profile/2 names boxes as locators); targets: its boxes, resolved to the form's.
+export const describeForm = (tabId, { schema = null, targets = null } = {}) => ask(tabId, { type: 'powerloader:describeForm', schema, targets });
 export const pageTextOf = (tabId) => ask(tabId, { type: 'powerloader:pageText' });
 
 // ------------------------------------------------------------------ the active case
@@ -278,6 +279,14 @@ export function changedFlowFor(c, flows = [], set = null) {
  * Change the active case. fn(case, library) must be synchronous and replay-safe. It throws CaseEnded when
  * that case is no longer active, so results that arrive after Finish or Discard drop themselves.
  */
+// Why a /2 template's checks gave no clip: its own message for the check that failed, never a value.
+export function checkProblem(res) {
+  const failed = (res.checks?.results || []).filter((r) => !r.pass && !(r.kind === 'data' && r.severity === 'warn'));
+  const first = failed.find((r) => r.kind === 'case') || failed.find((r) => r.kind === 'page') || failed[0];
+  const lead = first?.kind === 'case' ? 'This looks like a different case' : first?.kind === 'page' ? 'This isn’t the page the template is for' : 'The page doesn’t have what the template needs';
+  return first?.message ? `${lead}: ${first.message}` : lead;
+}
+
 export async function updateCase(caseId, fn) {
   return mutateStorage(({ case: c, teardown, library }) => {
     if (!c || c.id !== caseId || teardown) throw new CaseEnded();
@@ -306,8 +315,18 @@ export function pageLogInfo(lib, { url, profile, formId, confirm }) {
 export async function clipTab(caseId, tab, profile, { auto = false } = {}) {
   const layers = await currentAccess({ withHosts: true });
   checkAccess(layers, (await browser.tabs.get(tab.id)).url, 'read');
-  const res = await ask(tab.id, { type: 'powerloader:extract', profile }, { layers });
+  // A /2 template's case.x variables: the case's settled values for those keys, and only those.
+  const keys = globalThis.PowerLoaderExtract?.caseKeys?.(profile) || [];
+  let vars;
+  if (keys.length) {
+    const { case: open, library } = await browser.storage.local.get(['case', 'library']);
+    const lib = open && open.id === caseId ? caseLibrary(library, open) : null;
+    vars = { case: open && lib ? caseVars(open, lib, keys) : {} };
+  }
+  const res = await ask(tab.id, { type: 'powerloader:extract', profile, ...(vars ? { vars } : {}) }, { layers });
   checkAccess(layers, res.url, 'read');
+  // Its checks (expect): a page for a different case, or one without the data, gives no clip.
+  if (res.data == null && res.checks) throw new Error(checkProblem(res));
   return updateCase(caseId, (c, lib) => {
     const clip = clipFromExtract(lib, profile, res);
     const summary = addClip(c, lib, clip);
@@ -360,7 +379,7 @@ export async function readListFromTab(tabId, lib, request) {
   if (!p) return null;
   const tab = await browser.tabs.get(tabId);
   if (!globalThis.PowerLoaderExtract.matchUrl(p.match, tab.url)) return null;
-  if (p.when) {
+  if (globalThis.PowerLoaderExtract.checksPage(p)) {
     const [ok] = await ask(tabId, { type: 'powerloader:applies', profiles: [p] });
     if (!ok) return null;
   }
@@ -414,8 +433,8 @@ export const probeTab = (tabId, profile) => ask(tabId, { type: 'powerloader:prob
 export const pageValues = (tabId) => ask(tabId, { type: 'powerloader:values' });
 /** The page's values that sit beside a label: treated as personal while a flow is authored (no case to know them by). */
 export const pageLabelledValues = (tabId) => ask(tabId, { type: 'powerloader:labelledValues' });
-export const pageLabels = (tabId) => ask(tabId, { type: 'powerloader:labels' });
-export const startPicking = (tabId, selected, fields = {}, mode = 'values') => ask(tabId, { type: 'powerloader:pickStart', selected, fields, mode });
+export const pageLabels = (tabId, schema = null) => ask(tabId, { type: 'powerloader:labels', schema });
+export const startPicking = (tabId, selected, fields = {}, mode = 'values', schema = null) => ask(tabId, { type: 'powerloader:pickStart', selected, fields, mode, schema });
 export const showPicked = (tabId, selected, fields = {}, current = null) => ask(tabId, { type: 'powerloader:pickSelected', selected, fields, current });
 // The override tool: resolves with the element the caseworker clicked, as a candidate, or null.
 export const pickAnyElement = (tabId) => ask(tabId, { type: 'powerloader:overrideStart' });

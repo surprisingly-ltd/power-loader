@@ -2,7 +2,7 @@
 import { h, plural, time, announce, describeError } from '../ui/dom.js';
 import { openDialog } from '../ui/dialog.js';
 import { ask, checkAccess, currentAccess, pageLogInfo, updateCase } from '../lib/core.js';
-import { approvedItems, buildFillPlan, fillProfileForCase, fillRecord } from '../lib/fill.js';
+import { approvedItems, buildFillPlan, fillPairs, fillProfileForCase, fillRecord } from '../lib/fill.js';
 import { fillStale } from '../lib/case.js';
 import { logEvent } from '../lib/activity.js';
 import { recordFailure } from '../lib/diagnostics.js';
@@ -49,7 +49,7 @@ async function openFillPlan(context, form) {
     // The site rules and the case's approved hosts, before the form is read and for the address it was read at.
     const layers = await currentAccess({ withHosts: true });
     checkAccess(layers, ui.page.url, 'fill');
-    described = await ask(ui.page.id, { type: 'powerloader:describeForm' }, { layers });
+    described = await ask(ui.page.id, { type: 'powerloader:describeForm', schema: profile.schema || null, targets: fillPairs(profile.fields).map(([t]) => t) }, { layers });
     checkAccess(layers, described.url, 'fill');
   } catch (e) {
     if (e.name === 'Blocked') await act.blocked?.(e.action, e.rule);
@@ -57,7 +57,7 @@ async function openFillPlan(context, form) {
     return;
   }
   const controls = [...described.controls, ...described.groups.flatMap((g) => g.controls)];
-  const plan = buildFillPlan(data.case, lib, form.id, profile, controls);
+  const plan = buildFillPlan(data.case, lib, form.id, profile, controls, described.resolved || {});
   const fillRows = plan.rows.filter((r) => r.status === 'fill');
   const skipped = plan.rows.filter((r) => r.status !== 'fill');
   const target = { tabId: ui.page.id, url: described.url, documentId: described.documentId, caseId: data.case.id };
@@ -92,7 +92,7 @@ async function applyPlan(form, plan, target, act) {
   try {
     const layers = await currentAccess({ withHosts: true });
     checkAccess(layers, target.url, 'fill');
-    const report = await ask(target.tabId, { type: 'powerloader:fill', url: target.url, documentId: target.documentId, plan: { items: approvedItems(plan) } }, { layers });
+    const report = await ask(target.tabId, { type: 'powerloader:fill', url: target.url, documentId: target.documentId, plan: { schema: plan.profile.schema || null, items: approvedItems(plan) } }, { layers });
     const record = fillRecord(plan, report);
     await updateCase(target.caseId, (c, l) => {
       c.filled[form.id] = record;

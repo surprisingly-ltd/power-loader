@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import '../../extension/lib/extract.js';
+import '../../extension/lib/locators.js';
 
 const { extract, profileApplies, validateProfile } = globalThis.PowerLoaderExtract;
 const root = new URL('../../', import.meta.url);

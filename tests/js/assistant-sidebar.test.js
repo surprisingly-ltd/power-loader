@@ -633,7 +633,7 @@ test('New flow, step 1: the library’s procedures by source and its forms, to p
   assert.equal(doc.activeElement, byKey('fl-start-title'));
   assert.equal(byKey('fl-start-step-library').getAttribute('aria-current'), 'step');
   assert.match(byKey('fl-start-step-describe').textContent, /Step 3 of 3, to come/);
-  assert.match(byKey('fl-start-group-northshire-handbook').textContent, /^Northshire Handbook2 procedures/);
+  assert.match(byKey('fl-start-group-northshire-handbook').textContent, /^Northshire Handbook3 procedures/);
   assert.ok(byKey('fl-start-form-dhp'), 'the library’s forms too');
   assert.ok(byKey('fl-start-proc-library-rent-support-review'), 'every procedure listed, with no search');
   assert.equal(byKey('fl-start-filter'), null, 'too few to need narrowing');

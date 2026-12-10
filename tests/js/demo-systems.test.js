@@ -16,7 +16,7 @@ import { addClip, clipFromExtract, fieldState, formProgress, newCase, ruleProble
 import { accessLayers, allowed } from '../../extension/lib/access.js';
 import { planRun, runFetchStep, runSummary } from '../../extension/lib/fetch-steps.js';
 import { exportFlow, importFlow, pagesOf, requestsOf, validateFlow } from '../../extension/lib/flows.js';
-import { CASE_COUNT, FIRST_CASE, MESSAGES_PER_CLIENT, PAGE_SIZE, QUIRKS, REFERRALS, RENT_LIMIT, SEED, buildData, buildReferrals, trainingExamples, buildFiles, demoRoot, digest, ensureSystems, fictionProblems, inboxRows } from '../../tools/build-demo-systems.mjs';
+import { CASE_COUNT, FIRST_CASE, MESSAGES_PER_CLIENT, PAGE_SIZE, QUIRKS, REFERRALS, RENT_LIMIT, SEED, buildData, buildReferrals, trainingExamples, buildFiles, demoRoot, digest, ensureSystems, fictionProblems, inboxRows, buildRecovery, recoveryCases, recoveryRoute, RECOVERY_ROUTES, RECOVERY_EMAILS, COURT } from '../../tools/build-demo-systems.mjs';
 import { casesDigest, readSample } from '../../tools/record-demo-values.mjs';
 import { DEMO_FLOWS, makeDemoFlow } from '../../tools/build-demo-flows.mjs';
 import { serveDemo } from '../../tools/serve-demo.mjs';
@@ -29,7 +29,8 @@ const J = globalThis.PowerLoaderJson;
 const B = 'http://localhost:8787/demo/';
 const cases = buildData();
 const referrals = buildReferrals(cases);
-const files = buildFiles(cases, referrals);
+const recovery = buildRecovery(cases);
+const files = buildFiles(cases, referrals, recovery);
 const lib = demoLibrary();
 const { DOMParser } = new JSDOM('').window;
 const caseOf = (no) => cases.find((c) => c.no === no);
@@ -53,12 +54,14 @@ test('the generator is deterministic: the same seed gives the same files, anothe
   assert.notEqual(digest(buildFiles(buildData(SEED + 1))), digest(files));
   assert.equal(cases.length, CASE_COUNT);
   assert.deepEqual(cases.map((c) => c.no), Array.from({ length: CASE_COUNT }, (_, i) => FIRST_CASE + i));
-  // 4 queue pages and Case Manager's home; the intranet's two pages; 4 pages each of income records, tenancies and clients; the team
+  // 4 queue pages and Case Manager's home; the intranet's three pages; 4 pages each of income records, tenancies and clients; the team
   // inbox's pages; per case a case and notes page, an income record, a rent account, a messages overview
-  // and its data, and six messages; and a page per referral and enquiry.
+  // and its data, and six messages; a page per referral and enquiry; and a notice of seeking possession and a
+  // Universal Credit award for the cases that have them.
   const lists = Math.ceil(CASE_COUNT / PAGE_SIZE);
   const inboxPages = Math.ceil(inboxRows(cases).length / PAGE_SIZE);
-  assert.equal(Object.keys(files).length, 4 + 1 + 2 + 3 * lists + inboxPages + CASE_COUNT * (6 + MESSAGES_PER_CLIENT) + REFERRALS.count + REFERRALS.enquiries);
+  const recoveryPages = [...recovery.values()].reduce((n, r) => n + !!r.notice + !!r.uc, 0);
+  assert.equal(Object.keys(files).length, 4 + 1 + 3 + 3 * lists + inboxPages + CASE_COUNT * (6 + MESSAGES_PER_CLIENT) + REFERRALS.count + REFERRALS.enquiries + recoveryPages);
   assert.equal(new Set(cases.map((c) => c.clientId)).size, CASE_COUNT);
   assert.ok(withChange('income').length > 20 && withChange('moving').length > 3 && cases.some((c) => !c.change), 'changes vary');
 });
@@ -280,7 +283,7 @@ test('each profile reads the generated pages of several cases', () => {
     assert.deepEqual([biv.clientId, biv.weeklyIncome, biv.dob], [c.clientId, c.income.weekly, c.biv.dob]);
     assert.equal(biv.periods.length, c.income.periods.length);
     const notes = read(`cm/notes-${c.no}.html`, 'cm/notes').data;
-    assert.equal(notes.notes.length, c.notes.length);
+    assert.equal(notes.notes.length, c.notes.length + (recovery.get(c.no).consent ? 1 : 0));
   }
   // A message with the change has its fields; the others have none.
   const c = withChange('income')[0];
@@ -291,6 +294,48 @@ test('each profile reads the generated pages of several cases', () => {
   const none = read(`messages/message/${c.clientId}-${other.n}.html`, 'messages/message').data;
   assert.equal(none.clientId, c.clientId);
   assert.ok(!none.changeEffectiveDate && !none.newWeeklyIncome && !none.tenancyEndDate);
+});
+
+test('the arrears recovery procedure: eight decisions deep, every route has cases, and the pages show what decides it', () => {
+  const doc = JSON.parse(readFileSync(new URL('../../demo/library/procedures/northshire-handbook/arrears-recovery.json', import.meta.url), 'utf8'));
+  // The decisions nest eight deep, and the procedure's emails are the intranet page's.
+  const depth = (steps) => Math.max(0, ...steps.map((st) => (st.answers ? 1 + Math.max(...st.answers.map((x) => depth(x.steps))) : 0)));
+  assert.equal(depth(doc.steps), 8);
+  const emails = [];
+  const walk = (steps) => steps.forEach((st) => { if (st.email) emails.push(st.email); st.answers?.forEach((x) => walk(x.steps)); });
+  walk(doc.steps);
+  assert.deepEqual(emails, Object.values(RECOVERY_EMAILS));
+  // Every route has at least two cases, and the intranet page names the first as its training example.
+  const by = recoveryCases(cases, recovery);
+  assert.deepEqual(Object.keys(by), RECOVERY_ROUTES);
+  const page = files['intranet/arrears-recovery.html'];
+  for (const route of RECOVERY_ROUTES) {
+    assert.ok(by[route].length >= 2, route);
+    assert.ok(page.includes(`href="../cm/case-${by[route][0]}.html"`), route);
+  }
+  assert.match(files['intranet/index.html'], /href="arrears-recovery\.html">Rent arrears recovery</);
+  // What each decision turns on is on the pages, for the first case of each route.
+  for (const route of RECOVERY_ROUTES) {
+    const c = caseOf(by[route][0]);
+    const r = recovery.get(c.no);
+    assert.equal(recoveryRoute(c, r), route);
+    const tenancy = files[`harbour/tenancy-${c.tenancy.ref}.html`];
+    if (!r.notice) {
+      assert.match(tenancy, /<h2>Legal action<\/h2>\s*<p>None<\/p>/, route);
+      assert.ok(!(`harbour/notice-${c.tenancy.ref}.html` in files), route);
+      continue;
+    }
+    assert.match(tenancy, new RegExp(`href="notice-${c.tenancy.ref}\\.html"`), route);
+    const notice = files[`harbour/notice-${c.tenancy.ref}.html`];
+    assert.match(notice, r.notice.hearing ? new RegExp(`Issued at ${COURT}`) : /Not yet listed/, route);
+    const income = files[`biv/income-${c.clientId}.html`];
+    if (!r.uc) { assert.ok(!(`biv/uc-${c.clientId}.html` in files) && !income.includes('id="benefits"'), route); continue; }
+    assert.match(income, new RegExp(`href="uc-${c.clientId}\\.html">Universal Credit award ${r.uc.ref}<`), route);
+    const award = files[`biv/uc-${c.clientId}.html`];
+    assert.match(award, r.uc.paidTo === 'harbour' ? /Landlord \(managed payment\)/ : /<dd>The claimant<\/dd>/, route);
+    assert.match(award, r.uc.apa ? /Requested \d\d\/\d\d\/\d{4}/ : /None requested/, route);
+    assert.equal(/agreed to ask for the housing element/.test(files[`cm/notes-${c.no}.html`]), !!r.consent, route);
+  }
 });
 
 test('the planned quirks show as a conflict, a different spelling and a different person', () => {

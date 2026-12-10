@@ -1,0 +1,611 @@
+{
+  "schema": "powerloader-procedure/1",
+  "id": "arrears-recovery",
+  "name": "Rent arrears recovery",
+  "version": "2026-12-10",
+  "summary": "Act on a Harbour Homes tenant’s rent arrears before they lose their home",
+  "tags": [
+    "housing",
+    "rent",
+    "arrears"
+  ],
+  "source": {
+    "url": "http://localhost:8787/demo/intranet/arrears-recovery.html",
+    "updated": "2026-12-10"
+  },
+  "systems": [
+    {
+      "id": "cm",
+      "name": "Case Manager"
+    },
+    {
+      "id": "harbourHomes",
+      "name": "Harbour Homes partner portal",
+      "hint": "Open the Rent account link on the case"
+    },
+    {
+      "id": "biv",
+      "name": "Benefits and Income Verification",
+      "hint": "Open the Employment and income link on the case"
+    }
+  ],
+  "intro": "When a Harbour Homes tenant falls behind with their rent, we act before they lose their home. What we do depends on how far behind they are, how far Harbour Homes has gone towards court, and how their rent is paid. This procedure takes you through each of those in turn.\n\nWho this applies to: every caseworker in the Housing Support Team with a case for a Harbour Homes tenant in arrears.\n\nWhat you need before you start: access to Case Manager, the Harbour Homes partner portal and Benefits and Income Verification; somewhere to note values as you go.",
+  "values": [
+    {
+      "id": "caseRef",
+      "name": "Case reference"
+    },
+    {
+      "id": "clientId",
+      "name": "Client ID"
+    },
+    {
+      "id": "firstName",
+      "name": "First name"
+    },
+    {
+      "id": "lastName",
+      "name": "Last name"
+    },
+    {
+      "id": "dob",
+      "name": "Date of birth",
+      "type": "date"
+    },
+    {
+      "id": "nino",
+      "name": "NI number",
+      "type": "nino"
+    },
+    {
+      "id": "address",
+      "name": "Address"
+    },
+    {
+      "id": "postcode",
+      "name": "Postcode",
+      "type": "postcode"
+    },
+    {
+      "id": "email",
+      "name": "Email address",
+      "type": "email"
+    },
+    {
+      "id": "landlord",
+      "name": "Landlord"
+    },
+    {
+      "id": "tenancyRef",
+      "name": "Landlord reference",
+      "note": "The Harbour Homes tenancy reference, which starts HH-"
+    },
+    {
+      "id": "monthlyRent",
+      "name": "Monthly rent",
+      "type": "money"
+    },
+    {
+      "id": "tenancyStart",
+      "name": "Tenancy start date",
+      "type": "date"
+    },
+    {
+      "id": "arrears",
+      "name": "Arrears",
+      "type": "money"
+    },
+    {
+      "id": "noticeServed",
+      "name": "Date the notice was served",
+      "type": "date"
+    },
+    {
+      "id": "hearingDate",
+      "name": "Hearing date",
+      "type": "date"
+    },
+    {
+      "id": "employmentStatus",
+      "name": "Employment status"
+    },
+    {
+      "id": "currentEmployer",
+      "name": "Current employer"
+    },
+    {
+      "id": "weeklyIncome",
+      "name": "Weekly income",
+      "type": "money"
+    },
+    {
+      "id": "ucClaim",
+      "name": "Universal Credit",
+      "note": "What the income record says for Universal Credit"
+    },
+    {
+      "id": "ucRef",
+      "name": "Claim reference",
+      "note": "The Universal Credit claim reference, which starts UC-"
+    },
+    {
+      "id": "housingElement",
+      "name": "Housing element",
+      "type": "money",
+      "note": "The monthly amount"
+    },
+    {
+      "id": "apaRequested",
+      "name": "Date the arrangement was asked for",
+      "type": "date"
+    },
+    {
+      "id": "consentDate",
+      "name": "Date the client agreed",
+      "type": "date"
+    },
+    {
+      "id": "reason",
+      "name": "Why is help needed?",
+      "type": "longtext"
+    },
+    {
+      "id": "dhpRef",
+      "name": "Application reference",
+      "note": "On the screen that follows once the application is submitted: DHP- and five digits"
+    },
+    {
+      "id": "outcome",
+      "name": "Outcome",
+      "type": "longtext"
+    }
+  ],
+  "steps": [
+    {
+      "id": "r1",
+      "kind": "visit",
+      "text": "Open the case.",
+      "system": "cm"
+    },
+    {
+      "id": "r2",
+      "kind": "read",
+      "text": "On the case page, note the case reference from Case summary, and from Client: the client ID, the name, the date of birth, the NI number, the address and postcode, the email address, the landlord and the Landlord reference (HH-).",
+      "system": "cm",
+      "reads": [
+        "caseRef",
+        "clientId",
+        "firstName",
+        "lastName",
+        "dob",
+        "nino",
+        "address",
+        "postcode",
+        "email",
+        "landlord",
+        "tenancyRef"
+      ]
+    },
+    {
+      "id": "r3",
+      "kind": "visit",
+      "text": "Open the Rent account link on the case.",
+      "system": "harbourHomes"
+    },
+    {
+      "id": "r4",
+      "kind": "read",
+      "text": "Note the monthly rent, the tenancy start date and the arrears (open Rent account balance).",
+      "system": "harbourHomes",
+      "reads": [
+        "monthlyRent",
+        "tenancyStart",
+        "arrears"
+      ]
+    },
+    {
+      "id": "r5",
+      "kind": "decide",
+      "text": "Are the arrears more than two months’ rent?",
+      "answers": [
+        {
+          "answer": "No",
+          "steps": [
+            {
+              "id": "r6",
+              "kind": "email",
+              "text": "Send arrears advice: email the client, using these words.",
+              "email": {
+                "to": "{email}",
+                "subject": "Your rent account {tenancyRef}",
+                "body": "Dear {firstName} {lastName},\n\nYour Harbour Homes rent account {tenancyRef} is £{arrears} behind. We can help you make a plan to pay it back, and check you are getting all the help with your rent you are entitled to.\n\nPlease reply to this email, quoting case {caseRef}, and we will call you.\n\nHousing Support Team\nNorthshire Council"
+              }
+            }
+          ]
+        },
+        {
+          "answer": "Yes",
+          "steps": [
+            {
+              "id": "r7",
+              "kind": "other",
+              "text": "On the tenancy page, look at Legal action."
+            },
+            {
+              "id": "r8",
+              "kind": "decide",
+              "text": "Has Harbour Homes served a notice of seeking possession?",
+              "answers": [
+                {
+                  "answer": "No",
+                  "steps": [
+                    {
+                      "id": "r9",
+                      "kind": "email",
+                      "text": "Ask Harbour Homes to hold off: email Harbour Homes’ recovery team, using these words.",
+                      "email": {
+                        "to": "rents.team@example.com",
+                        "subject": "Arrears on tenancy {tenancyRef}",
+                        "body": "We are working with {firstName} {lastName} (case {caseRef}) on the arrears of £{arrears} on tenancy {tenancyRef}. Please hold off serving a notice for 28 days while we agree a repayment plan with them.\n\nHousing Support Team\nNorthshire Council"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "answer": "Yes",
+                  "steps": [
+                    {
+                      "id": "r10",
+                      "kind": "visit",
+                      "text": "Open the notice.",
+                      "system": "harbourHomes"
+                    },
+                    {
+                      "id": "r11",
+                      "kind": "read",
+                      "text": "Note the date it was served.",
+                      "system": "harbourHomes",
+                      "reads": [
+                        "noticeServed"
+                      ]
+                    },
+                    {
+                      "id": "r12",
+                      "kind": "decide",
+                      "text": "Has the court listed a hearing date?",
+                      "answers": [
+                        {
+                          "answer": "No",
+                          "steps": [
+                            {
+                              "id": "r13",
+                              "kind": "email",
+                              "text": "Email Harbour Homes’ recovery team, using these words.",
+                              "email": {
+                                "to": "rents.team@example.com",
+                                "subject": "Notice served on tenancy {tenancyRef}",
+                                "body": "You served notice of seeking possession on {firstName} {lastName}, tenancy {tenancyRef}, on {noticeServed}. We are working with them (case {caseRef}) on the arrears of £{arrears}. Please don’t issue a possession claim for 28 days while we agree a repayment plan.\n\nHousing Support Team\nNorthshire Council"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "answer": "Yes",
+                          "steps": [
+                            {
+                              "id": "r14",
+                              "kind": "read",
+                              "text": "Note the hearing date.",
+                              "system": "harbourHomes",
+                              "reads": [
+                                "hearingDate"
+                              ]
+                            },
+                            {
+                              "id": "r15",
+                              "kind": "visit",
+                              "text": "Open the Employment and income link on the case.",
+                              "system": "biv"
+                            },
+                            {
+                              "id": "r16",
+                              "kind": "read",
+                              "text": "Note the employment status, the current employer, the weekly income and what it says for Universal Credit.",
+                              "system": "biv",
+                              "reads": [
+                                "employmentStatus",
+                                "currentEmployer",
+                                "weeklyIncome",
+                                "ucClaim"
+                              ]
+                            },
+                            {
+                              "id": "r17",
+                              "kind": "decide",
+                              "text": "Does the client get Universal Credit?",
+                              "answers": [
+                                {
+                                  "answer": "No",
+                                  "steps": [
+                                    {
+                                      "id": "r18a",
+                                      "kind": "visit",
+                                      "text": "Open Apply for a discretionary housing payment from the case’s Forms.",
+                                      "system": "cm"
+                                    },
+                                    {
+                                      "id": "r18b",
+                                      "kind": "note",
+                                      "text": "Under Why is help needed? write in your own words why, giving the hearing date.",
+                                      "notes": "reason"
+                                    },
+                                    {
+                                      "id": "r18c",
+                                      "kind": "fill",
+                                      "text": "Fill in the client’s details from the case (step 1), the tenancy from Harbour Homes (step 2), and the current employer, weekly income and Universal Credit as the income record shows them (step 7).",
+                                      "system": "cm",
+                                      "fills": [
+                                        "firstName",
+                                        "lastName",
+                                        "dob",
+                                        "nino",
+                                        "address",
+                                        "postcode",
+                                        "landlord",
+                                        "tenancyStart",
+                                        "monthlyRent",
+                                        "arrears",
+                                        "currentEmployer",
+                                        "weeklyIncome",
+                                        "ucClaim",
+                                        "reason"
+                                      ]
+                                    },
+                                    {
+                                      "id": "r18d",
+                                      "kind": "other",
+                                      "text": "Submit the application."
+                                    },
+                                    {
+                                      "id": "r18e",
+                                      "kind": "read",
+                                      "text": "The screen that follows gives its reference (DHP- and five digits): note it.",
+                                      "reads": [
+                                        "dhpRef"
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "answer": "Yes",
+                                  "steps": [
+                                    {
+                                      "id": "r19",
+                                      "kind": "visit",
+                                      "text": "Open the award under Benefits.",
+                                      "system": "biv"
+                                    },
+                                    {
+                                      "id": "r20",
+                                      "kind": "read",
+                                      "text": "Note the claim reference and the housing element’s monthly amount.",
+                                      "system": "biv",
+                                      "reads": [
+                                        "ucRef",
+                                        "housingElement"
+                                      ]
+                                    },
+                                    {
+                                      "id": "r21",
+                                      "kind": "decide",
+                                      "text": "Who is the housing element paid to?",
+                                      "answers": [
+                                        {
+                                          "answer": "Harbour Homes already (a managed payment)",
+                                          "steps": [
+                                            {
+                                              "id": "r22",
+                                              "kind": "email",
+                                              "text": "A managed payment is in place: email Harbour Homes’ recovery team, using these words.",
+                                              "email": {
+                                                "to": "rents.team@example.com",
+                                                "subject": "Hearing on {hearingDate}: tenancy {tenancyRef}",
+                                                "body": "Universal Credit for {firstName} {lastName} (claim {ucRef}) already pays £{housingElement} a month of their rent straight to you, tenancy {tenancyRef}. Please tell the court at the hearing on {hearingDate}, and ask for the claim to be adjourned while the arrears of £{arrears} are paid off.\n\nHousing Support Team\nNorthshire Council"
+                                              }
+                                            }
+                                          ]
+                                        },
+                                        {
+                                          "answer": "The claimant",
+                                          "steps": [
+                                            {
+                                              "id": "r23",
+                                              "kind": "decide",
+                                              "text": "Is the client in work (employed or self-employed)?",
+                                              "answers": [
+                                                {
+                                                  "answer": "Yes",
+                                                  "steps": [
+                                                    {
+                                                      "id": "r24a",
+                                                      "kind": "visit",
+                                                      "text": "Open Apply for a discretionary housing payment from the case’s Forms.",
+                                                      "system": "cm"
+                                                    },
+                                                    {
+                                                      "id": "r24b",
+                                                      "kind": "note",
+                                                      "text": "Under Why is help needed? write in your own words why, giving the hearing date.",
+                                                      "notes": "reason"
+                                                    },
+                                                    {
+                                                      "id": "r24c",
+                                                      "kind": "fill",
+                                                      "text": "Fill in the client’s details from the case (step 1), the tenancy from Harbour Homes (step 2), and the current employer, weekly income and Universal Credit as the income record shows them (step 7).",
+                                                      "system": "cm",
+                                                      "fills": [
+                                                        "firstName",
+                                                        "lastName",
+                                                        "dob",
+                                                        "nino",
+                                                        "address",
+                                                        "postcode",
+                                                        "landlord",
+                                                        "tenancyStart",
+                                                        "monthlyRent",
+                                                        "arrears",
+                                                        "currentEmployer",
+                                                        "weeklyIncome",
+                                                        "ucClaim",
+                                                        "reason"
+                                                      ]
+                                                    },
+                                                    {
+                                                      "id": "r24d",
+                                                      "kind": "other",
+                                                      "text": "Submit the application."
+                                                    },
+                                                    {
+                                                      "id": "r24e",
+                                                      "kind": "read",
+                                                      "text": "The screen that follows gives its reference (DHP- and five digits): note it.",
+                                                      "reads": [
+                                                        "dhpRef"
+                                                      ]
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "answer": "No",
+                                                  "steps": [
+                                                    {
+                                                      "id": "r25",
+                                                      "kind": "other",
+                                                      "text": "An alternative payment arrangement pays the housing element straight to Harbour Homes. Look at the award’s Alternative payment arrangement."
+                                                    },
+                                                    {
+                                                      "id": "r26",
+                                                      "kind": "decide",
+                                                      "text": "Has an alternative payment arrangement been requested?",
+                                                      "answers": [
+                                                        {
+                                                          "answer": "Yes",
+                                                          "steps": [
+                                                            {
+                                                              "id": "r27",
+                                                              "kind": "read",
+                                                              "text": "Note the date it was asked for.",
+                                                              "system": "biv",
+                                                              "reads": [
+                                                                "apaRequested"
+                                                              ]
+                                                            },
+                                                            {
+                                                              "id": "r28",
+                                                              "kind": "email",
+                                                              "text": "Chase the request: email the Universal Credit service, using these words.",
+                                                              "email": {
+                                                                "to": "uc.payments@example.org",
+                                                                "subject": "Alternative payment arrangement for claim {ucRef}",
+                                                                "body": "On {apaRequested} we asked for the housing element of Universal Credit claim {ucRef} ({firstName} {lastName}) to be paid straight to Harbour Homes Ltd, tenancy {tenancyRef}. The landlord’s possession claim is heard on {hearingDate}. Please decide the request before then.\n\nHousing Support Team\nNorthshire Council"
+                                                              }
+                                                            }
+                                                          ]
+                                                        },
+                                                        {
+                                                          "answer": "No",
+                                                          "steps": [
+                                                            {
+                                                              "id": "r29",
+                                                              "kind": "visit",
+                                                              "text": "Open the case notes from the case.",
+                                                              "system": "cm"
+                                                            },
+                                                            {
+                                                              "id": "r30",
+                                                              "kind": "decide",
+                                                              "text": "Does a note say the client agreed to the housing element being paid to Harbour Homes?",
+                                                              "answers": [
+                                                                {
+                                                                  "answer": "Yes",
+                                                                  "steps": [
+                                                                    {
+                                                                      "id": "r31",
+                                                                      "kind": "read",
+                                                                      "text": "Note the date of that note.",
+                                                                      "system": "cm",
+                                                                      "reads": [
+                                                                        "consentDate"
+                                                                      ]
+                                                                    },
+                                                                    {
+                                                                      "id": "r32",
+                                                                      "kind": "email",
+                                                                      "text": "Ask for an arrangement: email the Universal Credit service, using these words.",
+                                                                      "email": {
+                                                                        "to": "uc.payments@example.org",
+                                                                        "subject": "Alternative payment arrangement for claim {ucRef}",
+                                                                        "body": "Please pay the housing element of Universal Credit claim {ucRef} ({firstName} {lastName}) straight to Harbour Homes Ltd, tenancy {tenancyRef}. The client agreed on {consentDate}. The arrears are £{arrears}, and the landlord’s possession claim is heard on {hearingDate}.\n\nHousing Support Team\nNorthshire Council"
+                                                                      }
+                                                                    }
+                                                                  ]
+                                                                },
+                                                                {
+                                                                  "answer": "No",
+                                                                  "steps": [
+                                                                    {
+                                                                      "id": "r33",
+                                                                      "kind": "email",
+                                                                      "text": "Ask the client: email them, using these words.",
+                                                                      "email": {
+                                                                        "to": "{email}",
+                                                                        "subject": "Paying your rent straight to Harbour Homes",
+                                                                        "body": "Dear {firstName} {lastName},\n\nHarbour Homes has asked the court for possession of your home, and the hearing is on {hearingDate}. If the housing element of your Universal Credit is paid straight to Harbour Homes, your arrears stop growing, and the court takes that into account.\n\nPlease reply to say whether you agree, quoting case {caseRef}.\n\nHousing Support Team\nNorthshire Council"
+                                                                      }
+                                                                    }
+                                                                  ]
+                                                                }
+                                                              ]
+                                                            }
+                                                          ]
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r34",
+      "kind": "note",
+      "text": "Write what you did and why as a case note, in your own words.",
+      "notes": "outcome"
+    },
+    {
+      "id": "r35",
+      "kind": "visit",
+      "text": "Back on the case page, press Mark as done.",
+      "system": "cm"
+    }
+  ]
+}

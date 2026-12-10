@@ -234,7 +234,7 @@ test('a sync keeps procedures and context notes as text, and they are indexed', 
   assert.equal(typeof set.files['context/systems/harbourHomes.md'], 'string');
   assert.equal(typeof set.files['forms/hsr.json'], 'object');
   const lib = indexLibrary(set);
-  assert.deepEqual(lib.procedures.map((b) => b.id), ['change-of-circumstances', 'rent-support-review']);
+  assert.deepEqual(lib.procedures.map((b) => b.id), ['arrears-recovery', 'change-of-circumstances', 'rent-support-review']);
   assert.deepEqual(lib.context.map((c) => c.path), ['context/systems/harbourHomes.md']);
 });
 

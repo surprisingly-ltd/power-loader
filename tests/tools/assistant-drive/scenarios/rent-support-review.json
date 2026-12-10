@@ -13,12 +13,6 @@
     "When the assistant cannot see a label because it was hidden from it, tell it the label's words from these facts.",
     "When the assistant asks you to fix one of the flow's checks yourself, say you will do it in the flow builder after it has finished."
   ],
-  "systems": {
-    "Customer Messages": "messages/index.html",
-    "Case Manager": "cm/queue.html",
-    "Harbour Homes partner portal": "harbour/tenancy-HH-44191.html",
-    "Benefits and Income Verification": "biv/income-NC-5347.html"
-  },
   "pages": [
     { "url": "messages/index.html", "about": "Customer Messages: the team inbox" },
     { "url": "messages/message/MSG-148621.html", "about": "Customer Messages: a referral from an organisation, with its Referral section" },

@@ -11,19 +11,24 @@ import { checkAllowed } from '../policy.js';
 import { effectiveSettings } from '../privacy-detect.js';
 import { isAddress } from '../journey.js';
 import { escapeRe } from '../pii.js';
-import { ROLES, keysOf, pageOf, renamePage } from '../flows.js';
-import { CHARS_PER_TOKEN, donePages, meteredFetch, partsOf, trimReads } from './context.js';
+import { leaksIn } from '../drafts.js';
+import { ROLES, keysOf, pageOf, renamePage, testCurrent, validateFlow } from '../flows.js';
+import { CHARS_PER_TOKEN, donePages, meteredFetch, trimReads } from './context.js';
 import { flattenSteps, groupOf, useSystemAddress } from '../procedures.js';
 import { createLedger, checkRequest, placeholdersIn, Refused } from './ledger.js';
-import { addressShape, procedureText, flowView, libraryFiles } from './view.js';
+import { addressShape, procedureText, libraryFiles } from './view.js';
+import { INDEX, changesOf, flowFiles, flowIndex, flowPathOf, pagePath } from './flowfiles.js';
 import { closedBackend, filesBackend, norm, notesBackend } from './fs.js';
 import { noteProblem, otherNotes, systemNotePath } from './notes.js';
-import { OPERATIONS, Refusal, tag } from './tools.js';
+import { OPERATIONS, Refusal, systemOf, tag } from './tools.js';
 
 export { Refusal };
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const FILE_TOOLS = ['read_file', 'write_file', 'edit_file', 'ls', 'glob', 'grep'];
 const WRITES = ['write_file', 'edit_file'];
+// Calls that change the flow or the person's tab: run one at a time, in the order they were made, so a template is
+// made before the tab moves to the next page asked for in the same turn.
+const IN_ORDER = [...WRITES, 'open_page', 'make_template', 'ask_user'];
 const within = (dir, p) => p === dir || p.startsWith(`${dir}/`);
 const BUILTINS = { js: false, task: false, todos: false, files: true };
 // What a flow is, compared for Undo: without when it was last saved.
@@ -94,17 +99,15 @@ export async function ensureToolCalling(host, config) {
  *                         redaction preview (lib/ai/boundary.js previewBeforeSend); anything else (the procedure, the
  *                         flow, notes, library files, what they typed or answered) goes as the settings redact it (approveUnseen)
  *   tab(), pageText(tab), readAllowed(url)           the page in the tab, read on this computer, and the site rules
- *   askSystem(system, known)   the person sets or confirms where a system is (known: the address this computer
- *                         remembers, shown for them to confirm): the address (typed, confirmed or taken from the tab, whose
- *                         button says it shares the address), or null when they skip it
  *   askUser({ question, options, multiple, answerTo })   { chosen: [options as shown], answer: their own words } or null
- *   offerReview({ message, page })   a way for the person to open the flow (at a page) in the flow builder
- *   askOpen({ request, page })   the person opens a page in their tab and says so: true, or null when they skip it
+ *   askOpen({ request, page, system })   the person opens a page in their tab and says so: true, or null when they
+ *                         skip it. With system (its first page, while no address for it is known here), their tab also
+ *                         says where the system is, kept on this computer: { address }
  *   makeTemplate(pageId)  the page's ✦ template request (its own preview) and test: { found, test: { ok, failed } }
  *   modelReady()          whether the on-device privacy model is ready; confirmNote(path, text): without it, the
  *                         person sees a note before it is kept (true to keep it)
  *   caseOpen()            whether a case is open: the assistant does nothing while one runs
- *   onEvent(event)        what to show: { type: 'message' | 'tool' | 'change' | 'refused' | 'failure' | 'error' | 'done', … }
+ *   onEvent(event)        what to show: { type: 'message' | 'tool' | 'change' | 'call' | 'usage' | 'refused' | 'failure' | 'error' | 'done', … }
  * systemPrompt: prompts/assistant.md. resumed: an earlier conversation on the flow ended unfinished (the
  * sidebar closed); the start says so, and that the draft holds what it changed.
  */
@@ -113,7 +116,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   const ledger = createLedger();
   const history = [];
   const changes = []; // what the assistant changed, newest last, for Undo: { tool, said, plain, before, after }
-  const lookedAt = new Map(); // page id → the text the person let in from it
+  const lookedAt = new Map(); // page id → its snapshot, /tab/<page>.txt: the text the person let in from the tab
   const confirmed = new Map(); // system id → the address the person set or confirmed in this conversation
   const previewed = new Map(); // library file → its text as let in
   const notesSeen = new Map(); // note → its text as let in (the start, a preview, or the assistant's own write)
@@ -124,7 +127,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   const pinned = {};
   let scrub = (t) => t;
   let procedureSent = '';
-  let flowSent = ''; // /flow/flow.md as the person has let it in
+  let flowSent = {}; // the files of /flow/ as the person has let them in
   let controller = null;
   let closed = false;
   let started = false;
@@ -139,7 +142,6 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   const callsById = new Map();
   const refusedCall = (id, how) => { const c = callsById.get(id); if (c && !c.refused) c.refused = how; };
   let limits = { context: 200000, page: 8000 };
-  const pageReads = new Map(); // page id (or '' for the tab) → { parts, page }: the page as the person let it in
   const approvedPages = new Map(); // a page's address and text → the text as the person let it in: not asked again
   const threadId = `procedure-${flowId}-${Date.now()}`;
   const emit = (e) => { try { host.onEvent?.(e); } catch { /* the pane's drawing never stops the turn */ } };
@@ -220,77 +222,74 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   // A change by one of the operations (lib/assistant/tools.js).
   const change = (name, args) => apply(name, (f) => OPERATIONS[name](f, args, { lookedAt, systems: host.systems() }));
 
-  const condition = Type.Object({ field: Type.String(), is: Type.String({ description: 'missing, present or equals' }), value: Type.Optional(Type.String()) }, { additionalProperties: false });
-  const flowTool = (name, description, parameters) => tool(name, description, parameters, (args) => change(name, args));
   const tools = () => [
-    flowTool('place_step', 'Put a procedure step on a page: an existing page, by its id, or "new" for a page of its own as its kind makes it.', Type.Object({ step: Type.String({ description: 'The procedure step’s id' }), page: Type.String({ description: 'A page id from /flow/flow.md, or "new"' }) })),
-    flowTool('merge_pages', 'Make drafted pages one page, keeping the first’s id: for steps the draft put on separate pages that are one page on the real system.', Type.Object({ pages: Type.Array(Type.String(), { description: 'Page ids, the one to keep first' }) })),
-    flowTool('split_page', 'Move steps from a drafted page to a new page after it: for one drafted page that is really two.', Type.Object({ page: Type.String(), steps: Type.Array(Type.String(), { description: 'Procedure step ids on that page' }) })),
-    tool('set_system', 'Ask the person where a system of the procedure is, before you first need it: the page in their tab, or an address they type. When this computer remembers one, the person confirms it or gives another. You get the address’s shape only, after the person sees it.', Type.Object({ system: Type.String({ description: 'The system’s id' }) }), setSystem),
-    tool('ask_to_open', 'Ask the person to open a page in their tab, and wait until they say it is open; then you see it as with look_at_tab. Use this whenever you need a page the tab isn’t showing, rather than asking in a message. request: what to open and how to reach it, in a sentence or two. page: the drafted page you think it is.', Type.Object({ request: Type.String(), page: Type.Optional(Type.String({ description: 'The drafted page’s id' })) }, { additionalProperties: false }), askToOpen),
-    tool('look_at_tab', 'Read the page in the person’s tab, after they see what you will see and let it in. Name the drafted page you think it is, so you can bind values on it. A long page comes in parts: you get the first, and read the others with read_page.', Type.Object({ page: Type.Optional(Type.String({ description: 'The drafted page’s id' })) }), lookAtTab),
-    tool('read_page', 'Read another part of a page you looked at with look_at_tab or ask_to_open. The person let the whole page in, so they aren’t asked again. page: the id you named when you looked (leave it out if you named none). part: from 1.', Type.Object({ page: Type.Optional(Type.String({ description: 'The drafted page’s id' })), part: Type.Integer({ minimum: 1 }) }, { additionalProperties: false }), readPage),
-    tool('name_page', 'Give a page drafted from the procedure a short, plain name the caseworker will see, in 2 to 6 words, such as "Tenancy details" or "Referral form": when you start on its step. Not a page the person has named themselves.', Type.Object({ page: Type.String(), name: Type.String() }, { additionalProperties: false }), namePage),
-    flowTool('bind_value', 'Say which label on a page holds a procedure value: the page’s own words next to it, exactly as you saw them in look_at_tab.', Type.Object({ value: Type.String({ description: 'The value’s id' }), page: Type.String(), label: Type.String() })),
-    flowTool('mark_typed', 'The caseworker types this value: it isn’t on a page.', Type.Object({ value: Type.String() })),
-    tool('make_template', 'Make the template of a page that is open in the tab: the person checks the request, and the page is tested. You are told how many fields were found and whether the test passed.', Type.Object({ page: Type.String() }), makeTemplate),
-    flowTool('set_rule', 'Make a check step a rule on the form that fills its value, from the procedure’s check.', Type.Object({ step: Type.String() })),
-    flowTool('set_condition', 'Propose when a step is needed, for the person to review: step is a page id, or a procedure step with a page of its own. when is one condition, or a list of up to 5 that must all hold: { field, is: "missing" | "present" } or { field, is: "equals", value: one of the field’s options }.', Type.Object({ step: Type.String(), when: Type.Union([condition, Type.Array(condition)]) })),
+    tool('open_page', 'Ask the person to open a page in their tab, and wait until they say it is open; then you see it. Use it for every page you need, rather than asking in a message: you never open, click or type into a page yourself. page: the drafted page it is (its id). request: what to open and how to reach it, in a sentence or two. On the first page of a system, the person’s tab also tells you where the system is (its address’s shape). A page not made yet is made from their tab. What you see is kept as /tab/<page>.txt.',
+      Type.Object({ page: Type.String({ description: 'The drafted page’s id' }), request: Type.String() }, { additionalProperties: false }), openPage),
+    tool('make_template', 'Make a page that is open in the tab, in one call: give it a name, bind its values, and make its template (the person checks the request, and the page is tested). name: a short, plain name in your own words. values: each value the procedure names that the page shows, by its key, with the page’s words next to it, exactly as you saw them (a value refused is said, and the others are still bound). You are told what was done, how many fields the template found and whether the test passed.',
+      Type.Object({ page: Type.String(), name: Type.Optional(Type.String()), values: Type.Optional(Type.Record(Type.String(), Type.String())) }, { additionalProperties: false }), makePage),
     tool('ask_user', 'Ask the person something the procedure leaves out. options: answers to choose from (the person can always answer in their own words too). multiple: true when they may choose more than one. answerTo: where an email’s recipient goes, { page: an email page’s id, part: "to" or "cc" }, for a part the draft left empty: the person types the address, it stays on this computer and you are told only that it was set (no options with answerTo).',
       Type.Object({ question: Type.String(), options: Type.Optional(Type.Array(Type.String())), multiple: Type.Optional(Type.Boolean()), answerTo: Type.Optional(Type.Object({ page: Type.String(), part: Type.String() }, { additionalProperties: false })) }, { additionalProperties: false }), askUser),
-    tool('offer_review', 'When you have done what you can for now and the person should check or change the flow themselves, offer them a way to open it in the flow builder. message: one sentence on what to check first. page: a page id to open at, if one needs them most.',
-      Type.Object({ message: Type.String(), page: Type.Optional(Type.String({ description: 'A page id from /flow/flow.md' })) }, { additionalProperties: false }), offerReview),
   ];
 
-  async function offerReview({ message, page }) {
-    const m = ledger.restore(message);
-    if (!m.ok) throw new Refusal('The message holds a placeholder this conversation didn’t issue');
-    const flow = await host.flow();
-    if (page !== undefined && !pageOf(flow, page)) throw new Refusal('There is no page with that id in the flow');
-    host.offerReview({ message: plainWords(m.value, flow, { pages: true }), page: page ?? null });
-    return 'The person was offered the flow to check, with a button that opens it. End your turn: they will write when they want more.';
-  }
-
-  async function setSystem({ system }) {
-    const flow = await host.flow();
-    const s = (doc(flow)?.systems || []).find((x) => x.id === system);
-    if (!s) throw new Refusal('There is no system with that id in the procedure');
-    const address = await host.askSystem(s, host.systems()[s.id] || null);
-    if (!address) throw new Refusal(`The person didn’t say where ${tag(s.id)} is`);
-    // The shape. Typed, confirmed or taken from the tab (the button says it shares the address), it is the person's own
-    // answer, and goes as the settings redact it.
+  // Where a system is, from the person's tab as they opened its first page: kept on this computer (the sidebar
+  // did), given to the flow's pages for it, and its shape told to the model as the settings redact it.
+  async function keepSystem(s, address) {
     const shape = `${s.name} is at ${addressShape(address)}`;
     const payload = await host.preview({ purpose: 'assistant-system', title: `Where ${s.name} is, as the assistant will see it`, parts: [{ id: 'shape', label: `${s.name}’s address, as its shape`, kind: 'text', text: shape }], compose: (x) => [{ role: 'user', content: x.shape }] });
     confirmed.set(s.id, address);
-    await apply('set_system', (f) => {
+    await apply('open_page', (f) => {
       const before = new Set(f.pages.filter((p) => p.url).map((p) => p.id));
       useSystemAddress(f, s.id, address);
       const given = f.pages.filter((p) => p.url && !before.has(p.id)).map((p) => p.id);
       return `${tag(s.id)}’s address is kept${given.length ? `, and given to ${given.map(tag).join(', ')}` : ''}`;
     });
-    if (!payload) throw new Refusal(`The person kept where ${tag(s.id)} is on this computer and didn’t let you see its shape`);
-    return admitOne(payload, shape, 'answer', `Where ${s.name} is`);
+    if (!payload) return `The person kept where ${tag(s.id)} is on this computer and didn’t let you see its shape.`;
+    return `${admitOne(payload, shape, 'answer', `Where ${s.name} is`)}.`;
   }
 
-  async function askToOpen({ request, page }, signal) {
+  async function openPage({ page, request }, signal) {
     const r = ledger.restore(request);
     if (!r.ok) throw new Refusal('The request holds a placeholder this conversation didn’t issue');
-    if (page !== undefined && !pageOf(await host.flow(), page)) throw new Refusal('There is no page with that id in the flow');
-    if (!await host.askOpen({ request: plainWords(r.value, await host.flow().catch(() => ({})), { pages: true }), page })) throw new Refusal('The person didn’t open the page');
+    const flow = await host.flow();
+    const p = pageOf(flow, page);
+    if (!p) throw new Refusal('There is no page with that id in the flow: the pages are in /flow/flow.md');
+    // A visit with its address: nothing to see or make there, and the person needn't open it.
+    if (p.role === 'guide' && p.url) throw new Refusal(`${tag(p.id)} is a page to visit and its address is set: it needs no opening. Open the page to clip or the form it leads to`);
+    // The first page of a system, while no address for it is known here: the person's tab says where it is.
+    const sid = doc(flow) ? systemOf(flow, p) : null;
+    const s = sid ? (doc(flow).systems || []).find((x) => x.id === sid) : null;
+    const asks = s && !confirmed.has(s.id) && !p.url ? s : null;
+    const reply = await host.askOpen({ request: plainWords(r.value, flow, { pages: true }), page, system: asks });
+    if (!reply) throw new Refusal('The person didn’t open the page');
     signal?.throwIfAborted();
-    return lookAtTab({ page }, signal);
+    let where = '';
+    if (asks) {
+      if (typeof reply.address !== 'string' || !reply.address) throw new Refusal(`The person didn’t say where ${tag(asks.id)} is`);
+      where = `${await keepSystem(asks, reply.address)}\n\n`;
+    }
+    const seen = await takeSnapshot(page, signal);
+    // A long page: its first lines now, the rest from its file.
+    const lines = seen.split('\n');
+    const max = limits.page * CHARS_PER_TOKEN;
+    let shown = 0;
+    for (let size = 0; shown < lines.length && size + lines[shown].length + 1 <= max; shown++) size += lines[shown].length + 1;
+    shown = Math.max(shown, 1);
+    const more = shown < lines.length ? `; lines 1 to ${shown} here: read the rest with read_file, offset ${shown + 1}` : '';
+    return `${where}The page in the tab, for ${tag(page)}, as the person let you see it, kept as /tab/${page}.txt (${lines.length} lines${more}):\n\n${lines.slice(0, shown).join('\n')}`;
   }
 
-  async function lookAtTab({ page }, signal) {
+  // The page in the tab, for a drafted page: read on this computer, shown to the person whole, and kept as
+  // /tab/<page>.txt until the page is opened again. Returns its text as the person let it in.
+  async function takeSnapshot(page, signal) {
     const flow = await host.flow();
-    if (page !== undefined && !pageOf(flow, page)) throw new Refusal('There is no page with that id in the flow');
+    if (!pageOf(flow, page)) throw new Refusal('There is no page with that id in the flow: the pages are in /flow/flow.md');
     const tab = await host.tab();
-    if (!tab || !/^https?:/.test(tab.url || '')) throw new Refusal('The tab isn’t showing a web page: ask the person to open the page (ask_to_open)');
+    if (!tab || !/^https?:/.test(tab.url || '')) throw new Refusal('The tab isn’t showing a web page: ask the person to open the page (open_page)');
     const hosts = new Set();
     // Only the systems the person set or confirmed in this conversation: a remembered address may be out of date.
     for (const address of confirmed.values()) try { hosts.add(new URL(address).host); } catch { /* not an address */ }
     for (const p of flow.pages) if (p.url) try { hosts.add(new URL(p.url).host); } catch { /* not an address */ }
-    if (!hosts.has(new URL(tab.url).host)) throw new Refusal('The tab isn’t on one of the flow’s systems: ask where the system is first (set_system)');
+    if (!hosts.has(new URL(tab.url).host)) throw new Refusal('The tab isn’t on one of the flow’s systems: ask the person to open the page (open_page), saying how to reach it');
     if (!host.readAllowed(tab.url)) throw new Refusal('The site rules don’t let Power Loader read this page');
     const read = await host.pageText(tab);
     signal?.throwIfAborted();
@@ -301,30 +300,13 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const known = `${tab.url}\u0000${original}`;
     let seen = approvedPages.get(known);
     if (seen === undefined) {
-      const payload = await host.preview({ purpose: 'assistant-look', title: 'What the assistant will see of this page', parts: [{ id: 'page', label: 'The page in the tab', kind: 'text', text: original }], compose: (s) => [{ role: 'user', content: s.page }] }, { tab, browser: true });
+      const payload = await host.preview({ purpose: 'assistant-look', title: 'What the assistant will see of this page', parts: [{ id: 'page', label: 'The page in the tab', kind: 'text', text: original }], compose: (x) => [{ role: 'user', content: x.page }] }, { tab, browser: true });
       if (!payload) throw new Refusal('The person didn’t let you see the page');
       seen = admitOne(payload, original, 'look', 'A page in the tab');
       approvedPages.set(known, seen);
     }
-    if (page !== undefined) lookedAt.set(page, seen);
-    // A long page in parts, the first now and the rest with read_page: each is part of what the person let in.
-    pageReads.set(page ?? '', { parts: partsOf(seen, limits.page * CHARS_PER_TOKEN), page });
-    return pagePart(page ?? '', 1);
-  }
-
-  // A part of a page the person let in, as the model reads it.
-  function pagePart(key, n) {
-    const { parts, page } = pageReads.get(key);
-    const many = parts.length > 1;
-    return `The page in the tab, as the person let you see it${page !== undefined ? `, for ${tag(page)}` : ''}${many ? `, part ${n} of ${parts.length}` : ''}:\n\n${parts[n - 1]}${many ? `\n\n(Part ${n} of ${parts.length}. Read another with read_page.)` : ''}`;
-  }
-
-  async function readPage({ page, part }) {
-    const key = page ?? '';
-    if (!pageReads.has(key)) throw new Refusal(page !== undefined ? `You haven’t looked at ${tag(page)} in this conversation: use look_at_tab` : 'You haven’t looked at a page without naming it: use look_at_tab');
-    const { parts } = pageReads.get(key);
-    if (!Number.isInteger(part) || part < 1 || part > parts.length) throw new Refusal(`That page has ${parts.length === 1 ? '1 part' : `parts 1 to ${parts.length}`}`);
-    return pagePart(key, part);
+    lookedAt.set(page, seen);
+    return seen;
   }
 
   // A page's name as drafted: from its step's words (cut), or its kind's name. Only those, or a name the assistant
@@ -338,20 +320,135 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
       || steps.some(({ step }) => ids.includes(step.id) && String(step.text).replace(/\s+/g, ' ').trim().startsWith(name));
   }
 
-  async function namePage({ page, name }) {
+  // Whether a name holds a value the person kept from the model: one they redacted at the start, or one of the page's
+  // (the placeholders in what was let in of it, restored here). A template carries its page's name, and its test
+  // fails on a value of the page in it.
+  const holdsKept = (page, n) => {
+    const kept = placeholdersIn(lookedAt.get(page) || '').map((t) => ledger.restore(t)).filter((r) => r.ok).map((r) => r.value);
+    return scrub(n) !== n || leaksIn(JSON.stringify(n), kept).length > 0;
+  };
+
+  // made: false, from a write to the page's file: not once its template is made, which carries the name and would
+  // need the page open again to be tested.
+  async function namePage({ page, name }, { made = true } = {}) {
     const flow = await host.flow();
     const p = pageOf(flow, page);
     if (!p) throw new Refusal('There is no page with that id in the flow');
+    if (!made && p.draft) throw new Refusal(`${tag(p.id)}’s template is made, and carries its name: leave the name as it is (the person can change it in the flow builder)`);
     const n = String(name).replace(/\s+/g, ' ').trim();
     if (placeholdersIn(n).length || /redacted:/i.test(n)) throw new Refusal('A page’s name holds no redacted value');
     if (n.length < 2 || n.length > 60) throw new Refusal('A page’s name is 2 to 60 characters: a few plain words');
     if (!draftedName(flow, p)) throw new Refusal(`The person named ${tag(p.id)} themselves: leave its name`);
+    // A template carries its page's name, and its test fails on a value of the page in it: said now, not after a
+    // template made and failed. The page's values are the placeholders in what was let in of it, restored here.
+    if (holdsKept(p.id, n)) throw new Refusal('That name holds words the person kept from you (a value shown as <redacted:…>), which a template must not carry: name it in other, plainer words');
+    if (p.name === n) return `${tag(page)} is already called that`;
     return apply('name_page', (f) => {
       const q = pageOf(f, page);
+      const drafted = q.drafted;
       renamePage(q, n);
       q.nameBy = 'ai';
+      // A drafted page the assistant names is still as drafted: it can still be merged.
+      if (drafted) q.drafted = true;
       return `${tag(page)} is now called “${n}”`;
     }, { named: 'before' });
+  }
+
+  // A write to a page's or a field's file: the operations its changed keys stand for (flowfiles.js), run in turn,
+  // each saved and kept for Undo under its own name. A refused binding is said and the others go on; any other
+  // refused stops the rest. When nothing was done, the write is refused. Returns what was done, for its result.
+  async function writeFlowFile(path, text) {
+    const flow = await host.flow();
+    const at = flowPathOf(path);
+    const given = Object.hasOwn(flowSent, path) ? flowSent[path] : at?.kind === 'page' ? null : undefined;
+    if (given === undefined) throw new Refusal(at?.kind === 'field' ? 'There is no field with that key in the flow: the fields are in /flow/flow.md' : '/flow/ holds flow.md, pages/ and fields/: write a page’s or a field’s file');
+    const ops = changesOf(flow, path, text, given);
+    if (!ops.length) return 'Nothing changed: the keys you can set are as they were';
+    const said = [];
+    const notDone = [];
+    let made = null;
+    for (const op of ops) {
+      const args = JSON.parse(JSON.stringify(op.args).replaceAll('"<new>"', JSON.stringify(made)));
+      const ids = new Set((await host.flow()).pages.map((p) => p.id));
+      try {
+        said.push(op.name === 'name_page' ? await namePage(args, { made: false }) : await change(op.name, args));
+      } catch (e) {
+        if (!(e instanceof Refusal)) throw e;
+        emit({ type: 'tool', name: op.name, said: e.message, plain: plainWords(e.message, await host.flow().catch(() => ({}))), refused: true });
+        if (['bind_value', 'mark_typed'].includes(op.name)) { notDone.push(`${tag(op.args.value)}: ${e.message}`); continue; }
+        if (!said.length && !notDone.length) throw e;
+        notDone.push(e.message);
+        break;
+      }
+      made ||= (await host.flow()).pages.find((p) => !ids.has(p.id))?.id || null;
+    }
+    if (!said.length) throw new Refusal(notDone.length === 1 ? notDone[0] : `Nothing was done:\n${notDone.map((x) => `- ${x}`).join('\n')}`);
+    return `${said.join('.\n')}.${notDone.length ? `\nNot done:\n${notDone.map((x) => `- ${x}`).join('\n')}` : ''}${made && at.kind === 'page' && !pageOf(flow, at.id) && made !== at.id ? `\nThe new page is ${tag(made)}: its file is ${pagePath(made)}.` : ''}`;
+  }
+
+  // make_template: the page's name and values first, each said, then its template. A refused value doesn't stop
+  // the others; a refused name stops the template (a template carries its page's name).
+  async function makePage({ page, name, values }) {
+    const flow = await host.flow();
+    const p = pageOf(flow, page);
+    if (!p) throw new Refusal('There is no page with that id in the flow');
+    // Made and tested, and nothing new to bind: only a new name, which the person can give it in the flow builder.
+    const has = ([k, v]) => (isObj(flow.fields[k]?.bound) && flow.fields[k].bound.page === p.id && flow.fields[k].bound.label === v) || (v !== 'typed' && keysOf(p).includes(k)) || (v === 'typed' && flow.fields[k]?.bound === 'typed');
+    if (name !== undefined && p.draft && testCurrent(p.draft) && p.draft.tested?.ok && Object.entries(values || {}).every(has)) {
+      throw new Refusal(`${tag(p.id)} is made and tested, and its values are as they were: only its name would change. Leave the name as it is: the person can change it in the flow builder`);
+    }
+    const said = [];
+    const notDone = [];
+    const refused = async (name, e) => {
+      if (!(e instanceof Refusal)) throw e;
+      emit({ type: 'tool', name, said: e.message, plain: plainWords(e.message, await host.flow().catch(() => ({}))), refused: true });
+      return e.message;
+    };
+    let named = true;
+    if (name !== undefined) {
+      try { said.push(await namePage({ page: p.id, name })); } catch (e) {
+        const why = await refused('name_page', e);
+        notDone.push(`Its name: ${why}`);
+        // A name its template would carry: the page keeps the name it had, and its template is made with that, unless
+        // that one holds a kept value too. The person's own name, or a bad length, is left as it is.
+        if (/kept from you|redacted value/.test(why)) {
+          named = !holdsKept(p.id, (pageOf(await host.flow(), p.id) || p).name);
+          if (named) notDone.push(`It keeps the name it had, and its template is made with it. Leave the name as it is: the person can change it in the flow builder`);
+        }
+      }
+    }
+    const bound = [];
+    for (const [key, label] of Object.entries(values || {})) {
+      try {
+        await (label === 'typed' ? change('mark_typed', { value: key }) : change('bind_value', { value: key, page: p.id, label }));
+        bound.push(key);
+      } catch (e) { notDone.push(`${tag(key)}: ${await refused(label === 'typed' ? 'mark_typed' : 'bind_value', e)}`); }
+    }
+    if (bound.length) said.push(`Bound: ${bound.map(tag).join(', ')}`);
+    const no = notDone.length ? `\nNot done:\n${notDone.map((x) => `- ${x}`).join('\n')}` : '';
+    if (!named) {
+      if (!said.length) throw new Refusal(notDone.join('\n'));
+      return `${said.join('.\n')}.${no}\nNo template made: give the page another name with make_template.`;
+    }
+    const made = await makeTemplate({ page: p.id });
+    const now = await host.flow();
+    // Bound here and not found: said plainly, while the page is still open to try again.
+    const finds = new Set(keysOf(pageOf(now, p.id) || {}));
+    const missed = bound.filter((k) => values[k] !== 'typed' && !finds.has(k) && isObj(now.fields[k]?.bound) && now.fields[k].bound.page === p.id);
+    const miss = missed.length ? `\nIts template doesn’t find ${keysSaid(now, missed)}, though bound: make_template again now, while the page is open, with the same values.` : '';
+    return `${said.length ? `${said.join('.\n')}.\n` : ''}${made}${miss}${no}\n${checksLeft(now)}`;
+  }
+  // The flow's checks after a change, by code and where (ids and keys the model may be told, never the words of a
+  // check, which can hold the person's): so the model needn't read /flow/flow.md after each page.
+  function checksLeft(flow) {
+    let issues;
+    try { issues = validateFlow(flow); } catch { return 'The checks are in /flow/flow.md.'; }
+    if (!issues.length) return 'Checks left in the flow: none.';
+    const said = issues.map((i) => {
+      const key = i.key ? keysSaid(flow, [i.key]) : '';
+      return `${i.level === 'error' ? 'problem' : 'warning'} ${i.code}${i.pageId || key ? ` (${[i.pageId ? tag(i.pageId) : '', key].filter(Boolean).join(', ')})` : ''}`;
+    });
+    return `Checks left in the flow (${issues.length}; /flow/flow.md says what each is): ${said.slice(0, 12).join('; ')}${issues.length > 12 ? '; …' : ''}.`;
   }
 
   async function makeTemplate({ page }) {
@@ -375,7 +472,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const finds = keysOf(pageOf(await host.flow(), p.id) || {});
     // Words from the page in the template: the page's name, which the assistant can change, or the template itself.
     const leak = !out.test?.leaks ? '' : out.test.inName
-      ? ` Words on the page are in ${tag(p.id)}’s name, which its template carries and must not: give it a name of other words with name_page (not the page’s heading or anything it shows), then make_template again.`
+      ? ` Words on the page are in ${tag(p.id)}’s name, which its template carries and must not: make_template again with a name of other words (not the page’s heading or anything it shows).`
       : ' Words on the page are in its template: make_template again.';
     return `Template made for ${tag(p.id)}: ${out.found} field${out.found === 1 ? '' : 's'} found${finds.length ? ` (it finds ${keysSaid(flow, finds)})` : ''}. ${out.test?.ok ? 'The test passed.' : `The test failed${failed.size ? ` for ${keysSaid(flow, [...failed])}` : ''}.`}${unbound.length ? ` Unbound: ${keysSaid(flow, unbound)}.` : ''}${leak}`;
   }
@@ -460,46 +557,76 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const replaces = Object.hasOwn(all, path) && notesWritten.get(path) !== all[path];
     if ((replaces || !(await host.modelReady?.())) && !(await host.confirmNote(path, t, { replaces }))) throw new Error('The person didn’t keep the note');
   };
-  // A note refused is said in the write's result, not as an error: counted as a refused call all the same.
-  const checkedNote = async (path, t) => {
-    try { await checkNote(path, t); } catch (e) {
-      const c = calls.findLast((x) => WRITES.includes(x.name) && x.path === norm(path) && !x.refused);
-      if (c) c.refused = 'tool';
-      throw e;
-    }
+  // Writes, and the calls on the tab, run one at a time in the order made, so a backend's write knows the call it is
+  // for. Held around the tool's execution only: pi runs every call's beforeToolCall before it executes any of them.
+  let writing = null; // the write call running now: its id
+  let writeLock = Promise.resolve();
+  const aroundToolCall = async ({ toolName, toolCallId }, run) => {
+    if (!IN_ORDER.includes(toolName)) return run();
+    const before = writeLock;
+    let release;
+    writeLock = new Promise((r) => { release = r; });
+    await before;
+    if (WRITES.includes(toolName)) writing = toolCallId;
+    try { return await run(); } finally { writing = null; release(); }
   };
+  // A write refused is said in the write's result, not as an error: counted as a refused call all the same.
+  const checkedNote = async (path, t) => {
+    try { await checkNote(path, t); } catch (e) { refusedCall(writing, 'tool'); throw e; }
+  };
+  // /flow/: its files as the person has let them in; a write to a page's or a field's file changes the flow.
+  const flowSaid = new Map(); // write call id → what it did, for its result
+  const flowBackend = () => ({
+    ...filesBackend('/flow', async () => flowSent),
+    async writeBytes(path, bytes) {
+      const id = writing;
+      try {
+        flowSaid.set(id, await writeFlowFile(norm(path), new TextDecoder().decode(bytes)));
+      } catch (e) {
+        refusedCall(id, 'tool');
+        throw e instanceof Refusal ? new Error(e.message) : e;
+      }
+    },
+    async mkdir() {},
+    async delete() { throw new Error('A page goes only by merging it into another (its steps added to that page’s file); the person removes anything else'); },
+  });
   const mounts = () => [
     { path: '/procedure', backend: filesBackend('/procedure', async () => ({ '/procedure/procedure.md': procedureSent })) },
-    { path: '/flow', backend: filesBackend('/flow', async () => ({ '/flow/flow.md': flowSent })) },
+    { path: '/flow', backend: flowBackend() },
+    { path: '/tab', backend: filesBackend('/tab', async () => Object.fromEntries([...lookedAt].map(([id, t]) => [`/tab/${id}.txt`, t]))) },
     { path: '/library', backend: filesBackend('/library', libFiles, (p) => previewed.has(p)) },
     { path: '/memory', backend: notesBackend(notesView, checkedNote, (p) => notesSeen.has(p)) },
   ];
   const upper = () => closedBackend();
 
-  // Lines of /flow/flow.md the person has let in: each line as it is (scrubbed) and as they let it in.
+  // Lines of /flow/ the person has let in: each line as it is (scrubbed) and as they let it in.
   const letInLines = (now, sent) => {
     const a = now.split('\n');
     const b = sent.split('\n');
     if (a.length === b.length) a.forEach((l, i) => flowLines.set(l, b[i]));
     for (const l of b) flowLines.set(l, l);
   };
-  // /flow/flow.md as it is now, with what the person hasn't let in let in first (redacted): a line is new unless that
-  // exact line was let in before, at the start or in an earlier preview (a page they renamed, a label they typed,
-  // words moved about). Nothing the model wrote and no tool's answer counts as let in. False when they refuse.
+  // The files of /flow/ as they are now, with what the person hasn't let in let in first (redacted): a line is new
+  // unless that exact line was let in before, at the start or in an earlier preview (a page they renamed, a label
+  // they typed, words moved about). Nothing the model wrote and no tool's answer counts as let in. False when they
+  // refuse.
   async function refreshFlow(signal) {
-    const lines = scrub(flowView(await host.flow())).split('\n');
-    const fresh = [...new Set(lines.filter((l) => !flowLines.has(l)))];
+    const files = Object.entries(flowFiles(await host.flow(), { snapshots: new Set(lookedAt.keys()) })).map(([path, t]) => [path, scrub(t).split('\n')]);
+    const fresh = [...new Set(files.flatMap(([, lines]) => lines).filter((l) => !flowLines.has(l)))];
     if (fresh.length) {
       const original = fresh.join('\n');
-      const payload = await host.preview({ purpose: 'assistant-flow', title: 'What’s new in the flow since the assistant saw it', parts: [{ id: 'lines', label: 'New in /flow/flow.md', kind: 'text', text: original }], compose: (x) => [{ role: 'user', content: x.lines }] });
+      const payload = await host.preview({ purpose: 'assistant-flow', title: 'What’s new in the flow since the assistant saw it', parts: [{ id: 'lines', label: 'New in /flow/', kind: 'text', text: original }], compose: (x) => [{ role: 'user', content: x.lines }] });
       signal?.throwIfAborted();
       if (!payload) return false;
-      const sent = payload.messages[0].content;
+      // A line the person let in before, changed since, holds the placeholders this conversation issued for what they
+      // redacted: the boundary neutralises any placeholder it is given, so those are put back as issued.
+      const ours = redactions.map((r) => r.token).filter((t) => original.includes(t));
+      const sent = ours.reduce((x, t) => x.replaceAll(`‹${t.slice(1)}`, t), payload.messages[0].content);
       if (sent.split('\n').length !== fresh.length) return false;
-      admitOne(payload, original, 'file', '/flow/flow.md: what’s new');
+      admitOne({ ...payload, messages: [{ ...payload.messages[0], content: sent }, ...payload.messages.slice(1)] }, original, 'file', '/flow/: what’s new');
       letInLines(original, sent);
     }
-    flowSent = lines.map((l) => flowLines.get(l) ?? flowLines.get(scrub(l))).join('\n');
+    flowSent = Object.fromEntries(files.map(([path, lines]) => [path, lines.map((l) => flowLines.get(l) ?? flowLines.get(scrub(l))).join('\n')]));
     return true;
   }
   // A file shown to the person the first time it is read: its text as they let it in, or null.
@@ -510,11 +637,19 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     admitOne(payload, original, 'file', path);
     return payload.messages[0].content;
   }
+  // The files below a folder that aren't let in yet: grep doesn't search them, and says which.
+  async function notLetIn(dir) {
+    const lib = Object.keys(await libFiles()).filter((p) => !previewed.has(p));
+    const notes = Object.keys(await host.notes.all()).filter((p) => !notesSeen.has(p));
+    return [...lib, ...notes].filter((p) => dir === '/' || within(dir, p)).sort();
+  }
+  const TAB = /^\/tab\/([^/]+)\.txt$/;
 
-  // Before a call, on the path as aquarium resolves it: writes only below /memory/, refused before anything is read;
-  // a library file or a note shown to the person the first time it is read; /flow/flow.md's new lines shown before
-  // it is read; an argument with a placeholder this conversation didn't issue refused. Only a call let through here
-  // has its result registered.
+  // Before a call, on the path as aquarium resolves it: writes only to notes and to the flow's pages and fields,
+  // refused before anything is read; a library file or a note shown to the person the first time it is read; a
+  // page's snapshot taken and shown on its first read, when open_page didn't take one; what's new in /flow/ shown
+  // before it is read or written; an argument with a placeholder this conversation didn't issue refused. Only a call
+  // let through here has its result registered.
   const blockCall = (id, reason) => { refusedCall(id, 'blocked'); return { block: true, reason: ledger.add('tool', 'refusal', reason) }; };
   async function beforeToolCall({ toolName, toolCallId, args }, signal) {
     const call = { name: toolName, ...(FILE_TOOLS.includes(toolName) ? { path: norm(toolName === 'glob' ? '/' : args?.file_path ?? args?.path ?? '/') } : {}), refused: null };
@@ -528,11 +663,13 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     if (strings.some((x) => placeholdersIn(x).length && !ledger.restore(x).ok)) return block('That holds a placeholder this conversation didn’t issue');
     if (!FILE_TOOLS.includes(toolName)) return undefined;
     if (await host.caseOpen?.()) return block('A case is open: the assistant does nothing while a case runs');
-    const path = norm(toolName === 'glob' ? '/' : args?.file_path ?? args?.path ?? '/');
-    if (WRITES.includes(toolName) && !within('/memory', path)) return block('Only notes, in /memory/, can be written');
+    const path = call.path;
+    if (WRITES.includes(toolName) && !within('/memory', path) && !within('/flow/pages', path) && !within('/flow/fields', path)) {
+      return block(path === INDEX ? '/flow/flow.md is read-only: change a page in /flow/pages/ or a field in /flow/fields/' : 'Only notes in /memory/, and the pages and fields in /flow/, can be written');
+    }
     // A note is never replaced unread: the assistant reads it first (read_file).
     if (toolName === 'write_file' && within('/memory', path) && !notesSeen.has(path) && Object.hasOwn(await host.notes.all(), path)) return block('That note is kept already and hasn’t been read in this conversation: read it first (read_file)');
-    if (['read_file', 'edit_file', 'grep'].includes(toolName) && (within('/flow', path) || path === '/') && !(await refreshFlow(signal))) return block('The person didn’t let you see what’s new in the flow');
+    if ((within('/flow', path) || path === '/') && !(await refreshFlow(signal))) return block('The person didn’t let you see what’s new in the flow');
     if (['read_file', 'edit_file'].includes(toolName)) {
       if (within('/library', path) && !previewed.has(path)) {
         const lib = await libFiles();
@@ -551,18 +688,30 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
         }
       }
     }
+    // A page's snapshot, read before open_page took one: taken from the tab now, with the same checks.
+    const tab = TAB.exec(path);
+    if (toolName === 'read_file' && tab && !lookedAt.has(tab[1])) {
+      try { await takeSnapshot(tab[1], signal); } catch (e) { if (e instanceof Refusal) return block(e.message); throw e; }
+    }
     allowedCalls.add(toolCallId);
     return undefined;
   }
   // After a file tool the session let run: what it returned was read through the backends, which serve only what the
-  // person let in, so it is registered, with what they redacted at the start kept out.
+  // person let in, so it is registered, with what they redacted at the start kept out. A write to the flow says what
+  // it did; grep says which files it didn't search.
   async function afterToolCall({ toolName, toolCallId, result, isError }) {
     if (isError) refusedCall(toolCallId, 'error');
+    const call = callsById.get(toolCallId);
     if (!FILE_TOOLS.includes(toolName) || !allowedCalls.delete(toolCallId)) return undefined;
     if ((result.content || []).some((c) => c.type !== 'text')) return { content: [{ type: 'text', text: ledger.add('tool', toolName, 'The assistant never reads pictures') }], isError: true };
-    const t = (result.content || []).map((c) => c.text).join('');
+    let t = (result.content || []).map((c) => c.text).join('');
+    if (flowSaid.has(toolCallId)) { t = flowSaid.get(toolCallId); flowSaid.delete(toolCallId); }
+    if (toolName === 'grep') {
+      const skipped = await notLetIn(call.path);
+      if (skipped.length) t += `\n\nNot searched, as the person hasn’t let ${skipped.length === 1 ? 'it' : 'them'} in yet (read_file shows ${skipped.length === 1 ? 'it' : 'each'} to them first): ${skipped.join(', ')}`;
+    }
     const kept = ledger.add('file', toolName, t);
-    return kept === t ? undefined : { content: [{ type: 'text', text: kept }] };
+    return kept === (result.content || []).map((c) => c.text).join('') ? undefined : { content: [{ type: 'text', text: kept }] };
   }
 
   // Every request: the policy now (the organisation may have turned the assistant off, or changed what is
@@ -575,7 +724,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
       // Past the limit: old page reads trimmed before the check (only words taken out), in this request only.
       if (usage.trimming) {
         const done = donePages(await host.flow().catch(() => null));
-        const { messages, trimmed } = trimReads(context.messages, done, (page, why) => ledger.add('tool', 'trimmed', `[Trimmed to keep the conversation short: what you read of ${tag(page)}, ${why === 'done' ? 'whose page is made and tested' : 'which you read again later'}. Use read_page or look_at_tab if you need it again.]`));
+        const { messages, trimmed } = trimReads(context.messages, done, (page, why) => ledger.add('tool', 'trimmed', `[Trimmed to keep the conversation short: what you read of ${tag(page)}, ${why === 'done' ? 'whose page is made and tested' : 'which you read again later'}. Read /tab/${page}.txt again if you need it.]`));
         context.messages = messages;
         if (trimmed !== usage.trimmed) { usage.trimmed = trimmed; emit({ type: 'usage', usage: { ...usage } }); }
       }
@@ -610,7 +759,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     configureAgent({
       model: config.model, api: config.api, apiBase: config.apiBase, apiKey: config.apiKey || undefined, fetch: meteredFetch(config.fetch, measured),
       builtinTools: BUILTINS, systemPrompt, tools: tools(), mounts, upperBackend: upper,
-      beforeRequest, beforeToolCall, afterToolCall,
+      beforeRequest, beforeToolCall, afterToolCall, aroundToolCall,
     });
     controller = new AbortController();
     const user = { id: `u-${history.length}`, role: 'user', content: message, createdAt: Date.now() };
@@ -719,10 +868,14 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     // The library's other procedures in its group, by name, so a library flow made from one is found as an example.
     const group = groupOf(proc, l?.lib?.groups);
     const others = group ? (l?.lib?.procedures || []).filter((b) => b.id !== proc.id && b.doc.group === group.id).map((b) => ({ id: b.id, name: b.name })) : [];
+    // The other files there are to read, by path, so the first turns aren't spent listing folders.
+    const given = new Set(systemNotes.map((n) => n.path));
+    const more = [...Object.keys(notes), ...Object.keys(l ? libraryFiles(l.lib, l.flows) : {})].filter((x) => !given.has(x)).sort();
     const parts = [
       { id: 'procedure', label: 'The procedure', kind: 'text', text: procedureText(proc, { source, group, others }) },
-      { id: 'draft', label: 'The draft flow', kind: 'text', text: flowView(flow) },
+      { id: 'draft', label: 'The draft flow', kind: 'text', text: flowIndex(flow) },
       ...systemNotes.map((n, i) => ({ id: `note${i}`, label: `Notes: ${n.path}`, kind: 'text', text: n.text })),
+      { id: 'files', label: 'Other files the assistant can read', kind: 'text', text: [...(Object.keys(notes).length ? [] : ['- /memory/: no notes yet']), ...more.map((x) => `- ${x}`)].join('\n') || '- none' },
     ];
     let sent = null;
     const payload = await host.preview({
@@ -736,15 +889,16 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
           `## /procedure/procedure.md\n\n${s.procedure}`,
           `## /flow/flow.md\n\n${s.draft}`,
           ...systemNotes.map((n, i) => `## ${n.path}\n\n${s[`note${i}`]}`),
+          `## Other files you can read\n\n${s.files}`,
         ].join('\n\n') }];
       },
     });
     if (!payload) return { ok: false, why: 'Cancelled. Nothing was sent.' };
     for (const p of parts) learn(p.text, sent[p.id]);
     procedureSent = sent.procedure;
-    flowSent = sent.draft;
+    flowSent = { [INDEX]: sent.draft };
     flowLines.set('', '');
-    letInLines(scrub(flowView(flow)), sent.draft);
+    letInLines(scrub(flowIndex(flow)), sent.draft);
     systemNotes.forEach((n, i) => (n.library ? previewed : notesSeen).set(n.path, sent[`note${i}`]));
     const first = ledger.admit(payload, 'start', 'What the assistant starts from');
     started = true;

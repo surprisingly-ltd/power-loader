@@ -1,8 +1,9 @@
-// The assistant's own tools (docs/plans/procedures.md, *Its tools*). Each checks its arguments against the
-// procedure and the flow and refuses with a reason the model sees; each change is an ordinary flow edit. The pure
-// operations here change a copy of the flow; lib/assistant/session.js saves it, registers what the model is
-// told in the ledger, and keeps it for Undo. Never through a tool: a page's role being `scan` or `fetch`, removing
-// anything the person made, selectors, addresses, and sending email: no tool takes any of them.
+// The operations behind the assistant's writes to its flow files (docs/plans/procedures.md, *Its tools*;
+// flowfiles.js turns a write into them). Each checks its arguments against the procedure and the flow and refuses
+// with a reason the model sees; each change is an ordinary flow edit. The pure operations here change a copy of the
+// flow; lib/assistant/session.js saves it, registers what the model is told in the ledger, and keeps it for Undo,
+// under the operation's name. Never through the assistant: a page's role being `scan` or `fetch`, removing
+// anything the person made, selectors, addresses, and sending email: no operation takes any of them.
 import { coverage, flattenSteps, kindOf, makeStep, pageNameFrom } from '../procedures.js';
 import { ROLES, cleanDef, journeyOf, keysOf, pageOf } from '../flows.js';
 import { conditionsOf, whenErrors } from '../journey.js';
@@ -55,8 +56,8 @@ const pathsOn = (flow, page) => {
   const flat = flattenSteps(docOf(flow));
   return (Array.isArray(page.procedure) ? page.procedure : []).map((sid) => flat.find((x) => x.step.id === sid)).filter(Boolean).map((x) => pathKey(x.path));
 };
-// The system a page is for: its first step on a system names it, as useSystemAddress() decides.
-const systemOf = (flow, page) => {
+// The system a page is for: its first step on a system names it, as useSystemAddress() decides. null for none.
+export const systemOf = (flow, page) => {
   const flat = flattenSteps(docOf(flow));
   for (const sid of page.procedure || []) {
     const s = flat.find((x) => x.step.id === sid)?.step;
@@ -226,7 +227,7 @@ export function splitPage(flow, { page, steps }) {
 
 /**
  * bind_value(value, page, label): say which label on a page holds a value. lookedAt is the text the person let
- * in from that page (look_at_tab). Refused for an unknown value or page; a value with no field; a label that isn't
+ * in from that page (its snapshot, /tab/<page>.txt). Refused for an unknown value or page; a value with no field; a label that isn't
  * in what the person let in from that page, or is a placeholder.
  */
 export function bindValue(flow, { value, page, label }, { lookedAt = new Map() } = {}) {
@@ -238,7 +239,7 @@ export function bindValue(flow, { value, page, label }, { lookedAt = new Map() }
   if (!words || words.length > 80) refuse('A label is the words on the page next to the value, 1 to 80 characters');
   if (placeholdersIn(words).length || /redacted:/i.test(words)) refuse('A label is the page’s own words, never a redacted value');
   const seen = lookedAt.get(p.id);
-  if (!seen) refuse(`Look at ${tag(p.id)} first (look_at_tab with its page): a label must be in what the person let in from it`);
+  if (!seen) refuse(`Open ${tag(p.id)} first (open_page), or read /tab/${p.id}.txt: a label must be in what the person let in from it`);
   if (!seen.replace(/\s+/g, ' ').toLowerCase().includes(words.toLowerCase())) refuse(`That label isn’t in what the person let in from ${tag(p.id)}`);
   // Read on a page to clip from now on, so no longer typed (a value only a check names is drafted as typed). A form's
   // box for it says nothing about where it is read.

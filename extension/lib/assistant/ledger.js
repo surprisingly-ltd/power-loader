@@ -95,8 +95,9 @@ function harnessError(text, call) {
   if (!back || typeof back !== 'object' || Array.isArray(back)) return false;
   return Object.entries(back).every(([k, v]) => (Object.hasOwn(given, k) ? JSON.stringify(v) === JSON.stringify(given[k]) : DEFAULTS.has(JSON.stringify(v))));
 }
-// The defaults aquarium's file tools fill in before validating: an offset, a limit, a flag, the root, nothing.
-const DEFAULTS = new Set(['0', '100', 'false', '"/"', '""']);
+// The defaults aquarium's file tools fill in before validating: an offset, a limit, a flag, the root, nothing (an
+// empty string, or grep's glob, null).
+const DEFAULTS = new Set(['0', '100', 'false', '"/"', '""', 'null']);
 
 /**
  * The check aquarium's beforeRequest runs on every request (lib/assistant/session.js). messages: the

@@ -7,8 +7,9 @@ description: Run the ✦ Assistant end to end in a real Firefox on a demo proced
 
 `pnpm drive:assistant` (`tests/tools/assistant-drive.mjs`) does what a person does with the assistant: it makes a
 flow from a demo procedure with **no system addresses known**, and for each thing the assistant asks it
-- **Where is <system>?** opens the scenario's page for that system and clicks *Use the current tab*;
-- **Open a page** opens the page from the scenario's list that a model, playing the caseworker, picks;
+- **Open a page** opens the page from the scenario's list that a model, playing the caseworker, picks, and clicks
+  *It's open*; on a system's first page the card says the tab also tells the assistant where the system is, and
+  that is counted as a system asked;
 - **a question** answers with an option or in words, from the scenario's facts;
 - **Check what will be sent** sends it, noting what was redacted and what wasn't.
 
@@ -17,7 +18,8 @@ builder's checks list no problem and no warning, then runs a case through the fl
 one it was built on: it clips each page, fills the form, submits it as the caseworker would and clips the
 reference off its confirmation screen, compares each value clipped and each box filled with the demo's own record
 of that case, and checks the email holds the values it should and can open. It writes a report per procedure
-(`<procedure>.md` and `.json`), and what the build cost (`<procedure>.metrics.json`), and exits
+(`<procedure>.md` and `.json`), what the build cost (`<procedure>.metrics.json`), and the conversation as the
+model had it, to read a run back (`<procedure>.trace.json`: what passed the privacy check, never the page itself), and exits
 1 when anything failed. The goal is a report with no problems: a flow made 100% from the procedure that works on a
 real case.
 
@@ -90,7 +92,6 @@ for each set and the change in the median; ≈ marks a change where each median 
 ## Scenarios
 
 `tests/tools/assistant-drive/scenarios/<procedure>.json`: `facts` (what the caseworker knows, said plainly),
-`systems` (the page opened when the assistant asks where a system is, by the system's name in the procedure),
 `pages` (every page the caseworker may open: `url` under http://localhost:8787/demo/, `about`, and `then`, links
 or buttons clicked after it opens, such as a closed section; with `from`, the page opened first, whose `then`
 leads to `url`, such as a form's confirmation screen), and `case` (`start`, the pages to `clip` in order,

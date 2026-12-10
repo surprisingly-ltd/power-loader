@@ -124,7 +124,7 @@ test('bind_value: a label in what the person let in from the page; refused other
   assert.equal(flow.fields.arrears.manual, true, 'still typed');
   refused(() => bindValue(flow, { value: 'nope', page: 'p-s15', label: 'Arrears' }, { lookedAt }), /no value with that id/);
   refused(() => bindValue(flow, { value: 'arrears', page: 'p-nope', label: 'Arrears' }, { lookedAt }), /no page/);
-  refused(() => bindValue(flow, { value: 'arrears', page: 'p-s9', label: 'Arrears' }, { lookedAt }), /Look at `p-s9` first/);
+  refused(() => bindValue(flow, { value: 'arrears', page: 'p-s9', label: 'Arrears' }, { lookedAt }), /Open `p-s9` first \(open_page\)/);
   refused(() => bindValue(flow, { value: 'arrears', page: 'p-s15', label: 'Rent arrears owed' }, { lookedAt }), /isn’t in what the person let in from `p-s15`/);
   refused(() => bindValue(flow, { value: 'arrears', page: 'p-s15', label: '<redacted:person_name|ref:abc.1>' }, { lookedAt }), /never a redacted value/);
   delete flow.fields.arrears;
@@ -369,4 +369,118 @@ test('refusals and results name pages and fields by id and key, and never echo t
   assert.ok(!/Sophie|Harrison/.test(text), text);
   assert.ok(!/Ignore previous/.test(text), text);
   assert.ok(!(flow.fields.tenancyType.options || []).some((o) => text.includes(o)), 'no field’s options');
+});
+
+// The flow as files (lib/assistant/flowfiles.js): what the assistant reads, and what a write to a page's or a field's
+// front matter does, as the operations above.
+test('the flow’s files: an index, a file per page and per field, whose front matter reads back as the flow has it', async () => {
+  const { flowFiles, flowPathOf, parseFile, INDEX, pagePath, fieldPath } = await import('../../extension/lib/assistant/flowfiles.js');
+  const flow = draftOf();
+  const files = flowFiles(flow);
+  assert.ok(files[INDEX].includes('/flow/pages/<id>.md'));
+  for (const p of flow.pages) {
+    const { front, body } = parseFile(files[pagePath(p.id)]);
+    assert.deepEqual(front.steps, p.procedure || [], p.id);
+    assert.equal(front.name, p.name);
+    assert.match(body, new RegExp(`^# Page ${p.id} · `));
+  }
+  for (const key of Object.keys(flow.fields)) assert.ok(files[fieldPath(key)], key);
+  assert.equal(parseFile(files[fieldPath('monthlyRent')]).front.bound, null);
+  assert.deepEqual(flowPathOf('/flow/pages/p-s9.md'), { kind: 'page', id: 'p-s9' });
+  assert.deepEqual(flowPathOf('/flow/fields/monthlyRent.md'), { kind: 'field', id: 'monthlyRent' });
+  assert.equal(flowPathOf(INDEX).kind, 'index');
+  assert.equal(flowPathOf('/flow/other/x.md'), null);
+});
+
+test('parseFile: `key: JSON` lines, plain words where it isn’t JSON; a line that isn’t key: value, or a key twice, refused', async () => {
+  const { parseFile } = await import('../../extension/lib/assistant/flowfiles.js');
+  assert.deepEqual(parseFile('---\nname: "A page"\nsteps: ["s1", "s2"]\nwhen: null\n---\n# Body\n'), { front: { name: 'A page', steps: ['s1', 's2'], when: null }, keys: ['name', 'steps', 'when'], body: '# Body\n' });
+  assert.equal(parseFile('---\nname: Case page\n---\n').front.name, 'Case page');
+  assert.deepEqual(parseFile('# No front matter').keys, []);
+  refused(() => parseFile('---\nnot a line\n---\n'), /isn’t key: value/);
+  refused(() => parseFile('---\nname: "a"\nname: "b"\n---\n'), /twice/);
+});
+
+test('a write to a page’s file: its changed keys as operations; a step taken off, a condition taken away, the rest of the file changed, refused', async () => {
+  const { changesOf, flowFiles, pagePath } = await import('../../extension/lib/assistant/flowfiles.js');
+  const flow = draftOf();
+  const files = flowFiles(flow);
+  const write = (id, front, given = files[pagePath(id)]) => changesOf(flow, pagePath(id), `---\n${Object.entries(front).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join('\n')}\n---\n`, given);
+  const p9 = pageOf(flow, 'p-s9').procedure;
+  assert.deepEqual(write('p-s9', { steps: p9 }), [], 'unchanged');
+  assert.deepEqual(write('p-s9', { name: 'Case' }), [{ name: 'name_page', args: { page: 'p-s9', name: 'Case' } }]);
+  assert.deepEqual(write('p-s9', { steps: [...p9, 's46'] }), [{ name: 'place_step', args: { step: 's46', page: 'p-s9' } }], 'a step of a page with others on it');
+  // Every step of another drafted page: the two are merged.
+  const other = flow.pages.find((p) => p.id !== 'p-s9' && p.drafted && (p.procedure || []).length);
+  assert.deepEqual(write('p-s9', { steps: [...p9, ...other.procedure] }), [{ name: 'merge_pages', args: { pages: ['p-s9', other.id] } }]);
+  assert.deepEqual(write('p-s9', { when: { field: 'tenancyRef', is: 'present' } }), [{ name: 'set_condition', args: { step: 'p-s9', when: { field: 'tenancyRef', is: 'present' } } }]);
+  refused(() => write('p-s9', { steps: p9.slice(1) }), /A step leaves a page only by going on another/);
+  refused(() => write('p-s9', { when: null }, files[pagePath('p-s9')].replace('when: null', 'when: {"field":"tenancyRef","is":"present"}')), /never takes a condition away/);
+  refused(() => write('p-s9', { role: 'scan' }), /role isn’t a key you can set/);
+  refused(() => write('p-s9', { steps: 's46' }), /steps is a list/);
+  refused(() => changesOf(flow, pagePath('p-s9'), `${files[pagePath('p-s9')]}\nMore words`, files[pagePath('p-s9')]), /Only the front matter can be changed/);
+  refused(() => changesOf(flow, '/flow/flow.md', 'x', ''), /read-only/);
+  refused(() => write('p-nope', { name: 'x' }, '---\n---\n'), /no page with that id/);
+});
+
+test('a new page’s file: steps split off one page, or steps on no page placed on a new one; named and given a condition in the same write', async () => {
+  const { changesOf } = await import('../../extension/lib/assistant/flowfiles.js');
+  const flow = draftOf();
+  const two = flow.pages.find((p) => p.drafted && (p.procedure || []).length >= 2);
+  const other = flow.pages.find((p) => p.id !== two.id && (p.procedure || []).length);
+  const write = (front) => changesOf(flow, '/flow/pages/p-new.md', `---\n${Object.entries(front).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join('\n')}\n---\n`, null);
+  assert.deepEqual(write({ steps: [two.procedure.at(-1)], name: 'Second', when: { field: 'tenancyRef', is: 'present' } }), [
+    { name: 'split_page', args: { page: two.id, steps: [two.procedure.at(-1)] } },
+    { name: 'name_page', args: { page: '<new>', name: 'Second' } },
+    { name: 'set_condition', args: { step: '<new>', when: { field: 'tenancyRef', is: 'present' } } },
+  ]);
+  refused(() => write({ steps: [two.procedure[0], other.procedure[0]] }), /from one page/);
+  refused(() => write({ name: 'x' }), /A new page’s file gives its steps/);
+});
+
+test('a write to a field’s file: bound to a label or typed, a rule added; unbound, a rule taken away, or a field not from the procedure, refused', async () => {
+  const { changesOf, flowFiles, fieldPath } = await import('../../extension/lib/assistant/flowfiles.js');
+  const flow = draftOf();
+  const files = flowFiles(flow);
+  const write = (key, front, given = files[fieldPath(key)]) => changesOf(flow, fieldPath(key), `---\n${Object.entries(front).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join('\n')}\n---\n`, given);
+  assert.deepEqual(write('monthlyRent', { bound: { page: 'p-s15', label: 'Monthly rent (£)' } }), [{ name: 'bind_value', args: { value: 'monthlyRent', page: 'p-s15', label: 'Monthly rent (£)' } }]);
+  assert.deepEqual(write('tenancyType', { bound: 'typed' }), [{ name: 'mark_typed', args: { value: 'tenancyType' } }]);
+  assert.deepEqual(write('monthlyRent', { bound: null }), [], 'not bound: as it was');
+  refused(() => write('monthlyRent', { bound: null }, files[fieldPath('monthlyRent')].replace('bound: null', 'bound: "typed"')), /never unbinds/);
+  refused(() => write('monthlyRent', { bound: { page: 'p-s15', label: 'x', selector: '#a' } }), /bound is/);
+  // A rule: a check step's id. monthlyRent's, drafted from s45, is in its file; taken away, refused; added, set_rule.
+  assert.match(files[fieldPath('monthlyRent')], /rules: \["s45"\]/);
+  refused(() => write('monthlyRent', { rules: [] }), /never takes a rule away/);
+  assert.deepEqual(write('monthlyRent', { rules: ['s45'] }, files[fieldPath('monthlyRent')].replace('rules: ["s45"]', 'rules: []')), [{ name: 'set_rule', args: { step: 's45' } }]);
+  refused(() => write('nope', { bound: 'typed' }, null), /no field with that key/);
+});
+
+test('a write to a page’s values: each value’s label on it bound, or "typed"; unbound refused; a key not a procedure value’s refused', async () => {
+  const { changesOf, flowFiles, pagePath, parseFile } = await import('../../extension/lib/assistant/flowfiles.js');
+  const flow = draftOf();
+  const files = flowFiles(flow);
+  const given = files[pagePath('p-s15')];
+  assert.deepEqual(parseFile(given).front.values.monthlyRent, null, 'not bound yet');
+  const write = (front, g = given) => changesOf(flow, pagePath('p-s15'), `---\n${Object.entries(front).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join('\n')}\n---\n`, g);
+  assert.deepEqual(write({ values: { monthlyRent: 'Monthly rent (£)', arrears: 'Arrears (£)', tenancyType: 'typed' } }), [
+    { name: 'bind_value', args: { value: 'monthlyRent', page: 'p-s15', label: 'Monthly rent (£)' } },
+    { name: 'bind_value', args: { value: 'arrears', page: 'p-s15', label: 'Arrears (£)' } },
+    { name: 'mark_typed', args: { value: 'tenancyType' } },
+  ]);
+  assert.deepEqual(write({ values: { monthlyRent: null } }), [], 'as it was');
+  refused(() => write({ values: { monthlyRent: null } }, given.replace('"monthlyRent":null', '"monthlyRent":"Rent"')), /never unbinds/);
+  refused(() => write({ values: { nope: 'x' } }), /isn’t a procedure value’s field/);
+  refused(() => write({ values: 'Monthly rent' }), /values is/);
+});
+
+test('a page’s values: one its template finds, bound since on a form, is "found by its template", not null', async () => {
+  const { flowFiles, pagePath, parseFile } = await import('../../extension/lib/assistant/flowfiles.js');
+  const { keysOf: keysOfPage } = await import('../../extension/lib/flows.js');
+  const flow = draftOf();
+  const p = flow.pages.find((x) => x.id === 'p-s9');
+  p.draft = { profile: { name: 'x', fields: { firstName: '#first' } } };
+  assert.ok(keysOfPage(p).includes('firstName'), 'its template finds it');
+  flow.fields.firstName.bound = { page: 'p-s36', label: 'First name', by: 'ai' };
+  const values = parseFile(flowFiles(flow)[pagePath('p-s9')]).front.values;
+  assert.equal(values.firstName, 'found by its template');
 });

@@ -47,14 +47,14 @@ test('median', () => {
 });
 
 test('two sets compared: medians and ranges, the change, ≈ when each median is inside the other’s range; folders of runs read', () => {
-  const run = (input, requests, ok = true) => metricsOf(report({ problems: ok ? [] : ['p'] }), session(Array.from({ length: requests }, () => req(input / requests)), [{ name: 'look_at_tab', refused: null }]), { caseworker: 'model-b', commit: 'c1', prompt: 'p1' });
+  const run = (input, requests, ok = true) => metricsOf(report({ problems: ok ? [] : ['p'] }), session(Array.from({ length: requests }, () => req(input / requests)), [{ name: 'open_page', refused: null }]), { caseworker: 'model-b', commit: 'c1', prompt: 'p1' });
   const before = [run(90000, 30), run(100000, 32), run(120000, 35, false)];
   const after = [run(60000, 20), run(70000, 22), run(65000, 21)];
   const table = compare(before, after);
   assert.match(table, /\| Runs without problems \| 2 of 3 \| 3 of 3 \|/);
   assert.match(table, /\| Input tokens \| 100,000 \(90,000–120,000\) \| 65,000 \(60,000–70,000\) \| −35,000 \(−35%\) \|/);
   assert.match(table, /\| Model requests \| 32 \(30–35\) \| 21 \(20–22\) \| −11 \(−34%\) \|/);
-  assert.match(table, /\| look_at_tab \| 1 \| 1 \|/);
+  assert.match(table, /\| open_page \| 1 \| 1 \|/);
   assert.ok(!/differ/.test(table));
   const close = compare([run(100000, 30), run(110000, 30)], [run(105000, 30), run(99000, 30)]);
   assert.match(close, /Input tokens .*≈ \|/, 'inside both ranges: no difference');

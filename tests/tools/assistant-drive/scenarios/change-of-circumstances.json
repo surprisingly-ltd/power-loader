@@ -12,11 +12,6 @@
     "When the assistant cannot see a label because it was hidden from it, tell it the label's words from these facts.",
     "When the assistant asks you to fix one of the flow's checks yourself, say you will do it in the flow builder after it has finished."
   ],
-  "systems": {
-    "Case Manager": "cm/queue.html",
-    "Landlord portal (Harbour Homes)": "harbour/tenancy-HH-37571.html",
-    "BIV": "biv/income-NC-7497.html"
-  },
   "pages": [
     {
       "url": "cm/queue.html",

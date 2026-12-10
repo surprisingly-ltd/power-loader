@@ -5,6 +5,7 @@
 // then submits the form as the caseworker would, clips its reference and checks the email holds it.
 // It also records what the build cost (<procedure>.metrics.json): the assistant's requests and tokens, its tool calls
 // by name, what the person was asked, and the time taken; tests/tools/assistant-drive-compare.mjs compares two sets.
+// And the conversation as the model had it (<procedure>.trace.json), to read a run back.
 // Real AI throughout: the assistant uses the remote AI tools/try-local.sh sets up (tools/try-local-ai.mjs), and a
 // model plays the caseworker, from the scenario's facts (tests/tools/assistant-drive/scenarios/<procedure>.json).
 // Not a CI test: the answers vary from run to run. It never sends anything but the demo's fictional records.
@@ -307,15 +308,9 @@ async function build(s, report) {
     if (l.pending) {
       idle = 0;
       const keys = l.pending.controls.map((c) => c.key);
-      if (keys.includes('as-system-here')) {
-        report.asked.systems++;
-        const name = (l.pending.text.match(/Where is (.+?)\?/) || [])[1];
-        let url = s.systems[name];
-        if (!url) { const d = await decide(s, l, 'open', report.transcript); url = d.open; }
-        say(`  ? Where is ${name}?  → opens ${url}, Use the current tab`);
-        report.transcript.push({ asked: `Where is ${name}?`, decided: { open: url, useCurrentTab: true } });
-        if (url) { await visit(s, url); await pace(); await cmd({ op: 'click', key: 'as-system-here' }); } else await cmd({ op: 'click', key: 'as-pending-skip' });
-      } else if (keys.includes('as-open-done')) {
+      if (keys.includes('as-open-done')) {
+        // A system's first page: the person's tab, once it is open, also says where the system is.
+        if (/This tells the assistant where .+ is/.test(l.pending.text)) report.asked.systems++;
         report.asked.opens++;
         const d = await decide(s, l, 'open', report.transcript);
         say(`  ? ${l.pending.text.split('\n')[1]?.slice(0, 100) || 'Open a page'}  → ${d.open ? `opens ${d.open}` : 'skips'}`);
@@ -563,7 +558,11 @@ async function runOne(id, dir, last) {
   const t0 = Date.now();
   let session;
   // What the conversation cost, read once the build ends, however it ends.
-  const readSession = async () => { if (session === undefined) session = await cmd({ op: 'metrics' }).catch(() => null); };
+  let trace;
+  const readSession = async () => {
+    if (session === undefined) session = await cmd({ op: 'metrics' }).catch(() => null);
+    if (trace === undefined) trace = await cmd({ op: 'trace' }).catch(() => null);
+  };
   try {
     await waitReady();
     const b0 = Date.now();
@@ -581,6 +580,8 @@ async function runOne(id, dir, last) {
   report.minutes = Math.round((Date.now() - t0) / 6000) / 10;
   report.metrics = metricsOf(report, session, { caseworker: m.model, commit: COMMIT, prompt: PROMPT_HASH });
   say(`  ${report.problems.length ? `✗ ${report.problems.length} problem(s)` : '✓ OK'}: ${write(report, dir)}`);
+  // The conversation as the model had it, beside the report for reading a run back (never in the report itself).
+  if (trace) fs.writeFileSync(path.join(dir, `${report.procedure}.trace.json`), JSON.stringify(trace, null, 2));
   say(`  ${report.metrics.requests} requests, ${report.metrics.tokens.input.toLocaleString('en-GB')} input tokens, ${report.metrics.calls.total} tool calls`);
   if (opts.watch && last) {
     say('\nFirefox stays open to look around. Close it, or press Ctrl+C, to finish.');

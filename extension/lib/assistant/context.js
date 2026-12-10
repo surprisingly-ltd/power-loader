@@ -4,10 +4,10 @@
 // assistantContextTokens), every later request is trimmed before it is checked and sent: what the assistant read of a
 // page whose template is made and tested, or of a page it has read again since, is replaced by a fixed line saying
 // so. Only words are taken out, never put in, so the ledger's check on every request holds as before.
-// Pages are read in parts: the person lets the whole page in once, and the assistant reads it a part at a time.
+// A page is read whole once (open_page gives its first lines, read_file /tab/<page>.txt the rest).
 import { validateFlow } from '../flows.js';
 
-/** About this many characters to a token: for cutting a page into parts. The conversation's size is measured. */
+/** About this many characters to a token: for how much of a page open_page gives. The conversation's size is measured. */
 export const CHARS_PER_TOKEN = 4;
 
 /**
@@ -55,27 +55,13 @@ export function meteredFetch(fetchFn, onUsage) {
   };
 }
 
-/** A page's text in parts of at most maxChars, cut between lines where it can be. */
-export function partsOf(text, maxChars) {
-  const s = String(text);
-  if (s.length <= maxChars) return [s];
-  const parts = [];
-  let part = '';
-  for (const line of s.split('\n')) {
-    for (let piece = line; ;) {
-      const room = maxChars - part.length - (part ? 1 : 0);
-      if (piece.length <= room) { part += (part ? '\n' : '') + piece; break; }
-      if (part) { parts.push(part); part = ''; continue; }
-      parts.push(piece.slice(0, maxChars));
-      piece = piece.slice(maxChars);
-    }
-  }
-  if (part) parts.push(part);
-  return parts;
+// The page a call read, if it read one: open_page's, or a snapshot's file (/tab/<page>.txt) read_file read.
+const TAB_FILE = /^tab\/([^/]+)\.txt$/;
+function pageRead(call) {
+  if (call.name === 'open_page') return call.arguments?.page;
+  if (call.name === 'read_file') return TAB_FILE.exec(String(call.arguments?.file_path ?? '').replace(/^\/+/, ''))?.[1];
+  return undefined;
 }
-
-// The tools whose results are a page's text, by the page they name.
-const PAGE_READS = new Set(['look_at_tab', 'ask_to_open', 'read_page']);
 // A page still being made: what validateFlow() says of a page that isn't made, or isn't tested as it is now.
 const NOT_DONE = new Set(['unbound', 'guide-unbound', 'empty', 'untested', 'changed']);
 
@@ -96,7 +82,7 @@ export function trimReads(messages, done, note) {
   for (const m of messages) if (m.role === 'assistant') for (const p of m.content || []) if (p.type === 'toolCall') calls.set(p.id, p);
   const pageOfResult = (m) => {
     const call = calls.get(m.toolCallId);
-    const page = call && PAGE_READS.has(call.name) ? call.arguments?.page : undefined;
+    const page = call ? pageRead(call) : undefined;
     return typeof page === 'string' && page ? page : null;
   };
   // The last read of each page is kept unless the page is done.

@@ -104,8 +104,8 @@ export async function procedures() {
       gateway: 'script', scriptAt: 0,
       gatewayScript: [
         { json: { choices: [{ finish_reason: 'tool_calls', message: { tool_calls: [{ id: 'c', type: 'function', function: { name: 'report', arguments: '{"word":"OK"}' } }] } }] } },
-        { calls: [{ name: 'look_at_tab', args: { page: 'p-s9' } }] },
-        { calls: [{ name: 'mark_typed', args: { value: 'tenancyType' } }, { name: 'write_file', args: { file_path: '/memory/systems/cm.md', content: '# Case Manager\n\nA case is at /demo/cm/case-{id}.html.' } }] },
+        { calls: [{ name: 'read_file', args: { file_path: '/tab/p-s9.txt' } }] },
+        { calls: [{ name: 'edit_file', args: { file_path: '/flow/fields/tenancyType.md', old_string: 'bound: null', new_string: 'bound: "typed"' } }, { name: 'write_file', args: { file_path: '/memory/systems/cm.md', content: '# Case Manager\n\nA case is at /demo/cm/case-{id}.html.' } }] },
         { text: 'Done for now.' },
       ],
     });
@@ -122,7 +122,7 @@ export async function procedures() {
       await click('proc-assistant');
       // The start holds nothing from the browser: it goes without a preview. The look is from the browser: shown.
       equal((await until(() => query('as-title'), 'the pane')).textContent, '✦ Assistant', 'the pane is the Assistant');
-      // The look: cancelled, so the page never leaves.
+      // The look (the page's snapshot, read before it was opened): cancelled, so the page never leaves.
       const look = await until(() => { const d = document.querySelector('[role=dialog]'); return d && /this page/.test(d.textContent) && d; }, 'the look preview')
         .catch((e) => { throw new Error(`${e.message}; the conversation: ${query('as-log')?.textContent}`); });
       button('Cancel', look).click();

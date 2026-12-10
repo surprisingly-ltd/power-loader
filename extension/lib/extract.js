@@ -1201,6 +1201,10 @@
   function validateProfile(profile, opts) {
     const errors = [];
     if (!profile || typeof profile !== 'object' || Array.isArray(profile)) return ['Profile must be a JSON object'];
+    // One with no schema is /1. A version this one doesn't know is refused, never read as another (lib/schemas.js).
+    if (profile.schema != null && profile.schema !== 'powerloader-profile/1' && profile.schema !== SCHEMA_2) {
+      return [`The template is in ${String(profile.schema).slice(0, 60)}, which this version of Power Loader can’t read. Update Power Loader.`];
+    }
     const warnings = (opts && opts.warnings) || null;
     if (profile.kind === 'fill') return isV2(profile) ? validateFillProfile2(profile, warnings) : validateFillProfile(profile);
     if (profile.kind === 'map') return validateMapProfile(profile);

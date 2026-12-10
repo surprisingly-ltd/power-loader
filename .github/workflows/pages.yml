@@ -2,8 +2,11 @@ name: Pages
 
 # Builds and deploys https://powerloader.surprisingly.ltd: the homepage, privacy and reviewer notes, the
 # demo, and the signed releases with updates.json (which installed copies poll through update_url).
+# The demo library comes from the newest published release's tag or library-* tag (tools/published-library.mjs),
+# so pushing a library-* tag publishes the library without a new version of the add-on.
 on:
   push:
+    tags: ["library-*"]
     branches: [main]
     paths:
       - site/**
@@ -29,10 +32,11 @@ concurrency:
 
 jobs:
   # Pages serves only deployments made from the default branch, not from a release's tag, so a published
-  # release redeploys from main (where fetch-releases picks it up) instead of deploying here.
+  # release or a library-* tag redeploys from main (where fetch-releases and the library's tag are picked up)
+  # instead of deploying here.
   redeploy-from-main:
     name: redeploy from main
-    if: github.repository == 'surprisingly-ltd/power-loader' && github.event_name == 'release'
+    if: github.repository == 'surprisingly-ltd/power-loader' && (github.event_name == 'release' || startsWith(github.ref, 'refs/tags/'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -44,7 +48,7 @@ jobs:
 
   build:
     # Actions minutes: CI runs on the public repo only (free there); see tools/ci-local.sh.
-    if: github.repository == 'surprisingly-ltd/power-loader' && github.event_name != 'release'
+    if: github.repository == 'surprisingly-ltd/power-loader' && github.event_name != 'release' && !startsWith(github.ref, 'refs/tags/')
     name: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -54,7 +58,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
-          # The tags too: /reviewers is built from the latest published release's tag (tools/build-site.mjs).
+          # The tags too: /reviewers is built from the latest published release's tag, and the demo library from
+          # that or a newer library-* tag (tools/build-site.mjs).
           fetch-depth: 0
           persist-credentials: false
       - uses: $/.github/actions/setup

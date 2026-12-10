@@ -21,7 +21,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import zipDir from 'zip-dir';
-import { buildManifest } from '../../tools/build-demo-library.mjs';
+import { writeManifests } from '../../tools/build-demo-library.mjs';
 import { organisationManifest } from '../../tools/build-ext.mjs';
 import { limit, phaseLimit, timeScale } from './test-time.mjs';
 
@@ -121,8 +121,7 @@ if (!(await browser.storage.session.get(key))[key]) {
   }
   if (name === 'locked') {
     await rewrite(path.join(temp, 'demo'));
-    const libManifest = await buildManifest({ dir: path.join(temp, 'demo/library'), approvedHosts: [`localhost:${port}`] });
-    await fs.writeFile(path.join(temp, 'demo/library/library.json'), JSON.stringify(libManifest));
+    await writeManifests({ dir: path.join(temp, 'demo/library'), approvedHosts: [`localhost:${port}`] });
   }
   // Installed as a normal add-on, from the profile's extensions folder.
   const profile = path.join(temp, `profile-${name}`);

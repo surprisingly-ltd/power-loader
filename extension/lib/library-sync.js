@@ -8,6 +8,7 @@ import { MAX_GROUP_NAME, groupName, isGroupId } from './procedures.js';
 import { allowedFor, checkAllowed, getPolicy } from './policy.js';
 import { sha256Hex } from './hash.js';
 import { recordFailure } from './diagnostics.js';
+import { LIBRARY_FORMAT } from './schemas.js';
 
 const MAX_FILE = 2_000_000;
 // A library may carry hundreds of procedures (procedures/), so the manifest may list this many files.
@@ -94,6 +95,24 @@ function groupsErrors(groups) {
   return errors;
 }
 
+// older: the older formats the library still publishes, { [format]: folder }, each folder holding a whole library
+// in that format with its own library.json. A folder is a relative path ending in /, such as older/1/.
+const OLDER_DIR = /^[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*\/$/;
+const olderOk = (older) => older && typeof older === 'object' && !Array.isArray(older)
+  && Object.entries(older).every(([n, dir]) => /^[1-9]\d{0,3}$/.test(n) && typeof dir === 'string' && OLDER_DIR.test(dir) && !dir.split('/').includes('..'));
+
+/**
+ * Which of the library's formats to read: its own (dir '') when this version reads it, or the newest older one it
+ * does. A manifest with no format is read as it is: each file's own version is still checked (indexLibrary()).
+ * Resolves { dir } or throws why none can be read.
+ */
+export function pickFormat(m, reads = LIBRARY_FORMAT) {
+  if (m.format === undefined || m.format <= reads) return { dir: '' };
+  const usable = Object.entries(m.older || {}).map(([n, dir]) => [Number(n), dir]).filter(([n]) => n <= reads).sort((a, b) => b[0] - a[0]);
+  if (usable.length) return { dir: usable[0][1], format: usable[0][0] };
+  throw new Error(`The library needs a newer Power Loader: it is in format ${m.format}, and this version reads up to format ${reads}. Update Power Loader (Firefox: Add-ons, Check for updates).`);
+}
+
 export function validateManifest(m) {
   const errors = [];
   if (!m || typeof m !== 'object') return ['library.json is not a JSON object'];
@@ -104,6 +123,8 @@ export function validateManifest(m) {
   else for (const f of m.files) if (!safePath(f?.path) || !/^[0-9a-f]{64}$/.test(f?.sha256 || '')) errors.push(`library.json has a bad entry: ${String(f?.path).slice(0, 80)}`);
   if (m.history !== undefined && (typeof m.history !== 'object' || Array.isArray(m.history))) errors.push('library.json history must map paths to versions');
   if (m.approvedHosts !== undefined && !(Array.isArray(m.approvedHosts) && m.approvedHosts.every((h) => typeof h === 'string'))) errors.push('library.json approvedHosts must be a list of hosts');
+  if (m.format !== undefined && !(Number.isInteger(m.format) && m.format >= 1)) errors.push('library.json format must be a whole number from 1');
+  if (m.older !== undefined && !olderOk(m.older)) errors.push('library.json older must map a format to its folder, such as { "1": "older/1/" }');
   if (m.sources !== undefined) errors.push(...sourcesErrors(m.sources));
   if (m.groups !== undefined) errors.push(...groupsErrors(m.groups));
   return errors;
@@ -143,17 +164,28 @@ async function get(url, cfg, fetchFn, { leaveOut = false } = {}) {
 export async function fetchLibrary(cfg, { fetchFn = globalThis.fetch, now = new Date(), have = null } = {}) {
   if (!cfg.baseUrl) throw new Error('Enter the library address');
   const ref = cfg.pinCommit || cfg.branch;
-  const manifestBytes = await get(libraryUrl(cfg.baseUrl, ref, 'library.json'), cfg, fetchFn);
-  let manifest;
-  try { manifest = JSON.parse(new TextDecoder().decode(manifestBytes)); } catch { throw new Error('library.json isn’t valid JSON'); }
-  const errors = validateManifest(manifest);
-  if (errors.length) throw new Error(errors[0]);
+  const readManifest = async (at) => {
+    const bytes = await get(libraryUrl(cfg.baseUrl, ref, `${at}library.json`), cfg, fetchFn);
+    let m;
+    try { m = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new Error(`${at}library.json isn’t valid JSON`); }
+    const errors = validateManifest(m);
+    if (errors.length) throw new Error(at ? `${at}: ${errors[0]}` : errors[0]);
+    return m;
+  };
+  let manifest = await readManifest('');
+  // The newest format this version reads: the library's own, or an older one it keeps beside it.
+  const { dir, format } = pickFormat(manifest);
+  if (dir) {
+    manifest = await readManifest(dir);
+    if (manifest.format !== undefined && manifest.format !== format) throw new Error(`${dir}library.json is in format ${manifest.format}, not ${format}`);
+  }
   if (cfg.pinCommit && !manifest.commit.startsWith(cfg.pinCommit) && !cfg.pinCommit.startsWith(manifest.commit)) {
     throw new Error(`The library is pinned to ${cfg.pinCommit} by policy, but the server offered ${manifest.commit}`);
   }
   // The same commit is unchanged, unless a text file is held as another version kept it: then it is fetched again.
   const keptAsThis = have?.files && Object.entries(have.files).every(([p, v]) => !isTextPath(p) || heldAsKept(p, v));
-  if (keptAsThis && have.commit === manifest.commit) return { unchanged: true, commit: manifest.commit };
+  // The same commit in another format (Power Loader was updated, and reads a newer one) is fetched again.
+  if (keptAsThis && have.commit === manifest.commit && (have.dir || '') === dir) return { unchanged: true, commit: manifest.commit };
   const held = new Map((have?.files && Array.isArray(have.manifest?.files) ? have.manifest.files : []).map((f) => [f.path, f.sha256]));
   const files = {};
   // Why a procedure or note held as null was left out, for indexLibrary() to report.
@@ -170,7 +202,7 @@ export async function fetchLibrary(cfg, { fetchFn = globalThis.fetch, now = new 
     }
     // From the commit the manifest names, so a push during the sync can't mix two versions. A procedure or note
     // too large to fetch is left out, as one that is too large to use is; a file that is missing still refuses it.
-    const got = await get(libraryUrl(cfg.baseUrl, manifest.commit, f.path), cfg, fetchFn, { leaveOut: isTextPath(f.path) });
+    const got = await get(libraryUrl(cfg.baseUrl, manifest.commit, `${dir}${f.path}`), cfg, fetchFn, { leaveOut: isTextPath(f.path) });
     const bytes = got.tooLarge || got;
     if (await sha256Hex(bytes) !== f.sha256) throw new Error(`${f.path} doesn’t match the library manifest (wrong hash)`);
     if (got.tooLarge) { files[f.path] = null; skipped[f.path] = TOO_LARGE; continue; }
@@ -182,7 +214,7 @@ export async function fetchLibrary(cfg, { fetchFn = globalThis.fetch, now = new 
       try { files[f.path] = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new Error(`${f.path} isn’t valid JSON`); }
     }
   }
-  const set = { commit: manifest.commit, message: String(manifest.message || '').slice(0, 200), syncedAt: now.toISOString(), manifest: { ...manifest }, files, ...(Object.keys(skipped).length ? { skipped } : {}) };
+  const set = { commit: manifest.commit, message: String(manifest.message || '').slice(0, 200), syncedAt: now.toISOString(), manifest: { ...manifest }, files, ...(dir ? { dir } : {}), ...(Object.keys(skipped).length ? { skipped } : {}) };
   const lib = indexLibrary(set);
   if (lib.problems.length) {
     const p = lib.problems[0];

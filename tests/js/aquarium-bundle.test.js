@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { bundledPackages, forbiddenCode, inputNames } from '../../tools/aquarium-bundle.mjs';
+import { limit } from '../tools/test-time.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const packaged = `${root}extension/vendor/aquarium.js`;
@@ -72,7 +73,7 @@ test('input names: an npm file by its package, version and path (whatever pnpmâ€
 
 test('the packaged bundle has none, and runs a turn through each api without code generation, through the hostâ€™s fetch', { skip: !fs.existsSync(packaged) && 'run pnpm vendor first' }, () => {
   assert.deepEqual(forbiddenCode(fs.readFileSync(packaged, 'utf8')), []);
-  const lines = execFileSync(process.execPath, ['--disallow-code-generation-from-strings', `${root}tests/tools/aquarium-smoke.mjs`, packaged], { encoding: 'utf8', timeout: 60000 })
+  const lines = execFileSync(process.execPath, ['--disallow-code-generation-from-strings', `${root}tests/tools/aquarium-smoke.mjs`, packaged], { encoding: 'utf8', timeout: limit(60000) })
     .trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(lines.map((l) => l.api), ['openai-completions', 'anthropic-messages']);
   for (const run of lines) {

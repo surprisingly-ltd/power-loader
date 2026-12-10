@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { buildManifest } from '../../tools/build-demo-library.mjs';
 import { ensureSystems } from '../../tools/build-demo-systems.mjs';
 import { answerBody, answerFor, apiOf } from './fake-gateway.mjs';
+import { limit, phaseLimit, timeScale } from './test-time.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'power-loader-firefox-suite-'));
@@ -105,18 +106,19 @@ async function stop() {
   const exited = current.exitCode !== null || current.signalCode !== null ? Promise.resolve() : once(current, 'exit');
   current.kill('SIGINT');
   let timer;
-  await Promise.race([exited, new Promise((resolve) => { timer = setTimeout(() => { try { process.kill(-current.pid, 'SIGKILL'); } catch {} resolve(); }, 6000); })]);
+  await Promise.race([exited, new Promise((resolve) => { timer = setTimeout(() => { try { process.kill(-current.pid, 'SIGKILL'); } catch {} resolve(); }, limit(6000)); })]);
   clearTimeout(timer);
 }
 async function run(phase) {
   if (interrupted) throw new Error('Firefox suite interrupted');
   const runId = crypto.randomUUID();
   const modelEnabled = process.env.POWERLOADER_TEST_MODEL === '1';
-  await fs.writeFile(path.join(extension, 'tests/config.json'), JSON.stringify({ base, phase, runId, modelEnabled }));
+  await fs.writeFile(path.join(extension, 'tests/config.json'), JSON.stringify({ base, phase, runId, modelEnabled, timeScale }));
   let resolve, reject;
   const result = new Promise((yes, no) => { resolve = yes; reject = no; });
   activeRun = { resolve, reject };
-  const timer = setTimeout(() => reject(new Error(`Firefox phase ${phase} timed out; see tests/firefox/README.md`)), modelEnabled ? 20 * 60_000 : 180_000);
+  const ms = phaseLimit(modelEnabled ? 20 * 60_000 : 180_000);
+  const timer = setTimeout(() => reject(new Error(`Firefox phase ${phase} timed out after ${Math.round(ms / 1000)} s; see tests/firefox/README.md`)), ms);
   const log = await fs.open(path.join(temp, `${phase}.log`), 'w');
   child = spawn(process.execPath, [path.join(root, 'node_modules/web-ext/bin/web-ext.js'), 'run',
     '--source-dir', extension, '--firefox', process.env.POWERLOADER_FIREFOX || 'firefox',

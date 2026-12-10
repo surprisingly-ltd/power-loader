@@ -5,6 +5,7 @@ import http from 'node:http';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
+import {phaseLimit} from './test-time.mjs';
 const root=fileURLToPath(new URL('../..',import.meta.url));
 const temp=await fs.mkdtemp(path.join((await import('node:os')).tmpdir(),'powerloader-runtime-'));
 await fs.cp(`${root}/extension`,temp,{recursive:true});
@@ -35,7 +36,7 @@ await fetch('http://127.0.0.1:${port}/result',{method:'POST',body:JSON.stringify
   child=spawn(`${root}/node_modules/.bin/web-ext`,['run','--source-dir',temp,'--firefox',process.env.POWERLOADER_FIREFOX || 'firefox','--arg=-headless','--no-input','--no-reload'],{cwd:root,stdio:['ignore','pipe','pipe']});
   child.stdout.on('data',x=>process.stdout.write(x));child.stderr.on('data',x=>process.stderr.write(x));
  });
- setTimeout(()=>{server.close();resolve(JSON.stringify({error:'Timed out waiting for runtime smoke result'}))},50000).unref();
+ setTimeout(()=>{server.close();resolve(JSON.stringify({error:'Timed out waiting for runtime smoke result'}))},phaseLimit(50000)).unref();
 });
 const output=await result;console.log('RESULT',output);child?.kill('SIGINT');
 await fs.rm(temp,{recursive:true,force:true});

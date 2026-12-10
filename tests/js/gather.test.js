@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { agentOn, agentOnDom } from './helpers/agent.js';
+import { eventually } from '../tools/test-time.mjs';
 import { demoLibrary } from './helpers/library.js';
 
 const lib = demoLibrary();
@@ -181,12 +182,9 @@ test('a fetch step’s box shows the response as text only, at most four at once
   assert.ok(fetchLayer.textContent.includes('<img src=x onerror="alert(1)"> Name: ⚠ Sophie <b>Harrison</b>'), fetchLayer.textContent);
   assert.equal(a.doc.body.outerHTML, before, 'the page itself is untouched');
   // With less motion (jsdom), outlines appear at once and the box shrinks to the strip shortly after.
-  await new Promise((r) => setTimeout(r, 1700));
-  assert.match(fetchLayer.textContent, /Power Loader fetched/);
-  assert.match(fetchLayer.textContent, /⚠ Message 5 of 5: 2 values/);
+  await eventually(() => { assert.match(fetchLayer.textContent, /Power Loader fetched/); assert.match(fetchLayer.textContent, /⚠ Message 5 of 5: 2 values/); });
   await a.ask({ type: 'powerloader:fetchBox', op: 'fail', id: 'r1#2', line: 'The page couldn’t be reached', atUrl: url });
-  await new Promise((r) => setTimeout(r, 1600));
-  assert.match(fetchLayer.textContent, /✕ Message 2 of 5: The page couldn’t be reached/);
+  await eventually(() => assert.match(fetchLayer.textContent, /✕ Message 2 of 5: The page couldn’t be reached/));
   // Cleared with the outlines.
   await a.ask({ type: 'powerloader:clearValues' });
   assert.equal(a.doc.querySelector('[data-powerloader]'), null);

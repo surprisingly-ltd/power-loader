@@ -29,8 +29,9 @@ const start = async (key) => {
   await go('index.html');
   [...document.querySelectorAll('[role=tab]')].find((t) => t.textContent.startsWith('Case'))?.click();
   await click(key);
-  const dlg = await until(() => document.querySelector('[role=dialog]') || null, 'start confirmation', 3000).catch(() => null);
-  if (dlg) button('Start case', dlg).click();
+  // A confirmation, or the case at once: waiting a fixed time for the dialog misses one that is slow to open.
+  const dlg = await until(async () => document.querySelector('[role=dialog]') || ((await state()).case && 'started'), 'start confirmation or the case');
+  if (dlg !== 'started') button('Start case', dlg).click();
   await until(async () => (await state()).case, 'case started');
 };
 

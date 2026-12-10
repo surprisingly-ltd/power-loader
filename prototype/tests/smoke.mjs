@@ -8,7 +8,8 @@ w.HTMLElement.prototype.scrollIntoView = () => {};
 const d = w.document;
 const click = sel => { const el = typeof sel === 'string' ? d.querySelector(sel) : sel; if (!el) throw new Error('missing ' + sel); el.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); };
 const txt = () => d.querySelector('#sb').textContent.replace(/\s+/g, ' ');
-const wait = ms => new Promise(r => setTimeout(r, ms));
+import { limit } from '../../tests/tools/test-time.mjs';
+const wait = ms => new Promise(r => setTimeout(r, limit(ms))); // POWERLOADER_TEST_TIME_SCALE
 // step 1: onboard
 click('[data-act=jump][data-v="1"]'); click('[data-act=fillRepo]'); click('[data-act=connect]'); await wait(1000);
 console.log('after connect:', txt().slice(0, 160));

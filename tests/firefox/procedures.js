@@ -4,7 +4,7 @@
 // through a decision both ways, the other branch's step shown as not needed. Then the assistant on that
 // flow, its real bundle in the sidebar against a scripted gateway: the tool-calling check, the start (sent without a preview)
 // accepted, a look at the tab refused (nothing of the page sent), a change and a note made.
-import { config, test, assert, equal, until, query, click, button, go, state, control, journal } from './harness.js';
+import { config, test, assert, equal, until, settle, query, click, button, go, state, control, journal } from './harness.js';
 import { updateCase } from '../../lib/core.js';
 import { AI_ACK } from '../../lib/ai/settings.js';
 
@@ -19,7 +19,7 @@ export async function procedures() {
     await go('index.html');
     await click('mode-build');
     await until(async () => document.querySelector('.sb-head.mode-build') && (await state()).settings?.mode === 'build', 'Build mode');
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await settle(300);
     // Named after the demo library's one source of procedures.
     (await until(() => tabNamed('Northshire Handbook'), 'the procedures’ tab, named after its source')).click();
     await until(() => query('proc-library-rent-support-review') && query('proc-library-change-of-circumstances'), 'the demo procedures');
@@ -44,7 +44,7 @@ export async function procedures() {
     const cm = await go('cm/case-1001.html');
     const address = (await browser.tabs.get(cm.id)).url.split(/[?#]/)[0];
     await browser.storage.local.set({ procedureSystems: { ...(await state()).procedureSystems, cm: address } });
-    await new Promise((resolve) => setTimeout(resolve, 500)); // the sidebar's data has it
+    await settle(500); // the sidebar's data has it
     // Drafted at once, by rule, and opened at its panel.
     await click('proc-open-library-rent-support-review');
     assert(!query('proc-systems'), 'no systems asked for before the flow is made');

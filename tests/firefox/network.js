@@ -1,4 +1,4 @@
-import { config, test, assert, equal, rejects, until, button, control, journal } from './harness.js';
+import { config, test, assert, equal, rejects, until, timeScale, button, control, journal } from './harness.js';
 import { complete } from '../../lib/ai/client.js';
 import { prepare, approve, previewBeforeSend } from '../../lib/ai/boundary.js';
 import { effectiveSettings } from '../../lib/privacy-detect.js';
@@ -8,7 +8,7 @@ import { runTask } from '../../lib/ai/tasks.js';
 const context = { known: [{ category: 'person_name', text: 'Synthetic Citizen' }], patterns: [], settings: effectiveSettings(), model: { ready: false, required: false } };
 const request = { purpose: 'test', title: 'Synthetic network privacy check', parts: [{ id: 'text', kind: 'text', text: 'Synthetic Citizen requests help.' }], compose: (sent) => [{ role: 'user', content: sent.text }] };
 const gatewayCalls = async () => (await journal()).filter((entry) => entry.path.startsWith('/gateway/'));
-const ai = () => ({ baseUrl: `${config.base}/gateway/v1`, model: 'synthetic', auth: 'bearer', apiKey: 'synthetic-key', requestTimeoutMs: 1000 });
+const ai = () => ({ baseUrl: `${config.base}/gateway/v1`, model: 'synthetic', auth: 'bearer', apiKey: 'synthetic-key', requestTimeoutMs: 1000 * timeScale });
 
 export async function network() {
   await test('Unapproved payloads and cancelled preview make zero gateway requests', async () => {
@@ -73,7 +73,7 @@ export async function network() {
     equal((await gatewayCalls()).length, before, 'Already-cancelled requests never transmit');
     for (const [mode, pattern] of [['denied', /API key rejected/], ['invalid', /valid JSON/], ['large', /too large/], ['hang', /TimeoutError/]]) {
       await control({ gateway: mode });
-      const error = await rejects(() => complete(payload, { ...ai(), requestTimeoutMs: 150 }), pattern);
+      const error = await rejects(() => complete(payload, { ...ai(), requestTimeoutMs: 150 * timeScale }), pattern);
       assert(!error.message.includes('synthetic-key'), 'Server response and credentials excluded from error');
     }
     await control({ gateway: 'ok' });

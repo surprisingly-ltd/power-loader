@@ -1,5 +1,9 @@
 {
   "schema": "powerloader-library/1",
+  "format": 2,
+  "older": {
+    "1": "older/1/"
+  },
   "commit": "f9df2c2",
   "message": "Demo library for the fictional Northshire pages",
   "approvedHosts": [

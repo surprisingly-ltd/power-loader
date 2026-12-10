@@ -16,9 +16,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { DEFAULT_MODEL } from '../extension/lib/model-fetch.js';
-import { buildManifest } from './build-demo-library.mjs';
+import { writeManifests } from './build-demo-library.mjs';
 import { buildDemoFlows } from './build-demo-flows.mjs';
 import { ensureSystems } from './build-demo-systems.mjs';
+import { libraryAt, publishedLibraryTag } from './published-library.mjs';
 import { homeValues, howItWorksValues } from './how-it-works.mjs';
 
 import { REPO, SITE as DEFAULT_SITE } from './site-config.mjs';
@@ -269,8 +270,17 @@ async function copyDemo(from, to) {
 await ensureSystems();
 const demo = path.join(out, 'demo');
 await copyDemo(path.join(root, 'demo'), demo);
-const demoManifest = await buildManifest({ dir: path.join(demo, 'library'), approvedHosts: [new URL(SITE).host] });
-await fs.writeFile(path.join(demo, 'library/library.json'), `${JSON.stringify(demoManifest, null, 2)}\n`);
+// The library as it is at its newest tag, a published release's or its own (tools/published-library.mjs): a
+// change on main reaches the site only once it is tagged. With no published release (a build without
+// tools/fetch-releases.mjs), it is this checkout's, as /reviewers is.
+const libraryTag = published.length ? publishedLibraryTag(root, published.map((r) => `v${r.version}`)) : null;
+if (libraryTag) {
+  const from = await libraryAt(root, libraryTag);
+  await fs.rm(path.join(demo, 'library'), { recursive: true, force: true });
+  await copyDemo(from, path.join(demo, 'library'));
+  await fs.rm(path.dirname(path.dirname(from)), { recursive: true, force: true });
+}
+const demoManifest = await writeManifests({ dir: path.join(demo, 'library'), approvedHosts: [new URL(SITE).host] });
 if (!/^(localhost|127\.0\.0\.1)$/.test(new URL(SITE).hostname) && (JSON.stringify(demoManifest).includes('localhost') || (await fs.readFile(path.join(demo, 'library/profiles/fill/dhp.json'), 'utf8')).includes('localhost'))) throw new Error('The hosted demo library still names localhost');
 // The loader scene: the rig from the Transfer Bay 07 game plus the door, as one small script.
 await build({ entryPoints: [path.join(src, 'hero/hero.ts')], bundle: true, minify: true, format: 'esm', target: 'firefox115', outfile: path.join(out, 'hero.js'), logLevel: 'warning', legalComments: 'none' });
@@ -326,4 +336,4 @@ const updates = { addons: { [values.ID]: { updates: [...published].reverse().map
 })) } } };
 await fs.writeFile(path.join(out, 'updates.json'), `${JSON.stringify(updates, null, 2)}\n`);
 process.stdout.write(`dist/site/updates.json (${published.length ? published.map((r) => r.version).join(', ') : 'no signed releases yet'})\n`);
-process.stdout.write(`dist/site/demo/ (library commit ${demoManifest.commit}, approved host ${demoManifest.approvedHosts[0]})\n`);
+process.stdout.write(`dist/site/demo/ (library ${libraryTag ? `from ${libraryTag}` : 'from this checkout'}, format ${demoManifest.format}${demoManifest.older ? ` and older ${Object.keys(demoManifest.older).join(', ')}` : ''}, commit ${demoManifest.commit}, approved host ${demoManifest.approvedHosts[0]})\n`);

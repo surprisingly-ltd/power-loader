@@ -51,6 +51,44 @@ Firefox versions are dot-separated numbers only (no `-rc.1`), so there are no pr
 `v*` tag can't be deleted: tag only a version you mean to release. If something fails before step 4,
 reject the approval (nothing reaches AMO), fix it in a pull request, and release the next version number.
 
+## Library formats
+
+Every library file names its type and version in `schema` (`powerloader-profile/2`). A version of Power Loader
+reads every version of a type up to the newest it knows and refuses a file in one it doesn't know, rather than
+read it as something else (1.4.1 read `/2` templates as `/1` and got nothing). A **library format** is a set of
+those versions, listed in `extension/lib/schemas.js` (`FORMATS`); format 2 is format 1 with `/2` templates.
+
+A library publishes its newest format at its root and keeps older formats beside it, each a whole library with
+its own manifest under `older/<format>/`, named in the root manifest's `older`. A sync reads the newest format
+its version knows: the root's, or an older one (`lib/library-sync.js` `pickFormat()`). So a version that is
+behind keeps a library it can read, at the state it was in when its format was current.
+
+When a change needs a version of a type that released versions can't read:
+
+1. Add a format to `FORMATS` (never change a released one) and release a version that reads it.
+2. Before the library changes, keep the current one: `node tools/build-demo-library.mjs --freeze v<last release>`
+   copies the library at that tag into `older/<its format>/`. `node tools/build-demo-library.mjs` writes each
+   manifest with the library's format, worked out from its files; `--check` (in `check:demo`) fails if a file is
+   newer than the format the folder is kept as.
+3. Keep an older format for at least three months after the release that reads its successor, then delete its
+   folder. Older versions of Power Loader are not supported after that.
+
+## Publishing the library
+
+The site's demo library is never published straight from `main`. Each site build takes `demo/library` from the
+newest of two kinds of tag (`tools/published-library.mjs`): a published release's (`v1.5.0`), or the library's
+own, `library-<date>` (`library-2026-12-10`, then `library-2026-12-10.2` for a second that day). A library
+change on `main` therefore reaches the site with the next release, or sooner with a library tag:
+
+```sh
+git checkout main && git pull --ff-only
+git tag library-$(date +%F) && git push origin library-$(date +%F)
+```
+
+The tag starts `pages.yml`, which redeploys from `main` with the library from that tag. Tag the library alone
+only when a released version reads its format. Like `v*` tags, `library-*` tags should be protected by a tag
+ruleset so they can't be moved or deleted.
+
 ## A version signed outside the workflow
 
 AMO signs each version once. 1.0.0 was uploaded through the Developer Hub on 24 November 2026 and signed

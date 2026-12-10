@@ -30,6 +30,7 @@ import { validateSteps, validateTimelines } from './journey.js';
 import { accessOf, globVerdict, validateAccess } from './access.js';
 import { isFlowCommit, libraryFlowErrors } from './flows.js';
 import { groupOf, readProcedure } from './procedures.js';
+import { newerMessage, unreadableSchemas } from './schemas.js';
 
 const E = () => globalThis.PowerLoaderExtract;
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -171,6 +172,9 @@ export function indexLibrary(set, manifest = set.manifest || {}) {
     else lib.access = { ...accessOf(set.files['access.json']), doc: set.files['access.json'] };
   }
   for (const [path, doc] of Object.entries(set.files)) {
+    // A file in a version this one can't read is never guessed at: the sync keeps the last good library.
+    const newer = doc !== null && typeof doc === 'object' ? unreadableSchemas(doc) : [];
+    if (newer.length) { problems.push({ path, errors: [newerMessage(newer)] }); continue; }
     const kind = kindOfPath(path);
     if (kind === 'form') {
       const errors = validateForm(doc, fields);

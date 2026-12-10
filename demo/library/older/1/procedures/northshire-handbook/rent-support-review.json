@@ -1,0 +1,545 @@
+{
+  "schema": "powerloader-procedure/1",
+  "id": "rent-support-review",
+  "name": "Rent support review",
+  "version": "2026-12-02",
+  "summary": "Decide whether a Harbour Homes tenant needs help with their rent, and how much",
+  "tags": [
+    "housing",
+    "rent",
+    "reviews"
+  ],
+  "source": {
+    "url": "http://localhost:8787/demo/intranet/rent-support-review.html",
+    "updated": "2026-12-02"
+  },
+  "systems": [
+    {
+      "id": "messages",
+      "name": "Customer Messages",
+      "hint": "Open the client’s messages from the case"
+    },
+    {
+      "id": "cm",
+      "name": "Case Manager"
+    },
+    {
+      "id": "harbourHomes",
+      "name": "Harbour Homes partner portal",
+      "hint": "Open the Rent account link on the case, or find the tenancy in the Harbour Homes list of tenancies"
+    },
+    {
+      "id": "biv",
+      "name": "Benefits and Income Verification",
+      "hint": "Open the Employment and income link on the case, or find the person by surname"
+    }
+  ],
+  "intro": "A rent support review decides whether a tenant of Harbour Homes needs help with their rent, and how much. It brings together what four systems hold about the client, so the decision rests on the current facts: their tenancy and arrears, their income, and any change they have told us about.\n\nWho this applies to: every caseworker in the Housing Support Team who picks up a case from the work queue. Team leaders use it to check reviews before they are paid.\n\nWhat you need before you start: access to Case Manager, the Harbour Homes partner portal, Benefits and Income Verification and Customer Messages; about 20 minutes for a case without complications; somewhere to note values as you go: a notepad, or a draft case note.\n\nTiming yourself? Note the time when you start step 1 and again when you finish step 10. Training groups compare times to find where reviews get stuck.",
+  "values": [
+    {
+      "id": "referralUrgency",
+      "name": "Urgency"
+    },
+    {
+      "id": "referralStatus",
+      "name": "Status",
+      "type": "choice",
+      "note": "Open, Accepted or Closed"
+    },
+    {
+      "id": "referralRespondBy",
+      "name": "Date to respond by",
+      "type": "date"
+    },
+    {
+      "id": "clientId",
+      "name": "Client ID"
+    },
+    {
+      "id": "firstName",
+      "name": "First name"
+    },
+    {
+      "id": "lastName",
+      "name": "Last name"
+    },
+    {
+      "id": "dob",
+      "name": "Date of birth",
+      "type": "date"
+    },
+    {
+      "id": "nino",
+      "name": "NI number",
+      "type": "nino"
+    },
+    {
+      "id": "address",
+      "name": "Address"
+    },
+    {
+      "id": "postcode",
+      "name": "Postcode",
+      "type": "postcode"
+    },
+    {
+      "id": "email",
+      "name": "Email address",
+      "type": "email"
+    },
+    {
+      "id": "tenancyRef",
+      "name": "Landlord reference",
+      "note": "The Harbour Homes tenancy reference, which starts HH-"
+    },
+    {
+      "id": "monthlyRent",
+      "name": "Monthly rent",
+      "type": "money"
+    },
+    {
+      "id": "arrears",
+      "name": "Arrears",
+      "type": "money",
+      "note": "Note the figure exactly as shown. A client with no arrears can still need help if a change of income means they will fall behind."
+    },
+    {
+      "id": "tenancyStart",
+      "name": "Tenancy start date",
+      "type": "date"
+    },
+    {
+      "id": "tenancyType",
+      "name": "Tenancy type"
+    },
+    {
+      "id": "employmentStatus",
+      "name": "Employment status"
+    },
+    {
+      "id": "currentEmployer",
+      "name": "Current employer"
+    },
+    {
+      "id": "weeklyIncome",
+      "name": "Weekly income",
+      "type": "money"
+    },
+    {
+      "id": "changeEffectiveDate",
+      "name": "Effective date",
+      "type": "date",
+      "note": "Leave it empty when no change was reported: don’t write “none”."
+    },
+    {
+      "id": "newWeeklyIncome",
+      "name": "New weekly income",
+      "type": "money"
+    },
+    {
+      "id": "tenancyEndDate",
+      "name": "Tenancy end date",
+      "type": "date"
+    },
+    {
+      "id": "recommendation",
+      "name": "Recommendation",
+      "type": "longtext"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "kind": "visit",
+      "system": "messages",
+      "text": "Open the team inbox first. Urgent referrals from partner organisations must be answered within 2 working days."
+    },
+    {
+      "id": "s2",
+      "kind": "read",
+      "system": "messages",
+      "text": "Open each message from an organisation. A referral has a Referral section giving its urgency, its status (Open, Accepted or Closed) and the date to respond by.",
+      "reads": [
+        "referralUrgency",
+        "referralStatus",
+        "referralRespondBy"
+      ]
+    },
+    {
+      "id": "s3",
+      "kind": "decide",
+      "text": "Does the inbox have a referral that is urgent and still open?",
+      "answers": [
+        {
+          "answer": "Yes",
+          "steps": [
+            {
+              "id": "s4",
+              "kind": "other",
+              "text": "Deal with it before the queue, then come back to the queue."
+            },
+            {
+              "id": "s5",
+              "kind": "other",
+              "text": "For an urgent open referral: call the referrer on the number given, accept the referral in your own system, and start a review for the client if they have a case in the queue."
+            }
+          ]
+        },
+        {
+          "answer": "No",
+          "steps": []
+        }
+      ]
+    },
+    {
+      "id": "s6",
+      "kind": "visit",
+      "system": "cm",
+      "text": "Then open the work queue."
+    },
+    {
+      "id": "s7",
+      "kind": "visit",
+      "system": "cm",
+      "text": "Pick up the oldest case that isn’t done (the queue offers it first with Pick up the next case), unless your team leader has given you a particular case."
+    },
+    {
+      "id": "s8",
+      "kind": "visit",
+      "system": "cm",
+      "text": "Open the case from the queue."
+    },
+    {
+      "id": "s9",
+      "kind": "read",
+      "system": "cm",
+      "text": "On the case page, note from Client: the client ID, the name, the date of birth, the NI number, the address and postcode, the email address, and the Landlord reference (the Harbour Homes tenancy reference, which starts HH-).",
+      "reads": [
+        "clientId",
+        "firstName",
+        "lastName",
+        "dob",
+        "nino",
+        "address",
+        "postcode",
+        "email",
+        "tenancyRef"
+      ]
+    },
+    {
+      "id": "s10",
+      "kind": "decide",
+      "text": "Is there a landlord reference on the case?",
+      "answers": [
+        {
+          "answer": "No",
+          "steps": [
+            {
+              "id": "s11",
+              "kind": "email",
+              "text": "Without the tenancy reference you can’t open the right rent account. Email the client at the address on the case, using these words.",
+              "email": {
+                "to": "the client, at the address on the case",
+                "subject": "Your rent support review: case [case number]",
+                "body": "Dear [first name] [last name],\n\nWe are reviewing the help you get with your rent (case [case number]). To finish the review we need your Harbour Homes tenancy reference. You can find it on your tenancy agreement or on any letter from Harbour Homes, and it starts with HH-.\n\nPlease reply to this email with the reference, quoting case [case number].\n\nThank you,\nHousing Support Team\nNorthshire Council"
+              }
+            },
+            {
+              "id": "s12",
+              "kind": "other",
+              "text": "Add a case note saying you have asked, and leave the case until they reply."
+            },
+            {
+              "id": "s13",
+              "kind": "other",
+              "text": "When they do, add the reference to the case and continue from step 4."
+            }
+          ]
+        },
+        {
+          "answer": "Yes",
+          "steps": []
+        }
+      ]
+    },
+    {
+      "id": "s14",
+      "kind": "visit",
+      "system": "harbourHomes",
+      "text": "Open the Rent account link on the case, or find the tenancy in the Harbour Homes list of tenancies."
+    },
+    {
+      "id": "s15",
+      "kind": "read",
+      "system": "harbourHomes",
+      "text": "Note the monthly rent, the arrears, the tenancy start date and the tenancy type.",
+      "reads": [
+        "monthlyRent",
+        "arrears",
+        "tenancyStart",
+        "tenancyType"
+      ]
+    },
+    {
+      "id": "s16",
+      "kind": "check",
+      "text": "Compare the tenant’s name and address with the case."
+    },
+    {
+      "id": "s45",
+      "kind": "check",
+      "text": "Check the monthly rent is less than £885.",
+      "check": {
+        "value": "monthlyRent",
+        "below": 885
+      }
+    },
+    {
+      "id": "s46",
+      "kind": "other",
+      "text": "A higher rent is for your team leader to review, not you: give them the case, then go back to the work queue and pick up the next case."
+    },
+    {
+      "id": "s17",
+      "kind": "decide",
+      "text": "Does the address differ from the case?",
+      "answers": [
+        {
+          "answer": "Yes",
+          "steps": [
+            {
+              "id": "s18",
+              "kind": "other",
+              "text": "Harbour Homes sometimes still holds a tenant’s previous address. Check the client’s messages and the case notes for a move."
+            },
+            {
+              "id": "s19",
+              "kind": "other",
+              "text": "Use the address the client most recently gave us, and say in your recommendation that Harbour Homes holds a different one so they can update it."
+            }
+          ]
+        },
+        {
+          "answer": "No",
+          "steps": []
+        }
+      ]
+    },
+    {
+      "id": "s20",
+      "kind": "visit",
+      "system": "biv",
+      "text": "Open the Employment and income link on the case, or find the person by surname."
+    },
+    {
+      "id": "s21",
+      "kind": "check",
+      "text": "Before you use anything, compare the name, date of birth and NI number with the case."
+    },
+    {
+      "id": "s22",
+      "kind": "decide",
+      "text": "Does the income record match the case?",
+      "answers": [
+        {
+          "answer": "The date of birth or the NI number differs",
+          "steps": [
+            {
+              "id": "s23",
+              "kind": "other",
+              "text": "The record is someone else’s. Don’t use the record, and don’t submit a review."
+            },
+            {
+              "id": "s24",
+              "kind": "other",
+              "text": "Add a case note saying the income record under the client’s reference belongs to someone else, set the case to Awaiting evidence, and tell your team leader so the reference can be fixed."
+            },
+            {
+              "id": "s25",
+              "kind": "other",
+              "text": "Then go back to the work queue and pick up the next case."
+            }
+          ]
+        },
+        {
+          "answer": "Only the spelling of the name differs",
+          "steps": [
+            {
+              "id": "s26",
+              "kind": "other",
+              "text": "If the date of birth and NI number match, it is the same person. Use the record, and mention the spelling in your recommendation so it can be corrected."
+            }
+          ]
+        },
+        {
+          "answer": "Otherwise",
+          "steps": [
+            {
+              "id": "s27",
+              "kind": "read",
+              "system": "biv",
+              "text": "Note the employment status, the current employer and the weekly income.",
+              "reads": [
+                "employmentStatus",
+                "currentEmployer",
+                "weeklyIncome"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s28",
+      "kind": "visit",
+      "system": "messages",
+      "text": "Open the client’s messages from the case. The list shows six messages, newest first, but not which of them reports a change."
+    },
+    {
+      "id": "s29",
+      "kind": "other",
+      "text": "Open every message and read any form answers."
+    },
+    {
+      "id": "s30",
+      "kind": "decide",
+      "text": "What does a Tell us about a change form say?",
+      "answers": [
+        {
+          "answer": "My income",
+          "steps": [
+            {
+              "id": "s31",
+              "kind": "read",
+              "system": "messages",
+              "text": "Note the effective date and the new weekly income.",
+              "reads": [
+                "changeEffectiveDate",
+                "newWeeklyIncome"
+              ]
+            }
+          ]
+        },
+        {
+          "answer": "I am moving home",
+          "steps": [
+            {
+              "id": "s32",
+              "kind": "read",
+              "system": "messages",
+              "text": "Note the effective date and the tenancy end date.",
+              "reads": [
+                "changeEffectiveDate",
+                "tenancyEndDate"
+              ]
+            }
+          ]
+        },
+        {
+          "answer": "No message reports a change",
+          "steps": [
+            {
+              "id": "s33",
+              "kind": "other",
+              "text": "Note that none was reported."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s34",
+      "kind": "visit",
+      "system": "cm",
+      "text": "Open Start a rent support review from the case’s Forms."
+    },
+    {
+      "id": "s35",
+      "kind": "note",
+      "text": "Your recommendation: write it yourself. Say what you recommend and why, and anything another system needs to correct.",
+      "notes": "recommendation"
+    },
+    {
+      "id": "s36",
+      "kind": "fill",
+      "system": "cm",
+      "text": "Fill in each part from your notes. Client: from the case (step 2). Tenancy: the landlord reference, monthly rent and arrears from Harbour Homes (step 4), and the tenancy end date if the client is moving (step 7). Income: the current employer and weekly income on record (step 5), and any change with its effective date and new weekly income (step 7).",
+      "fills": [
+        "clientId",
+        "firstName",
+        "lastName",
+        "dob",
+        "nino",
+        "address",
+        "postcode",
+        "tenancyRef",
+        "monthlyRent",
+        "arrears",
+        "tenancyEndDate",
+        "currentEmployer",
+        "weeklyIncome",
+        "changeEffectiveDate",
+        "newWeeklyIncome",
+        "recommendation"
+      ]
+    },
+    {
+      "id": "s37",
+      "kind": "decide",
+      "text": "Does the client have arrears, or a change that will put them behind?",
+      "answers": [
+        {
+          "answer": "No",
+          "steps": [
+            {
+              "id": "s38",
+              "kind": "other",
+              "text": "If the client has no arrears and no change that will put them behind, recommend no payment."
+            }
+          ]
+        },
+        {
+          "answer": "Yes",
+          "steps": [
+            {
+              "id": "s39",
+              "kind": "other",
+              "text": "Otherwise recommend the support the arrears and income show they need."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "s40",
+      "kind": "other",
+      "text": "Check every box, then submit."
+    },
+    {
+      "id": "s41",
+      "kind": "email",
+      "text": "Email the income team at income.team@example.org so they can act on the review.",
+      "email": {
+        "to": "income.team@example.org",
+        "subject": "Rent support review for [client ID]",
+        "body": "Case [case reference]: a rent support review has been submitted for [first name] [last name] ([client ID]), tenancy [tenancy reference]. Arrears are £[arrears]."
+      }
+    },
+    {
+      "id": "s42",
+      "kind": "visit",
+      "system": "cm",
+      "text": "Back on the case page, press Mark as done. The page offers the next case."
+    },
+    {
+      "id": "s43",
+      "kind": "other",
+      "text": "Note your finish time if you are timing yourself."
+    },
+    {
+      "id": "s44",
+      "kind": "check",
+      "text": "Checklist: a finished review has the client’s ID, name, date of birth, NI number, address and postcode, as on the case; the landlord reference, monthly rent (less than £885) and arrears, as in Harbour Homes; the weekly income on record, from an income record whose date of birth and NI number match the case; any change the client reported, with its effective date, and the new weekly income or the tenancy end date; a recommendation in your own words, mentioning any address or spelling another system should correct; an email to the income team, and the case marked done."
+    }
+  ]
+}

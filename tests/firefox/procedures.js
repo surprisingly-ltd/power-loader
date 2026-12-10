@@ -122,10 +122,21 @@ export async function procedures() {
       await click('proc-assistant');
       // The start holds nothing from the browser: it goes without a preview. The look is from the browser: shown.
       equal((await until(() => query('as-title'), 'the pane')).textContent, '✦ Assistant', 'the pane is the Assistant');
-      // The look (the page's snapshot, read before it was opened): cancelled, so the page never leaves.
-      const look = await until(() => { const d = document.querySelector('[role=dialog]'); return d && /this page/.test(d.textContent) && d; }, 'the look preview')
+      // The look (the page's snapshot, read before it was opened), shown on the page itself: tinted by a CSS
+      // highlight the page's own rendering sees, drawn in an element of Power Loader's, the page's DOM untouched.
+      const tab = await go('cm/case-1001.html');
+      const onPage = async () => (await browser.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: () => ({ drawn: !!document.querySelector('powerloader-preview'), style: !!document.getElementById('powerloader-preview-style'), tinted: !!window.wrappedJSObject?.CSS?.highlights?.has('powerloader-read'), marks: document.querySelectorAll('mark').length }),
+      }))[0].result;
+      await until(() => query('as-look-send'), 'the look’s card')
         .catch((e) => { throw new Error(`${e.message}; the conversation: ${query('as-log')?.textContent}`); });
-      button('Cancel', look).click();
+      equal(document.querySelector('[role=dialog]'), null, 'no dialog: the page shows it');
+      const shown = await until(async () => { const r = await onPage(); return r.drawn && r; }, 'drawn on the page');
+      equal(shown, { drawn: true, style: true, tinted: true, marks: 0 }, 'tinted by a highlight the page sees');
+      // Not let in: the page put back as it was, and nothing of it leaves.
+      await click('as-look-cancel');
+      await until(async () => { const r = await onPage(); return !r.drawn && !r.style && !r.tinted; }, 'the page put back');
       // Without the on-device model, the note is shown before it is kept.
       const keep = await until(() => { const d = document.querySelector('[role=dialog]'); return d && /Keep the assistant’s note/.test(d.textContent) && d; }, 'the note, shown first');
       button('Keep the note', keep).click();

@@ -308,6 +308,20 @@ async function build(s, report) {
     if (l.pending) {
       idle = 0;
       const keys = l.pending.controls.map((c) => c.key);
+      if (keys.includes('as-look-send')) {
+        // A page the assistant would read, shown on the page (sidebar/look.js): let in from the card, or, when the
+        // page changed after it was read, from the exact text (the dialog, next time round).
+        const t = l.pending.text;
+        const unredacted = l.pending.controls.filter((c) => c.key === 'as-look-plain-value').map((c) => c.text);
+        report.previews.push({ what: 'What the assistant would read of the page in the tab (shown on the page)', redacted: (t.match(/(\d+) values? redacted/) || [])[1] || '0', unredacted });
+        report.asked.previews++;
+        say(`  ▸ lets in the page in the tab${unredacted.length ? `; sent as written: ${unredacted.join(', ')}` : ''}`);
+        await pace();
+        if (/changed after it was read|tab has moved on/.test(t)) { report.asked.previews--; report.previews.pop(); await cmd({ op: 'click', key: 'as-look-exact' }); } else await cmd({ op: 'click', key: 'as-look-send' });
+        answered();
+        await sleep(1500);
+        continue;
+      }
       if (keys.includes('as-open-done')) {
         // A system's first page: the person's tab, once it is open, also says where the system is.
         if (/This tells the assistant where .+ is/.test(l.pending.text)) report.asked.systems++;

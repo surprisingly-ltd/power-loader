@@ -41,6 +41,12 @@ export async function boundaryContext(context, parts = []) {
 
 // ------------------------------------------------------------------ the preview
 
+/**
+ * Can the person switch this finding? One redacted by the settings stays redacted when they don't allow sending
+ * as written (decide() in lib/privacy-detect.js holds to that whatever is asked; this only says so first).
+ */
+export const canSwitch = (f, settings) => !(f.redact && !settings.allowSendAsWritten && f.why !== 'low' && f.why !== 'off');
+
 function findingButton(f, view, onToggle) {
   const c = CATEGORIES[f.category];
   const info = `${c.label} · scored ${Math.round(f.score * 100)}% · ${{ case: 'value in the case', pattern: 'library pattern', model: 'on-device model', you: 'added by you' }[f.by]}`;
@@ -86,7 +92,7 @@ function presenter(context) {
         const s = state.context.settings;
         const why = (f) => (f.why === 'low' ? `scored below ${Math.round(s.threshold * 100)}%` : f.why === 'off' ? `${GROUPS[CATEGORIES[f.category].group].toLowerCase()} are off` : 'you chose to send it');
         const row = (f) => h('label', { class: 'check' },
-          h('input', { type: 'checkbox', checked: f.redact, disabled: f.redact && !s.allowSendAsWritten && f.why !== 'low' && f.why !== 'off', onchange: () => toggle(f) }),
+          h('input', { type: 'checkbox', checked: f.redact, disabled: !canSwitch(f, s), onchange: () => toggle(f) }),
           h('span', {}, h('b', {}, f.text), f.n > 1 ? ` ×${f.n}` : '', h('br'), h('span', { class: 'muted' }, `${CATEGORIES[f.category].label} · scored ${Math.round(f.score * 100)}%${f.redact ? '' : ` · ${why(f)}`}`),
             f.redact && f.ref ? [h('br'), h('code', {}, shortToken(f))] : null));
         const sentText = r.parts.filter((p) => p.kind !== 'image').map((p) => p.sent).join('\n\n');
@@ -455,7 +461,7 @@ function testReport(switchTo, locked) {
         h('code', {}, f.file), ' ', FILE_STATUS[f.status], f.status === 'found' ? (f.size ? ` · ${fmtSize(f.size)}` : '') : f.http ? ` (HTTP ${f.http})` : '')))) : null);
 }
 
-const OFF_BY = { policy: 'by your organisation', library: 'by your library', you: 'in your Settings', default: '' };
+export const OFF_BY = { policy: 'by your organisation', library: 'by your library', you: 'in your Settings', default: '' };
 const ON_FROM = { policy: 'Set by your organisation', library: 'Set by your library' };
 
 // Use the model or not: on by default. Policy or the library can set it for everyone, and lock it.

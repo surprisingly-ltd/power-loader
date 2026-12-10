@@ -45,6 +45,9 @@ const area = (data, name) => ({
   clear: async () => { for (const k of Object.keys(data)) delete data[k]; },
 });
 const sentToPage = []; // the messages to the page, by type: pick mode on and off
+const toPage = []; // the same messages, whole
+let pageText = 'Tenancy\nMonthly rent (£) 850.00';
+let showFails = false; // the page can't show the look: the dialog instead
 const page = { id: 1, windowId: 1, active: true, url: 'http://localhost:8787/demo/harbour/tenancy-HH-10234.html', title: 'Tenancy HH-10234' };
 globalThis.browser = {
   storage: { local: area(local, 'local'), session: area(session, 'session'), onChanged: changed },
@@ -55,9 +58,9 @@ globalThis.browser = {
   downloads: { download: async () => 1, onChanged: events() },
   tabs: {
     query: async () => [page], get: async () => page, onUpdated: events(), onActivated: events(), update: async () => {},
-    sendMessage: async (id, msg) => (sentToPage.push(msg.type), {
+    sendMessage: async (id, msg) => (sentToPage.push(msg.type), toPage.push(msg), msg.type === 'powerloader:previewShow' && showFails ? Promise.reject(new Error('The page changed since it was read')) : {
       'powerloader:ping': true, 'powerloader:values': [], 'powerloader:capture': { html: '<main><h1>Tenancy</h1><p>Monthly rent (£) 850.00</p></main>', url: page.url, title: page.title },
-      'powerloader:pageText': { text: 'Tenancy\nMonthly rent (£) 850.00', url: page.url, title: page.title },
+      'powerloader:pageText': { text: pageText, url: page.url, title: page.title },
       'powerloader:pickStart': { candidates: [] },
     }[msg.type] ?? (msg.type === 'powerloader:applies' ? msg.profiles.map(() => false) : null)),
   },
@@ -106,6 +109,23 @@ const sendPreview = async (what) => {
   return dlg;
 };
 
+// A page the assistant would read: shown on the page (the content script is told what to draw), with the pane's
+// card to let it in. Returns the card and what the page was told to show.
+const letPageIn = async () => {
+  const card = await until(() => byKey('as-look-send') && byKey('as-pending'), 'the look’s card');
+  assert.equal(byKey('as-pending-title').textContent, 'Check what the assistant will read');
+  assert.equal(doc.querySelector('[role=dialog]'), null, 'no dialog: the page shows it');
+  const shown = toPage.findLast((m) => m.type === 'powerloader:previewShow');
+  assert.ok(shown, 'the page is told what to show');
+  const text = card.textContent;
+  const address = byKey('as-look-address').textContent;
+  byKey('as-look-send').click();
+  await until(() => toPage.some((m) => m.type === 'powerloader:previewEnd' && m.id === shown.id), 'the page put back');
+  assert.equal(toPage.findLast((m) => m.type === 'powerloader:previewEnd').outcome, 'sent');
+  return { text, address, shown };
+};
+const fromPage = (msg) => browser.runtime.onMessage.listeners.forEach((fn) => fn(msg, { tab: { id: page.id } }));
+
 test('✦ Ground it with the assistant: offered only with the remote AI on, allowed, and tool calling not found missing', async () => {
   await openFlow();
   assert.equal(byKey('proc-assistant'), null, 'the remote AI is off');
@@ -151,10 +171,11 @@ test('a conversation: the check, the start preview, a system’s first page open
   byKey('as-open-done').click();
   await until(() => local.procedureSystems.harbourHomes, 'the address kept');
   assert.equal(local.procedureSystems.harbourHomes, 'http://localhost:8787/demo/harbour/');
-  // Only the page itself is shown first: what the assistant will see of it.
-  const look = await sendPreview('the page');
-  assert.match(look.textContent, /Monthly rent \(£\) 850\.00/);
-  assert.doesNotMatch(look.textContent, /partner portal is at/, 'not the address’s shape');
+  // Only the page itself is shown first, on the page: what the assistant will see of it.
+  const look = await letPageIn();
+  assert.equal(look.shown.text, 'Tenancy\nMonthly rent (£) 850.00', 'the page checks it still shows what was read');
+  assert.equal(look.address, 'It also sees the page’s address as its shape: http://localhost:8787/demo/{part}/{part}', 'its address as its shape');
+  assert.doesNotMatch(look.text, /partner portal is at/, 'not the system’s address');
   await until(() => /Tenancy type is typed by the caseworker/.test(byKey('as-log').textContent), 'the answer');
   assert.equal(doc.querySelector('[role=dialog]'), null, 'no other preview');
   // From a tenancy's page: the system, never the tenancy (its reference isn't kept, nor given to the flow's pages).
@@ -309,8 +330,8 @@ test('the assistant asks for a page and waits: It’s open shows the person what
   assert.equal(byKey('as-working'), null, 'not working while the assistant waits for the person');
   assert.ok(byKey('as-stop'), 'Stop is still there');
   byKey('as-open-done').click();
-  const look = await sendPreview('the page');
-  assert.match(look.textContent, /Monthly rent \(£\) 850\.00/);
+  const look = await letPageIn();
+  assert.equal(look.shown.text, 'Tenancy\nMonthly rent (£) 850.00');
   await until(() => /That’s the tenancy page\./.test(byKey('as-log').textContent), 'the conversation goes on');
   const bubbles = [...byKey('as-log').children].map((li) => [li.className, li.textContent]);
   const asked = bubbles.findIndex(([c, t]) => c === 'as-them' && /Please open a tenancy/.test(t));
@@ -320,6 +341,76 @@ test('the assistant asks for a page and waits: It’s open shows the person what
   assert.equal(bubbles.at(-1)[0], 'as-them');
   byKey('as-close').click();
   await until(() => !byKey('as-pane'), 'closed');
+});
+
+test('a look shown on the page: a value clicked there switched, the exact text, a page that changed; not let in, nothing of it is sent; where the page can’t show it, the dialog', async () => {
+  pageText = 'Tenancy\nMonthly rent (£) 850.00\nContact jo.bloggs@example.org';
+  gateway = scriptedGateway([
+    { calls: [{ name: 'open_page', args: { request: 'Please open a tenancy from the partner portal.', page: 'p-s15' } }] },
+    { text: 'All right, I won’t read it.' },
+    { calls: [{ name: 'open_page', args: { request: 'Please open the tenancy again.', page: 'p-s15' } }] },
+    { text: 'Read it.' },
+  ]);
+  try {
+    (await until(() => byKey('proc-assistant'), 'offered')).click();
+    await startSent();
+    (await until(() => byKey('as-open-done'), 'the request')).click();
+    await until(() => byKey('as-look-send'), 'the look’s card');
+    const shown = toPage.findLast((m) => m.type === 'powerloader:previewShow');
+    assert.equal(shown.text, pageText);
+    const at = pageText.indexOf('jo.bloggs');
+    assert.deepEqual(shown.spans.map(({ start, end, redact, label, toggle }) => ({ start, end, redact, label, toggle })), [{ start: at, end: at + 'jo.bloggs@example.org'.length, redact: true, label: 'Email 1', toggle: true }]);
+    assert.match(byKey('as-pending').textContent, /1 value redacted/);
+    assert.match(byKey('as-look-covered').textContent, /jo\.bloggs@example\.org → Email 1/);
+    // A click on the page: from another tab, or for another look, it is ignored.
+    const key = shown.spans[0].key;
+    fromPage({ type: 'powerloader:previewToggle', id: 'another', key });
+    browser.runtime.onMessage.listeners.forEach((fn) => fn({ type: 'powerloader:previewToggle', id: shown.id, key }, { tab: { id: 99 } }));
+    await tick();
+    assert.equal(byKey('as-look-plain'), null, 'nothing switched');
+    fromPage({ type: 'powerloader:previewToggle', id: shown.id, key });
+    await until(() => byKey('as-look-plain'), 'switched from the page');
+    assert.match(byKey('as-pending').textContent, /1 sent as written/);
+    const update = await until(() => toPage.findLast((m) => m.type === 'powerloader:previewUpdate'), 'the page told');
+    assert.equal(update.id, shown.id);
+    assert.equal(update.spans[0].redact, false, 'the page draws it as sent as written');
+    // Switched back in the card.
+    byKey(`as-look-switch-${key}`).click();
+    await until(() => !byKey('as-look-plain'), 'redacted again');
+    await until(() => toPage.findLast((m) => m.type === 'powerloader:previewUpdate').spans[0].redact === true, 'the page told again');
+    // The exact text: the dialog on the same choices; cancelled, back to the card.
+    byKey('as-look-exact').click();
+    const dlg = await until(() => doc.querySelector('[role=dialog]'), 'the exact text');
+    assert.match(dlg.textContent, /Monthly rent \(£\) 850\.00/);
+    [...dlg.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').click();
+    await until(() => !doc.querySelector('[role=dialog]') && byKey('as-look-send'), 'the card again');
+    // The page changed under it: Let it in only from the exact text.
+    fromPage({ type: 'powerloader:previewChanged', id: shown.id });
+    await until(() => byKey('as-look-changed'), 'said');
+    assert.equal(byKey('as-look-send').disabled, true);
+    byKey('as-look-cancel').click();
+    await until(() => /All right, I won’t read it\./.test(byKey('as-log').textContent), 'the turn goes on');
+    assert.equal((await until(() => toPage.findLast((m) => m.type === 'powerloader:previewEnd'), 'the page put back')).outcome, 'cancelled');
+    assert.match(byKey('as-log').textContent, /You: Didn’t let it read the page\./);
+    assert.doesNotMatch(JSON.stringify(gateway.requests.map((r) => r.body)), /850\.00|Contact jo|jo\.bloggs/, 'nothing of the page sent');
+    // Where the page can't show it: the dialog, as before.
+    showFails = true;
+    type(await until(() => byKey('as-message'), 'the message box'), 'Try again');
+    byKey('as-send').click();
+    (await until(() => byKey('as-open-done'), 'asked again')).click();
+    const fallback = await until(() => doc.querySelector('[role=dialog]'), 'the dialog');
+    assert.match(fallback.textContent, /jo\.bloggs@example\.org/);
+    byKey('px-send').click();
+    await until(() => /Read it\./.test(byKey('as-log').textContent), 'read');
+    const sent = JSON.stringify(gateway.requests.at(-1).body);
+    assert.match(sent, /Monthly rent \(£\) 850\.00/);
+    assert.ok(!sent.includes('jo.bloggs@example.org'), 'the email redacted');
+  } finally {
+    pageText = 'Tenancy\nMonthly rent (£) 850.00';
+    showFails = false;
+    byKey('as-close')?.click();
+    await until(() => !byKey('as-pane'), 'closed');
+  }
 });
 
 test('a question with several answers: GOV.UK checkboxes, Something else opening a box; then Check the flow, opening the Flow builder', async () => {

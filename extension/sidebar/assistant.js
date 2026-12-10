@@ -26,6 +26,7 @@ import { noteProblem, notesStore, otherNotes, writeNote } from '../lib/assistant
 import { boundaryContext } from './privacy.js';
 import { libraryFlows, makePageHere, openFlowAt, pageToMakeHere, templateForAssistant } from './flows.js';
 import { Button, Paragraph } from '../ui/components.js';
+import { lookCard, lookPresenter, onLookMessage } from './look.js';
 
 export const asUi = {
   flowId: null, // the flow the conversation is about
@@ -70,6 +71,9 @@ function sayNew() {
 // Focus on what to do next, once the pane is drawn (render() draws synchronously).
 const focusKey = (key) => { const el = document.querySelector(`[data-key="${key}"]`); el?.focus(); return !!el; };
 const isWeb = (url) => /^https?:/.test(url || '');
+
+/** A message from a page showing what the assistant would read of it (look.js). */
+export const onPreviewMessage = (msg, sender) => onLookMessage(msg, sender, () => current?.()?.act.render());
 
 /** Is the assistant offered here: the remote AI on, the organisation allowing it, tool calling not found missing, no case open? */
 export const assistantHere = (context) => assistantOffered(context.data.settings, context.data.policy) && !context.data.case;
@@ -133,12 +137,14 @@ function hostFor(start, flowId) {
     caseOpen: async () => !!(await browser.storage.local.get('case')).case,
     // Only what comes from the browser (a page in the tab) is shown first; anything else is
     // redacted as the settings say and sent without asking, so a turn doesn't stop for its own procedure and notes.
-    async preview(request, { tab, browser: fromBrowser = false } = {}) {
+    async preview(request, { tab, browser: fromBrowser = false, page } = {}) {
       // A page's own values are treated as personal, as when a template is asked for while a flow is authored.
       const values = tab ? await pageValues(tab.id).catch(() => []) : [];
       const extraKnown = [...new Set(values.map((v) => String(v).trim()).filter((v) => v.length > 2 && v.length <= 200))].map((text) => ({ category: 'reference', text }));
       const ctx = await boundaryContext({ ...live(), extraKnown }, request.parts);
-      return fromBrowser ? previewBeforeSend(request, ctx) : approveUnseen(request, ctx);
+      if (!fromBrowser) return approveUnseen(request, ctx);
+      // A page read from the tab is shown on the page itself, with the pane's card to decide (look.js).
+      return previewBeforeSend(request, ctx, tab && typeof page === 'string' ? { present: lookPresenter({ tab, page, ask, context: live }) } : {});
     },
     tab: async () => { const { ui } = live(); return ui.page && isWeb(ui.page.url) ? { id: ui.page.id, url: ui.page.url, title: ui.page.title } : null; },
     pageText: (tab) => pageTextOf(tab.id),
@@ -289,10 +295,11 @@ const tabLine = (context, here) => (here ? h('span', {}, 'This tab: ', h('b', {}
 function pendingCard(context) {
   const p = asUi.pending;
   if (!p) return null;
-  const title = h('h4', { 'data-key': 'as-pending-title', id: 'as-pending-title', tabindex: '-1' }, p.kind === 'open' ? 'Open a page in your tab' : 'The assistant asks');
+  const title = h('h4', { 'data-key': 'as-pending-title', id: 'as-pending-title', tabindex: '-1' }, { open: 'Open a page in your tab', look: 'Check what the assistant will read' }[p.kind] || 'The assistant asks');
   const skip = (label) => Button({ variant: 'link', size: 's', 'data-key': 'as-pending-skip', onclick: () => { answered(p, 'Didn’t answer.'); p.resolve(null); } }, label);
   const here = context.ui.page && isWeb(context.ui.page.url);
   const card = (...children) => h('div', { class: 'as-ask stack', role: 'group', 'aria-labelledby': 'as-pending-title', 'data-key': 'as-pending' }, ...children);
+  if (p.kind === 'look') return lookCard(context, p, { card, title, said: (text) => say('you', text) });
   if (p.kind === 'open') {
     // A page not made yet is made from the tab by the person's own "It's open", as Use the current page does.
     const make = here ? pageToMakeHere(context, asUi.flowId, p.page) : null;
@@ -315,7 +322,7 @@ function pendingCard(context) {
       h('div', { class: 'row' },
         Button({ variant: 'magic', size: 's', 'data-key': 'as-open-done', disabled: !here, onclick: open }, make ? 'It’s open: use this tab' : 'It’s open'),
         skip('Skip')),
-      h('span', { class: 'muted' }, make ? `This tab becomes the ${make.role === 'output' ? 'form' : 'page'} the flow uses for that step, as Use the current ${make.role === 'output' ? 'form' : 'page'} does. Then you see what the assistant will see of it, before it does.` : 'Then you see what the assistant will see of it, before it does.'));
+      h('span', { class: 'muted' }, make ? `This tab becomes the ${make.role === 'output' ? 'form' : 'page'} the flow uses for that step, as Use the current ${make.role === 'output' ? 'form' : 'page'} does. Then what the assistant would read of it is highlighted in your tab, for you to let in or not.` : 'Then what the assistant would read of it is highlighted in your tab, for you to let in or not.'));
   }
   if (p.answerTo) {
     // An email's recipient: typed, kept on this computer, and the assistant is told only that it was set.

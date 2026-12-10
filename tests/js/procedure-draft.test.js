@@ -766,7 +766,7 @@ test('making a step refuses one already in the flow, one it can’t be, an unkno
 });
 
 test('a step under a decision whose field is gone is made always needed, and says so; the others keep their condition', () => {
-  const doc = fixture('nested-5-deep.json');
+  const doc = fixture('nested-10-deep.json');
   const { flow } = draftFromProcedure(doc);
   const deepest = coverage(flow, doc).steps.filter((s) => s.place?.pageId).sort((a, b) => b.path.length - a.path.length)[0];
   const page = flow.pages.find((p) => p.id === deepest.place.pageId);

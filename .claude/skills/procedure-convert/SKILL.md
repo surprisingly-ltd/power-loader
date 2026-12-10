@@ -99,7 +99,7 @@ Do these in order, for each procedure.
    yes/no question; an answer with nothing to do has no steps). After the decision the procedure carries on with
    the next step at the outer level. There is no goto: a jump back ("start again from step 3") or to a later step
    that skips others is written as `other`, with the procedure's words, for the person to decide. A loop ("repeat
-   for each payslip") is `other` too. Decisions nest at most 5 deep.
+   for each payslip") is `other` too. Decisions nest at most 10 deep.
 6. **Make the value list**: every thing a step reads, notes, checks or fills, matched across steps ("the claim
    amount" in step 3 and "the amount claimed" in step 9 are one value), named as the procedure most often names
    it, at most 80 characters. Reuse a key from the library's `fields.json` when it is clearly the same thing

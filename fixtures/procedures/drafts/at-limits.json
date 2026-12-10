@@ -1273,6 +1273,61 @@
         "manual": true,
         "procedure": "deep5",
         "drafted": true
+      },
+      "nested6": {
+        "label": "Nested 6",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "manual": true,
+        "procedure": "deep6",
+        "drafted": true
+      },
+      "nested7": {
+        "label": "Nested 7",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "manual": true,
+        "procedure": "deep7",
+        "drafted": true
+      },
+      "nested8": {
+        "label": "Nested 8",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "manual": true,
+        "procedure": "deep8",
+        "drafted": true
+      },
+      "nested9": {
+        "label": "Nested 9",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "manual": true,
+        "procedure": "deep9",
+        "drafted": true
+      },
+      "nested10": {
+        "label": "Nested 10",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "manual": true,
+        "procedure": "deep10",
+        "drafted": true
       }
     },
     "pages": [
@@ -1591,6 +1646,266 @@
         "drafted": true
       },
       {
+        "id": "p-deep6",
+        "role": "guide",
+        "name": "Nested 6",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Answer “Nested 6”",
+          "links": [],
+          "when": [
+            {
+              "field": "twelveAnswers",
+              "is": "equals",
+              "value": "An answer of exactly eighty characters.........................................."
+            },
+            {
+              "field": "nested2",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested3",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested4",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested5",
+              "is": "equals",
+              "value": "Yes"
+            }
+          ]
+        },
+        "procedure": [],
+        "drafted": true
+      },
+      {
+        "id": "p-deep7",
+        "role": "guide",
+        "name": "Nested 7",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Answer “Nested 7”",
+          "links": [],
+          "when": [
+            {
+              "field": "twelveAnswers",
+              "is": "equals",
+              "value": "An answer of exactly eighty characters.........................................."
+            },
+            {
+              "field": "nested2",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested3",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested4",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested5",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested6",
+              "is": "equals",
+              "value": "Yes"
+            }
+          ]
+        },
+        "procedure": [],
+        "drafted": true
+      },
+      {
+        "id": "p-deep8",
+        "role": "guide",
+        "name": "Nested 8",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Answer “Nested 8”",
+          "links": [],
+          "when": [
+            {
+              "field": "twelveAnswers",
+              "is": "equals",
+              "value": "An answer of exactly eighty characters.........................................."
+            },
+            {
+              "field": "nested2",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested3",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested4",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested5",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested6",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested7",
+              "is": "equals",
+              "value": "Yes"
+            }
+          ]
+        },
+        "procedure": [],
+        "drafted": true
+      },
+      {
+        "id": "p-deep9",
+        "role": "guide",
+        "name": "Nested 9",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Answer “Nested 9”",
+          "links": [],
+          "when": [
+            {
+              "field": "twelveAnswers",
+              "is": "equals",
+              "value": "An answer of exactly eighty characters.........................................."
+            },
+            {
+              "field": "nested2",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested3",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested4",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested5",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested6",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested7",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested8",
+              "is": "equals",
+              "value": "Yes"
+            }
+          ]
+        },
+        "procedure": [],
+        "drafted": true
+      },
+      {
+        "id": "p-deep10",
+        "role": "guide",
+        "name": "Nested 10",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Answer “Nested 10”",
+          "links": [],
+          "when": [
+            {
+              "field": "twelveAnswers",
+              "is": "equals",
+              "value": "An answer of exactly eighty characters.........................................."
+            },
+            {
+              "field": "nested2",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested3",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested4",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested5",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested6",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested7",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested8",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested9",
+              "is": "equals",
+              "value": "Yes"
+            }
+          ]
+        },
+        "procedure": [],
+        "drafted": true
+      },
+      {
         "id": "p-deepest",
         "role": "guide",
         "name": "Deepest",
@@ -1626,6 +1941,31 @@
               "field": "nested5",
               "is": "equals",
               "value": "Yes"
+            },
+            {
+              "field": "nested6",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested7",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested8",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested9",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "nested10",
+              "is": "equals",
+              "value": "Yes"
             }
           ]
         },
@@ -1643,7 +1983,7 @@
         "draft": null,
         "match": "",
         "step": {
-          "text": "Step 1\nStep 2\nStep 3\nStep 4\nStep 5\nStep 6\nStep 7\nStep 8\nStep 9\nStep 10\nStep 11\nStep 12\nStep 13\nStep 14\nStep 15\nStep 16\nStep 17\nStep 18\nStep 19\nStep 20\nStep 21\nStep 22\nStep 23\nStep 24\nStep 25\nStep 26\nStep 27\nStep 28\nStep 29\nStep 30\nStep 31\nStep 32\nStep 33\nStep 34\nStep 35\nStep 36\nStep 37\nStep 38\nStep 39\nStep 40\nStep 41\nStep 42\nStep 43\nStep 44\nStep 45\nStep 46\nStep 47\nStep 48\nStep 49\nStep 50\nStep 51\nStep 52\nStep 53\nStep 54\nStep 55\nStep 56\nStep 57\nStep 58\nStep 59\nStep 60\nStep 61\nStep 62\nStep 63\nStep 64\nStep 65\nStep 66\nStep 67\nStep 68\nStep 69\nStep 70\nStep 71\nStep 72\nStep 73\nStep 74\nStep 75\nStep 76\nStep 77\nStep 78\nStep 79\nStep 80\nStep 81\nStep 82\nStep 83\nStep 84\nStep 85\nStep 86\nStep 87\nStep 88\nStep 89\nStep 90\nStep 91\nStep 92\nStep 93\nStep 94\nStep 95\nStep 96\nStep 97\nStep 98\nStep 99\nStep 100\nStep 101\nStep 102\nStep 103\nStep 104\nStep 105\nStep 106\nStep 107\nStep 108\nStep 109\nStep 110\nStep 111\nStep 112\nStep 113\nStep 114\nStep 115\nStep 116\nStep 117\nStep 118\nStep 119\nStep 120\nStep 121\nStep 122\nStep 123\nStep 124\nStep 125\nStep 126\nStep 127\nStep 128\nStep 129\nStep 130\nStep 131\nStep 132\nStep 133\nStep 134\nStep 135\nStep 136\nStep 137\nStep 138\nStep 139\nStep 140\nStep 141\nStep 142\nStep 143\nStep 144\nStep 145\nStep 146\nStep 147\nStep 148\nStep 149\nStep 150\nStep 151\nStep 152\nStep 153\nStep 154\nStep 155\nStep 156\nStep 157\nStep 158\nStep 159\nStep 160\nStep 161\nStep 162\nStep 163\nStep 164\nStep 165\nStep 166\nStep 167\nStep 168\nStep 169\nStep 170\nStep 171\nStep 172\nStep 173\nStep 174\nStep 175\nStep 176\nStep 177\nStep 178\nStep 179\nStep 180\nStep 181\nStep 182",
+          "text": "Step 1\nStep 2\nStep 3\nStep 4\nStep 5\nStep 6\nStep 7\nStep 8\nStep 9\nStep 10\nStep 11\nStep 12\nStep 13\nStep 14\nStep 15\nStep 16\nStep 17\nStep 18\nStep 19\nStep 20\nStep 21\nStep 22\nStep 23\nStep 24\nStep 25\nStep 26\nStep 27\nStep 28\nStep 29\nStep 30\nStep 31\nStep 32\nStep 33\nStep 34\nStep 35\nStep 36\nStep 37\nStep 38\nStep 39\nStep 40\nStep 41\nStep 42\nStep 43\nStep 44\nStep 45\nStep 46\nStep 47\nStep 48\nStep 49\nStep 50\nStep 51\nStep 52\nStep 53\nStep 54\nStep 55\nStep 56\nStep 57\nStep 58\nStep 59\nStep 60\nStep 61\nStep 62\nStep 63\nStep 64\nStep 65\nStep 66\nStep 67\nStep 68\nStep 69\nStep 70\nStep 71\nStep 72\nStep 73\nStep 74\nStep 75\nStep 76\nStep 77\nStep 78\nStep 79\nStep 80\nStep 81\nStep 82\nStep 83\nStep 84\nStep 85\nStep 86\nStep 87\nStep 88\nStep 89\nStep 90\nStep 91\nStep 92\nStep 93\nStep 94\nStep 95\nStep 96\nStep 97\nStep 98\nStep 99\nStep 100\nStep 101\nStep 102\nStep 103\nStep 104\nStep 105\nStep 106\nStep 107\nStep 108\nStep 109\nStep 110\nStep 111\nStep 112\nStep 113\nStep 114\nStep 115\nStep 116\nStep 117\nStep 118\nStep 119\nStep 120\nStep 121\nStep 122\nStep 123\nStep 124\nStep 125\nStep 126\nStep 127\nStep 128\nStep 129\nStep 130\nStep 131\nStep 132\nStep 133\nStep 134\nStep 135\nStep 136\nStep 137\nStep 138\nStep 139\nStep 140\nStep 141\nStep 142\nStep 143\nStep 144\nStep 145\nStep 146\nStep 147\nStep 148\nStep 149\nStep 150\nStep 151\nStep 152\nStep 153\nStep 154\nStep 155\nStep 156\nStep 157\nStep 158\nStep 159\nStep 160\nStep 161\nStep 162\nStep 163\nStep 164\nStep 165\nStep 166\nStep 167\nStep 168\nStep 169\nStep 170\nStep 171\nStep 172\nStep 173\nStep 174\nStep 175\nStep 176\nStep 177",
           "links": []
         },
         "procedure": [
@@ -1823,12 +2163,7 @@
           "other174",
           "other175",
           "other176",
-          "other177",
-          "other178",
-          "other179",
-          "other180",
-          "other181",
-          "other182"
+          "other177"
         ],
         "drafted": true
       }
@@ -1849,6 +2184,11 @@
       "p-deep3",
       "p-deep4",
       "p-deep5",
+      "p-deep6",
+      "p-deep7",
+      "p-deep8",
+      "p-deep9",
+      "p-deep10",
       "p-deepest",
       "p-other1"
     ],

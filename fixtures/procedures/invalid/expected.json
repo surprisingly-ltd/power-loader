@@ -289,7 +289,7 @@
   },
   "too-deep.json": {
     "errors": [
-      "Step q6 is a decision nested 6 deep: at most 5"
+      "Step q11 is a decision nested 11 deep: at most 10"
     ]
   },
   "too-many-fills.json": {

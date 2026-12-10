@@ -138,7 +138,7 @@ const cleanCondition = (w) => (isObj(w) && typeof w.field === 'string' && w.fiel
   : null);
 
 /**
- * When the step is needed: null (always), one condition, or a list of them that must all hold, at most 5:
+ * When the step is needed: null (always), one condition, or a list of them that must all hold, at most 10:
  * { field, is: 'missing' | 'present' }, field a field key or ref, or { field, is: 'equals', value }, value one of
  * the field's options. One condition is kept on its own, more as a list. The caseworker's Next passes over a step
  * that isn't needed for the case (lib/journey.js stepNeeded()).

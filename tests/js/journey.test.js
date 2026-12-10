@@ -489,8 +489,9 @@ test('whenErrors: the shapes of a condition and of a list, an equals value that 
   bad({ field: 'risk', is: 'equals', value: 'High', extra: 1 }, /"when" must be/);
   bad({ field: 5, is: 'missing' }, /"when" must be/);
   bad('risk', /"when" must be/);
-  bad([], /"when" must be a list of 1 to 5 conditions/);
-  bad(Array.from({ length: 6 }, () => ({ field: 'risk', is: 'present' })), /"when" must be a list of 1 to 5 conditions/);
+  bad([], /"when" must be a list of 1 to 10 conditions/);
+  ok(Array.from({ length: 10 }, () => ({ field: 'risk', is: 'present' })));
+  bad(Array.from({ length: 11 }, () => ({ field: 'risk', is: 'present' })), /"when" must be a list of 1 to 10 conditions/);
   bad([{ field: 'risk', is: 'present' }, { field: 'risk', is: 'equals', value: 'Nope' }], /^"when"\[1\]: "Nope" isn’t one of/);
   bad([{ field: 'risk', is: 'present' }, null], /^"when"\[1\] must be/);
   bad([{ field: 'risk', is: 'present' }, [{ field: 'risk', is: 'present' }]], /"when"\[1\] must be/);
@@ -506,6 +507,6 @@ test('whenErrors: the shapes of a condition and of a list, an equals value that 
   const doc = (when) => ({ schema: 'powerloader-steps/1', steps: [{ ...tell, when }] });
   assert.deepEqual(check(doc({ field: 'risk', is: 'equals', value: 'High' }), f), []);
   assert.deepEqual(check(doc([{ field: 'tenancyRef', is: 'missing' }, { field: 'risk', is: 'equals', value: 'High' }]), f), []);
-  assert.match(check(doc([]), f)[0], /^steps\[0\]: "when" must be a list of 1 to 5 conditions/);
+  assert.match(check(doc([]), f)[0], /^steps\[0\]: "when" must be a list of 1 to 10 conditions/);
   assert.match(check(doc({ field: 'risk', is: 'equals', value: 'Severe' }), f)[0], /^steps\[0\]: "when": "Severe" isn’t one of/);
 });

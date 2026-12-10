@@ -31,6 +31,7 @@ import { indexLibrary } from './library.js';
 import { coverage, flattenSteps, KINDS, kindOf } from './procedures.js';
 import { allowed, globVerdict, isBackgroundRule } from './access.js';
 import { LIMITS as NOTE_LIMITS, annotationErrors, noteVars } from './annotations.js';
+import { newerMessage, unreadableSchemas } from './schemas.js';
 import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, SHAPES, STEPS_SCHEMA, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, showErrors, emailErrors, fetchTemplateErrors, scanErrors, templateErrors, templateVars, whenErrors } from './journey.js';
 import {
   editDraft, editPicks, exportBody, newFillDraft, newPageDraft, picksOf, randomDraftId, rowPicksOf, SCHEMA as PROFILE_SCHEMA, SCHEMA_1, suggestPatterns,
@@ -1278,6 +1279,9 @@ export const exportBlocked = (issues) => issues.find((i) => i.code === 'leaks') 
 const PAGE_ID = /^p-[\w-]{1,40}$/;
 export function importFlow(doc, { keepIds = false } = {}) {
   if (!isObj(doc) || doc.schema !== FLOW_SCHEMA) throw new Error('This isn’t a Power Loader flow file');
+  // A template or steps in a version this one can't read would be read wrong: refused, not guessed at.
+  const newer = unreadableSchemas(doc);
+  if (newer.length) throw new Error(`This flow needs a newer Power Loader. ${newerMessage(newer)}`);
   if (!isObj(doc.fields) || validateFieldDefs(doc.fields).length) throw new Error('The flow’s fields aren’t valid');
   if (!Array.isArray(doc.pages) || !doc.pages.length) throw new Error('The flow has no pages');
   const flow = newFlow({ name: String(doc.name || 'Imported flow').slice(0, 80), guidance: String(doc.guidance || '').slice(0, 5000) });
@@ -1293,7 +1297,7 @@ export function importFlow(doc, { keepIds = false } = {}) {
       const kind = p.role === 'output' ? 'fill' : 'extract';
       page.draft = {
         id: randomDraftId(), kind, base: null, from: 'you', created: now(), updated: now(), use: false, tested: null, second: null, exported: null, conflict: null,
-        // Its own schema: an old (/1) template still reads, and is converted when it is first edited.
+        // Its own schema (one with none is /1): an old template still reads, and is converted when it is first edited.
         profile: { ...structuredClone(p.profile), schema: p.profile.schema === PROFILE_SCHEMA ? PROFILE_SCHEMA : SCHEMA_1, kind },
       };
       if (Array.isArray(p.picks)) page.draft.picks = structuredClone(p.picks).filter(isObj);

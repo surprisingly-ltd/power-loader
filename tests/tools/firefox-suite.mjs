@@ -7,7 +7,7 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
-import { buildManifest } from '../../tools/build-demo-library.mjs';
+import { writeManifests } from '../../tools/build-demo-library.mjs';
 import { ensureSystems } from '../../tools/build-demo-systems.mjs';
 import { answerBody, answerFor, apiOf } from './fake-gateway.mjs';
 import { limit, phaseLimit, timeScale } from './test-time.mjs';
@@ -163,8 +163,7 @@ try {
     }
   }
   await rewrite(demo);
-  const manifest = await buildManifest({ dir: path.join(demo, 'library'), approvedHosts: [new URL(base).host] });
-  await fs.writeFile(path.join(demo, 'library/library.json'), JSON.stringify(manifest));
+  await writeManifests({ dir: path.join(demo, 'library'), approvedHosts: [new URL(base).host] });
   const extManifest = JSON.parse(await fs.readFile(path.join(extension, 'manifest.json'), 'utf8'));
   extManifest.background.scripts = ['tests/bootstrap.js'];
   extManifest.host_permissions = ['http://localhost/*', 'http://127.0.0.1/*'];

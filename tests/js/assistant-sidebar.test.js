@@ -59,7 +59,7 @@ globalThis.browser = {
   tabs: {
     query: async () => [page], get: async () => page, onUpdated: events(), onActivated: events(), update: async () => {},
     sendMessage: async (id, msg) => (sentToPage.push(msg.type), toPage.push(msg), msg.type === 'powerloader:previewShow' && showFails ? Promise.reject(new Error('The page changed since it was read')) : {
-      'powerloader:ping': true, 'powerloader:values': [], 'powerloader:capture': { html: '<main><h1>Tenancy</h1><p>Monthly rent (£) 850.00</p></main>', url: page.url, title: page.title },
+      'powerloader:ping': true, 'powerloader:values': [], 'powerloader:labelledValues': [], 'powerloader:capture': { html: '<main><h1>Tenancy</h1><p>Monthly rent (£) 850.00</p></main>', url: page.url, title: page.title },
       'powerloader:pageText': { text: pageText, url: page.url, title: page.title },
       'powerloader:pickStart': { candidates: [] },
     }[msg.type] ?? (msg.type === 'powerloader:applies' ? msg.profiles.map(() => false) : null)),
@@ -204,7 +204,8 @@ test('a conversation: the check, the start preview, a system’s first page open
   const { updateFlow } = await import('../../extension/lib/core.js');
   const was = flowNow().guidance;
   await updateFlow(drafted.id, (f) => { f.guidance = 'Mine'; });
-  await until(() => byKey('as-undo')?.disabled && /Undo isn’t available: The flow has changed since/.test(byKey('as-undo-why')?.textContent || ''), 'Undo off, saying why');
+  await until(() => byKey('as-undo')?.disabled && /Undo isn’t available: The flow has changed since/.test(byKey('as-undo').title || ''), 'Undo off, saying why on its tooltip');
+  assert.equal(byKey('as-undo-why'), null, 'not as a line under the conversation');
   await updateFlow(drafted.id, (f) => { if (was === undefined) delete f.guidance; else f.guidance = was; });
   await until(() => byKey('as-undo') && !byKey('as-undo').disabled, 'Undo back');
   byKey('as-undo').click();
@@ -229,9 +230,17 @@ test('make_template through the pane: the page’s editor opens and the pane sta
   await openFlow();
   (await until(() => byKey('proc-assistant'), 'offered')).click();
   await startSent();
-  // The page's own ✦ template request, with its own preview: cancelled here.
-  const dlg = await until(() => { const d = doc.querySelector('[role=dialog]'); return d && /Reduced page HTML/.test(d.textContent) && d; }, 'the template request’s preview');
-  [...dlg.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').click();
+  // The page's own ✦ template request, shown on the page too (its values drawn by their words), not in the dialog;
+  // not sent here.
+  await until(() => byKey('as-look-cancel'), 'the template request’s card');
+  assert.equal(byKey('as-pending-title').textContent, 'Check what the AI gets to make the template');
+  assert.equal(doc.querySelector('[role=dialog]'), null, 'no dialog');
+  assert.match(byKey('as-look-also').textContent, /^With it: .*Show the exact (text|HTML) to read it all\.$/);
+  const shown = toPage.findLast((m) => m.type === 'powerloader:previewShow');
+  assert.equal(shown.text, pageText, 'drawn on the page as it reads now');
+  assert.match(shown.words.title, /what the AI gets to make the template/);
+  byKey('as-look-cancel').click();
+  await until(() => toPage.findLast((m) => m.type === 'powerloader:previewEnd')?.id === shown.id, 'the page put back');
   // The conversation stays on its tab, with the question; the page's editor is open in the Flow builder.
   await until(() => byKey('as-pending'), 'the question, on the assistant’s tab');
   assert.ok(byKey('as-pane'));
@@ -378,10 +387,18 @@ test('a look shown on the page: a value clicked there switched, the exact text, 
     byKey(`as-look-switch-${key}`).click();
     await until(() => !byKey('as-look-plain'), 'redacted again');
     await until(() => toPage.findLast((m) => m.type === 'powerloader:previewUpdate').spans[0].redact === true, 'the page told again');
+    // Text the person selected on the page and redacted there: added, covered, its kind theirs to choose.
+    fromPage({ type: 'powerloader:previewRedact', id: shown.id, text: 'Monthly rent' });
+    await until(() => toPage.findLast((m) => m.type === 'powerloader:previewUpdate')?.spans.some((x) => x.start === pageText.indexOf('Monthly rent') && x.redact && /^Reference \d$/.test(x.label)), 'covered on the page');
+    assert.match(byKey('as-look-covered').textContent, /Monthly rent → Reference \d/);
+    const kind = byKey('as-look-covered').querySelector('select');
+    kind.value = 'person_name';
+    kind.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await until(() => /Monthly rent → Name \d/.test(byKey('as-look-covered').textContent), 'its kind changed');
     // The exact text: the dialog on the same choices; cancelled, back to the card.
     byKey('as-look-exact').click();
     const dlg = await until(() => doc.querySelector('[role=dialog]'), 'the exact text');
-    assert.match(dlg.textContent, /Monthly rent \(£\) 850\.00/);
+    assert.match(dlg.textContent, /\(£\) 850\.00/);
     [...dlg.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').click();
     await until(() => !doc.querySelector('[role=dialog]') && byKey('as-look-send'), 'the card again');
     // The page changed under it: Let it in only from the exact text.
@@ -403,7 +420,7 @@ test('a look shown on the page: a value clicked there switched, the exact text, 
     byKey('px-send').click();
     await until(() => /Read it\./.test(byKey('as-log').textContent), 'read');
     const sent = JSON.stringify(gateway.requests.at(-1).body);
-    assert.match(sent, /Monthly rent \(£\) 850\.00/);
+    assert.match(sent, /\(£\) 850\.00/);
     assert.ok(!sent.includes('jo.bloggs@example.org'), 'the email redacted');
   } finally {
     pageText = 'Tenancy\nMonthly rent (£) 850.00';
@@ -411,6 +428,34 @@ test('a look shown on the page: a value clicked there switched, the exact text, 
     byKey('as-close')?.click();
     await until(() => !byKey('as-pane'), 'closed');
   }
+});
+
+test('a request from the tab: drawn by its words for a template; exactly one let in already isn’t asked about again', async () => {
+  const { lookPresenter } = await import('../../extension/sidebar/look.js');
+  const { prepare, review } = await import('../../extension/lib/ai/boundary.js');
+  const { effectiveSettings } = await import('../../extension/lib/privacy-detect.js');
+  const text = 'Client\nName\tSophie Harrison\nEmail\tsophie@example.org\nNotes about Sophie Harrison';
+  const state = () => prepare({ purpose: 'profile', title: 't', parts: [{ id: 'meta', label: 'Page', kind: 'text', text: 'Title: Client' }, { id: 'html', label: 'Reduced page HTML', kind: 'html', text: '<td>Sophie Harrison</td><td>sophie@example.org</td><p>Notes about Sophie Harrison</p>' }], compose: () => [] },
+    { known: [{ category: 'person_name', text: 'Sophie Harrison' }, { category: 'email', text: 'sophie@example.org' }], patterns: [], modelSpans: {}, settings: effectiveSettings({}), identifierTypes: {}, model: { ready: true } });
+  const approved = new Set();
+  const asked = [];
+  const present = lookPresenter({ tab: { id: page.id, url: page.url }, page: text, ask: async (p) => { asked.push(p); return true; }, context: ctx, match: true, approved });
+  const dialog = async () => { throw new Error('no dialog'); };
+  assert.equal(await present(state(), { review, dialog }), true);
+  const shown = toPage.findLast((m) => m.type === 'powerloader:previewShow');
+  const at = (v, from = 0) => text.indexOf(v, from);
+  assert.deepEqual(shown.spans.map((x) => [x.start, x.end, x.label]), [
+    [at('Sophie Harrison'), at('Sophie Harrison') + 15, 'Name 1'], [at('sophie@'), at('sophie@') + 18, 'Email 2'], [at('Sophie Harrison', 20), at('Sophie Harrison', 20) + 15, 'Name 1'],
+  ], 'each value wherever its words are on the page');
+  assert.equal(asked.length, 1);
+  // The same request again, exactly: let in without asking.
+  assert.equal(await present(state(), { review, dialog }), true);
+  assert.equal(asked.length, 1, 'not asked twice');
+  // Something else in it: asked.
+  const other = state();
+  other.over[review(other).parts[1].findings[0].key] = false;
+  await present(other, { review, dialog });
+  assert.equal(asked.length, 2);
 });
 
 test('a question with several answers: GOV.UK checkboxes, Something else opening a box; then Check the flow, opening the Flow builder', async () => {
@@ -441,7 +486,9 @@ test('a question with several answers: GOV.UK checkboxes, Something else opening
   assert.match(byKey('as-check-flow').textContent, /In the flow builder, at the first page its checks name: /);
   assert.equal(byKey('as-check').textContent, 'Check the flow', 'the page’s name is beside the button, not on it');
   // How long the conversation is, as the AI measured it.
-  assert.match(byKey('as-size').textContent, /^This conversation is about \d{2},000 tokens long\.$/);
+  // A ring beside Close: its share of the limit where old page reads are trimmed (200,000 tokens by default).
+  assert.match(byKey('as-size').getAttribute('aria-label'), /^This conversation is about \d{2},000 tokens long, (\d+)% of 200,000\.$/);
+  assert.equal(byKey('as-size').textContent, `${/(\d+)%/.exec(byKey('as-size').getAttribute('aria-label'))[1]}%`);
   byKey('as-check').click();
   await until(() => byKey('fv-tab-manual')?.getAttribute('aria-selected') === 'true' && byKey('fl-back'), 'the page, in the Flow builder');
   byKey('fv-tab-assistant').click();

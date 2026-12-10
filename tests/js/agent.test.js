@@ -156,3 +156,12 @@ test('a look on a page that changes: said to the sidebar; a page that moves to a
   assert.deepEqual(sent().at(-1), { type: 'powerloader:previewChanged', id: 'p2', gone: true });
   assert.equal(a.doc.querySelector('powerloader-preview'), null);
 });
+
+test('values beside a label are what is treated as personal while authoring; a title or body text is left to the detectors', async () => {
+  const a = agentOn('client-1042.html');
+  const all = await a.ask({ type: 'powerloader:values' });
+  const labelled = await a.ask({ type: 'powerloader:labelledValues' });
+  for (const v of ['Maria', 'QQ 12 34 56 C', '07700 900123', 'maria.k@example.org']) assert.ok(labelled.includes(v), v);
+  assert.ok(all.includes('Maria Kowalska') && !labelled.includes('Maria Kowalska'), 'the page’s title: left to the detectors');
+  assert.ok(labelled.length < all.length);
+});

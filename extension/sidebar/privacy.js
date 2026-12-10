@@ -164,7 +164,7 @@ async function checkOnly(context, title, text) {
 const aiStatus = ({ data }) => (aiReady(data.settings) ? null : 'The ✦ Remote AI is off. Turn it on under ✦ Remote AI in Settings: Settings is open now.');
 
 // Run a ✦ action from the sidebar or a full page: preview, send once, then done(answer).
-export async function runAi(context, purpose, input, done) {
+export async function runAi(context, purpose, input, done, { present = null } = {}) {
   const { ui, data, lib, act } = context;
   const notReady = aiStatus(context);
   if (notReady) { act.setTab?.('settings'); announce(notReady); return; }
@@ -175,7 +175,7 @@ export async function runAi(context, purpose, input, done) {
   try {
     const config = await connectionConfig();
     const out = await runTask(purpose, input, {
-      lib, context: (parts) => boundaryContext(context, parts), config, signal: controller.signal,
+      lib, context: (parts) => boundaryContext(context, parts), config, signal: controller.signal, present,
       onSent: (payload) => {
         if (caseId) void updateCase(caseId, (c) => logEvent(c, 'send_to_ai', { page: ui?.info?.profile ? pageLogInfo(lib, { url: ui.page.url, profile: ui.info.profile }) : {}, detail: `${purpose} · ${payload.chars} characters · ${payload.redacted} values redacted` })).catch(() => {});
         announce('Sent. Waiting for the answer…');

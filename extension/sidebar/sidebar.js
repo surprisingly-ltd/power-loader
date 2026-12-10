@@ -567,7 +567,7 @@ async function init() {
     if (msg?.type === CASE_ENDED) resetCaseViews();
     if (msg?.type === 'powerloader:picked') onFlowPicked(ctx(), msg, sender);
     if (msg?.type === 'powerloader:dragPick') onFlowDragPick(msg, sender);
-    if (msg?.type === 'powerloader:previewToggle' || msg?.type === 'powerloader:previewChanged') onPreviewMessage(msg, sender);
+    if (['powerloader:previewToggle', 'powerloader:previewRedact', 'powerloader:previewChanged'].includes(msg?.type)) onPreviewMessage(msg, sender);
     return undefined;
   });
   // A pasted screenshot goes to the reader when it's open.

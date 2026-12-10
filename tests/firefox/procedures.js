@@ -191,13 +191,19 @@ export async function procedures() {
       await click('proc-assistant');
       await until(() => /Ready\./.test(query('as-log')?.textContent || ''), 'started');
       // The form's page in the tab: Build opens its editor in the Flow builder, and the conversation stays on its tab.
-      await go('rent-review.html');
+      const formTab = await go('rent-review.html');
       await until(() => query('as-pane') && query('fv-tab-assistant')?.getAttribute('aria-selected') === 'true', 'the conversation, still in view');
       const box = query('as-message');
       box.value = 'Make the form’s template, please.';
       box.dispatchEvent(new Event('input', { bubbles: true }));
       await click('as-send');
-      button(/^✦ Send /, await until(() => { const d = document.querySelector('[role=dialog]'); return d && /Work out what this form collects/.test(d.textContent) && d; }, 'the template request’s own preview')).click();
+      // The template request, shown on the page as a look is: the card, no dialog, the form tinted.
+      await until(() => query('as-look-send') && /make the template/.test(query('as-pending-title')?.textContent || ''), 'the template request’s card')
+        .catch((e) => { throw new Error(`${e.message}; the conversation: ${query('as-log')?.textContent}`); });
+      equal(document.querySelector('[role=dialog]'), null, 'no dialog: the page shows it');
+      const tinted = async () => (await browser.scripting.executeScript({ target: { tabId: formTab.id }, func: () => !!window.wrappedJSObject?.CSS?.highlights?.has('powerloader-read') }))[0].result;
+      await until(tinted, 'the form tinted');
+      await click('as-look-send');
       await until(() => /Done\./.test(query('as-log')?.textContent || ''), 'the conversation done');
       const sent = (await calls()).slice(before);
       equal(sent.length, 4, 'start, message, the template request, its result');

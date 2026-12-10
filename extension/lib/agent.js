@@ -379,8 +379,13 @@
 .banner span{color:#ddd}
 .banner.on{transform:translate(-50%,0)}
 .banner.warn{border-left-color:#f47738}
+.banner.small{left:12px;bottom:12px;transform:none;padding:5px 10px 6px;border-left-width:4px;opacity:.92}
+.banner.small b{font-size:12px}
+.banner.small span{display:none}
 .out .cover,.out .plain,.out .field,.out .read,.out .banner{opacity:0!important;transition:opacity .4s,clip-path .3s,transform .35s!important}
 .out.no .cover>i{clip-path:inset(0 0 0 100%)}
+.redact{position:absolute;z-index:3;pointer-events:auto;border:0;border-radius:4px;padding:5px 9px;background:#4c2c92;color:#fff;font:700 13px/1 Arial,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.35);cursor:pointer}
+.redact:hover{background:#3d2375}
 .calm *{transition:none!important;animation:none!important}
 @keyframes flash{0%,100%{box-shadow:0 0 0 0 rgba(47,95,143,0)}25%,60%{box-shadow:0 0 0 4px #2f5f8f}}
 @keyframes pulse{0%{transform:scale(1)}40%{transform:scale(1.08);background:#6b46c1}100%{transform:scale(1)}}
@@ -506,6 +511,7 @@
     for (const item of preview.items) placeItem(item, preview.layer);
     for (const item of preview.readBoxes || []) placeItem(item, preview.layer);
     for (const item of preview.fields) placeItem(item, preview.layer);
+    if (!preview.redact.hidden) placeRedactButton(preview);
   }
   const schedule = () => { if (preview && !preview.frame) preview.frame = root.requestAnimationFrame(placeAll); };
 
@@ -547,15 +553,19 @@
     const b = document.createElement('b');
     const s = document.createElement('span');
     if (p.ended) {
-      b.textContent = p.ended === 'sent' ? 'Let in: the assistant reads this page now' : 'Not let in: nothing of this page was sent';
+      b.textContent = p.ended === 'sent' ? (p.words?.sent || 'Let in: the assistant reads this page now') : 'Not let in: nothing of this page was sent';
     } else if (p.changed) {
       b.textContent = 'This page changed after it was read';
       s.textContent = 'What would be sent is what was read before. Check it in the Power Loader sidebar.';
     } else {
-      b.textContent = 'Highlighted: what the assistant will read';
-      s.textContent = 'Personal details are covered by what it sees in their place. Decide in the Power Loader sidebar.';
+      b.textContent = p.words?.title || 'Highlighted: what the assistant will read';
+      s.textContent = p.words?.note || 'Personal details are covered by what it sees in their place. Decide in the Power Loader sidebar.';
     }
     p.banner.classList.toggle('warn', !!p.changed && !p.ended);
+    // Said in full when it changes; a moment later, a small tag in the corner, out of the page's way.
+    p.banner.classList.remove('small');
+    clearTimeout(p.shrink);
+    if (!p.ended) p.shrink = setTimeout(() => { if (preview === p) p.banner.classList.add('small'); }, 4000);
     p.banner.append(b, s);
   }
 
@@ -565,11 +575,13 @@
     preview = null;
     if (p.frame) root.cancelAnimationFrame(p.frame);
     p.timers.forEach(clearTimeout);
+    clearTimeout(p.shrink);
     clearInterval(p.watch);
     clearTimeout(p.checkTimer);
     p.observer?.disconnect();
     root.removeEventListener('scroll', p.onMove, true);
     root.removeEventListener('resize', p.onMove);
+    if (p.onSelect) document.removeEventListener('selectionchange', p.onSelect);
     p.host.remove();
     try { if (root.CSS?.highlights?.get(PREVIEW_HL) === p.highlight) root.CSS.highlights.delete(PREVIEW_HL); } catch { /* gone */ }
     document.getElementById(PREVIEW_STYLE)?.remove();
@@ -588,11 +600,32 @@
     browser.runtime.sendMessage({ type: 'powerloader:previewChanged', id: p.id }).catch(() => {});
   }
 
+  // Text the person selects on the page can be redacted too: a button by the selection asks the sidebar to add it.
+  // One line, a few characters to 200, and only on the page's own text: never Power Loader's.
+  function selectedText() {
+    const sel = root.getSelection?.();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+    const range = sel.getRangeAt(0);
+    if (!document.body.contains(range.commonAncestorContainer)) return null;
+    const text = sel.toString().replace(/\s+/g, ' ').trim();
+    return text.length >= 2 && text.length <= 200 ? { text, range } : null;
+  }
+  function placeRedactButton(p) {
+    const s = p.ended ? null : selectedText();
+    if (!s) { p.redact.hidden = true; return; }
+    const rects = [...s.range.getClientRects()];
+    const r = rects.at(-1) || s.range.getBoundingClientRect();
+    p.redact.hidden = false;
+    p.redact.style.left = `${Math.max(4, Math.min(root.innerWidth - 90, r.right + 6))}px`;
+    p.redact.style.top = `${Math.max(4, Math.min(root.innerHeight - 30, r.top - 2))}px`;
+    p.selected = s.text;
+  }
+
   /**
    * Show what would be sent of this page. text: the page's text as it was read (pageText()); it must still be the
    * page's text, or nothing is drawn. spans: [{ key, start, end, redact, label, toggle }], offsets into text.
    */
-  function showPreview({ id, text, spans }) {
+  function showPreview({ id, text, spans, words = null }) {
     endPreview();
     clearHighlights();
     const { text: now, nodes } = pageText();
@@ -611,12 +644,20 @@
     const banner = document.createElement('div');
     banner.className = 'banner';
     banner.setAttribute('role', 'status');
-    layer.append(scan, banner);
+    const redact = document.createElement('button');
+    redact.type = 'button';
+    redact.className = 'redact';
+    redact.textContent = 'Redact';
+    redact.title = 'Redact what you selected: the assistant gets a placeholder in its place';
+    redact.hidden = true;
+    layer.append(scan, banner, redact);
     shadow.append(style, layer);
     document.documentElement.append(host);
 
     const p = {
-      id: String(id), text, nodes, host, layer, banner, scan, items: [], fields: [], timers: [], frame: 0,
+      id: String(id), text, nodes, host, layer, banner, scan, redact, selected: '',
+      // The banner's words, from the sidebar (plain strings, drawn as text): { title, note, sent }.
+      words: words && typeof words === 'object' ? { title: String(words.title || ''), note: String(words.note || ''), sent: String(words.sent || '') } : null, items: [], fields: [], timers: [], frame: 0,
       at: noHash(location.href), changed: false, ended: null, highlight: null, readBoxes: null,
       onMove: () => schedule(),
     };
@@ -656,6 +697,18 @@
 
     root.addEventListener('scroll', p.onMove, { capture: true, passive: true });
     root.addEventListener('resize', p.onMove);
+    // Selecting text: the Redact button by it. Its press keeps the selection (mousedown), its click is the person's.
+    p.onSelect = () => { if (preview === p) root.requestAnimationFrame(() => placeRedactButton(p)); };
+    document.addEventListener('selectionchange', p.onSelect);
+    redact.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
+    redact.addEventListener('click', (e) => {
+      if (!e.isTrusted || preview !== p || !p.selected) return;
+      e.preventDefault();
+      e.stopPropagation();
+      browser.runtime.sendMessage({ type: 'powerloader:previewRedact', id: p.id, text: p.selected }).catch(() => {});
+      root.getSelection?.()?.removeAllRanges();
+      redact.hidden = true;
+    });
     // A page that changes underneath: the boxes follow its text, and a change to the text itself is said.
     if (root.MutationObserver) {
       p.observer = new MutationObserver(() => {
@@ -1314,6 +1367,10 @@
         return Promise.resolve(true);
       case 'powerloader:values':
         return Promise.resolve(candidates().filter((el) => isControl(el) || !el.closest(PAGE_WORDS)).map((el) => (isControl(el) ? el.value : clean(el.textContent)).slice(0, 200)));
+      // Only the values beside a label (a filled box, a cell by its heading, a dd by its dt, text after "Label:"):
+      // what is treated as personal while a flow is authored. A title or body text is left to the detectors.
+      case 'powerloader:labelledValues':
+        return Promise.resolve(candidates().filter((el) => isControl(el) || (!el.closest(PAGE_WORDS) && describeValue(el).label)).map((el) => (isControl(el) ? el.value : clean(el.textContent)).slice(0, 200)));
       case 'powerloader:labels':
         return Promise.resolve(pageLabels());
       case 'powerloader:pageText':

@@ -264,6 +264,14 @@ div.fcard.proc-grp-head { cursor: default; }
 .as-ask { gap: 6px; padding: 10px 12px; border-radius: 14px; border-bottom-left-radius: 4px; background: #fff; border: 2px solid var(--magic); max-width: 95%; }
 .as-ask h4 { margin: 0; color: var(--magic); }
 .as-ask-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The conversation's size: a ring filling towards the limit where old page reads are trimmed. */
+.as-size { display: inline-flex; align-items: center; gap: 6px; flex: none; margin-left: auto; cursor: default; }
+.as-size svg { width: 26px; height: 26px; flex: none; }
+.as-size-track { fill: none; stroke: var(--magic-soft); stroke-width: 5; }
+.as-size-fill { fill: none; stroke: var(--magic); stroke-width: 5; stroke-linecap: round; transition: stroke-dasharray .4s ease; }
+.as-size.near .as-size-fill { stroke: #f47738; }
+.as-size.over .as-size-fill { stroke: var(--danger, #d4351c); }
+.as-size-n { font-weight: 700; color: var(--text, #0b0c0c); font-variant-numeric: tabular-nums; }
 /* A look at a page, checked on the page (look.js): what it would read, listed under the card's words. */
 .as-ask code { overflow-wrap: anywhere; }
 .as-ask details summary { cursor: pointer; font-weight: 700; }

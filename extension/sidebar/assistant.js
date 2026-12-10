@@ -18,7 +18,7 @@ import { getPolicy } from '../lib/policy.js';
 import { approveUnseen, previewBeforeSend } from '../lib/ai/boundary.js';
 import { ASSISTANT_OFF_TEXT, aiReady, assistantAllowed, assistantConfig, assistantOffered, getSettings, saveSettings, toolCallingCheck } from '../lib/ai/settings.js';
 import { DESCRIBED, coverage, flattenSteps, setSystemAddress, systemAddressFromTab } from '../lib/procedures.js';
-import { pageValues, pageTextOf, setProcedureSystem, updateFlow } from '../lib/core.js';
+import { pageLabelledValues, pageTextOf, setProcedureSystem, updateFlow } from '../lib/core.js';
 import { validateFlow } from '../lib/flows.js';
 import { modelReady, scanText } from '../lib/privacy-client.js';
 import { createSession } from '../lib/assistant/session.js';
@@ -26,7 +26,7 @@ import { noteProblem, notesStore, otherNotes, writeNote } from '../lib/assistant
 import { boundaryContext } from './privacy.js';
 import { libraryFlows, makePageHere, openFlowAt, pageToMakeHere, templateForAssistant } from './flows.js';
 import { Button, Paragraph } from '../ui/components.js';
-import { lookCard, lookPresenter, onLookMessage } from './look.js';
+import { lookCard, lookHeading, lookPresenter, onLookMessage } from './look.js';
 
 export const asUi = {
   flowId: null, // the flow the conversation is about
@@ -34,7 +34,8 @@ export const asUi = {
   starting: false,
   log: [], // [{ n, who: 'assistant' | 'you' | 'tool' | 'refused' | 'error', text }]
   message: '', // what the person is typing
-  pending: null, // a question for the person: { kind: 'ask' | 'open', …, resolve }
+  pending: null, // a question for the person: { kind: 'ask' | 'open' | 'look', …, resolve }
+  approved: new Set(), // what has been let in from the tab, exactly, in this conversation: not asked about again (look.js)
   seenOpen: false,
   openRuns: new Set(), // the runs of the assistant's changes opened to read, by their first entry's n
   noteEdit: null, // the note being edited on the Procedures tab: { path, text }
@@ -138,20 +139,26 @@ function hostFor(start, flowId) {
     // Only what comes from the browser (a page in the tab) is shown first; anything else is
     // redacted as the settings say and sent without asking, so a turn doesn't stop for its own procedure and notes.
     async preview(request, { tab, browser: fromBrowser = false, page } = {}) {
-      // A page's own values are treated as personal, as when a template is asked for while a flow is authored.
-      const values = tab ? await pageValues(tab.id).catch(() => []) : [];
+      // A page's values beside a label are treated as personal, as when a template is asked for while a flow is
+      // authored; a title or body text is left to the detectors (the privacy model), and to the person.
+      const values = (tab ? await pageLabelledValues(tab.id).catch(() => []) : []) || [];
       const extraKnown = [...new Set(values.map((v) => String(v).trim()).filter((v) => v.length > 2 && v.length <= 200))].map((text) => ({ category: 'reference', text }));
       const ctx = await boundaryContext({ ...live(), extraKnown }, request.parts);
       if (!fromBrowser) return approveUnseen(request, ctx);
       // A page read from the tab is shown on the page itself, with the pane's card to decide (look.js).
-      return previewBeforeSend(request, ctx, tab && typeof page === 'string' ? { present: lookPresenter({ tab, page, ask, context: live }) } : {});
+      return previewBeforeSend(request, ctx, tab && typeof page === 'string' ? { present: lookPresenter({ tab, page, ask, context: live, approved: asUi.approved }) } : {});
     },
     tab: async () => { const { ui } = live(); return ui.page && isWeb(ui.page.url) ? { id: ui.page.id, url: ui.page.url, title: ui.page.title } : null; },
     pageText: (tab) => pageTextOf(tab.id),
     readAllowed: (url) => allowed(live().data.access, url, 'read').ok,
     askUser: ({ question, options, multiple, answerTo }) => ask({ kind: 'ask', question, options, multiple, answerTo }),
     askOpen: ({ request, page, system }) => ask({ kind: 'open', request, page, system }).then((v) => v || null),
-    makeTemplate: (pageId) => templateForAssistant(live(), flowId, pageId),
+    // Its request is shown on the page too, the values in it drawn by their words; one exactly like a request
+    // already let in isn't asked about again.
+    makeTemplate: (pageId) => templateForAssistant(live(), flowId, pageId, {
+      presentFor: (page) => (typeof page === 'string' && isWeb(live().ui.page?.url)
+        ? lookPresenter({ tab: { id: live().ui.page.id, url: live().ui.page.url }, page, ask, context: live, match: true, approved: asUi.approved }) : null),
+    }),
     // Each entry is said once, by say().
     onEvent: (e) => {
       if (e.type === 'message') say('assistant', e.plain || e.text);
@@ -168,7 +175,7 @@ function hostFor(start, flowId) {
 function endConversation() {
   asUi.pending?.resolve(null);
   asUi.session?.close();
-  Object.assign(asUi, { flowId: null, session: null, starting: false, log: [], message: '', pending: null, seenOpen: false, openRuns: new Set(), view: null, interrupted: null });
+  Object.assign(asUi, { flowId: null, session: null, starting: false, log: [], message: '', pending: null, seenOpen: false, openRuns: new Set(), view: null, interrupted: null, approved: new Set() });
   heard = n;
 }
 
@@ -295,7 +302,7 @@ const tabLine = (context, here) => (here ? h('span', {}, 'This tab: ', h('b', {}
 function pendingCard(context) {
   const p = asUi.pending;
   if (!p) return null;
-  const title = h('h4', { 'data-key': 'as-pending-title', id: 'as-pending-title', tabindex: '-1' }, { open: 'Open a page in your tab', look: 'Check what the assistant will read' }[p.kind] || 'The assistant asks');
+  const title = h('h4', { 'data-key': 'as-pending-title', id: 'as-pending-title', tabindex: '-1' }, p.kind === 'look' ? lookHeading(p.look) : p.kind === 'open' ? 'Open a page in your tab' : 'The assistant asks');
   const skip = (label) => Button({ variant: 'link', size: 's', 'data-key': 'as-pending-skip', onclick: () => { answered(p, 'Didn’t answer.'); p.resolve(null); } }, label);
   const here = context.ui.page && isWeb(context.ui.page.url);
   const card = (...children) => h('div', { class: 'as-ask stack', role: 'group', 'aria-labelledby': 'as-pending-title', 'data-key': 'as-pending' }, ...children);
@@ -444,13 +451,19 @@ function logEntries(context, busy) {
 
 const WHO = { assistant: 'Assistant', you: 'You', tool: 'Assistant’s change', couldnt: 'The assistant couldn’t', refused: 'Refused', error: 'Problem' };
 
-// How long the conversation is, as the AI measured it, and whether old page reads are being trimmed to keep it under
-// the limit (Settings' assistantContextTokens).
+// How long the conversation is, as the AI measured it, as a ring filling towards the limit at which old page reads are
+// trimmed (Settings' assistantContextTokens), beside Close. Its words are its label and tooltip.
 const tokens = (n) => (n >= 10000 ? Math.round(n / 1000) * 1000 : n).toLocaleString('en-GB');
-function sizeLine(u) {
-  if (!u?.requests) return null;
-  return Paragraph({ muted: true, 'data-key': 'as-size' }, `This conversation is about ${tokens(u.context)} tokens long.`,
-    u.trimming ? ` It passed ${tokens(u.limit)}, so older page reads are trimmed${u.trimmed ? ` (${plural(u.trimmed, 'read')} now)` : ''}: the assistant reads a page again if it needs it.` : '');
+const RING = 2 * Math.PI * 13;
+export function sizeRing(u) {
+  if (!u?.requests || !u.limit) return null;
+  const pct = Math.min(100, Math.round((u.context / u.limit) * 100));
+  const said = `This conversation is about ${tokens(u.context)} tokens long, ${pct}% of ${tokens(u.limit)}.${u.trimming ? ` It passed ${tokens(u.limit)}, so older page reads are trimmed${u.trimmed ? ` (${plural(u.trimmed, 'read')} now)` : ''}: the assistant reads a page again if it needs it.` : ''}`;
+  return h('span', { class: `as-size${u.trimming ? ' over' : pct >= 80 ? ' near' : ''}`, 'data-key': 'as-size', role: 'img', 'aria-label': said, title: said },
+    h('svg', { viewBox: '0 0 32 32', 'aria-hidden': 'true', focusable: 'false' },
+      h('circle', { class: 'as-size-track', cx: 16, cy: 16, r: 13 }),
+      h('circle', { class: 'as-size-fill', cx: 16, cy: 16, r: 13, 'stroke-dasharray': `${(RING * pct) / 100} ${RING}`, transform: 'rotate(-90 16 16)' })),
+    h('span', { class: 'as-size-n', 'aria-hidden': 'true' }, `${pct}%`));
 }
 
 function seenList() {
@@ -484,7 +497,8 @@ export function assistantPane(context, flow) {
     h('div', { class: 'row between' },
       // The tab above already says ✦ Assistant: the heading is for screen readers and for focus.
       h('h3', { id: 'as-title', 'data-key': 'as-title', tabindex: '-1', class: 'sr' }, '✦ Assistant'),
-      Button({ icon: 'close', 'aria-label': 'Close the assistant', variant: 'link', size: 's', 'data-key': 'as-close', onclick: () => { closeAssistant(); announce('The assistant is closed. Nothing of the conversation is kept; its notes are.'); context.act.render(); focusKey('proc-assistant') || focusKey('fl-back') || focusKey('fv-tab-manual'); } }, 'Close')),
+      Button({ icon: 'close', 'aria-label': 'Close the assistant', variant: 'link', size: 's', 'data-key': 'as-close', onclick: () => { closeAssistant(); announce('The assistant is closed. Nothing of the conversation is kept; its notes are.'); context.act.render(); focusKey('proc-assistant') || focusKey('fl-back') || focusKey('fv-tab-manual'); } }, 'Close'),
+      s?.started ? sizeRing(s.usage) : null),
     Paragraph({ muted: true, 'data-key': 'as-about' }, `Work with the assistant to build a flow from ${fromWhat(flow)}. This conversation is lost when the sidebar closes.`),
     h('h4', { id: 'as-log-title', class: 'sr' }, 'Conversation with the assistant'),
     h('div', { class: 'as-chat', 'data-key': 'as-chat' },
@@ -506,10 +520,9 @@ export function assistantPane(context, flow) {
       // A question waiting: Stop is still there, under it.
       busy && asUi.pending ? h('div', { class: 'row' }, stopButton(s)) : null,
       !busy && s.changes.length ? h('div', { class: 'row' },
-        Button({ icon: 'undo', size: 's', 'data-key': 'as-undo', disabled: !!undoWhy, 'aria-describedby': undoWhy ? 'as-undo-why' : undefined, onclick: () => undoLast(context) }, 'Undo last change')) : null,
-      undoWhy ? Paragraph({ muted: true, id: 'as-undo-why', 'data-key': 'as-undo-why' }, `Undo isn’t available: ${undoWhy}.`) : null,
+        // Why it can't be undone, on the button's tooltip only: not a line under the conversation.
+        Button({ icon: 'undo', size: 's', 'data-key': 'as-undo', disabled: !!undoWhy, title: undoWhy ? `Undo isn’t available: ${undoWhy}.` : undefined, onclick: () => undoLast(context) }, 'Undo last change')) : null,
       s.changes.length ? Paragraph({ muted: true }, `It has made ${plural(s.changes.length, 'change')} in this conversation.`) : null,
-      sizeLine(s.usage),
       seenList(),
     ] : null);
 }

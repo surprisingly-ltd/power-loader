@@ -547,18 +547,27 @@ moves the preview to **where content enters the conversation**, and adds a check
   address's shape, library files, notes, what's new in the flow) is let in without one, so a turn
   doesn't stop to ask about its own procedure. One that can't go as redacted (a required model not ready) is shown.
   The session marks each with `host.preview(request, { browser, page })`; the sidebar decides.
-- **A page is checked on the page.** A page read from the tab is shown where it is, not in a dialog
-  (`sidebar/look.js`, `showPreview()` in `lib/agent.js`): everything the assistant would read is tinted, each value it
-  would get as a placeholder is covered by the placeholder's name (*Name 1*), and each value found but sent as written
-  is outlined. A sweep down the window draws it in; let in or not, it is said on the page for a moment and taken away.
-  Nothing of the page's own DOM changes: the tint is a CSS highlight and the rest is drawn in a closed shadow root,
-  so the page is put back exactly. The pane's card says it in words (how many redacted, what is sent as written, the
-  address's shape) with *Let it in*, *Show the exact text* (the dialog, on the same choices) and *Don't let it in*.
-  A click on a value on the page asks the pane to switch it, only when the click is the person's own (`isTrusted`),
-  and the settings still decide (`canSwitch()`, `decide()`). The page only draws what it is told: the payload is
-  approved by `lib/ai/boundary.js` from the pane's state. A page that changes after it was read, or a tab that moves
-  on, is said, and the page is then let in only from the exact text. Where the page can't show it (the page no
+- **A page is checked on the page.** A page read from the tab, and `make_template`'s request on it, are shown where
+  they are, not in a dialog (`sidebar/look.js`, `showPreview()` in `lib/agent.js`): everything the AI would get is
+  tinted, each value it would get as a placeholder is covered by the placeholder's name (*Name 1*), and each value
+  found but sent as written is outlined. A look's values are drawn exactly where they are (its text is the page's
+  text); a template request's (the page's reduced HTML, or a form's boxes, with the procedure step and the page's
+  title and address) wherever their words are on the page. A sweep down the window draws it in, a note says what it
+  is and then shrinks to a corner tag; let in or not, it is said on the page for a moment and taken away. Nothing of
+  the page's own DOM changes: the tint is a CSS highlight and the rest is drawn in a closed shadow root, so the page
+  is put back exactly. The pane's card says it in words (how many redacted, what is sent as written, what else goes
+  with it) with *Let it in* (or *Send it*), *Show the exact text* (the dialog, on the same choices) and *Don't*. A
+  click on a value on the page switches it, and text the person selects there can be redacted (a *Redact* button by
+  the selection; its kind chosen in the card), only when the click is the person's own (`isTrusted`), and the
+  settings still decide (`canSwitch()`, `decide()`). The page only draws what it is told: the payload is approved by
+  `lib/ai/boundary.js` from the pane's state. A request exactly like one let in already in the conversation (its
+  placeholders' namespace aside) isn't asked about again. A page that changes after it was read, or a tab that
+  moves on, is said, and it is then let in only from the exact text. Where the page can't show it (the page no
   longer shows what was read, the real-time privacy filter is on, a required model isn't ready) the dialog is shown.
+- **Values beside a label are personal.** With no case open there are no known values, so every value beside a
+  label on the page (a filled box, a cell by its heading, a definition by its term, text after "Label:") is treated
+  as personal (`powerloader:labelledValues`). A title, body text or a link is left to the library's patterns and
+  the privacy model, and to the person, who sees it on the page and can redact more.
 - **What enters, and how.** Content enters the conversation only as: the start preview (procedure, draft view,
   notes), pages read by `open_page` or `/tab/` (previewed), `make_template`'s own request (previewed as today, and its answer is
   not put back into the conversation, only "template made, 3 fields found"), the person's typed messages (redacted

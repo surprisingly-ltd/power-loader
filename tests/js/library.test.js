@@ -82,10 +82,11 @@ test('the demo library’s procedures and context note are indexed: procedures r
   const lib = demoLibrary();
   assert.deepEqual([lib.problems, lib.procedureProblems], [[], []]);
   assert.deepEqual(lib.procedures.map((b) => [b.path, b.id, b.name, b.version, b.warnings]), [
+    ['procedures/northshire-handbook/arrears-recovery.json', 'arrears-recovery', 'Rent arrears recovery', '2026-12-10', []],
     ['procedures/northshire-handbook/change-of-circumstances.json', 'change-of-circumstances', 'Change of circumstances', '4', []],
     ['procedures/northshire-handbook/rent-support-review.json', 'rent-support-review', 'Rent support review', '2026-12-09', []],
   ]);
-  const rsr = lib.procedures[1];
+  const rsr = lib.procedures[2];
   assert.deepEqual(rsr.doc, JSON.parse(demoProcedure('rent-support-review')));
   assert.equal(rsr.summary, rsr.doc.summary);
   assert.deepEqual(rsr.tags, ['housing', 'rent', 'reviews']);
@@ -136,7 +137,7 @@ test('two procedures with one id are both left out, each reported; a context fil
     'context/glossary.md': { not: 'text' }, 'context/latin1.md': null, 'context/big.md': 'é'.repeat(50_001), 'context/fits.md': 'é'.repeat(50_000),
   }), skipped: { 'context/latin1.md': 'The file isn’t UTF-8 text' } });
   assert.deepEqual(lib.problems, [], 'none of them stops the library being used');
-  assert.deepEqual(lib.procedures.map((b) => b.id), ['change-of-circumstances']);
+  assert.deepEqual(lib.procedures.map((b) => b.id), ['arrears-recovery', 'change-of-circumstances']);
   const by = Object.fromEntries(lib.procedureProblems.map((p) => [p.path, p.errors]));
   assert.deepEqual(by['procedures/northshire-handbook/rent-support-review.json'], ['procedures/copy.json, procedures/again.json have the same id, rent-support-review: procedures that share an id aren’t used']);
   assert.deepEqual(by['procedures/copy.json'], ['procedures/northshire-handbook/rent-support-review.json, procedures/again.json have the same id, rent-support-review: procedures that share an id aren’t used']);
@@ -163,7 +164,7 @@ test('a procedure without a version, summary or tags is listed with empty ones',
 
 test('a library procedure’s source is its folder under procedures/, named by library.json’s sources, else by the folder', () => {
   const NH = { id: 'northshire-handbook', name: 'Northshire Handbook' };
-  assert.deepEqual(demoLibrary().procedures.map((b) => b.source), [NH, NH], 'the demo’s procedures come from one named source');
+  assert.deepEqual(demoLibrary().procedures.map((b) => b.source), [NH, NH, NH], 'the demo’s procedures come from one named source');
   const copy = (id) => JSON.stringify({ ...JSON.parse(demoProcedure('rent-support-review')), id });
   const lib = indexLibrary(withFiles({ 'procedures/flat.json': copy('flat'), 'procedures/hub/a.json': copy('in-hub'), 'procedures/hub/deeper/b.json': copy('deeper') }));
   const by = Object.fromEntries(lib.procedures.map((b) => [b.id, b.source]));
@@ -174,7 +175,7 @@ test('a library procedure’s source is its folder under procedures/, named by l
   // A library with no sources and flat procedures/ is indexed as before, each with no source.
   const set = demoSet();
   const flat = { ...set, manifest: { ...set.manifest, sources: undefined }, files: Object.fromEntries(Object.entries(set.files).map(([p, v]) => [p.replace('procedures/northshire-handbook/', 'procedures/'), v])) };
-  assert.deepEqual(indexLibrary(flat).procedures.map((b) => [b.path, b.source]), [['procedures/change-of-circumstances.json', null], ['procedures/rent-support-review.json', null]]);
+  assert.deepEqual(indexLibrary(flat).procedures.map((b) => [b.path, b.source]), [['procedures/arrears-recovery.json', null], ['procedures/change-of-circumstances.json', null], ['procedures/rent-support-review.json', null]]);
   assert.deepEqual(sourceOf('procedures/hub/x.json', { sources: { hub: { name: ' Policies Hub ' } } }), { id: 'hub', name: 'Policies Hub' });
   assert.equal(sourceOf('procedures/x.json', { sources: { hub: { name: 'Policies Hub' } } }), null);
   assert.deepEqual(sourceOf('procedures/toString/x.json', {}), { id: 'toString', name: 'toString' }, 'only the manifest’s own keys name a source');

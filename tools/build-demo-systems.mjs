@@ -405,6 +405,84 @@ export function buildReferrals(cases, seed = SEED + 1) {
   return out;
 }
 
+// ------------------------------------------------------------------ arrears recovery: legal action and Universal Credit
+
+/**
+ * What the arrears recovery procedure reads beyond the rent support review's facts, from its own seeded stream
+ * (seed + 2) so nothing else changes: per case number, { notice, uc, consent }.
+ *   notice   null, or Harbour Homes' notice of seeking possession { served, grounds, owedWhenServed, hearing }:
+ *            hearing is null or the court hearing's date. Only tenancies over two months behind get one.
+ *   uc       null, or the client's Universal Credit award (every client BIV says gets it) { ref, housing,
+ *            paidTo: 'harbour' | 'claimant', apa }: apa is null or the date an alternative payment arrangement
+ *            was asked for (only when the housing element is paid to the claimant).
+ *   consent  null, or the date a case note says the client agreed to their housing element going to Harbour Homes.
+ * The procedure's eight nested decisions give nine routes (RECOVERY_ROUTES); a few cases are planned onto the
+ * deepest routes, as QUIRKS are, so every route has at least two cases to try.
+ */
+export const RECOVERY_ROUTES = ['advice', 'noNotice', 'noHearing', 'dhpNoUc', 'managed', 'dhpWorking', 'apaChase', 'apaRequest', 'askConsent'];
+export const COURT = 'Northshire County Court';
+
+/** More than two months' rent owed: the procedure's first decision. */
+export const overTwoMonths = (c) => c.tenancy.arrears > 2 * c.tenancy.rent;
+
+/** The route a case takes through the arrears recovery procedure, from its facts as the systems show them. */
+export function recoveryRoute(c, r) {
+  if (!overTwoMonths(c)) return 'advice';
+  if (!r.notice) return 'noNotice';
+  if (!r.notice.hearing) return 'noHearing';
+  if (!r.uc) return 'dhpNoUc';
+  if (r.uc.paidTo === 'harbour') return 'managed';
+  if (c.income.status !== 'Not working') return 'dhpWorking';
+  if (r.uc.apa) return 'apaChase';
+  return r.consent ? 'apaRequest' : 'askConsent';
+}
+
+/** Cases the recovery procedure can be tried on: a tenancy reference on the case and the client's own income record. */
+export const recoveryPlain = (cases) => cases.filter((c) => !QUIRKS.noTenancyRef.includes(c.no) && !QUIRKS.otherPerson.includes(c.no));
+
+export function buildRecovery(cases, seed = SEED + 2) {
+  const rng = makeRng(seed);
+  const usedUc = new Set();
+  const ucRef = () => { for (;;) { const r = `UC-${rng.int(1000000, 9999999)}`; if (!usedUc.has(r)) { usedUc.add(r); return r; } } };
+  const notice = (c, hearing) => ({
+    served: addDays(TODAY, -rng.int(25, 120)), grounds: rng.pick(['Grounds 8, 10 and 11', 'Grounds 10 and 11', 'Ground 8']),
+    owedWhenServed: round2(c.tenancy.arrears * rng.int(70, 95) / 100), hearing: hearing ? addDays(TODAY, rng.int(12, 60)) : null,
+  });
+  const out = new Map();
+  const plain = new Set(recoveryPlain(cases).map((c) => c.no));
+  for (const c of cases) {
+    const over = overTwoMonths(c);
+    const n = over && rng.chance(0.6) ? notice(c, rng.chance(0.6)) : null;
+    let uc = null;
+    if (c.income.ucFrom) {
+      const paidTo = rng.chance(0.35) ? 'harbour' : 'claimant';
+      uc = { ref: ucRef(), housing: round2(Math.min(c.tenancy.rent, rng.int(40000, 72000) / 100)), paidTo, apa: paidTo === 'claimant' && rng.chance(0.3) ? addDays(TODAY, -rng.int(5, 40)) : null };
+    }
+    const consent = uc?.paidTo === 'claimant' && !uc.apa && rng.chance(0.5) && plain.has(c.no) ? addDays(TODAY, -rng.int(2, 20)) : null;
+    out.set(c.no, { notice: n, uc, consent });
+  }
+  // The deepest routes need a client not working, on Universal Credit paid to them, with a hearing set: few cases
+  // happen to be, so put the first few such clients there, two to a route, in case order.
+  const deep = recoveryPlain(cases).filter((c) => overTwoMonths(c) && c.income.status === 'Not working' && c.income.ucFrom);
+  const plan = ['apaChase', 'apaChase', 'apaRequest', 'apaRequest', 'askConsent', 'askConsent'];
+  deep.slice(0, plan.length).forEach((c, i) => {
+    const r = out.get(c.no);
+    const hearing = r.notice?.hearing ? r.notice : notice(c, true);
+    r.notice = hearing;
+    r.uc.paidTo = 'claimant';
+    r.uc.apa = plan[i] === 'apaChase' ? (r.uc.apa ?? addDays(TODAY, -rng.int(5, 40))) : null;
+    r.consent = plan[i] === 'apaRequest' ? (r.consent ?? addDays(TODAY, -rng.int(2, 20))) : null;
+  });
+  return out;
+}
+
+/** The cases each route of the recovery procedure takes, among those it can be tried on: { [route]: [case no…] }. */
+export function recoveryCases(cases, recovery = buildRecovery(cases)) {
+  const by = Object.fromEntries(RECOVERY_ROUTES.map((k) => [k, []]));
+  for (const c of recoveryPlain(cases)) by[recoveryRoute(c, recovery.get(c.no))].push(c.no);
+  return by;
+}
+
 // ------------------------------------------------------------------ pages
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
@@ -493,7 +571,7 @@ ${list.map((c) => `      <tr data-case="${c.no}" data-type="${esc(c.type)}"><td>
   return page({ file: `cm/${name(n)}`, system: 'cm', title: n === 1 ? 'Work queue' : `Work queue, page ${n}`, body, script: true });
 }
 
-function casePage(c) {
+function casePage(c, r) {
   const p = c.person;
   const body = `<nav aria-label="Breadcrumb"><p class="breadcrumbs"><a href="queue.html">Work queue</a> › ${c.ref}</p></nav>
 <section class="panel" id="case-header" data-case="${c.no}" data-first="${FIRST_CASE}" data-count="${CASE_COUNT}">
@@ -525,7 +603,7 @@ function casePage(c) {
 <section class="panel" id="records">
   <h2>Records in other systems</h2>
   <ul>
-    <li><a href="notes-${c.no}.html">Case notes</a> (${c.notes.length})</li>
+    <li><a href="notes-${c.no}.html">Case notes</a> (${notesOf(c, r).length})</li>
     <li><a href="../messages/client/${c.clientId}.html">Customer messages for ${esc(fullName(p))}</a> (${c.messages.length})</li>
     <li><a href="../biv/income-${c.clientId}.html">Employment and income</a> (Benefits and Income Verification)</li>
     ${QUIRKS.noTenancyRef.includes(c.no) ? '<li>Rent account: no Harbour Homes tenancy reference on the case yet</li>' : `<li><a href="../harbour/tenancy-${c.tenancy.ref}.html">Rent account ${c.tenancy.ref}</a> (Harbour Homes)</li>`}
@@ -535,21 +613,29 @@ function casePage(c) {
   <h2>Forms</h2>
   <p><a href="../rent-review.html?case=${c.no}">Start a rent support review</a> (<a href="../intranet/rent-support-review.html">how to do a rent support review</a>)</p>
   <p><a href="../coc.html">Report a change of circumstances</a></p>
+  <p><a href="../dhp.html">Apply for a discretionary housing payment</a> (<a href="../intranet/arrears-recovery.html">how to recover rent arrears</a>)</p>
 </section>`;
   return page({ file: `cm/case-${c.no}.html`, system: 'cm', title: `Case ${c.ref}`, body, script: true });
 }
 
-function notesPage(c) {
+/** The case notes, newest first: the case's own, and a note of the client's consent to a managed payment if they gave it. */
+function notesOf(c, r) {
+  if (!r?.consent) return c.notes;
+  const consent = { date: r.consent, by: c.worker, text: `Called ${c.person.firstName} about the rent arrears. They agreed to ask for the housing element of their Universal Credit to be paid straight to Harbour Homes.` };
+  return [...c.notes, consent].sort((a, b) => b.date.localeCompare(a.date));
+}
+
+function notesPage(c, r) {
   const body = `<nav aria-label="Breadcrumb"><p class="breadcrumbs"><a href="queue.html">Work queue</a> › <a href="case-${c.no}.html">${c.ref}</a> › Case notes</p></nav>
 <section class="panel" id="notes">
   <h1>Case notes for ${c.ref}</h1>
   <p>Client ${esc(fullName(c.person))} (${c.clientId})</p>
-${c.notes.map((n) => `  <div class="note"><small><span class="date">${uk(n.date)}</span> · <span class="by">${esc(n.by)}</span></small><p>${esc(n.text)}</p></div>`).join('\n')}
+${notesOf(c, r).map((n) => `  <div class="note"><small><span class="date">${uk(n.date)}</span> · <span class="by">${esc(n.by)}</span></small><p>${esc(n.text)}</p></div>`).join('\n')}
 </section>`;
   return page({ file: `cm/notes-${c.no}.html`, system: 'cm', title: `Case notes ${c.ref}`, body });
 }
 
-function incomePage(c) {
+function incomePage(c, r) {
   const b = c.biv;
   const inc = c.income;
   const body = `<section class="panel" id="person">
@@ -565,11 +651,15 @@ function incomePage(c) {
 ${inc.periods.map((x) => `      <tr><td>${x.type}</td><td>${esc(x.what)}</td><td>${uk(x.from)}</td><td>${x.to ? uk(x.to) : ''}</td></tr>`).join('\n')}
     </tbody>
   </table></div>
-</section>`;
+</section>${r?.uc ? `
+<section class="panel" id="benefits">
+  <h2>Benefits</h2>
+  <p><a href="uc-${c.clientId}.html">Universal Credit award ${r.uc.ref}</a></p>
+</section>` : ''}`;
   return page({ file: `biv/income-${c.clientId}.html`, system: 'biv', title: `Employment and income ${c.clientId}`, body });
 }
 
-function tenancyPage(c) {
+function tenancyPage(c, r) {
   const t = c.tenancy;
   const h = c.harbour;
   const body = `<section class="panel" id="tenancy">
@@ -601,8 +691,52 @@ function tenancyPage(c) {
 ${t.payments.map((x) => `      <tr><td>${uk(x.date)}</td><td>${x.label}</td><td class="num">${plain(x.amount)}</td></tr>`).join('\n')}
     </tbody>
   </table>
+</section>
+<section class="panel" id="legal-action">
+  <h2>Legal action</h2>
+  ${r?.notice ? `<p>Notice of seeking possession served ${uk(r.notice.served)}: <a href="notice-${t.ref}.html">view the notice</a></p>` : '<p>None</p>'}
 </section>`;
   return page({ file: `harbour/tenancy-${t.ref}.html`, system: 'harbour', title: `Tenancy ${t.ref}`, body, script: true });
+}
+
+/** Harbour Homes' notice of seeking possession: only tenancies with one have this page. */
+function noticePage(c, r) {
+  const t = c.tenancy;
+  const n = r.notice;
+  const body = `<nav aria-label="Breadcrumb"><p class="breadcrumbs"><a href="index.html">Tenancies</a> › <a href="tenancy-${t.ref}.html">${t.ref}</a> › Notice</p></nav>
+<section class="panel" id="notice">
+  <h1>Notice of seeking possession</h1>
+  <dl>
+    <dt>Tenancy reference</dt><dd>${t.ref}</dd>
+    <dt>Tenant</dt><dd>${esc(`${c.harbour.firstName} ${c.harbour.lastName}`)}</dd>
+    <dt>Notice served</dt><dd>${uk(n.served)}</dd>
+    <dt>Grounds</dt><dd>${n.grounds} (rent arrears)</dd>
+    <dt>Arrears when served</dt><dd>${money(n.owedWhenServed)}</dd>
+  </dl>
+</section>
+<section class="panel" id="court">
+  <h2>Court</h2>
+  <dl>
+    <dt>Possession claim</dt><dd>${n.hearing ? `Issued at ${COURT}` : 'Not issued'}</dd>
+    <dt>Hearing date</dt><dd>${n.hearing ? uk(n.hearing) : 'Not yet listed'}</dd>
+  </dl>
+</section>`;
+  return page({ file: `harbour/notice-${t.ref}.html`, system: 'harbour', title: `Notice ${t.ref}`, body });
+}
+
+/** A client's Universal Credit award, as Benefits and Income Verification holds it: only clients on it have this page. */
+function ucPage(c, r) {
+  const u = r.uc;
+  const body = `<nav aria-label="Breadcrumb"><p class="breadcrumbs"><a href="index.html">Find a person</a> › <a href="income-${c.clientId}.html">${c.clientId}</a> › Universal Credit</p></nav>
+<section class="panel" id="award">
+  <h1>Universal Credit award</h1>
+  ${dl([['Claim reference', u.ref], ['Claimant', `${c.biv.firstName} ${c.biv.lastName}`], ['Council reference', c.clientId], ['Award since', ukLong(c.income.ucFrom)], ['Assessment period', 'Monthly, from the 1st']])}
+</section>
+<section class="panel" id="housing">
+  <h2>Housing element</h2>
+  ${dl([['Monthly amount', money(u.housing)], ['Paid to', u.paidTo === 'harbour' ? 'Landlord (managed payment): Harbour Homes Ltd' : 'The claimant'], ['Alternative payment arrangement', u.apa ? `Requested ${uk(u.apa)}, not yet decided` : 'None requested']])}
+</section>`;
+  return page({ file: `biv/uc-${c.clientId}.html`, system: 'biv', title: `Universal Credit ${c.clientId}`, body });
 }
 
 const when = (m) => `${uk(m.received.slice(0, 10))} ${m.received.slice(11)}`;
@@ -884,6 +1018,7 @@ function intranetHome() {
     <thead><tr><th scope="col">Procedure</th><th scope="col">For</th><th scope="col">Last reviewed</th></tr></thead>
     <tbody>
       <tr><td><a href="rent-support-review.html">Rent support review</a></td><td>Caseworkers in the Housing Support Team</td><td>${uk('2026-12-09')}</td></tr>
+      <tr><td><a href="arrears-recovery.html">Rent arrears recovery</a></td><td>Caseworkers in the Housing Support Team</td><td>${uk(RECOVERY_REVIEWED)}</td></tr>
     </tbody>
   </table>
   <p>Other procedures (discretionary housing payments, homelessness prevention) are kept by the team leader and aren’t on this site yet.</p>
@@ -1017,6 +1152,134 @@ ${step(10, 'Mark the case done', `  <p>Back on the case page, press <b>Mark as d
   return page({ file: 'intranet/rent-support-review.html', system: 'intranet', title: 'Rent support review procedure', body });
 }
 
+// ------------------------------------------------------------------ the staff intranet: rent arrears recovery
+
+export const RECOVERY_REVIEWED = '2026-12-10';
+export const HARBOUR_RECOVERY = 'rents.team@example.com';
+export const UC_PAYMENTS = 'uc.payments@example.org';
+
+/**
+ * The emails the arrears recovery procedure gives word for word, with the procedure's value ids in braces: the
+ * intranet page shows them with [names] for the values, and the demo procedure has them as they are.
+ */
+export const RECOVERY_EMAILS = {
+  advice: { to: '{email}', subject: 'Your rent account {tenancyRef}',
+    body: 'Dear {firstName} {lastName},\n\nYour Harbour Homes rent account {tenancyRef} is £{arrears} behind. We can help you make a plan to pay it back, and check you are getting all the help with your rent you are entitled to.\n\nPlease reply to this email, quoting case {caseRef}, and we will call you.\n\nHousing Support Team\nNorthshire Council' },
+  holdNotice: { to: HARBOUR_RECOVERY, subject: 'Arrears on tenancy {tenancyRef}',
+    body: 'We are working with {firstName} {lastName} (case {caseRef}) on the arrears of £{arrears} on tenancy {tenancyRef}. Please hold off serving a notice for 28 days while we agree a repayment plan with them.\n\nHousing Support Team\nNorthshire Council' },
+  holdClaim: { to: HARBOUR_RECOVERY, subject: 'Notice served on tenancy {tenancyRef}',
+    body: 'You served notice of seeking possession on {firstName} {lastName}, tenancy {tenancyRef}, on {noticeServed}. We are working with them (case {caseRef}) on the arrears of £{arrears}. Please don’t issue a possession claim for 28 days while we agree a repayment plan.\n\nHousing Support Team\nNorthshire Council' },
+  managed: { to: HARBOUR_RECOVERY, subject: 'Hearing on {hearingDate}: tenancy {tenancyRef}',
+    body: 'Universal Credit for {firstName} {lastName} (claim {ucRef}) already pays £{housingElement} a month of their rent straight to you, tenancy {tenancyRef}. Please tell the court at the hearing on {hearingDate}, and ask for the claim to be adjourned while the arrears of £{arrears} are paid off.\n\nHousing Support Team\nNorthshire Council' },
+  apaChase: { to: UC_PAYMENTS, subject: 'Alternative payment arrangement for claim {ucRef}',
+    body: 'On {apaRequested} we asked for the housing element of Universal Credit claim {ucRef} ({firstName} {lastName}) to be paid straight to Harbour Homes Ltd, tenancy {tenancyRef}. The landlord’s possession claim is heard on {hearingDate}. Please decide the request before then.\n\nHousing Support Team\nNorthshire Council' },
+  apaRequest: { to: UC_PAYMENTS, subject: 'Alternative payment arrangement for claim {ucRef}',
+    body: 'Please pay the housing element of Universal Credit claim {ucRef} ({firstName} {lastName}) straight to Harbour Homes Ltd, tenancy {tenancyRef}. The client agreed on {consentDate}. The arrears are £{arrears}, and the landlord’s possession claim is heard on {hearingDate}.\n\nHousing Support Team\nNorthshire Council' },
+  askConsent: { to: '{email}', subject: 'Paying your rent straight to Harbour Homes',
+    body: 'Dear {firstName} {lastName},\n\nHarbour Homes has asked the court for possession of your home, and the hearing is on {hearingDate}. If the housing element of your Universal Credit is paid straight to Harbour Homes, your arrears stop growing, and the court takes that into account.\n\nPlease reply to say whether you agree, quoting case {caseRef}.\n\nHousing Support Team\nNorthshire Council' },
+};
+
+// How the intranet page shows an email: [value names] for the braces, line breaks kept.
+const RECOVERY_NAMES = {
+  email: 'the client’s email', firstName: 'first name', lastName: 'last name', tenancyRef: 'tenancy reference', arrears: 'arrears', caseRef: 'case reference',
+  noticeServed: 'date the notice was served', hearingDate: 'hearing date', ucRef: 'claim reference', housingElement: 'housing element', apaRequested: 'date it was asked for', consentDate: 'date they agreed',
+};
+const template = (id, e) => `<div class="template" id="${id}">
+    <p><b>To:</b> ${esc(e.to.replace(/\{(\w+)\}/g, (x, k) => `[${RECOVERY_NAMES[k]}]`))}</p>
+    <p><b>Subject:</b> ${esc(e.subject.replace(/\{(\w+)\}/g, (x, k) => `[${RECOVERY_NAMES[k]}]`))}</p>
+    <p>${emailText(e.body.replace(/\{(\w+)\}/g, (x, k) => `[${RECOVERY_NAMES[k]}]`))}</p>
+  </div>`;
+
+/** Rent arrears recovery, as the team's own procedure: decisions nested eight deep, one training example per route. */
+function intranetRecovery(cases, recovery) {
+  const by = recoveryCases(cases, recovery);
+  const ex = (route) => caseLink(by[route][0]);
+  const E = RECOVERY_EMAILS;
+  const body = `<nav aria-label="Breadcrumb"><p class="breadcrumbs"><a href="index.html">Procedures</a> › Rent arrears recovery</p></nav>
+<section class="panel" id="top">
+  <h1>Housing Support Team procedures: Rent arrears recovery</h1>
+  <p class="meta">Owner: Housing Support Team leader · Last reviewed ${uk(RECOVERY_REVIEWED)} · Next review June 2027</p>
+  <h2>Purpose</h2>
+  <p>When a Harbour Homes tenant falls behind with their rent, we act before they lose their home. What we do depends on how far behind they are, how far Harbour Homes has gone towards court, and how their rent is paid. This procedure takes you through each of those in turn.</p>
+  <h2>Who this applies to</h2>
+  <p>Every caseworker in the Housing Support Team with a case for a Harbour Homes tenant in arrears.</p>
+  <h2>What you need before you start</h2>
+  <ul>
+    <li>Access to <a href="../cm/index.html">Case Manager</a>, <a href="../harbour/index.html">the Harbour Homes partner portal</a> and <a href="../biv/index.html">Benefits and Income Verification</a>.</li>
+    <li>Somewhere to note values as you go.</li>
+  </ul>
+</section>
+<section class="panel" id="summary">
+  <h2>How the decisions fit together</h2>
+  <p>Each question only arises if the answer before it sends you on. Most cases stop early; a few go through every question.</p>
+  <ol class="decision-path">
+    <li>More than two months’ rent owed? No: send advice (${go(3, 'step 3')}).</li>
+    <li>A notice of seeking possession served? No: ask Harbour Homes to hold off (${go(5, 'step 5')}).</li>
+    <li>A court hearing date set? No: ask Harbour Homes not to go to court yet (${go(6, 'step 6')}).</li>
+    <li>On Universal Credit? No: apply for a discretionary housing payment (${go(8, 'step 8')}).</li>
+    <li>Housing element already paid to Harbour Homes? Yes: tell Harbour Homes to tell the court (${go(9, 'step 9')}).</li>
+    <li>In work? Yes: apply for a discretionary housing payment (${go(8, 'step 8')}).</li>
+    <li>An alternative payment arrangement already asked for? Yes: chase it (${go(11, 'step 11')}).</li>
+    <li>Has the client agreed to one? Yes: ask for it (${go(12, 'step 12')}). No: ask the client (${go(12, 'step 12')}).</li>
+  </ol>
+</section>
+${step(1, 'Open the case', `  <p>Open the case. On the case page, note the case reference from <b>Case summary</b>, and from <b>Client</b>: the client ID, the name, the date of birth, the NI number, the address and postcode, the email address, the landlord and the <b>Landlord reference</b> (HH-).</p>
+  <p>Then ${go(2)}.</p>`)}
+${step(2, 'Check the rent account', `  <p>Open the <b>Rent account</b> link on the case. Note the monthly rent, the tenancy start date and the arrears (open <b>Rent account balance</b>).</p>
+  <p><strong>If</strong> the arrears are no more than two months’ rent, ${go(3)}. <strong>Otherwise</strong> ${go(4)}.</p>
+  ${example('Two months’ rent', `<p>Double the monthly rent and compare. Arrears of exactly two months’ rent count as no more.</p><p><b>Training example:</b> ${ex('advice')} owes less than two months’ rent.</p>`)}`)}
+${step(3, 'Send arrears advice', `  <p>Email the client, using these words:</p>
+  ${template('advice-email', E.advice)}
+  <p>Then ${go(13)}.</p>`)}
+${step(4, 'Check for legal action', `  <p>On the tenancy page, look at <b>Legal action</b>.</p>
+  <p><strong>If</strong> it says None, ${go(5)}. <strong>Otherwise</strong> open the notice, note the date it was served, and ${go(6)}.</p>
+  ${example('No notice yet', `<p><b>Training example:</b> ${ex('noNotice')}.</p>`)}`)}
+${step(5, 'Ask Harbour Homes to hold off', `  <p>Email Harbour Homes’ recovery team, using these words:</p>
+  ${template('hold-notice-email', E.holdNotice)}
+  <p>Then ${go(13)}.</p>`)}
+${step(6, 'Check the court', `  <p>On the notice, look at <b>Court</b>.</p>
+  <p><strong>If</strong> the hearing date is not yet listed, email Harbour Homes’ recovery team, using these words, and ${go(13)}:</p>
+  ${template('hold-claim-email', E.holdClaim)}
+  <p><strong>Otherwise</strong> note the hearing date and ${go(7)}.</p>
+  ${example('A notice but no hearing', `<p><b>Training example:</b> ${ex('noHearing')}.</p>`)}
+  ${why('Once a hearing is listed, Harbour Homes can’t simply hold off: only the court can adjourn. Before then, a plan agreed with us is usually enough.')}`)}
+${step(7, 'Check income and Universal Credit', `  <p>Open the <b>Employment and income</b> link on the case. Note the employment status, the current employer, the weekly income and what it says for <b>Universal Credit</b>.</p>
+  <ul>
+    <li><strong>If</strong> the client doesn’t get Universal Credit, ${go(8)}.</li>
+    <li><strong>Otherwise</strong> open the award under <b>Benefits</b>, note the claim reference and the housing element’s monthly amount, and look at who it is <b>Paid to</b>:
+      <ul>
+        <li><strong>If</strong> it is paid to Harbour Homes already (a managed payment), ${go(9)}.</li>
+        <li><strong>If</strong> it is paid to the claimant and they are in work (employed or self-employed), ${go(8)}.</li>
+        <li><strong>If</strong> it is paid to the claimant and they are not working, ${go(10)}.</li>
+      </ul>
+    </li>
+  </ul>
+  ${example('No Universal Credit', `<p><b>Training example:</b> ${ex('dhpNoUc')}.</p>`)}
+  ${example('A managed payment already', `<p><b>Training example:</b> ${ex('managed')}.</p>`)}
+  ${example('Paid to a client in work', `<p><b>Training example:</b> ${ex('dhpWorking')}.</p>`)}`)}
+${step(8, 'Apply for a discretionary housing payment', `  <p>Open <b>Apply for a discretionary housing payment</b> from the case’s <b>Forms</b>. Fill in the client’s details from the case (step 1), the tenancy from Harbour Homes (step 2), and the current employer, weekly income and Universal Credit as the income record shows them (step 7). Under <b>Why is help needed?</b> write in your own words why, giving the hearing date.</p>
+  <p>Submit the application. The screen that follows gives its reference (DHP- and five digits): note it, and ${go(13)}.</p>`)}
+${step(9, 'A managed payment is in place', `  <p>Email Harbour Homes’ recovery team, using these words:</p>
+  ${template('managed-email', E.managed)}
+  <p>Then ${go(13)}.</p>`)}
+${step(10, 'An alternative payment arrangement', `  <p>An alternative payment arrangement pays the housing element straight to Harbour Homes. Look at the award’s <b>Alternative payment arrangement</b>.</p>
+  <p><strong>If</strong> one has been requested, note the date it was asked for and ${go(11)}. <strong>Otherwise</strong> open the case notes from the case: <strong>if</strong> a note says the client agreed to the housing element being paid to Harbour Homes, note the date of that note and ${go(12, 'ask for one (step 12)')}; <strong>otherwise</strong> ${go(12, 'ask the client (step 12)')}.</p>
+  ${example('Already requested', `<p><b>Training example:</b> ${ex('apaChase')}.</p>`)}
+  ${example('The client has agreed', `<p><b>Training example:</b> ${ex('apaRequest')}.</p>`)}
+  ${example('Not asked yet', `<p><b>Training example:</b> ${ex('askConsent')}.</p>`)}`)}
+${step(11, 'Chase the request', `  <p>Email the Universal Credit service, using these words:</p>
+  ${template('apa-chase-email', E.apaChase)}
+  <p>Then ${go(13)}.</p>`)}
+${step(12, 'Ask for an arrangement, or ask the client', `  <p><strong>If</strong> the client has agreed, email the Universal Credit service, using these words:</p>
+  ${template('apa-request-email', E.apaRequest)}
+  <p><strong>Otherwise</strong> email the client, using these words:</p>
+  ${template('ask-consent-email', E.askConsent)}
+  <p>Then ${go(13)}.</p>
+  ${why('The housing element is the client’s money: we only ask for it to go to the landlord with their agreement.')}`)}
+${step(13, 'Finish', `  <p>Write what you did and why as a case note, in your own words. Then, back on the case page, press <b>Mark as done</b>.</p>`)}`;
+  return page({ file: 'intranet/arrears-recovery.html', system: 'intranet', title: 'Rent arrears recovery procedure', body });
+}
+
 const camel = (s) => s.toLowerCase().replace(/[^a-z0-9]+(.)/g, (x, ch) => ch.toUpperCase());
 
 function messagesJson(c, others = []) {
@@ -1035,7 +1298,7 @@ function messagesJson(c, others = []) {
 }
 
 /** Every generated file: { 'cm/queue.html': text, … }, paths relative to demo/. */
-export function buildFiles(cases = buildData(), referrals = buildReferrals(cases)) {
+export function buildFiles(cases = buildData(), referrals = buildReferrals(cases), recovery = buildRecovery(cases)) {
   const files = {};
   const othersOf = new Map(cases.map((c) => [c.clientId, []]));
   for (const r of [...referrals].sort((a, b) => b.received.localeCompare(a.received))) othersOf.get(r.clientId).push(r);
@@ -1044,6 +1307,7 @@ export function buildFiles(cases = buildData(), referrals = buildReferrals(cases
   files['cm/index.html'] = cmHomePage(cases);
   files['intranet/index.html'] = intranetHome();
   files['intranet/rent-support-review.html'] = intranetReview(cases);
+  files['intranet/arrears-recovery.html'] = intranetRecovery(cases, recovery);
   const listPages = pagesOf(cases);
   for (let n = 1; n <= listPages; n++) {
     files[`biv/${pageName('index')(n)}`] = bivListPage(cases, n);
@@ -1053,10 +1317,13 @@ export function buildFiles(cases = buildData(), referrals = buildReferrals(cases
   const inbox = inboxRows(cases, referrals);
   for (let n = 1; n <= pagesOf(inbox); n++) files[`messages/${pageName('index')(n)}`] = inboxPage(inbox, n);
   for (const c of cases) {
-    files[`cm/case-${c.no}.html`] = casePage(c);
-    files[`cm/notes-${c.no}.html`] = notesPage(c);
-    files[`biv/income-${c.clientId}.html`] = incomePage(c);
-    files[`harbour/tenancy-${c.tenancy.ref}.html`] = tenancyPage(c);
+    const r = recovery.get(c.no);
+    files[`cm/case-${c.no}.html`] = casePage(c, r);
+    files[`cm/notes-${c.no}.html`] = notesPage(c, r);
+    files[`biv/income-${c.clientId}.html`] = incomePage(c, r);
+    files[`harbour/tenancy-${c.tenancy.ref}.html`] = tenancyPage(c, r);
+    if (r.notice) files[`harbour/notice-${c.tenancy.ref}.html`] = noticePage(c, r);
+    if (r.uc) files[`biv/uc-${c.clientId}.html`] = ucPage(c, r);
     files[`messages/client/${c.clientId}.html`] = clientMessagesPage(c, othersOf.get(c.clientId));
     for (const m of c.messages) files[`messages/message/${c.clientId}-${m.n}.html`] = messagePage(c, m);
     files[`messages/api/${c.clientId}.json`] = messagesJson(c, othersOf.get(c.clientId));

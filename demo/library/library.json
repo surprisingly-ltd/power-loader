@@ -4,7 +4,7 @@
   "older": {
     "1": "older/1/"
   },
-  "commit": "f9df2c2",
+  "commit": "af4149f",
   "message": "Demo library for the fictional Northshire pages",
   "approvedHosts": [
     "localhost:8787",
@@ -71,6 +71,10 @@
     {
       "path": "privacy.json",
       "sha256": "62fae0bb38d0504fe9c23513bcee2a6a4db0598d0358dfe1a113a5afe18776b2"
+    },
+    {
+      "path": "procedures/northshire-handbook/arrears-recovery.json",
+      "sha256": "6fe718b5ccc2e2edc12456f66dd9ae439d3287d3880f5317e75517007adad257"
     },
     {
       "path": "procedures/northshire-handbook/change-of-circumstances.json",

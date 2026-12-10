@@ -7,7 +7,8 @@ const w = dom.window; w.addEventListener('error', e => errors.push(e.message));
 const d = w.document; const q = s => d.querySelector(s);
 const click = s => q(s).dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
 const change = (el, v) => { if (v !== undefined) el.value = v; el.dispatchEvent(new w.Event('input', { bubbles: true })); el.dispatchEvent(new w.Event('change', { bubbles: true })); };
-const wait = ms => new Promise(r => setTimeout(r, ms));
+import { limit } from '../../tests/tools/test-time.mjs';
+const wait = ms => new Promise(r => setTimeout(r, limit(ms))); // POWERLOADER_TEST_TIME_SCALE
 const txt = el => el.textContent.replace(/\s+/g, ' ').trim();
 click('[data-act=jump][data-v="4"]'); click('[data-act=sideTab][data-v=privacy]');
 console.log('locked inputs disabled:', q('#px-mirror').disabled, '| url:', txt(q('#sb')).match(/Downloads from \S+/)[0]);

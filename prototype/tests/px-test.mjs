@@ -6,7 +6,8 @@ const dom = new JSDOM(`<!doctype html><html><body>${html}</body></html>`, { runS
 const w = dom.window; w.addEventListener('error', e => errors.push(e.message + ' ' + e.error?.stack));
 const d = w.document; const q = s => d.querySelector(s);
 const click = s => { const el = typeof s === 'string' ? q(s) : s; if (!el) throw new Error('missing ' + s); el.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); };
-const wait = ms => new Promise(r => setTimeout(r, ms));
+import { limit } from '../../tests/tools/test-time.mjs';
+const wait = ms => new Promise(r => setTimeout(r, limit(ms))); // POWERLOADER_TEST_TIME_SCALE
 const txt = el => el.textContent.replace(/\s+/g, ' ').trim();
 click('[data-act=jump][data-v="5"]');
 console.log('modal:', txt(q('.modal')).slice(0, 160));

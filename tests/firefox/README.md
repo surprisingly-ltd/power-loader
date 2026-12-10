@@ -15,6 +15,16 @@ Firefox 161 and 153 ESR. Headless is the default;
 set POWERLOADER_FIREFOX_HEADFUL=1 to show the browser. The runner requires localhost networking and
 permission to start Firefox and child processes.
 
+On a slow machine (a busy shared CI runner, say), give the suites more time:
+
+- `POWERLOADER_TEST_TIME_SCALE=4` multiplies every time limit and wait by 4. That covers each Firefox phase,
+  every wait for the sidebar or a page inside Firefox, the test AI requests' own timeouts, and the waits in
+  `pnpm test` and `pnpm test:prototype`.
+- `POWERLOADER_FIREFOX_PHASE_TIMEOUT=900` gives each Firefox phase that many seconds, whatever its usual
+  limit (180 s, 20 minutes with the model, 240 s for the organisation build) and the scale.
+
+Both are read in `tests/tools/test-time.mjs`.
+
 The full suite uses a temporary copy of the extension, a fresh Firefox profile, synthetic documents
 and a local demo/gateway server. The production background, sidebar, injected agent, workers, CSP,
 storage and network transport run together. Only the temporary manifest gets pre-granted loopback

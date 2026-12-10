@@ -15,14 +15,18 @@ export async function rejects(fn, pattern) {
   throw new Error(`Expected rejection matching ${pattern}`);
 }
 export const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// POWERLOADER_TEST_TIME_SCALE (tests/tools/test-time.mjs), for slow machines: every wait here is this many times longer.
+export const timeScale = config.timeScale || 1;
+/** A fixed wait, for something with no state to poll, scaled for this machine. */
+export const settle = (ms) => pause(ms * timeScale);
 export async function until(fn, label, timeout = 15000) {
-  const end = performance.now() + timeout;
+  const end = performance.now() + timeout * timeScale;
   while (performance.now() < end) {
     const value = await fn();
     if (value) return value;
     await pause(40);
   }
-  throw new Error(`Timed out: ${label}`);
+  throw new Error(`Timed out after ${Math.round(timeout * timeScale)} ms: ${label}`);
 }
 export async function test(name, fn) {
   const start = performance.now();

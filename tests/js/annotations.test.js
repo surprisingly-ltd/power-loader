@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import '../../extension/lib/extract.js';
 import { agentOn } from './helpers/agent.js';
+import { limit } from '../tools/test-time.mjs';
 import { annotationErrors, cleanStyle, fillNote, notesForPage, parseMarkup } from '../../extension/lib/annotations.js';
 import { addNote, addPage, bindPage, compileFlow, exportFlow, importFlow, newFlow, notesOf, pagesOf, removeNote, setNote, validateFlow, addField } from '../../extension/lib/flows.js';
 import { validateSteps } from '../../extension/lib/journey.js';
@@ -137,7 +138,7 @@ test('a note’s link is checked as an opening: one the site rules block for nav
 test('a note with many attribute-like runs is read in linear time', () => {
   const started = Date.now();
   const { errors } = parseMarkup(`<A !=${'"" !='.repeat(40)}`);
-  assert.ok(Date.now() - started < 1000, 'parseMarkup backtracked');
+  assert.ok(Date.now() - started < limit(1000), 'parseMarkup backtracked');
   assert.ok(Array.isArray(errors));
   // Quoted and unquoted attribute values both still parse.
   const { nodes } = parseMarkup('<a href="https://cm.example/a" title=x>one</a><a href=https://cm.example/b>two</a>');

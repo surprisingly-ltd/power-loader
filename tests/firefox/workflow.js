@@ -1,4 +1,4 @@
-import { config, test, assert, equal, until, state, query, click, button, go, pageValue } from './harness.js';
+import { config, test, assert, equal, until, settle, state, query, click, button, go, pageValue } from './harness.js';
 import { saveSettings, getCase, updateCase } from '../../lib/core.js';
 import { syncLibrary } from '../../lib/library-sync.js';
 
@@ -48,7 +48,7 @@ export async function workflow() {
       const current = JSON.stringify((await getCase()).resolved);
       button('Use this', document.getElementById('conflicts')).click();
       await until(async () => JSON.stringify((await getCase()).resolved) !== current, 'conflict decision persisted');
-      await new Promise((resolve) => setTimeout(resolve, 80));
+      await settle(80);
     }
     await go('client-2077.html');
     (await until(() => button('Clip this page'), 'wrong-person clip')).click();

@@ -59,7 +59,9 @@ content, personally identifying information, financial/payment information and h
 which can occur in approved case text. AI remains separately enabled in Settings and every case-data
 request needs approval of a redaction preview; redaction does not guarantee removal of all sensitive data. The
 assistant (below) is the one part of the AI that redacts what enters its conversation rather than each request,
-shows the user first only what comes from the browser (a look at a tab; the procedure, its notes, library files,
+shows the user first only what comes from the browser (a look at a tab, shown on the tab itself: a CSS highlight and
+a closed shadow root drawn over the page, which change nothing of the page's DOM and are removed once the user
+decides; the payload is still approved only in the sidebar, and a click on the page counts only when `isTrusted`; the procedure, its notes, library files,
 what the user types and a system's address, typed or taken from the tab by a button that says it shares it, are
 redacted as the privacy settings say and let in without a preview), and checks each request against what was let in.
 A picture can be sent to the AI gateway in one place only: the reader's ✦ Enhanced mode, after the user chooses
@@ -141,7 +143,7 @@ The assistant (*✦ Assistant*) is optional and offered only with the remote AI 
 turns it off. It is an agent on aquarium (`vendor/aquarium.js`, above) with Power Loader's own tools
 (`lib/assistant/`); aquarium's code sandbox, subagents and to-do list are switched off, so no model-written
 code runs. It sees what the person lets in, each shown first in the redaction preview: the procedure, the draft and
-the assistant's notes at the start, a look at a tab on one of the flow's systems, the person's messages and answers,
+the assistant's notes at the start, a look at a tab (shown on the tab, with the preview's dialog one click away) on one of the flow's systems, the person's messages and answers,
 and a library file on its first read. Besides these, its requests carry only its tools' answers (ids, keys, counts,
 whether a test passed, refusals), listings that name library files and notes, and the model's own output. Each is
 kept in a ledger, and aquarium's `beforeRequest` hook checks every request against it before it is sent

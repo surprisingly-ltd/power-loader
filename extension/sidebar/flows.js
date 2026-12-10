@@ -30,7 +30,7 @@ import { ANNOTATION_TYPES, STYLE_PRESETS } from '../lib/annotations.js';
 import { noteState } from './annotate.js';
 import { parseSnapshot } from '../lib/ai/snapshot.js';
 import {
-  ask, captureTab, changedFlowFor, currentAccess, describeForm, fetchFromTab, readListFromTab, pageValues, pickAnyElement, pickNoteTarget, probeTab, showPicked, startPicking, stopPickAny, stopPicking, updateFlow, updateFlows,
+  ask, captureTab, changedFlowFor, currentAccess, describeForm, fetchFromTab, readListFromTab, pageValues, pageLabelledValues, pageTextOf, pickAnyElement, pickNoteTarget, probeTab, showPicked, startPicking, stopPickAny, stopPicking, updateFlow, updateFlows,
 } from '../lib/core.js';
 import { aiReady } from '../lib/ai/settings.js';
 import { runAi } from './privacy.js';
@@ -298,18 +298,21 @@ function aiUnavailable(context) {
  * Ask the remote AI for this page's profile: for a form, the fields it collects; for a page, where they are.
  * Resolves how many fields the answer had, or null when nothing was sent or the answer wasn't used.
  */
-async function askAi(context, keys = flowUi.aiKeys) {
+// presentFor(pageText): another way to show the request (the assistant's, on the page), given the page's text now.
+async function askAi(context, keys = flowUi.aiKeys, { presentFor = null } = {}) {
   let found = null;
   const { ui, data } = context;
   const flow = currentFlow(data);
   const page = currentPage(data);
   if (!flow || !page?.draft) return null;
   const lib = flowLib(flow, data.lib);
-  // With no case there are no known values, so every value on the page is treated as personal: the AI needs
-  // the page's layout and labels, never what it says about someone.
-  const values = await pageValues(ui.page.id).catch(() => []);
+  // With no case there are no known values, so every value beside a label on the page is treated as personal: the
+  // AI needs the page's layout and labels, never what it says about someone. A title or body text is left to the
+  // detectors (the privacy model), and to the person, who can redact more in the preview.
+  const values = (await pageLabelledValues(ui.page.id).catch(() => [])) || [];
   const extraKnown = [...new Set(values.map((v) => String(v).trim()).filter((v) => v.length > 2 && v.length <= 200))].map((text) => ({ category: 'reference', text }));
   const ai = { ...context, lib, extraKnown };
+  const present = presentFor ? presentFor((await pageTextOf(ui.page.id).catch(() => null))?.text ?? null) : null;
   if (page.role === 'output') {
     const form = flowUi.form || await describeForm(ui.page.id);
     const boxes = [...(form.controls || []), ...(form.groups || []).flatMap((g) => g.controls)];
@@ -322,7 +325,7 @@ async function askAi(context, keys = flowUi.aiKeys) {
       flowUi.manual = true;
       found = r.mapped;
       announce(`The AI found ${plural(r.mapped, 'field')} on this form${r.added ? `, ${r.added} new to the flow` : ''}${r.dropped.length ? `; ${r.dropped.length} suggestions weren’t boxes on it` : ''}. Check them, then test.`);
-    });
+    }, { present });
     return found;
   }
   const want = (keys?.length ? keys : Object.keys(flow.fields)).filter((k) => flow.fields[k] && !flow.fields[k].manual);
@@ -334,7 +337,7 @@ async function askAi(context, keys = flowUi.aiKeys) {
     Object.assign(flowUi, { manual: true, aiKeys: null, probes: {} });
     found = Object.keys(out.fields).length;
     announce(`The AI found ${plural(Object.keys(out.fields).length, 'field')} on this page${out.dropped.length ? `; ${out.dropped.length} left out` : ''}${out.problems?.length ? `; ${plural(out.problems.length, 'problem')} reading it` : ''}. Check them, then test.`);
-  });
+  }, { present });
   return found;
 }
 
@@ -416,7 +419,7 @@ function pageKeys(flow, page) {
  * use, which only the person chooses); the assistant never sets an address. { found, test: { ok, failed: [field keys] } }:
  * a form's test is by box, so only the fields' keys are said, never a selector.
  */
-export async function templateForAssistant(context, flowId, pageId) {
+export async function templateForAssistant(context, flowId, pageId, { presentFor = null } = {}) {
   const flow = (context.data.flows || []).find((f) => f.id === flowId);
   const page = flow && pageOf(flow, pageId);
   if (!page) throw new Refusal('That page isn’t in the flow');
@@ -426,7 +429,7 @@ export async function templateForAssistant(context, flowId, pageId) {
   Object.assign(flowUi, { open: flowId, page: pageId });
   // What this page is for: the values bound to it and those its procedure steps read, never every field of the flow
   // (a tenancy page shows a phone number too, which the case already has from its own page).
-  const found = await askAi(context, page.role === 'input' ? pageKeys(flow, page) : null);
+  const found = await askAi(context, page.role === 'input' ? pageKeys(flow, page) : null, { presentFor });
   if (found === null) throw new Refusal('The person didn’t send the template request');
   // Tested as the request left it: the context's data is from before its fields were saved.
   const { flows: saved = [] } = await browser.storage.local.get('flows');

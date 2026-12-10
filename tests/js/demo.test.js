@@ -74,3 +74,20 @@ test('the referral’s household table: a named remove button per row, focus kep
   assert.equal(d.getElementById('referral-status').getAttribute('role'), 'status');
   assert.match(d.getElementById('referral-status').textContent, /removed/);
 });
+
+test('on another port, the demo names that port, and its library still matches its hashes (tools/try-local.sh --port)', async () => {
+  const { createHash } = await import('node:crypto');
+  const get = async (url, to) => { const r = { writeHead(s) { this.status = s; }, end(b) { this.body = b; } }; await serveDemo({ url, method: 'GET' }, r, { to }); return r; };
+  const manifest = JSON.parse((await get('/demo/library/library.json', 8790)).body.toString());
+  assert.deepEqual(manifest.approvedHosts, ['localhost:8790', '127.0.0.1:8790']);
+  let moved = 0;
+  for (const f of manifest.files) {
+    const body = (await get(`/demo/library/${f.path}`, 8790)).body;
+    assert.equal(createHash('sha256').update(body).digest('hex'), f.sha256, f.path);
+    assert.doesNotMatch(body.toString(), /:8787\b/, f.path);
+    if (/:8790\b/.test(body.toString())) moved++;
+  }
+  assert.ok(moved > 5, 'its flows and profiles name the new port');
+  // On 8787, as it is on disk.
+  assert.equal((await get('/demo/library/library.json', 8787)).body.toString(), readFileSync(new URL('../../demo/library/library.json', import.meta.url), 'utf8'));
+});

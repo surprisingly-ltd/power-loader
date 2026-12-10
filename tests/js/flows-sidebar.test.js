@@ -68,7 +68,7 @@ globalThis.browser = {
       if (msg.type === 'powerloader:extract') return { ...E.extract(d, msg.profile, { baseUrl: page.url }), url: page.url, title: d.title };
       if (msg.type === 'powerloader:pageText') return { text: d.body.textContent, url: page.url, title: d.title };
       if (msg.type === 'powerloader:probe') return Object.fromEntries(Object.entries(msg.profile.fields).map(([k, s]) => [k, E.probe(d, s)]));
-      if (/^powerloader:(pick|override)/.test(msg.type) || msg.type === 'powerloader:labels') return agentFor(page.url).ask(msg);
+      if (/^powerloader:(pick|override)/.test(msg.type) || ['powerloader:labels', 'powerloader:labelledValues'].includes(msg.type)) return agentFor(page.url).ask(msg);
       if (msg.type === 'powerloader:values') return [...d.querySelectorAll('dd, td, h1')].map((el) => el.textContent.trim());
       if (msg.type === 'powerloader:capture') return { url: page.url, title: d.title, documentId: 'doc-1', html: `<!DOCTYPE html>\n${d.documentElement.outerHTML}` };
       if (msg.type === 'powerloader:describeForm') {

@@ -41,6 +41,12 @@ export async function boundaryContext(context, parts = []) {
 
 // ------------------------------------------------------------------ the preview
 
+/**
+ * Can the person switch this finding? One redacted by the settings stays redacted when they don't allow sending
+ * as written (decide() in lib/privacy-detect.js holds to that whatever is asked; this only says so first).
+ */
+export const canSwitch = (f, settings) => !(f.redact && !settings.allowSendAsWritten && f.why !== 'low' && f.why !== 'off');
+
 function findingButton(f, view, onToggle) {
   const c = CATEGORIES[f.category];
   const info = `${c.label} · scored ${Math.round(f.score * 100)}% · ${{ case: 'value in the case', pattern: 'library pattern', model: 'on-device model', you: 'added by you' }[f.by]}`;
@@ -86,7 +92,7 @@ function presenter(context) {
         const s = state.context.settings;
         const why = (f) => (f.why === 'low' ? `scored below ${Math.round(s.threshold * 100)}%` : f.why === 'off' ? `${GROUPS[CATEGORIES[f.category].group].toLowerCase()} are off` : 'you chose to send it');
         const row = (f) => h('label', { class: 'check' },
-          h('input', { type: 'checkbox', checked: f.redact, disabled: f.redact && !s.allowSendAsWritten && f.why !== 'low' && f.why !== 'off', onchange: () => toggle(f) }),
+          h('input', { type: 'checkbox', checked: f.redact, disabled: !canSwitch(f, s), onchange: () => toggle(f) }),
           h('span', {}, h('b', {}, f.text), f.n > 1 ? ` ×${f.n}` : '', h('br'), h('span', { class: 'muted' }, `${CATEGORIES[f.category].label} · scored ${Math.round(f.score * 100)}%${f.redact ? '' : ` · ${why(f)}`}`),
             f.redact && f.ref ? [h('br'), h('code', {}, shortToken(f))] : null));
         const sentText = r.parts.filter((p) => p.kind !== 'image').map((p) => p.sent).join('\n\n');
@@ -158,7 +164,7 @@ async function checkOnly(context, title, text) {
 const aiStatus = ({ data }) => (aiReady(data.settings) ? null : 'The ✦ Remote AI is off. Turn it on under ✦ Remote AI in Settings: Settings is open now.');
 
 // Run a ✦ action from the sidebar or a full page: preview, send once, then done(answer).
-export async function runAi(context, purpose, input, done) {
+export async function runAi(context, purpose, input, done, { present = null } = {}) {
   const { ui, data, lib, act } = context;
   const notReady = aiStatus(context);
   if (notReady) { act.setTab?.('settings'); announce(notReady); return; }
@@ -169,7 +175,7 @@ export async function runAi(context, purpose, input, done) {
   try {
     const config = await connectionConfig();
     const out = await runTask(purpose, input, {
-      lib, context: (parts) => boundaryContext(context, parts), config, signal: controller.signal,
+      lib, context: (parts) => boundaryContext(context, parts), config, signal: controller.signal, present,
       onSent: (payload) => {
         if (caseId) void updateCase(caseId, (c) => logEvent(c, 'send_to_ai', { page: ui?.info?.profile ? pageLogInfo(lib, { url: ui.page.url, profile: ui.info.profile }) : {}, detail: `${purpose} · ${payload.chars} characters · ${payload.redacted} values redacted` })).catch(() => {});
         announce('Sent. Waiting for the answer…');
@@ -455,7 +461,7 @@ function testReport(switchTo, locked) {
         h('code', {}, f.file), ' ', FILE_STATUS[f.status], f.status === 'found' ? (f.size ? ` · ${fmtSize(f.size)}` : '') : f.http ? ` (HTTP ${f.http})` : '')))) : null);
 }
 
-const OFF_BY = { policy: 'by your organisation', library: 'by your library', you: 'in your Settings', default: '' };
+export const OFF_BY = { policy: 'by your organisation', library: 'by your library', you: 'in your Settings', default: '' };
 const ON_FROM = { policy: 'Set by your organisation', library: 'Set by your library' };
 
 // Use the model or not: on by default. Policy or the library can set it for everyone, and lock it.

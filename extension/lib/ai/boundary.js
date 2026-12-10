@@ -105,11 +105,14 @@ export function approve(state) {
 
 /**
  * Show the preview and resolve the approved payload, or null when the caseworker cancels. Nothing is sent here.
+ * present: another way to show it, for this request (the assistant's look at a page, shown on the page itself:
+ * sidebar/look.js); it gets the registered presenter as dialog, to fall back on. Either way only approve() makes
+ * a payload that can be sent, from the state as the person left it.
  */
-export async function previewBeforeSend(request, context) {
+export async function previewBeforeSend(request, context, { present = null } = {}) {
   if (!presenter) throw new Error('Nothing can be sent to the AI from here');
   const state = prepare(request, context);
-  const ok = await presenter(state, { review, approve });
+  const ok = present ? await present(state, { review, approve, dialog: presenter }) : await presenter(state, { review, approve });
   return ok ? approve(state) : null;
 }
 

@@ -16,7 +16,7 @@ import { mainControl, valuesWanted } from './steps.js';
 import { clearValues, followSource, gather, gatherUi, outlineFirst, syncValues } from './gather-ui.js';
 import { renderTemplates } from './templates.js';
 import { proceduresTabName, renderProcedures } from './procedures.js';
-import { caseOpened, resumeAssistant, useContext } from './assistant.js';
+import { caseOpened, onPreviewMessage, resumeAssistant, useContext } from './assistant.js';
 import { renderSettings } from './settings.js';
 import { libraryConfig, libraryOrigin as libraryOriginOf, syncLibrary } from '../lib/library-sync.js';
 import { openFullPage, returnToSidebar } from '../lib/pages.js';
@@ -567,6 +567,7 @@ async function init() {
     if (msg?.type === CASE_ENDED) resetCaseViews();
     if (msg?.type === 'powerloader:picked') onFlowPicked(ctx(), msg, sender);
     if (msg?.type === 'powerloader:dragPick') onFlowDragPick(msg, sender);
+    if (['powerloader:previewToggle', 'powerloader:previewRedact', 'powerloader:previewChanged'].includes(msg?.type)) onPreviewMessage(msg, sender);
     return undefined;
   });
   // A pasted screenshot goes to the reader when it's open.

@@ -14,7 +14,7 @@ Write:
   - read: "reads", the value ids it takes from the screen. fill: "fills", the value ids it puts into a form.
   - note: "notes", the one value id the caseworker writes down or decides.
   - check: "check" only when there is a constant: {"value": id, "below": n} or "above": n (for money or number values) or "equals": "text". Exactly one of the three. A check with no constant has no "check" key.
-  - decide: "answers", 2 to 12 of {"answer": "words", "steps": [ … ]}, the steps for that answer only. An answer may have no steps. Decisions nest at most 5 deep.
+  - decide: "answers", 2 to 12 of {"answer": "words", "steps": [ … ]}, the steps for that answer only. An answer may have no steps. Decisions nest at most 10 deep.
   - email: "email": {"to", "cc", "subject", "body"}, each text, any of them. "to" and "cc" are who the description says, in words ("the income team").
 - "notes": one sentence for the author about anything you couldn't place.
 

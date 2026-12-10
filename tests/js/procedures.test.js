@@ -49,7 +49,7 @@ const VALID_WARNINGS = {
   'demo-field-clash.json': [],
   'every-kind.json': [],
   'grouped.json': [],
-  'nested-5-deep.json': [],
+  'nested-10-deep.json': [],
   'no-fill.json': ['Value landlordContact isn\'t used by any step'],
   // Kept for the redaction tests: a procedure must not have personal data, so each is a warning.
   'personal-data.json': ['s1', 's2'].map((s) => `Step ${s} may have personal data in it, a National Insurance number: a procedure must not have any, so replace it with a description or a team’s address`)
@@ -100,7 +100,7 @@ test('the at-limits fixture is exactly at every limit, so one more of anything i
   assert.equal(Buffer.byteLength(raw), LIMITS.bytes);
   const all = flattenSteps(doc);
   assert.equal(all.length, LIMITS.steps);
-  assert.equal(Math.max(...all.map((s) => s.path.length + (s.step.kind === 'decide' ? 1 : 0))), LIMITS.depth, 'decisions nested 5 deep');
+  assert.equal(Math.max(...all.map((s) => s.path.length + (s.step.kind === 'decide' ? 1 : 0))), LIMITS.depth, 'decisions nested 10 deep');
   assert.ok(all.some((s) => s.step.kind === 'decide' && s.step.answers.length === LIMITS.answers[1]));
   assert.ok(all.some((s) => [...s.step.text].length === LIMITS.text));
   assert.equal(doc.values.length, LIMITS.values);
@@ -115,7 +115,7 @@ test('the at-limits fixture is exactly at every limit, so one more of anything i
 });
 
 test('the limits are the plan’s', () => {
-  assert.deepEqual(LIMITS, { steps: 200, depth: 5, answers: [2, 12], text: 2000, name: 80, values: 200, uses: 20, intro: 20000, systems: 20, bytes: 100_000 });
+  assert.deepEqual(LIMITS, { steps: 200, depth: 10, answers: [2, 12], text: 2000, name: 80, values: 200, uses: 20, intro: 20000, systems: 20, bytes: 100_000 });
   assert.equal(SCHEMA, 'powerloader-procedure/1');
 });
 
@@ -359,9 +359,10 @@ test('flattenSteps() gives every step in reading order, each with the decisions 
 });
 
 test('flattenSteps() follows nested decisions to the deepest, outermost first', () => {
-  const flat = flattenSteps(fixture('nested-5-deep.json'));
-  assert.deepEqual(flat.map((s) => s.step.id), ['start', 'q1', 'q2', 'q3', 'q4', 'q5', 'deepest', 'carry-on-5', 'carry-on-4', 'carry-on-3', 'carry-on-2', 'carry-on-1', 'end']);
-  assert.deepEqual(flat.find((s) => s.step.id === 'deepest').path, [1, 2, 3, 4, 5].map((n) => ({ step: `q${n}`, answer: 'Yes' })));
+  const flat = flattenSteps(fixture('nested-10-deep.json'));
+  const tens = Array.from({ length: 10 }, (_, i) => i + 1);
+  assert.deepEqual(flat.map((s) => s.step.id), ['start', ...tens.map((n) => `q${n}`), 'deepest', ...tens.toReversed().map((n) => `carry-on-${n}`), 'end']);
+  assert.deepEqual(flat.find((s) => s.step.id === 'deepest').path, tens.map((n) => ({ step: `q${n}`, answer: 'Yes' })));
   assert.deepEqual(flat.find((s) => s.step.id === 'carry-on-3').path, [{ step: 'q1', answer: 'Yes' }, { step: 'q2', answer: 'Yes' }, { step: 'q3', answer: 'No' }]);
 });
 

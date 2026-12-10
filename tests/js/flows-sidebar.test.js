@@ -497,22 +497,22 @@ test('Build: a step’s conditions in its editor: has no, has, a value’s optio
   assert.ok(doc.querySelector(`label[for="${byKey('fl-when-value-0').id}"]`), 'the option is labelled');
   type(byKey('fl-when-value-0'), 'Routine');
   await until(() => when()?.value === 'Routine', 'option saved');
-  // More than one: all must hold. Focus goes to the new one; at five there's no Add.
-  for (let n = 1; n < 5; n++) {
+  // More than one: all must hold. Focus goes to the new one; at ten there's no Add.
+  for (let n = 1; n < 10; n++) {
     byKey('fl-when-add').focus();
     byKey('fl-when-add').click();
     await until(() => Array.isArray(when()) && when().length === n + 1, `condition ${n + 1}`);
     await until(() => doc.activeElement === byKey(`fl-when-is-${n}`), `focus on condition ${n + 1}`);
   }
   assert.equal(byKey('fl-when-add'), null);
-  assert.match(byKey('fl-when').textContent, /at most 5 conditions/);
+  assert.match(byKey('fl-when').textContent, /at most 10 conditions/);
   assert.equal(byKey('fl-when-row-1').getAttribute('aria-label'), 'Condition 2');
   assert.match(byKey('fl-when-is').selectedOptions[0].textContent, /only when all of these hold/);
   assert.equal(byKey('fl-when-rm-1').textContent, 'Remove condition 2');
   // Taking one off keeps the others, and focus goes to Add.
   byKey('fl-when-rm-1').focus();
   byKey('fl-when-rm-1').click();
-  await until(() => when().length === 4, 'one removed');
+  await until(() => when().length === 9, 'one removed');
   assert.deepEqual(when()[0], { field: 'urgency', is: 'equals', value: 'Routine' });
   await until(() => doc.activeElement === byKey('fl-when-add'), 'focus on Add');
   // With no value that has options, choosing one is an error that stays on the page.
@@ -526,7 +526,7 @@ test('Build: a step’s conditions in its editor: has no, has, a value’s optio
   // In the flow's problems, the fix takes off that condition only.
   (byKey('fl-page-done') || byKey('fl-back')).click();
   (await until(() => byKey(`fx-when-${target().id}-0`), 'the problem’s fix')).click();
-  await until(() => when().length === 3 && when().every((w) => w.field !== 'urgency'), 'that condition removed');
+  await until(() => when().length === 8 && when().every((w) => w.field !== 'urgency'), 'that condition removed');
   (await until(() => byKey(`fl-page-${target().id}`), 'the step again')).click();
   await until(() => byKey('fl-when-is-2'), 'three conditions');
   // Always: no condition.

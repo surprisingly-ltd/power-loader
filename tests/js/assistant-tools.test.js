@@ -196,8 +196,8 @@ test('set_condition refuses: an unknown step, a step with no page, conditions wh
   refused(() => setCondition(flow, { step: 'p-s20', when: { field: 'nope', is: 'present' } }), /^That condition can’t be used: the condition names no field of the flow$/);
   refused(() => setCondition(flow, { step: 'p-s20', when: { field: 'doesTheIncomeRecordMatchTheCase', is: 'equals', value: 'Maybe' } }), /isn’t one of/);
   refused(() => setCondition(flow, { step: 'p-s20', when: { field: 'tenancyRef', is: 'equals', value: 'x' } }), /no options/);
-  refused(() => setCondition(flow, { step: 'p-s20', when: [] }), /list of 1 to 5/);
-  refused(() => setCondition(flow, { step: 'p-s20', when: Array(6).fill({ field: 'tenancyRef', is: 'present' }) }), /list of 1 to 5/);
+  refused(() => setCondition(flow, { step: 'p-s20', when: [] }), /list of 1 to 10/);
+  refused(() => setCondition(flow, { step: 'p-s20', when: Array(11).fill({ field: 'tenancyRef', is: 'present' }) }), /list of 1 to 10/);
 });
 
 // A seeded generator (as procedure-draft.test.js's), for calls with nonsense arguments.

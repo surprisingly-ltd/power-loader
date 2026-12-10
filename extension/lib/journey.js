@@ -12,7 +12,7 @@
 //                   annotations? [Annotation] (notes drawn on the step's page; see lib/annotations.js),
 //                   autoClipDelay? ms (input: with auto-clip on, wait this long after the page loads, for pages that load their data),
 //                   when? Condition | [Condition] (the step is needed only when the condition holds, or all of a list
-//                   of 1 to 5 do; Next passes over a step that isn't needed) }
+//                   of 1 to 10 do; Next passes over a step that isn't needed) }
 //   Condition     { field, is: 'missing' | 'present' }: the case lacks, or has, a value; field is a field key or ref,
 //                 the case reference. Or { field, is: 'equals', value }: the case's value of a field with options
 //                 is that option (value, one of them).
@@ -334,13 +334,13 @@ export function scanErrors(scan, fields) {
 // ------------------------------------------------------------------ validating the files
 
 export const WHEN_IS = ['missing', 'present', 'equals'];
-export const MAX_CONDITIONS = 5;
+export const MAX_CONDITIONS = 10;
 /** A step's conditions as a list: none, the one, or the list (all must hold). */
 export const conditionsOf = (when) => (Array.isArray(when) ? when : when ? [when] : []);
 
 /**
  * Problems with a step's condition: { field, is: 'missing' | 'present' } on a field or ref, { field, is: 'equals',
- * value } on a field with options, value one of them; or a list of 1 to 5 of them.
+ * value } on a field with options, value one of them; or a list of 1 to MAX_CONDITIONS (10) of them.
  */
 export function whenErrors(when, fields = {}) {
   if (Array.isArray(when) && (!when.length || when.length > MAX_CONDITIONS)) return [`"when" must be a list of 1 to ${MAX_CONDITIONS} conditions`];

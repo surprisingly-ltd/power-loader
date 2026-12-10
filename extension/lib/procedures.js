@@ -10,7 +10,7 @@ export const SCHEMA = 'powerloader-procedure/1';
 
 // Lengths are in characters (code points), as JSON Schema counts them; bytes is the file's size in UTF-8.
 export const LIMITS = {
-  steps: 200, depth: 5, answers: [2, 12], text: 2000, name: 80, values: 200, uses: 20, intro: 20000, systems: 20, bytes: 100_000,
+  steps: 200, depth: 10, answers: [2, 12], text: 2000, name: 80, values: 200, uses: 20, intro: 20000, systems: 20, bytes: 100_000,
 };
 
 const ID = /^[A-Za-z0-9_-]{1,40}$/; // the procedure's, its steps' and its systems'

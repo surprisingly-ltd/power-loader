@@ -123,7 +123,7 @@ Procedures (`procedures.md`, built) have a `decide` kind: a question with two or
 ## Build order
 
 1. **Lab:** the decision page as a variant, for the owner to try. Nothing in the extension changes. The plan is revised from what is learned.
-2. **The step and its value:** `role: 'decide'`, validation, the answer and reason as case values, `when … equals`, changing the answer. Unit tests. (`when: { field, is: 'equals', value }` and lists of up to 5 conditions are built, by phase 1 of `procedures.md`: this step only uses them.)
+2. **The step and its value:** `role: 'decide'`, validation, the answer and reason as case values, `when … equals`, changing the answer. Unit tests. (`when: { field, is: 'equals', value }` and lists of up to 10 conditions are built, by phase 1 of `procedures.md`: this step only uses them.)
 3. **The page:** request, evidence groups, *See it*, lists, "before you decide", the answers bar, the reason. The sidebar's step.
 4. **Checks.**
 5. **Outcomes:** A, then C (with the links back to evidence), then B (notes on the destination page).

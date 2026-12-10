@@ -148,8 +148,13 @@
     "step2": { "allOf": [{ "$ref": "#/$defs/step" }, { "$ref": "#/$defs/under3" }] },
     "step3": { "allOf": [{ "$ref": "#/$defs/step" }, { "$ref": "#/$defs/under4" }] },
     "step4": { "allOf": [{ "$ref": "#/$defs/step" }, { "$ref": "#/$defs/under5" }] },
-    "step5": {
-      "description": "A step under five decisions: it can't be a sixth.",
+    "step5": { "allOf": [{ "$ref": "#/$defs/step" }, { "$ref": "#/$defs/under6" }] },
+    "step6": { "allOf": [{ "$ref": "#/$defs/step" }, { "$ref": "#/$defs/under7" }] },
+    "step7": { "allOf": [{ "$ref": "#/$defs/step" }, { "$ref": "#/$defs/under8" }] },
+    "step8": { "allOf": [{ "$ref": "#/$defs/step" }, { "$ref": "#/$defs/under9" }] },
+    "step9": { "allOf": [{ "$ref": "#/$defs/step" }, { "$ref": "#/$defs/under10" }] },
+    "step10": {
+      "description": "A step under ten decisions: it can't be an eleventh.",
       "allOf": [{ "$ref": "#/$defs/step" }, { "not": { "required": ["kind"], "properties": { "kind": { "const": "decide" } } } }]
     },
     "under1": {
@@ -171,6 +176,26 @@
     "under5": {
       "if": { "required": ["kind"], "properties": { "kind": { "const": "decide" } } },
       "then": { "properties": { "answers": { "items": { "properties": { "steps": { "items": { "$ref": "#/$defs/step5" } } } } } } }
+    },
+    "under6": {
+      "if": { "required": ["kind"], "properties": { "kind": { "const": "decide" } } },
+      "then": { "properties": { "answers": { "items": { "properties": { "steps": { "items": { "$ref": "#/$defs/step6" } } } } } } }
+    },
+    "under7": {
+      "if": { "required": ["kind"], "properties": { "kind": { "const": "decide" } } },
+      "then": { "properties": { "answers": { "items": { "properties": { "steps": { "items": { "$ref": "#/$defs/step7" } } } } } } }
+    },
+    "under8": {
+      "if": { "required": ["kind"], "properties": { "kind": { "const": "decide" } } },
+      "then": { "properties": { "answers": { "items": { "properties": { "steps": { "items": { "$ref": "#/$defs/step8" } } } } } } }
+    },
+    "under9": {
+      "if": { "required": ["kind"], "properties": { "kind": { "const": "decide" } } },
+      "then": { "properties": { "answers": { "items": { "properties": { "steps": { "items": { "$ref": "#/$defs/step9" } } } } } } }
+    },
+    "under10": {
+      "if": { "required": ["kind"], "properties": { "kind": { "const": "decide" } } },
+      "then": { "properties": { "answers": { "items": { "properties": { "steps": { "items": { "$ref": "#/$defs/step10" } } } } } } }
     }
   }
 }

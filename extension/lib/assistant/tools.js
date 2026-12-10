@@ -6,7 +6,7 @@
 // anything the person made, selectors, addresses, and sending email: no operation takes any of them.
 import { coverage, flattenSteps, kindOf, makeStep, pageNameFrom } from '../procedures.js';
 import { ROLES, cleanDef, journeyOf, keysOf, pageOf } from '../flows.js';
-import { conditionsOf, whenErrors } from '../journey.js';
+import { MAX_CONDITIONS, conditionsOf, whenErrors } from '../journey.js';
 import { typeOf } from '../fields.js';
 import { placeholdersIn } from './ledger.js';
 
@@ -299,7 +299,7 @@ export function setCondition(flow, { step, when }) {
   }
   // Why a condition can't be used, in field keys and numbers only: never the flow's options, never the arguments.
   if (whenErrors(when, flow.fields).length) {
-    const why = Array.isArray(when) && (!when.length || when.length > 5) ? 'when is one condition or a list of 1 to 5'
+    const why = Array.isArray(when) && (!when.length || when.length > MAX_CONDITIONS) ? `when is one condition or a list of 1 to ${MAX_CONDITIONS}`
       : conditionsOf(when).map((w, i) => {
         const n = Array.isArray(when) ? `condition ${i + 1}` : 'the condition';
         if (!isObj(w) || typeof w.field !== 'string' || !['missing', 'present', 'equals'].includes(w.is)) return `${n} must be { field, is: "missing" | "present" } or { field, is: "equals", value }`;

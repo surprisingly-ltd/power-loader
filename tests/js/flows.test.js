@@ -378,13 +378,13 @@ test('a condition on a value, and a list of conditions: kept, compiled to steps.
   roundTrip(equals);
   setStepWhen(out, list);
   roundTrip(list);
-  // One condition is kept on its own, more as a list; a sixth is dropped, as is a shape that isn't a condition.
+  // One condition is kept on its own, more as a list; an eleventh is dropped, as is a shape that isn't a condition.
   setStepWhen(out, [equals]);
   assert.deepEqual(out.step.when, equals);
-  setStepWhen(out, Array.from({ length: 7 }, () => ({ field: 'landlord', is: 'present' })));
-  assert.equal(out.step.when.length, 5);
-  // Only the first five are looked at: a sixth isn't kept even when one before it is dropped.
-  setStepWhen(out, [...Array.from({ length: 5 }, () => ({ field: 'landlord', is: 'among' })), { field: 'landlord', is: 'present' }]);
+  setStepWhen(out, Array.from({ length: 12 }, () => ({ field: 'landlord', is: 'present' })));
+  assert.equal(out.step.when.length, 10);
+  // Only the first ten are looked at: an eleventh isn't kept even when one before it is dropped.
+  setStepWhen(out, [...Array.from({ length: 10 }, () => ({ field: 'landlord', is: 'among' })), { field: 'landlord', is: 'present' }]);
   assert.equal(out.step.when, undefined);
   setStepWhen(out, [{ field: 'landlord', is: 'among' }, { field: '', is: 'present' }, null, { field: 'landlord', is: 'missing', extra: true }]);
   assert.deepEqual(out.step.when, { field: 'landlord', is: 'missing' });
@@ -561,7 +561,7 @@ test('✦ Write the steps from the guidance may propose equals conditions and li
     { page: email.id, text: 'Tell the lead.', when: [{ field: 'riskLevel', is: 'equals', value: 'High' }, { field: 'landlord', is: 'present' }] },
     { page: visit.id, text: 'Check.', when: { field: 'riskLevel', is: 'equals', value: 'high' } },
     { page: out.id, text: 'Fill.', when: { field: 'riskLevel', is: 'equals', value: 'Low' } },
-    { page: inp.id, text: 'Clip.', when: Array.from({ length: 6 }, () => ({ field: 'landlord', is: 'present' })) },
+    { page: inp.id, text: 'Clip.', when: Array.from({ length: 11 }, () => ({ field: 'landlord', is: 'present' })) },
   ] };
   const res = await runTask('flowSteps', { guidance: flow.guidance, pages }, { lib: flowLib(flow), context: () => ctx, config: {}, completeFn: async (payload) => { sent = payload.messages[1].content; return JSON.stringify(reply); } });
   assert.match(sent, /Names with options, for "is": "equals" \(the value must be one of the options exactly\): riskLevel \(Risk level\): "Low", "High"/);
@@ -569,7 +569,7 @@ test('✦ Write the steps from the guidance may propose equals conditions and li
     [{ field: 'riskLevel', is: 'equals', value: 'High' }, { field: 'landlord', is: 'present' }],
     null, // not one of the options exactly
     { field: 'riskLevel', is: 'equals', value: 'Low' },
-    null, // more than 5
+    null, // more than 10
   ]);
   assert.deepEqual(res.steps.map((s) => s.text), ['Tell the lead.', 'Check.', 'Fill.', 'Clip.'], 'the words are kept when a condition is dropped');
   // Applied: a condition the person set is never replaced, nor are their words.

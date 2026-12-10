@@ -223,7 +223,7 @@ folder's. `indexLibrary()` gives each library procedure its `group` (`{ id, name
   or `number`) or `equals` (a string). A check with no `check` key is text for the caseworker to confirm.
 - **Text is text.** Every string is plain text and is shown as text (never as HTML). An address in `source.url`
   or a step's text is shown as an address and opened only by the person, through the site rules.
-- **Limits.** 200 steps counting nested ones; decisions nested at most 5 deep; 2 to 12 answers a decision; 2000
+- **Limits.** 200 steps counting nested ones; decisions nested at most 10 deep; 2 to 12 answers a decision; 2000
   characters a step's text; 80 a name, an answer or a value's name; 200 values; 20 `reads` or `fills` a step;
   20 000 characters `intro`; 20 systems; 100 KB a file. Ids: steps and systems `^[A-Za-z0-9_-]{1,40}$`, values
   as above; step ids unique in the procedure at every depth, value ids unique.
@@ -656,7 +656,7 @@ Two changes to flows themselves, each useful and tested without procedures. Buil
   'present' }` (`lib/journey.js`: `whenErrors()`, `stepNeeded()`; `lib/flows.js`: `setStepWhen()`; the step
   editor in `sidebar/flows.js`; `flow-steps-ux.md` step 8). Add `{ field, is: 'equals', value: '<option>' }` for a field
   with `options`, `value` being one of them (the shape `decision-steps.md` planned, so both plans share it) (compared as `fieldState()` normalises a choice). `when` may also be a list
-  of 1 to 5 conditions, all of which must hold. A step whose condition's field hasn't been answered is *If
+  of 1 to 10 conditions (one for each decision a procedure can nest), all of which must hold. A step whose condition's field hasn't been answered is *If
   needed*, judged as step 8 judges a `missing` condition. The step editor offers *only when the case's … is …* with
   the field's options. `steps.json` export and `importFlow()` carry both forms; `validateSteps()` checks them.
 - **A rule on an amount.** `checkRules()` (`lib/fields.js`) knows `before` and `after`, comparing strings, which is
@@ -751,7 +751,7 @@ tests, not left to how a real model happens to behave.
 
 **Fixtures** (`fixtures/procedures/`, fictional, no real organisation's procedures, as `CONTRIBUTING.md` requires):
 
-- `valid/`: the example above; one of every kind; decisions nested 5 deep; a decision with 12 answers and one
+- `valid/`: the example above; one of every kind; decisions nested 10 deep; a decision with 12 answers and one
   with an empty branch; one exactly at every limit; a rough one, mostly `other` with no `values`, as a poor
   conversion gives; one with a kind this version doesn't know and extra keys; one with no `fill` step; one whose
   value ids clash with the demo library's fields; one with an example National Insurance number and email address
@@ -893,7 +893,7 @@ depend on it.
    yet. The step editor and `steps.json` gain them; one demo flow uses an `equals` condition so the Firefox suite
    covers it.
 
-   *As built:* `when` is one condition or a list of 1 to 5 (`conditionsOf()`, `WHEN_IS`, `MAX_CONDITIONS` in
+   *As built:* `when` is one condition or a list of 1 to 10 (`conditionsOf()`, `WHEN_IS`, `MAX_CONDITIONS` in
    `lib/journey.js`). A flow keeps one condition on its own and more as a list (`setStepWhen()`, also used by
    `importFlow()`); `steps.json` accepts a list of one. An `equals` value must be one of the field's options
    exactly; the case's value is compared with `norm()`, so case and spaces don't count, and a value that isn't
@@ -903,7 +903,7 @@ depend on it.
    condition that doesn't hold (`notNeededWhy()`). `validateFlow()` reports each bad condition with a fix that
    removes that one (`removeCondition()`); `compileFlow()` writes `when` only if `whenErrors()` passes. The step
    editor: *This step is needed* · *always* / *only when*, then a row per condition (*the case has no …* /
-   *has …* / *the case's … is …*, the field, the option), *+ Add a condition* up to 5 and *Remove condition N*;
+   *has …* / *the case's … is …*, the field, the option), *+ Add a condition* up to 10 and *Remove condition N*;
    choosing *is* with no field that has options is an error (`announce(…, { error: true })`). The AI that writes
    steps (`askSteps()`, from `flow-steps-ux.md` step 8) is unchanged and still proposes only `missing`/`present`;
    (The owner then decided the AI may propose conditions: *Decisions*, 2026-12-04.)
@@ -953,7 +953,7 @@ depend on it.
    query)`: every word, ignoring case and accents, over `searchText(doc)` (not the intro, system names or email
    parts). The repository has no JSON Schema validator of its own (ajv is only a dependency of web-ext's), so
    `procedures.test.js` has a small evaluator for exactly the keywords the schema uses and fails on any other;
-   depth is expressed with one definition a level (`step0` to `step5`), and `below`/`above` are bounded by the
+   depth is expressed with one definition a level (`step0` to `step10`), and `below`/`above` are bounded by the
    largest double, so `1e400` (parsed as Infinity) is refused; unknown kinds and keys are allowed. The
    12 invalid fixtures a schema can't express are listed in the test, which requires the schema to accept them,
    so the list stays honest. `pnpm check:procedures` runs the tool on `fixtures/procedures/valid/`, in CI's
@@ -1115,7 +1115,7 @@ depend on it.
    holds that a note's or decision's line is on a page at its path and that no page straddles a decision. The
    `drafts/` files were written from the rules by hand (`at-limits.json` by a script of its own), then compared
    with the code: one difference, a name the hand copy had cut to 61 characters. After review, `claim-review`
-   (s10), `every-kind` (`file`), `nested-5-deep` (`end`, questions 2–5 each asked on a page of its own),
+   (s10), `every-kind` (`file`), `nested-10-deep` (`end`, questions 2–10 each asked on a page of its own),
    `at-limits` (`other1`… on a page of their own after the decision, `deep2`–`deep5` likewise) and
    `personal-data` (the kept recipient noted) were changed by hand from the rules, and matched the code. Each
    rule was broken on purpose to check a test fails.
@@ -1784,6 +1784,11 @@ The owner's, 2026-12-03 and 2026-12-04:
   check's path or inside it (a form on another branch isn't the one it is for). An `other` step: before, on the page
   of the nearest step before it at its path (or after it, for a first step); now the same but never across a
   decision at its path, and with neither, a page of its own.
+- **Decisions nest 10 deep, and a step has up to 10 conditions** (2026-12-10, both were 5): real procedures
+  nest deeper than 5. A page drafted under n decisions gets n conditions, so the two limits move together. 1.5.0
+  was held back for this and 1.5.1 released in its place, so 1.4.1 and older refuse only a deeper procedure or a
+  flow with more conditions, each on its own, and the rest of the library still loads: the library format is
+  unchanged.
 
 Made in this plan, for the owner to change:
 

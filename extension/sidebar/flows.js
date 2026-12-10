@@ -1661,7 +1661,7 @@ const WHEN_WORDS = { missing: 'the case has no …', present: 'the case has …'
 
 /**
  * This step is needed: always, or only when the case has no (or has a) value of a field or the case reference,
- * or only when a field with options has one of them; with more than one condition, all of them (at most 5).
+ * or only when a field with options has one of them; with more than one condition, all of them (at most 10).
  */
 function whenEditor(context, flow, page) {
   const list = conditionsOf(page.step?.when);

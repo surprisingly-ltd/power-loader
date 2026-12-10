@@ -125,9 +125,84 @@
                                                   "answer": "Yes",
                                                   "steps": [
                                                     {
-                                                      "id": "q-deepest",
-                                                      "kind": "other",
-                                                      "text": "Too deep"
+                                                      "id": "q7",
+                                                      "kind": "decide",
+                                                      "text": "Question 7",
+                                                      "answers": [
+                                                        {
+                                                          "answer": "Yes",
+                                                          "steps": [
+                                                            {
+                                                              "id": "q8",
+                                                              "kind": "decide",
+                                                              "text": "Question 8",
+                                                              "answers": [
+                                                                {
+                                                                  "answer": "Yes",
+                                                                  "steps": [
+                                                                    {
+                                                                      "id": "q9",
+                                                                      "kind": "decide",
+                                                                      "text": "Question 9",
+                                                                      "answers": [
+                                                                        {
+                                                                          "answer": "Yes",
+                                                                          "steps": [
+                                                                            {
+                                                                              "id": "q10",
+                                                                              "kind": "decide",
+                                                                              "text": "Question 10",
+                                                                              "answers": [
+                                                                                {
+                                                                                  "answer": "Yes",
+                                                                                  "steps": [
+                                                                                    {
+                                                                                      "id": "q11",
+                                                                                      "kind": "decide",
+                                                                                      "text": "Question 11",
+                                                                                      "answers": [
+                                                                                        {
+                                                                                          "answer": "Yes",
+                                                                                          "steps": [
+                                                                                            {
+                                                                                              "id": "q-deepest",
+                                                                                              "kind": "other",
+                                                                                              "text": "Too deep"
+                                                                                            }
+                                                                                          ]
+                                                                                        },
+                                                                                        {
+                                                                                          "answer": "No"
+                                                                                        }
+                                                                                      ]
+                                                                                    }
+                                                                                  ]
+                                                                                },
+                                                                                {
+                                                                                  "answer": "No"
+                                                                                }
+                                                                              ]
+                                                                            }
+                                                                          ]
+                                                                        },
+                                                                        {
+                                                                          "answer": "No"
+                                                                        }
+                                                                      ]
+                                                                    }
+                                                                  ]
+                                                                },
+                                                                {
+                                                                  "answer": "No"
+                                                                }
+                                                              ]
+                                                            }
+                                                          ]
+                                                        },
+                                                        {
+                                                          "answer": "No"
+                                                        }
+                                                      ]
                                                     }
                                                   ]
                                                 },

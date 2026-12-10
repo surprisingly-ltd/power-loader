@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Power Loader",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Collect information for a case from approved casework pages, check it, and fill the target forms. Works with your team’s forms library.",
   "browser_specific_settings": {
     "gecko": {

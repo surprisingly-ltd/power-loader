@@ -5,6 +5,7 @@
 // then submits the form as the caseworker would, clips its reference and checks the email holds it.
 // It also records what the build cost (<procedure>.metrics.json): the assistant's requests and tokens, its tool calls
 // by name, what the person was asked, and the time taken; tests/tools/assistant-drive-compare.mjs compares two sets.
+// And the conversation as the model had it (<procedure>.trace.json), to read a run back.
 // Real AI throughout: the assistant uses the remote AI tools/try-local.sh sets up (tools/try-local-ai.mjs), and a
 // model plays the caseworker, from the scenario's facts (tests/tools/assistant-drive/scenarios/<procedure>.json).
 // Not a CI test: the answers vary from run to run. It never sends anything but the demo's fictional records.

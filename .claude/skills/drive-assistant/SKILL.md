@@ -18,7 +18,8 @@ builder's checks list no problem and no warning, then runs a case through the fl
 one it was built on: it clips each page, fills the form, submits it as the caseworker would and clips the
 reference off its confirmation screen, compares each value clipped and each box filled with the demo's own record
 of that case, and checks the email holds the values it should and can open. It writes a report per procedure
-(`<procedure>.md` and `.json`), and what the build cost (`<procedure>.metrics.json`), and exits
+(`<procedure>.md` and `.json`), what the build cost (`<procedure>.metrics.json`), and the conversation as the
+model had it, to read a run back (`<procedure>.trace.json`: what passed the privacy check, never the page itself), and exits
 1 when anything failed. The goal is a report with no problems: a flow made 100% from the procedure that works on a
 real case.
 

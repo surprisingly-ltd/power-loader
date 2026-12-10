@@ -434,6 +434,8 @@ test('make_template names a page, binds its values and makes its template in one
   assert.ok(!/Kowalska/.test(pageOf(host.flowNow, 'p-s15').name), 'the name refused isn’t its name');
   assert.ok(!JSON.parse(first).at(-1).content.includes('Kowalska'), 'the refused name isn’t said back');
   assert.equal(made, 2, 'a template each time');
+  assert.match(told(gw, 3), /Its template doesn’t find `arrears`, though bound: make_template again now, while the page is open/, 'a value bound and not found, said');
+  assert.ok(!/doesn’t find[^.]*tenancyType/.test(told(gw, 3)), 'not a value marked typed');
   // Once made, a write to its file doesn't rename it: the template carries the name.
   const madeFlow = structuredClone(host.flowNow);
   pageOf(madeFlow, 'p-s15').draft ||= { profile: { name: 'Tenancy details', fields: { monthlyRent: '#rent' } } };

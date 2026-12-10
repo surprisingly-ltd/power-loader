@@ -430,7 +430,13 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
       if (!said.length) throw new Refusal(notDone.join('\n'));
       return `${said.join('.\n')}.${no}\nNo template made: give the page another name with make_template.`;
     }
-    return `${said.length ? `${said.join('.\n')}.\n` : ''}${await makeTemplate({ page: p.id })}${no}\n${checksLeft(await host.flow())}`;
+    const made = await makeTemplate({ page: p.id });
+    const now = await host.flow();
+    // Bound here and not found: said plainly, while the page is still open to try again.
+    const finds = new Set(keysOf(pageOf(now, p.id) || {}));
+    const missed = bound.filter((k) => values[k] !== 'typed' && !finds.has(k) && isObj(now.fields[k]?.bound) && now.fields[k].bound.page === p.id);
+    const miss = missed.length ? `\nIts template doesn’t find ${keysSaid(now, missed)}, though bound: make_template again now, while the page is open, with the same values.` : '';
+    return `${said.length ? `${said.join('.\n')}.\n` : ''}${made}${miss}${no}\n${checksLeft(now)}`;
   }
   // The flow's checks after a change, by code and where (ids and keys the model may be told, never the words of a
   // check, which can hold the person's): so the model needn't read /flow/flow.md after each page.

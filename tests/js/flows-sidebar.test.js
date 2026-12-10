@@ -82,7 +82,7 @@ globalThis.browser = {
       if (msg.type === 'powerloader:extract') return { ...E.extract(d, msg.profile, { baseUrl: page.url }), url: page.url, title: d.title };
       if (msg.type === 'powerloader:pageText') return { text: d.body.textContent, url: page.url, title: d.title };
       if (msg.type === 'powerloader:probe') return Object.fromEntries(Object.entries(msg.profile.fields).map(([k, s]) => [k, E.probe(d, s, { profile: msg.profile })]));
-      if (/^powerloader:(pick|override)/.test(msg.type) || ['powerloader:labels', 'powerloader:describeForm'].includes(msg.type)) return agentFor(page.url).ask(msg);
+      if (/^powerloader:(pick|override)/.test(msg.type) || ['powerloader:labels', 'powerloader:labelledValues', 'powerloader:describeForm'].includes(msg.type)) return agentFor(page.url).ask(msg);
       if (msg.type === 'powerloader:values') return [...d.querySelectorAll('dd, td, h1')].map((el) => el.textContent.trim());
       if (msg.type === 'powerloader:capture') return { url: page.url, title: d.title, documentId: 'doc-1', html: `<!DOCTYPE html>\n${d.documentElement.outerHTML}` };
       return null;
@@ -121,16 +121,29 @@ const out = () => flow().pages.find((p) => p.role === 'output');
 const inp = () => flow().pages.find((p) => p.role === 'input');
 
 test('with no library, a flow is authored: the form by hand, the page with the AI, then checked and exported', async () => {
-  // The first open starts on Settings, with what to set up and the privacy model's download right there.
+  // The first open shows the welcome over the whole sidebar, the rest inert: what to set up, a step at a time.
   await until(() => /Welcome to Power Loader/.test(doc.body.textContent), 'welcome');
-  assert.equal(doc.querySelector('[data-key="sb-tab-settings"]').getAttribute('aria-pressed'), 'true');
-  assert.ok(byKey('set-model-load') && /Download and test the model/.test(byKey('set-model-load').textContent));
+  assert.equal(byKey('welcome').querySelector('[role=dialog]').getAttribute('aria-modal'), 'true');
+  assert.ok(byKey('sb-frame').hasAttribute('inert'), 'the sidebar behind it is inert');
   assert.ok(local.settings.welcomed, 'only the first time');
+  byKey('welcome-start').click();
+  // The privacy model's download is right there, in the step; not done, the way on is Skip.
+  await until(() => byKey('welcome-step-model'), 'the model step');
+  assert.ok(byKey('set-model-load') && /Download and test the model/.test(byKey('set-model-load').textContent));
+  assert.equal(byKey('welcome-next').textContent, 'Skip');
+  byKey('welcome-next').click();
+  await until(() => byKey('welcome-step-library'), 'the library step');
+  assert.ok(byKey('welcome-connect'));
+  byKey('welcome-back').click();
+  await until(() => byKey('welcome-step-model'), 'back');
+  // Closed without doing anything: the sidebar is as it was.
+  byKey('welcome-close').click();
+  await until(() => !byKey('welcome'), 'closed');
+  assert.equal(byKey('sb-frame').hasAttribute('inert'), false);
   // The Privacy tab works with no library.
   doc.querySelector('[data-key="sb-tab-privacy"]').click();
   await until(() => /What to redact/.test(doc.body.textContent) && /Built-in patterns/.test(doc.body.textContent), 'privacy tab');
-  doc.querySelector('[data-key="sb-tab-settings"]').click();
-  (await until(() => byKey('welcome-done'), 'welcome again')).click();
+  [...doc.querySelectorAll('[role=tab]')].find((t) => t.textContent === 'Case').click();
   // No library and no flows: the start screen says so, and offers to connect one or to build a flow.
   await until(() => byKey('go-build'), 'start screen');
   assert.match(doc.body.textContent, /Connect your team’s forms library/);
@@ -171,14 +184,14 @@ test('with no library, a flow is authored: the form by hand, the page with the A
   byKey(`fl-page-${out().id}`).click();
   // Not configured yet: use the page in this tab, or paste an address.
   await until(() => byKey('fl-bind') && /Use the current form/.test(byKey('fl-bind').textContent), 'choice');
-  assert.match(doc.body.textContent, /This tab: Power Loader demo pages · localhost:8787/);
+  assert.doesNotMatch(doc.body.textContent, /This tab:/, 'the tab’s title is in Firefox’s title bar');
   assert.match(doc.body.textContent, /Or paste the form’s address/);
   // A pasted address is kept and opened in this tab, which then is the current page.
   byKey('fl-goto-url').value = 'http://localhost:8787/demo/dhp.html';
   byKey('fl-goto').click();
   await until(() => page.url.endsWith('/dhp.html') && out().url === 'http://localhost:8787/demo/dhp.html', 'navigated');
   await go('dhp.html');
-  await until(() => /This tab: New DHP application/.test(doc.body.textContent), 'current page shown');
+  await until(() => !byKey('fl-bind').disabled, 'the current page can be used');
   byKey('fl-bind').click();
   await until(() => out().draft?.kind === 'fill', 'bound');
   assert.equal(out().name, pageDoc(page.url).title.split(/ [–|-] /)[0].trim(), 'named after the form');
@@ -187,7 +200,7 @@ test('with no library, a flow is authored: the form by hand, the page with the A
   assert.match(doc.body.textContent, /The ✦ Remote AI is off\. Turn it on in Settings, or make it by hand/);
   byKey('fl-ai').click();
   await until(() => doc.querySelector('[data-key="sb-tab-settings"]').getAttribute('aria-pressed') === 'true', 'sent to Settings');
-  assert.ok(doc.getElementById('ai-setup'));
+  assert.equal(doc.getElementById('ai-setup').open, true, 'its section open');
   [...doc.querySelectorAll('[role=tab]')].find((t) => t.textContent === 'Flows').click();
   await until(() => byKey('fl-manual'), 'back to the page');
   byKey('fl-manual').click();
@@ -239,7 +252,7 @@ test('with no library, a flow is authored: the form by hand, the page with the A
   allowed = false;
   await go('rent-account-1042.html');
   await until(() => /Firefox asks you to allow Power Loader on this site first/.test(doc.body.textContent), 'permission note');
-  (await until(() => { const b = byKey('fl-bind'); return b && /Use the current page/.test(b.textContent) && /This tab: Tenancy/.test(doc.body.textContent) && b; }, 'use this page')).click();
+  (await until(() => { const b = byKey('fl-bind'); return b && /Use the current page/.test(b.textContent) && !b.disabled && b; }, 'use this page')).click();
   await until(() => inp().draft?.kind === 'extract', 'bound');
   assert.equal(requests, 1, 'asked once, in the click');
   assert.doesNotMatch(inp().name, /Kowalska/, 'never named after the person on the page');

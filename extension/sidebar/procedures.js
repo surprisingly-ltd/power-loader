@@ -2,6 +2,7 @@
 // flow from a procedure*). A procedure is a written procedure Power Loader can read: it comes from the forms
 // library or a file, is read-only here, and only ever becomes a draft flow, by rule (lib/procedures.js), with no
 // AI. Everything in a procedure is untrusted text: it reaches the page only as text nodes, never as HTML.
+import { openSection } from './settings.js';
 import { h, plural, announce, describeError } from '../ui/dom.js';
 import { saveFile } from '../ui/download.js';
 import { confirmDialog } from '../ui/dialog.js';
@@ -129,7 +130,7 @@ function systemRow(context, system, flow) {
     editing ? [
       h('div', { class: 'row' },
         Button({ size: 's', 'data-key': `${key}-here`, disabled: !onWeb, onclick: () => saveSystem(context, system, systemAddressFromTab(ui.page.url), flow) }, 'Use the current page'),
-        onWeb ? h('span', {}, 'This tab: ', h('b', {}, ui.page.title || ui.page.url)) : h('span', { class: 'muted' }, 'This tab isn’t showing a web page.')),
+        onWeb ? null : h('span', { class: 'muted' }, 'This tab isn’t showing a web page.')),
       h('label', { for: `${key}-url` }, `Or type ${system.name}’s address`),
       h('div', { class: 'row', style: 'flex-wrap:nowrap' },
         h('input', { type: 'url', id: `${key}-url`, 'data-key': `${key}-url`, placeholder: 'https://…', onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); saveSystem(context, system, input()?.value, flow); } } }),
@@ -287,7 +288,7 @@ export function renderProcedures(context) {
   // Grouped by source when any has one, each under its source's name (those with none under Procedures).
   const groups = bySource(all.filter((b) => b.from === 'library'));
   const grouped = groups.some((g) => g.source);
-  const libraryTitle = (title, n) => h('div', { class: 'sec-title' }, h('span', {}, `${title} · ${n}`), data.lib ? h('span', {}, `commit ${data.lib.commit} · read-only`) : null);
+  const libraryTitle = (title, n) => h('div', { class: 'sec-title' }, h('span', {}, `${title} · ${n}`));
   const found = q ? (shown.length ? `${plural(shown.length, 'procedure')} found` : `No procedure matches “${cut(q, 60)}”`) : '';
   const none = (text) => Paragraph({ muted: true }, text);
   return [
@@ -364,7 +365,7 @@ export function stepsList(doc) {
 // draft can still be made without it.
 function makeButton(context, item) {
   const whyNot = assistantWhyNot(context);
-  const toSettings = () => { context.act.setTab('settings'); setTimeout(() => document.getElementById('ai-setup')?.scrollIntoView({ block: 'start' }), 50); };
+  const toSettings = () => openSection(context, 'ai-setup');
   return h('div', { class: 'stack', style: 'gap:4px' },
     Button({ variant: 'magic', 'data-key': 'proc-make', style: 'align-self:flex-start', disabled: !!whyNot, 'aria-describedby': whyNot ? 'proc-make-why' : 'proc-make-what', onclick: () => makeFlowFrom(context, item, { assistant: true }) }, '✦ Make a flow from this procedure'),
     whyNot ? [

@@ -11,7 +11,10 @@ flow from a demo procedure with **no system addresses known**, and for each thin
   *It's open*; on a system's first page the card says the tab also tells the assistant where the system is, and
   that is counted as a system asked;
 - **a question** answers with an option or in words, from the scenario's facts;
-- **Check what will be sent** sends it, noting what was redacted and what wasn't.
+- **Check what the assistant will read** (a page it would read, highlighted on the page itself, with the pane's
+  card) lets it in, noting what was redacted and what was sent as written; a page that changed after it was read
+  is let in from *Show the exact text*;
+- **a preview dialog** sends it, noting what was redacted and what wasn't.
 
 When the assistant stops, it checks every page to clip and form to fill is made and tested OK and that the flow
 builder's checks list no problem and no warning, then runs a case through the flow on a different case from the

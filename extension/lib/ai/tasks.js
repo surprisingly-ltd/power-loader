@@ -343,11 +343,12 @@ export function parseAnswer(purpose, payload, text, { lib, request, input }) {
  * Run a ✦ action end to end. Resolves null when the caseworker cancels the preview.
  * context: (parts) => what the boundary needs for those parts (known values, patterns, model spans, settings).
  */
-export async function runTask(purpose, input, { lib, context, config, signal, completeFn = complete, onSent }) {
+export async function runTask(purpose, input, { lib, context, config, signal, completeFn = complete, onSent, present = null }) {
   const system = await loadPrompt(PROMPTS[purpose]);
   const request = buildRequest(purpose, input, { lib, system, maxHtmlChars: config?.maxHtmlChars });
   // The context depends on the request: the on-device model scans every part that will be sent.
-  const payload = await previewBeforeSend(request, await context(request.parts));
+  // present: another way to show the preview (the assistant's template request, shown on the page: sidebar/look.js).
+  const payload = await previewBeforeSend(request, await context(request.parts), { present });
   if (!payload) return null;
   onSent?.(payload);
   try {

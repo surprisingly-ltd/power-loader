@@ -535,7 +535,7 @@ test('settings set by policy are listed and shown locked', async () => {
   doc.querySelector('[data-key="sb-tab-settings"]').click();
   await until(() => /Set by your organisation/.test(doc.body.textContent), 'policy card');
   assert.match(doc.body.textContent, /library\.baseUrl/);
-  assert.match(doc.body.textContent, /takes effect after Firefox restarts/);
+  assert.match(doc.body.textContent, /take effect after Firefox restarts/);
   await until(() => doc.querySelector('[data-key=lib-url]')?.disabled, 'locked address');
   assert.ok(button('Readiness check') && button('Copy diagnostics') && button('Back up'));
 });

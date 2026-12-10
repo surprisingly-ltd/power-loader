@@ -431,6 +431,8 @@ export async function setProcedureSystem(systemId, address) {
 
 export const probeTab = (tabId, profile) => ask(tabId, { type: 'powerloader:probe', profile });
 export const pageValues = (tabId) => ask(tabId, { type: 'powerloader:values' });
+/** The page's values that sit beside a label: treated as personal while a flow is authored (no case to know them by). */
+export const pageLabelledValues = (tabId) => ask(tabId, { type: 'powerloader:labelledValues' });
 export const pageLabels = (tabId, schema = null) => ask(tabId, { type: 'powerloader:labels', schema });
 export const startPicking = (tabId, selected, fields = {}, mode = 'values', schema = null) => ask(tabId, { type: 'powerloader:pickStart', selected, fields, mode, schema });
 export const showPicked = (tabId, selected, fields = {}, current = null) => ask(tabId, { type: 'powerloader:pickSelected', selected, fields, current });

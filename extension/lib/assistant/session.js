@@ -94,9 +94,10 @@ export async function ensureToolCalling(host, config) {
  *   library()             { lib, flows: [{ path, flow }] } or null
  *   systems()             procedureSystems: { system id: address }
  *   notes                 { all(), put(path, text), remove(path) }; scan(text): the privacy model's spans, or []
- *   preview(request, { browser, tab })   redacted on this computer and approved: an approved payload or null. With
- *                         browser (a page read from the tab) the person sees it first in the
- *                         redaction preview (lib/ai/boundary.js previewBeforeSend); anything else (the procedure, the
+ *   preview(request, { browser, tab, page })   redacted on this computer and approved: an approved payload or null.
+ *                         With browser (a page read from the tab, page: its text as pageText() gave it) the person sees
+ *                         it first, on the page itself where it can be (sidebar/look.js), else in the redaction preview
+ *                         (lib/ai/boundary.js previewBeforeSend); anything else (the procedure, the
  *                         flow, notes, library files, what they typed or answered) goes as the settings redact it (approveUnseen)
  *   tab(), pageText(tab), readAllowed(url)           the page in the tab, read on this computer, and the site rules
  *   askUser({ question, options, multiple, answerTo })   { chosen: [options as shown], answer: their own words } or null
@@ -300,7 +301,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const known = `${tab.url}\u0000${original}`;
     let seen = approvedPages.get(known);
     if (seen === undefined) {
-      const payload = await host.preview({ purpose: 'assistant-look', title: 'What the assistant will see of this page', parts: [{ id: 'page', label: 'The page in the tab', kind: 'text', text: original }], compose: (x) => [{ role: 'user', content: x.page }] }, { tab, browser: true });
+      const payload = await host.preview({ purpose: 'assistant-look', title: 'What the assistant will see of this page', parts: [{ id: 'page', label: 'The page in the tab', kind: 'text', text: original }], compose: (x) => [{ role: 'user', content: x.page }] }, { tab, browser: true, page: read.text });
       if (!payload) throw new Refusal('The person didn’t let you see the page');
       seen = admitOne(payload, original, 'look', 'A page in the tab');
       approvedPages.set(known, seen);

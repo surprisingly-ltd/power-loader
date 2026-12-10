@@ -381,6 +381,507 @@
     return true;
   }
 
+  // ---------------------------------------------------------------- what the assistant will read, on the page
+
+  // While the person decides whether to let the assistant read this page (sidebar/look.js): everything it would
+  // read is tinted, each value it would get as a placeholder is covered by that placeholder's name, and each value
+  // found but sent as written is outlined. The page's own DOM is never changed: the tint is a CSS highlight over
+  // its text (or boxes, where highlights can't be set) and the rest is drawn in a closed shadow root over the
+  // page, so taking it away puts the page back exactly as it was. A trusted click on a value asks the sidebar to
+  // switch it; the sidebar decides, and the page only draws what it is told.
+  const PREVIEW_HL = 'powerloader-read';
+  const PREVIEW_STYLE = 'powerloader-preview-style';
+  const READ_RGB = '76,44,146';
+  const READ_ALPHA = 0.17;
+  const SWEEP = 850; // ms: the reading sweep, top of the window to the bottom
+  const MAX_READ_BOXES = 1500; // the tint drawn as boxes, when highlights can't be set: at most this many
+  let preview = null;
+
+  const PREVIEW_CSS = `
+:host{all:initial}
+.layer{position:fixed;inset:0;pointer-events:none;z-index:2147483646;overflow:hidden;font:13px/1.35 Arial,sans-serif}
+.box{position:absolute;box-sizing:border-box;border-radius:3px}
+.read{background:rgba(${READ_RGB},${READ_ALPHA});opacity:0;transition:opacity .3s}
+.field{outline:2px solid rgba(${READ_RGB},.55);outline-offset:1px;background:rgba(${READ_RGB},.07);opacity:0;transition:opacity .3s}
+.read.on,.field.on{opacity:1}
+.cover{pointer-events:auto}
+.cover.named{display:flex}
+.cover>i{position:absolute;inset:-1px;background:#4c2c92;border-radius:3px;box-shadow:0 1px 3px rgba(0,0,0,.35);clip-path:inset(0 100% 0 0);transition:clip-path .3s cubic-bezier(.2,.7,.3,1)}
+.cover>b{position:relative;display:flex;flex:1;align-items:center;justify-content:center;height:100%;padding:0 4px;color:#fff;font:700 var(--fs,12px)/1 Arial,sans-serif;white-space:nowrap;opacity:0;transition:opacity .2s .2s}
+.cover.on>i{clip-path:inset(0 0 0 0)}
+.cover.on>b{opacity:1}
+.cover.sent>i{animation:pulse .5s}
+.plain{pointer-events:auto;box-shadow:inset 0 -2px 0 rgba(76,44,146,.55);opacity:0;transition:opacity .3s}
+.plain.on{opacity:1}
+[data-toggle]{cursor:pointer}
+.flash{animation:flash 1.3s}
+.now,.now>*{transition:none!important}
+.scan{position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,rgba(143,111,216,0),#8f6fd8 20%,#c7b4f2 50%,#8f6fd8 80%,rgba(143,111,216,0));box-shadow:0 0 16px 5px rgba(143,111,216,.45);opacity:0}
+.banner{position:absolute;z-index:2;bottom:16px;left:50%;transform:translate(-50%,calc(100% + 24px));transition:transform .35s cubic-bezier(.2,.7,.3,1),opacity .35s;background:#0b0c0c;color:#fff;padding:8px 14px 9px;border-radius:6px;border-left:6px solid #8f6fd8;max-width:min(38em,90vw);box-shadow:0 4px 16px rgba(0,0,0,.3)}
+.banner b{display:block;font-size:14px}
+.banner span{color:#ddd}
+.banner.on{transform:translate(-50%,0)}
+.banner.warn{border-left-color:#f47738}
+.banner.small{left:12px;bottom:12px;transform:none;padding:5px 10px 6px;border-left-width:4px;opacity:.92}
+.banner.small b{font-size:12px}
+.banner.small span{display:none}
+.out .cover,.out .plain,.out .field,.out .read,.out .banner{opacity:0!important;transition:opacity .4s,clip-path .3s,transform .35s!important}
+.out.no .cover>i{clip-path:inset(0 0 0 100%)}
+.redact{position:absolute;z-index:3;pointer-events:auto;border:0;border-radius:4px;padding:5px 9px;background:#4c2c92;color:#fff;font:700 13px/1 Arial,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.35);cursor:pointer}
+.redact:hover{background:#3d2375}
+.calm *{transition:none!important;animation:none!important}
+@keyframes flash{0%,100%{box-shadow:0 0 0 0 rgba(47,95,143,0)}25%,60%{box-shadow:0 0 0 4px #2f5f8f}}
+@keyframes pulse{0%{transform:scale(1)}40%{transform:scale(1.08);background:#6b46c1}100%{transform:scale(1)}}
+`;
+
+  const calm = () => !!root.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+  // The elements whose overflow can hide part of what's inside them: a value scrolled out of a box isn't drawn.
+  function clippersOf(el) {
+    const out = [];
+    for (let e = el; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+      const s = getComputedStyle(e);
+      if (s.overflowX !== 'visible' || s.overflowY !== 'visible') out.push(e);
+    }
+    return out;
+  }
+  function clipRect(r, clippers) {
+    let { left, top, right, bottom } = r;
+    left = Math.max(left, 0); top = Math.max(top, 0); right = Math.min(right, root.innerWidth); bottom = Math.min(bottom, root.innerHeight);
+    for (const c of clippers) {
+      const b = c.getBoundingClientRect();
+      left = Math.max(left, b.left); top = Math.max(top, b.top); right = Math.min(right, b.right); bottom = Math.min(bottom, b.bottom);
+    }
+    return right - left >= 1 && bottom - top >= 1 ? { left, top, width: right - left, height: bottom - top, full: r.height } : null;
+  }
+  const rangeOf = (node, from, to) => { const r = document.createRange(); r.setStart(node, from); r.setEnd(node, to); return r; };
+
+  // The pieces of a stretch of the page's text: [{ node, from, to, field }], from pageText()'s nodes.
+  function piecesOf(nodes, start, end) {
+    const out = [];
+    for (const n of nodes) {
+      const nEnd = n.start + n.length;
+      if (nEnd <= start || n.start >= end) continue;
+      out.push({ node: n.node, from: Math.max(start, n.start) - n.start, to: Math.min(end, nEnd) - n.start, field: n.field });
+    }
+    return out;
+  }
+
+  // What is drawn for each span: a cover (redacted) or an outline (sent as written), over text or over a field.
+  // A field can't show markup inside it, so a field holding a redaction is covered whole, with its value as sent.
+  function itemsFor(nodes, spans) {
+    const items = [];
+    const fields = new Map();
+    spans.forEach((s, i) => {
+      for (const p of piecesOf(nodes, s.start, s.end)) {
+        if (p.field) {
+          if (!fields.has(p.node)) fields.set(p.node, []);
+          fields.get(p.node).push(s);
+          continue;
+        }
+        items.push({ kind: s.redact ? 'cover' : 'plain', range: rangeOf(p.node, p.from, p.to), clippers: clippersOf(p.node.parentElement), key: s.key, i, span: s, label: s.label, toggle: s.toggle, first: !items.some((x) => x.i === i) });
+      }
+    });
+    for (const [el, list] of fields) {
+      const n = nodes.find((x) => x.node === el);
+      const covers = list.filter((s) => s.redact);
+      const clippers = clippersOf(el.parentElement);
+      if (covers.length) {
+        let text = '';
+        let at = 0;
+        for (const s of [...covers].sort((a, b) => a.start - b.start)) {
+          const from = Math.max(s.start - n.start, at);
+          text += el.value.slice(at, from) + (from < s.end - n.start ? `[${s.label}]` : '');
+          at = Math.max(at, s.end - n.start);
+        }
+        text += el.value.slice(at);
+        // One redaction in the field: a click switches it. More: switched in the sidebar, one by one.
+        items.push({ kind: 'cover', el, clippers, key: covers.length === 1 ? covers[0].key : null, i: spans.indexOf(covers[0]), span: covers[0], label: text, toggle: covers.length === 1 && covers[0].toggle, first: true, field: true });
+      } else {
+        for (const s of list) items.push({ kind: 'plain', el, clippers, key: s.key, i: spans.indexOf(s), span: s, label: s.label, toggle: s.toggle, first: true });
+      }
+    }
+    return items;
+  }
+
+  function rectsOf(item) {
+    const raw = item.el ? [item.el.getBoundingClientRect()] : [...item.range.getClientRects()];
+    return raw.map((r) => clipRect(r, item.clippers)).filter(Boolean);
+  }
+
+  // Each item's boxes where its text is now: called on scroll, resize and change, at most once a frame.
+  function placeItem(item, layer) {
+    const rects = rectsOf(item);
+    item.boxes ||= [];
+    while (item.boxes.length > rects.length) item.boxes.pop().remove();
+    while (item.boxes.length < rects.length) {
+      const box = document.createElement('div');
+      box.className = `box ${item.kind}${item.shown ? ' on now' : ''}`;
+      box.setAttribute('aria-hidden', 'true');
+      if (item.kind === 'cover') {
+        box.append(document.createElement('i'));
+        // The placeholder's name on its first box, which grows to fit it: the name is read, not guessed at.
+        if (item.first && item.boxes.length === 0) { const b = document.createElement('b'); b.textContent = item.label; box.append(b); box.classList.add('named'); }
+      }
+      if (item.kind === 'cover' || item.kind === 'plain') {
+        box.title = item.kind === 'cover'
+          ? `${item.label}: the assistant gets a placeholder here, not what’s written.${item.toggle ? ' Click to send it as written.' : ''}`
+          : `${item.label}: sent to the assistant as written.${item.toggle ? ' Click to cover it.' : ''}`;
+        if (item.toggle && item.key) {
+          box.setAttribute('data-toggle', '');
+          box.addEventListener('click', (e) => {
+            // Only the person's own click: a page's script can't switch what is sent.
+            if (!e.isTrusted || !preview) return;
+            e.preventDefault();
+            e.stopPropagation();
+            browser.runtime.sendMessage({ type: 'powerloader:previewToggle', id: preview.id, key: item.key }).catch(() => {});
+          });
+          box.addEventListener('mousedown', (e) => { if (e.isTrusted) e.stopPropagation(); });
+        }
+      }
+      layer.append(box);
+      item.boxes.push(box);
+    }
+    rects.forEach((r, k) => {
+      const box = item.boxes[k];
+      box.style.cssText = `left:${r.left}px;top:${r.top}px;${box.classList.contains('named') ? 'min-width' : 'width'}:${r.width}px;height:${r.height}px;--fs:${Math.max(10, Math.min(14, Math.round(r.full * 0.72)))}px`;
+    });
+  }
+
+  function placeAll() {
+    if (!preview) return;
+    preview.frame = 0;
+    for (const item of preview.items) placeItem(item, preview.layer);
+    for (const item of preview.readBoxes || []) placeItem(item, preview.layer);
+    for (const item of preview.fields) placeItem(item, preview.layer);
+    if (!preview.redact.hidden) placeRedactButton(preview);
+  }
+  const schedule = () => { if (preview && !preview.frame) preview.frame = root.requestAnimationFrame(placeAll); };
+
+  function setReadAlpha(a) {
+    const style = document.getElementById(PREVIEW_STYLE);
+    if (style) style.textContent = `::highlight(${PREVIEW_HL}){background-color:rgba(${READ_RGB},${a});color:inherit}`;
+  }
+
+  // The tint over the page's text: a CSS highlight, which changes nothing in the page. Where highlights can't
+  // be set, boxes in the overlay, up to a limit. Returns how it was drawn.
+  function startTint(p, ranges) {
+    try {
+      const H = root.Highlight;
+      const registry = root.CSS?.highlights;
+      if (!H || !registry) throw new Error('no highlights');
+      const style = document.createElement('style');
+      style.id = PREVIEW_STYLE;
+      (document.head || document.documentElement).append(style);
+      setReadAlpha(READ_ALPHA);
+      const hl = new H();
+      // Tried at once, so a page where a highlight can't be filled falls back to boxes now, not halfway through.
+      if (ranges[0]) { hl.add(ranges[0].range); hl.clear(); }
+      registry.set(PREVIEW_HL, hl);
+      p.highlight = hl;
+      p.reveal(ranges, (r) => hl.add(r.range));
+      return 'highlight';
+    } catch {
+      document.getElementById(PREVIEW_STYLE)?.remove();
+      try { root.CSS?.highlights?.delete(PREVIEW_HL); } catch { /* none set */ }
+      p.highlight = null;
+      if (ranges.length > MAX_READ_BOXES) return 'none';
+      p.readBoxes = ranges.map((r) => ({ kind: 'read', range: r.range, clippers: clippersOf(r.range.startContainer.parentElement) }));
+      return 'boxes';
+    }
+  }
+
+  function bannerText(p) {
+    p.banner.textContent = '';
+    const b = document.createElement('b');
+    const s = document.createElement('span');
+    if (p.ended) {
+      b.textContent = p.ended === 'sent' ? (p.words?.sent || 'Sent: the assistant reads this page now') : 'Not sent: nothing of this page left this computer';
+    } else if (p.changed) {
+      b.textContent = 'This page changed after it was read';
+      s.textContent = 'What would be sent is what was read before. Check it in the Power Loader sidebar.';
+    } else {
+      b.textContent = p.words?.title || 'Highlighted: what the assistant will read';
+      s.textContent = p.words?.note || 'Personal details are covered by what it sees in their place. The page is paused while you check it: click any text to redact it. Decide in the Power Loader sidebar.';
+    }
+    p.banner.classList.toggle('warn', !!p.changed && !p.ended);
+    // Said in full when it changes; a moment later, a small tag in the corner, out of the page's way.
+    p.banner.classList.remove('small');
+    clearTimeout(p.shrink);
+    if (!p.ended) p.shrink = setTimeout(() => { if (preview === p) p.banner.classList.add('small'); }, 4000);
+    p.banner.append(b, s);
+  }
+
+  function endPreview() {
+    const p = preview;
+    if (!p) return;
+    preview = null;
+    if (p.frame) root.cancelAnimationFrame(p.frame);
+    p.timers.forEach(clearTimeout);
+    clearTimeout(p.shrink);
+    clearInterval(p.watch);
+    clearTimeout(p.checkTimer);
+    p.observer?.disconnect();
+    root.removeEventListener('scroll', p.onMove, true);
+    root.removeEventListener('resize', p.onMove);
+    if (p.onSelect) document.removeEventListener('selectionchange', p.onSelect);
+    p.paused?.();
+    p.host.remove();
+    try { if (root.CSS?.highlights?.get(PREVIEW_HL) === p.highlight) root.CSS.highlights.delete(PREVIEW_HL); } catch { /* gone */ }
+    document.getElementById(PREVIEW_STYLE)?.remove();
+  }
+
+  // The page as read is no longer the page shown: said once, on the page and to the sidebar.
+  function previewChanged(p, gone = false) {
+    if (gone) {
+      browser.runtime.sendMessage({ type: 'powerloader:previewChanged', id: p.id, gone: true }).catch(() => {});
+      endPreview();
+      return;
+    }
+    if (p.changed) return;
+    p.changed = true;
+    bannerText(p);
+    browser.runtime.sendMessage({ type: 'powerloader:previewChanged', id: p.id }).catch(() => {});
+  }
+
+  // Text the person selects on the page can be redacted too: a button by the selection asks the sidebar to add it.
+  // One line, a few characters to 200, and only on the page's own text: never Power Loader's.
+  function selectedText() {
+    const sel = root.getSelection?.();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+    const range = sel.getRangeAt(0);
+    if (!document.body.contains(range.commonAncestorContainer)) return null;
+    const text = sel.toString().replace(/\s+/g, ' ').trim();
+    return text.length >= 2 && text.length <= 200 ? { text, range } : null;
+  }
+  // While the page is checked it is paused: nothing on it acts on a click, a key or a form being sent, so nothing is
+  // pressed, followed or typed into by mistake. The page's own scripts don't hear the person at all (each event is
+  // stopped as it enters the window, before any element's handler; only a listener the page put on the window
+  // itself, before this, would still hear it). Scrolling, selecting text and the browser's own shortcuts (copy,
+  // find) still work, and so does what Power Loader draws. Returns the function that puts it all back.
+  const SCROLL_KEYS = new Set([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End', 'Escape']);
+  const CONTROL = 'input,textarea,select,option,button,summary,label,[contenteditable]:not([contenteditable=false]),[tabindex],a[href],video,audio,iframe';
+  function pausePage(p, host) {
+    const ours = (e) => e.composedPath().includes(host);
+    const swallow = (e) => { if (!ours(e)) { e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault(); } };
+    const quiet = (e) => { if (!ours(e)) e.stopImmediatePropagation(); };
+    const handlers = {
+      // Clicks: none reaches the page; a click on its text is a redaction.
+      click: (e) => { if (ours(e)) return; e.stopImmediatePropagation(); e.preventDefault(); p.onClick(e); },
+      auxclick: swallow, dblclick: swallow, submit: swallow, reset: swallow, dragstart: swallow, drop: swallow, beforeinput: swallow,
+      // A press: heard by no script; on a control it does nothing (no focus, no menu), elsewhere it can start a selection.
+      mousedown: (e) => { if (ours(e)) return; e.stopImmediatePropagation(); if (e.target.closest?.(CONTROL)) e.preventDefault(); },
+      pointerdown: quiet, pointerup: quiet, mouseup: quiet, touchstart: quiet, touchend: quiet, contextmenu: quiet,
+      mouseover: quiet, mouseout: quiet, mouseenter: quiet, mouseleave: quiet, pointerover: quiet, pointerout: quiet, pointerenter: quiet, pointerleave: quiet,
+      input: quiet, change: quiet,
+      keydown: (e) => {
+        if (ours(e)) return;
+        e.stopImmediatePropagation();
+        // Scrolling keys away from a control, and the browser's shortcuts (not Enter): as they are. Anything else does nothing.
+        const scrolls = SCROLL_KEYS.has(e.key) && !e.target.closest?.(CONTROL);
+        const shortcut = (e.ctrlKey || e.metaKey) && e.key !== 'Enter';
+        if (!scrolls && !shortcut) e.preventDefault();
+      },
+      keyup: quiet, keypress: swallow,
+      // Focus doesn't settle on a control of the page's while it is paused.
+      focusin: (e) => { if (!ours(e) && e.target.closest?.(CONTROL)) e.target.blur?.(); },
+    };
+    for (const [type, fn] of Object.entries(handlers)) root.addEventListener(type, fn, true);
+    // Whatever had focus on the page (a box being typed in) is left: typing goes nowhere.
+    const had = document.activeElement;
+    if (had && had !== host && had.closest?.(CONTROL)) had.blur?.();
+    return () => { for (const [type, fn] of Object.entries(handlers)) root.removeEventListener(type, fn, true); };
+  }
+
+  // The text under a click: the words of the text node there, when it is short enough to be a value or a heading.
+  function clickedText(e) {
+    const pos = document.caretPositionFromPoint?.(e.clientX, e.clientY);
+    const node = pos?.offsetNode;
+    if (!node || node.nodeType !== 3 || !document.body.contains(node)) return '';
+    if (node.parentElement?.closest('input,textarea,select,option,button')) return '';
+    const text = node.data.replace(/\s+/g, ' ').trim();
+    return text.length >= 2 && text.length <= 200 ? text : '';
+  }
+  function placeRedactButton(p) {
+    const s = p.ended ? null : selectedText();
+    if (!s) { p.redact.hidden = true; return; }
+    const rects = [...s.range.getClientRects()];
+    const r = rects.at(-1) || s.range.getBoundingClientRect();
+    p.redact.hidden = false;
+    p.redact.style.left = `${Math.max(4, Math.min(root.innerWidth - 90, r.right + 6))}px`;
+    p.redact.style.top = `${Math.max(4, Math.min(root.innerHeight - 30, r.top - 2))}px`;
+    p.selected = s.text;
+  }
+
+  /**
+   * Show what would be sent of this page. text: the page's text as it was read (pageText()); it must still be the
+   * page's text, or nothing is drawn. spans: [{ key, start, end, redact, label, toggle }], offsets into text.
+   */
+  function showPreview({ id, text, spans, words = null }) {
+    endPreview();
+    clearHighlights();
+    const { text: now, nodes } = pageText();
+    if (now !== text) throw new Error('The page changed since it was read');
+    const host = document.createElement('powerloader-preview');
+    host.setAttribute('data-powerloader-ui', 'preview');
+    host.style.cssText = 'all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483646';
+    const shadow = host.attachShadow({ mode: 'closed' });
+    const style = document.createElement('style');
+    style.textContent = PREVIEW_CSS;
+    const layer = document.createElement('div');
+    layer.className = `layer${calm() ? ' calm' : ''}`;
+    const scan = document.createElement('div');
+    scan.className = 'scan';
+    // The banner is said to screen readers; the boxes are pictures of what the sidebar lists, so they're hidden.
+    const banner = document.createElement('div');
+    banner.className = 'banner';
+    banner.setAttribute('role', 'status');
+    const redact = document.createElement('button');
+    redact.type = 'button';
+    redact.className = 'redact';
+    redact.textContent = 'Redact';
+    redact.title = 'Redact what you selected: the assistant gets a placeholder in its place';
+    redact.hidden = true;
+    layer.append(scan, banner, redact);
+    shadow.append(style, layer);
+    document.documentElement.append(host);
+
+    const p = {
+      id: String(id), text, nodes, host, layer, banner, scan, redact, selected: '',
+      // The banner's words, from the sidebar (plain strings, drawn as text): { title, note, sent }.
+      words: words && typeof words === 'object' ? { title: String(words.title || ''), note: String(words.note || ''), sent: String(words.sent || '') } : null, items: [], fields: [], timers: [], frame: 0,
+      at: noHash(location.href), changed: false, ended: null, highlight: null, readBoxes: null,
+      onMove: () => schedule(),
+    };
+    preview = p;
+    const slow = !calm();
+    const start = performance.now();
+    // When each thing appears: as the sweep passes its place in the window (below the window: at the end).
+    const when = (r) => (slow ? Math.round(Math.min(1, Math.max(0, r.top / root.innerHeight)) * SWEEP) : 0);
+    p.reveal = (list, show) => {
+      if (!slow) { list.forEach(show); return; }
+      const timed = list.map((x) => ({ x, t: when(x.range.getBoundingClientRect()) })).sort((a, b) => a.t - b.t);
+      let k = 0;
+      const step = () => {
+        if (preview !== p) return;
+        const t = performance.now() - start;
+        while (k < timed.length && timed[k].t <= t) show(timed[k++].x);
+        if (k < timed.length) root.requestAnimationFrame(step);
+      };
+      root.requestAnimationFrame(step);
+    };
+    const textRanges = nodes.filter((n) => !n.field).map((n) => ({ range: rangeOf(n.node, 0, n.length) }));
+    p.tint = startTint(p, textRanges);
+    p.fields = nodes.filter((n) => n.field).map((n) => ({ kind: 'field', el: n.node, clippers: clippersOf(n.node.parentElement) }));
+    p.items = itemsFor(nodes, spans);
+    placeAll();
+    bannerText(p);
+    // In: the banner, the sweep down the window, each box as it passes.
+    const on = (item) => { item.shown = true; item.boxes?.forEach((b) => b.classList.add('on')); };
+    const at = (item) => (item.el ? item.el.getBoundingClientRect() : item.range.getBoundingClientRect());
+    root.requestAnimationFrame(() => banner.classList.add('on'));
+    if (slow) scan.animate?.([{ transform: 'translateY(0)', opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.9 }, { transform: `translateY(${root.innerHeight}px)`, opacity: 0 }], { duration: SWEEP, easing: 'cubic-bezier(.4,.1,.6,.9)' });
+    for (const item of [...(p.readBoxes || []), ...p.fields, ...p.items]) {
+      const delay = slow ? when(at(item)) + (item.kind === 'cover' || item.kind === 'plain' ? 120 : 0) : 0;
+      if (!delay) root.requestAnimationFrame(() => on(item));
+      else p.timers.push(setTimeout(() => on(item), delay));
+    }
+
+    root.addEventListener('scroll', p.onMove, { capture: true, passive: true });
+    root.addEventListener('resize', p.onMove);
+    // Selecting text: the Redact button by it. Its press keeps the selection (mousedown), its click is the person's.
+    p.onSelect = () => { if (preview === p) root.requestAnimationFrame(() => placeRedactButton(p)); };
+    document.addEventListener('selectionchange', p.onSelect);
+    redact.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
+    // A click on the page's own text (not a drag that selected some): that text redacted.
+    p.onClick = (e) => {
+      if (!e.isTrusted || preview !== p || p.ended || e.button !== 0) return;
+      const sel = root.getSelection?.();
+      if (sel && !sel.isCollapsed) return;
+      const text = clickedText(e);
+      if (text) browser.runtime.sendMessage({ type: 'powerloader:previewRedact', id: p.id, text }).catch(() => {});
+    };
+    p.paused = pausePage(p, host);
+    redact.addEventListener('click', (e) => {
+      if (!e.isTrusted || preview !== p || !p.selected) return;
+      e.preventDefault();
+      e.stopPropagation();
+      browser.runtime.sendMessage({ type: 'powerloader:previewRedact', id: p.id, text: p.selected }).catch(() => {});
+      root.getSelection?.()?.removeAllRanges();
+      redact.hidden = true;
+    });
+    // A page that changes underneath: the boxes follow its text, and a change to the text itself is said.
+    if (root.MutationObserver) {
+      p.observer = new MutationObserver(() => {
+        schedule();
+        clearTimeout(p.checkTimer);
+        p.checkTimer = setTimeout(() => { if (preview === p && pageText().text !== p.text) previewChanged(p); }, 300);
+      });
+      p.observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['style', 'class', 'hidden', 'value'] });
+    }
+    // A single-page app that moves to another address: the site rules may block it, so nothing is left drawn.
+    p.watch = setInterval(() => { if (noHash(location.href) !== p.at) previewChanged(p, true); }, 400);
+    return { shown: p.items.length, tint: p.tint };
+  }
+
+  // A value switched in the sidebar: only the boxes that changed are drawn again, and they animate.
+  function updatePreview({ id, spans }) {
+    const p = preview;
+    if (!p || p.id !== String(id)) return false;
+    const was = new Map(p.items.map((x) => [`${x.key}\u0000${x.span.start}`, x.kind]));
+    p.items.forEach((x) => x.boxes?.forEach((b) => b.remove()));
+    p.items = itemsFor(p.nodes, spans);
+    for (const item of p.items) {
+      const same = was.get(`${item.key}\u0000${item.span.start}`) === item.kind;
+      item.shown = same;
+      placeItem(item, p.layer);
+      if (!same) root.requestAnimationFrame(() => root.requestAnimationFrame(() => { item.shown = true; item.boxes.forEach((b) => b.classList.add('on')); }));
+    }
+    return true;
+  }
+
+  function focusPreview({ id, key }) {
+    const p = preview;
+    if (!p || p.id !== String(id)) return false;
+    const item = p.items.find((x) => x.key === key);
+    if (!item) return false;
+    const target = item.el || item.range.startContainer.parentElement;
+    target.scrollIntoView?.({ block: 'center', behavior: calm() ? 'auto' : 'smooth' });
+    setTimeout(() => { if (preview === p) { placeAll(); item.boxes?.forEach((b) => { b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash'); }); } }, calm() ? 0 : 350);
+    return true;
+  }
+
+  // Let in or not: said on the page for a moment, then the page is put back as it was.
+  function finishPreview({ id, outcome }) {
+    const p = preview;
+    if (!p || (id !== undefined && p.id !== String(id))) return false;
+    if (calm()) { endPreview(); return true; }
+    p.ended = outcome === 'sent' ? 'sent' : 'cancelled';
+    p.observer?.disconnect();
+    clearInterval(p.watch);
+    bannerText(p);
+    if (p.ended === 'sent') p.items.forEach((x) => x.boxes?.forEach((b) => b.classList.add('sent')));
+    const fade = p.ended === 'sent' ? 650 : 900;
+    p.timers.push(setTimeout(() => {
+      if (preview !== p) return;
+      p.layer.classList.add('out');
+      if (p.ended !== 'sent') p.layer.classList.add('no');
+      p.banner.classList.remove('on');
+      if (p.highlight) {
+        const t0 = performance.now();
+        const step = () => {
+          if (preview !== p) return;
+          const k = Math.min(1, (performance.now() - t0) / 400);
+          setReadAlpha((READ_ALPHA * (1 - k)).toFixed(3));
+          if (k < 1) root.requestAnimationFrame(step);
+        };
+        root.requestAnimationFrame(step);
+      }
+    }, fade));
+    p.timers.push(setTimeout(() => { if (preview === p) endPreview(); }, fade + 500));
+    return true;
+  }
+
   // ---------------------------------------------------------------- picking values for a draft profile
   // Every value the page shows is outlined. A value can be clicked (or reached with Tab and Space), which
   // selects it for the sidebar, or dragged onto a field in the sidebar. Values in the draft are solid and carry
@@ -985,6 +1486,10 @@
         return Promise.resolve(true);
       case 'powerloader:values':
         return Promise.resolve(candidates().filter((el) => isControl(el) || !el.closest(PAGE_WORDS)).map((el) => (isControl(el) ? el.value : clean(el.textContent)).slice(0, 200)));
+      // Only the values beside a label (a filled box, a cell by its heading, a dd by its dt, text after "Label:"):
+      // what is treated as personal while a flow is authored. A title or body text is left to the detectors.
+      case 'powerloader:labelledValues':
+        return Promise.resolve(candidates().filter((el) => isControl(el) || (!el.closest(PAGE_WORDS) && describeValue(el).label)).map((el) => (isControl(el) ? el.value : clean(el.textContent)).slice(0, 200)));
       case 'powerloader:labels':
         return Promise.resolve(pageLabels(msg.schema || null));
       case 'powerloader:pageText':
@@ -997,6 +1502,14 @@
         return Promise.resolve(true);
       case 'powerloader:focusPII':
         return Promise.resolve(focusHighlight(msg.index));
+      case 'powerloader:previewShow':
+        try { return Promise.resolve(showPreview(msg)); } catch (e) { return Promise.reject(e); }
+      case 'powerloader:previewUpdate':
+        return Promise.resolve(updatePreview(msg));
+      case 'powerloader:previewFocus':
+        return Promise.resolve(focusPreview(msg));
+      case 'powerloader:previewEnd':
+        return Promise.resolve(finishPreview(msg));
       case 'powerloader:selectRegion':
         return selectRegion();
       case 'powerloader:cancelRegion':

@@ -17,7 +17,7 @@ import { logEvent } from '../lib/activity.js';
 import { recordFailure } from '../lib/diagnostics.js';
 import { filterCard } from './filter.js';
 import { filterSettings } from '../lib/page-filter.js';
-import { Button, Paragraph } from '../ui/components.js';
+import { Button, Info, Paragraph } from '../ui/components.js';
 
 // Page highlights use the same colours as the --pii-* tokens in ui/base.css.
 const HL = { names: '#f4b6c2', dob: '#f9dc7a', ids: '#f9c08f', contact: '#d2c3ee', address: '#a9cff5', dates: '#fff1a8' };
@@ -40,6 +40,12 @@ export async function boundaryContext(context, parts = []) {
 }
 
 // ------------------------------------------------------------------ the preview
+
+/**
+ * Can the person switch this finding? One redacted by the settings stays redacted when they don't allow sending
+ * as written (decide() in lib/privacy-detect.js holds to that whatever is asked; this only says so first).
+ */
+export const canSwitch = (f, settings) => !(f.redact && !settings.allowSendAsWritten && f.why !== 'low' && f.why !== 'off');
 
 function findingButton(f, view, onToggle) {
   const c = CATEGORIES[f.category];
@@ -86,7 +92,7 @@ function presenter(context) {
         const s = state.context.settings;
         const why = (f) => (f.why === 'low' ? `scored below ${Math.round(s.threshold * 100)}%` : f.why === 'off' ? `${GROUPS[CATEGORIES[f.category].group].toLowerCase()} are off` : 'you chose to send it');
         const row = (f) => h('label', { class: 'check' },
-          h('input', { type: 'checkbox', checked: f.redact, disabled: f.redact && !s.allowSendAsWritten && f.why !== 'low' && f.why !== 'off', onchange: () => toggle(f) }),
+          h('input', { type: 'checkbox', checked: f.redact, disabled: !canSwitch(f, s), onchange: () => toggle(f) }),
           h('span', {}, h('b', {}, f.text), f.n > 1 ? ` ×${f.n}` : '', h('br'), h('span', { class: 'muted' }, `${CATEGORIES[f.category].label} · scored ${Math.round(f.score * 100)}%${f.redact ? '' : ` · ${why(f)}`}`),
             f.redact && f.ref ? [h('br'), h('code', {}, shortToken(f))] : null));
         const sentText = r.parts.filter((p) => p.kind !== 'image').map((p) => p.sent).join('\n\n');
@@ -158,7 +164,7 @@ async function checkOnly(context, title, text) {
 const aiStatus = ({ data }) => (aiReady(data.settings) ? null : 'The ✦ Remote AI is off. Turn it on under ✦ Remote AI in Settings: Settings is open now.');
 
 // Run a ✦ action from the sidebar or a full page: preview, send once, then done(answer).
-export async function runAi(context, purpose, input, done) {
+export async function runAi(context, purpose, input, done, { present = null } = {}) {
   const { ui, data, lib, act } = context;
   const notReady = aiStatus(context);
   if (notReady) { act.setTab?.('settings'); announce(notReady); return; }
@@ -169,7 +175,7 @@ export async function runAi(context, purpose, input, done) {
   try {
     const config = await connectionConfig();
     const out = await runTask(purpose, input, {
-      lib, context: (parts) => boundaryContext(context, parts), config, signal: controller.signal,
+      lib, context: (parts) => boundaryContext(context, parts), config, signal: controller.signal, present,
       onSent: (payload) => {
         if (caseId) void updateCase(caseId, (c) => logEvent(c, 'send_to_ai', { page: ui?.info?.profile ? pageLogInfo(lib, { url: ui.page.url, profile: ui.info.profile }) : {}, detail: `${purpose} · ${payload.chars} characters · ${payload.redacted} values redacted` })).catch(() => {});
         announce('Sent. Waiting for the answer…');
@@ -455,7 +461,7 @@ function testReport(switchTo, locked) {
         h('code', {}, f.file), ' ', FILE_STATUS[f.status], f.status === 'found' ? (f.size ? ` · ${fmtSize(f.size)}` : '') : f.http ? ` (HTTP ${f.http})` : '')))) : null);
 }
 
-const OFF_BY = { policy: 'by your organisation', library: 'by your library', you: 'in your Settings', default: '' };
+export const OFF_BY = { policy: 'by your organisation', library: 'by your library', you: 'in your Settings', default: '' };
 const ON_FROM = { policy: 'Set by your organisation', library: 'Set by your library' };
 
 // Use the model or not: on by default. Policy or the library can set it for everyone, and lock it.
@@ -471,32 +477,38 @@ function modelUseToggle(context, source) {
         .then(() => announce(e.target.checked ? 'The on-device privacy model is on' : 'The on-device privacy model is off: only case values and the library’s patterns are redacted'), (err) => announce(describeError(err)))
         .then(() => act.refresh()),
     }),
-    h('span', {}, h('b', {}, 'Use the on-device privacy model before anything goes to the AI'), u.locked ? ` 🔒 ${ON_FROM[u.from]}` : u.from === 'library' ? ' (your library’s choice; you can change it)' : '', h('br'),
-      h('span', { class: 'muted' }, 'It finds names and addresses that aren’t in the case. Off, Power Loader still redacts the case’s values and the library’s patterns, and the preview says the model is off. Without the ✦ AI, nothing is sent anywhere either way.')));
+    h('span', {}, 'Use the privacy model', u.locked ? ` 🔒 ${ON_FROM[u.from]}` : u.from === 'library' ? ' (your library’s choice)' : ''));
 }
 
-/** The model's download, for Settings: setup isn't spread across tabs. The Privacy tab has the rest. */
-export function modelSetupCard(context) {
+/** The model's status as a Tag, for a folded Settings section: Off, or how far it has got. */
+export function modelStatus(context) {
+  const source = modelSource(context.data.policy, context.lib, context.data.settings);
+  return source.use.on ? modelPill() : h('span', { class: 'pill' }, 'Off');
+}
+
+/**
+ * The model's download and switch, for Settings and the welcome: setup isn't spread across tabs. The Privacy tab has
+ * the rest. The detail is behind an ⓘ.
+ */
+export function modelSetupBody(context, { welcome = false } = {}) {
   const { data, lib, act } = context;
   const source = modelSource(data.policy, lib, data.settings);
   if (!source.use.on) {
-    return h('div', { class: 'card stack', id: 'model-setup' },
-      h('div', { class: 'row between' }, h('h2', {}, 'On-device privacy model'), h('span', { class: 'pill' }, 'Off')),
-      modelUseToggle(context, source),
-      Paragraph({ muted: true }, `Switched off ${OFF_BY[source.use.from]}. Nothing is downloaded or scanned.`));
+    return [modelUseToggle(context, source), Paragraph({ muted: true }, `Switched off ${OFF_BY[source.use.from]}. Nothing is downloaded or scanned.`)];
   }
   const busy = ['downloading', 'starting', 'testing'].includes(model.state);
   const ready = model.state === 'ready';
-  return h('div', { class: `card${ready ? '' : ' stack'}`, id: 'model-setup' },
-    h('div', { class: 'row between' }, h('h2', {}, 'On-device privacy model'), modelPill()),
-    modelUseToggle(context, source),
-    ready ? Paragraph({ muted: true }, 'Ready. It finds names and addresses before anything is sent to the AI.')
-      : Paragraph({}, `Download it now: about 920 MB, once. It runs only on this computer and finds names and addresses that aren’t in the case, before anything goes to the AI.${source.required ? ' Your organisation requires it before anything is sent.' : ''}`),
+  return [
+    h('div', { class: 'with-info' },
+      Paragraph({}, ready ? 'Ready: it finds names and addresses before anything goes to the AI.' : `Finds names and addresses before anything goes to the AI.${source.required ? ' Your organisation requires it.' : ''}`),
+      Info({ label: 'About the privacy model' },
+        `It runs only on this computer. The download is about 920 MB, once, from ${(source.layout === 'folder' ? source.filesUrl : source.baseUrl).replace(/^https?:\/\//, '')}${source.locked ? ' (set by your organisation)' : ''}. It needs a graphics card Firefox can use (WebGPU). Without it, Power Loader still hides the case’s own values and the library’s patterns.`)),
     h('div', { class: 'row' },
-      Button({ class: ready ? 'sm' : 'primary', 'data-key': 'set-model-load', disabled: busy, onclick: () => loadModel(source).then(() => act.refresh()) },
-        busy ? [h('span', { class: 'spinner' }), ' Working…'] : ready ? 'Check again' : 'Download and test the model'),
-      Button({ variant: 'link', size: 's', 'data-key': 'set-model-more', onclick: () => act.setTab('privacy') }, 'Where it comes from, and what to redact')),
-    Paragraph({ muted: true }, `From ${(source.layout === 'folder' ? source.filesUrl : source.baseUrl).replace(/^https?:\/\//, '')}${source.locked ? ' (set by your organisation)' : ''}. Needs a graphics card that Firefox can use (WebGPU).`));
+      Button({ variant: ready ? 'secondary' : 'primary', size: ready ? 's' : 'm', 'data-key': 'set-model-load', disabled: busy, onclick: () => loadModel(source).then(() => act.refresh()) },
+        busy ? [h('span', { class: 'spinner' }), ' Working…'] : ready ? 'Check again' : 'Download and test the model')),
+    modelUseToggle(context, source),
+    welcome ? null : Button({ variant: 'link', size: 's', 'data-key': 'set-model-more', style: 'align-self:flex-start', onclick: () => act.setTab('privacy') }, 'What it redacts'),
+  ];
 }
 
 export function watchModel(act) { onModelChange(() => act.render()); }

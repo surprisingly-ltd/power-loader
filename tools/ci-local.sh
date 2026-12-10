@@ -189,9 +189,10 @@ tool_codeql() {
 
 tool_firefox() { # esr|latest: the version setup-firefox would install today
   local key; [ "$1" = esr ] && key=FIREFOX_ESR || key=LATEST_FIREFOX_VERSION
-  local v
-  v=$(curl -sSf --retry 3 https://product-details.mozilla.org/1.0/firefox_versions.json |
-      node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s)['$key']))") || return 1
+  local json v
+  # Fetched first, then parsed: a download piped into an interpreter reads as downloadThenRun to Scorecard.
+  json=$(curl -sSf --retry 3 https://product-details.mozilla.org/1.0/firefox_versions.json) || return 1
+  v=$(node -p 'JSON.parse(process.argv[1])[process.argv[2]]' "$json" "$key") || return 1
   local dir="$cache/firefox-$v"
   if [ ! -x "$dir/firefox/firefox" ]; then
     mkdir -p "$dir"

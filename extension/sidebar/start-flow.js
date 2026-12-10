@@ -9,6 +9,7 @@
 //      and the assistant starts, as for a procedure. Steps 2 and 3 don't say "procedure": the person asked for a
 //      flow, not for one.
 // Everything from a procedure, a library or the AI reaches the page only as text nodes.
+import { openSection } from './settings.js';
 import { h, plural, announce, draftInput, clearDraft } from '../ui/dom.js';
 import { openDialog } from '../ui/dialog.js';
 import { DESCRIBED, bySource, flattenSteps, procedureMatches, startLabel } from '../lib/procedures.js';
@@ -164,7 +165,7 @@ function formRow(context, form) {
 function nameStep(context) {
   const whyNot = assistantWhyNot(context);
   const named = !!startUi.name.trim();
-  const toSettings = () => { context.act.setTab('settings'); setTimeout(() => document.getElementById('ai-setup')?.scrollIntoView({ block: 'start' }), 50); };
+  const toSettings = () => openSection(context, 'ai-setup');
   return [
     h('label', { class: 'field', for: 'fl-start-name' }, 'Name',
       h('span', { class: 'hint' }, 'What the work is, as caseworkers would know it: Rent arrears help.'),

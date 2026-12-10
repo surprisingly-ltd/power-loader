@@ -264,6 +264,21 @@ div.fcard.proc-grp-head { cursor: default; }
 .as-ask { gap: 6px; padding: 10px 12px; border-radius: 14px; border-bottom-left-radius: 4px; background: #fff; border: 2px solid var(--magic); max-width: 95%; }
 .as-ask h4 { margin: 0; color: var(--magic); }
 .as-ask-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The conversation's size: a ring filling towards the limit where old page reads are trimmed. */
+.as-size { display: inline-flex; align-items: center; gap: 6px; flex: none; margin-left: auto; cursor: default; }
+.as-size svg { width: 26px; height: 26px; flex: none; }
+.as-size-track { fill: none; stroke: var(--magic-soft); stroke-width: 5; }
+.as-size-fill { fill: none; stroke: var(--magic); stroke-width: 5; stroke-linecap: round; transition: stroke-dasharray .4s ease; }
+.as-size.near .as-size-fill { stroke: #f47738; }
+.as-size.over .as-size-fill { stroke: var(--danger, #d4351c); }
+.as-size-n { font-weight: 700; color: var(--text, #0b0c0c); font-variant-numeric: tabular-nums; }
+/* A look at a page, checked on the page (look.js): what it would read, listed under the card's words. */
+.as-ask code { overflow-wrap: anywhere; }
+.as-ask details summary { cursor: pointer; font-weight: 700; }
+.as-look-list { margin: 4px 0 0; padding-left: 18px; }
+.as-look-item { margin: 2px 0; overflow-wrap: anywhere; }
+.as-look-item button.link { margin-left: 6px; }
+.as-look-item .as-look-value { margin-left: 0; text-align: left; }
 .as-compose { display: flex; gap: 6px; align-items: flex-end; }
 .as-compose textarea { flex: 1; min-width: 0; resize: vertical; border-radius: 10px; padding: 7px 10px; }
 
@@ -316,3 +331,19 @@ div.fcard.proc-grp-head { cursor: default; }
 /* The assistant's offer of the flow to check */
 .as-offer { align-self: stretch; gap: 8px; padding: 10px 12px; border-radius: 14px; border-bottom-left-radius: 4px; background: var(--magic-soft); border-left: 4px solid var(--magic); }
 .proc-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* The sidebar's own content, in one frame the welcome can make inert. */
+.sb-frame { display: flex; flex-direction: column; flex: 1; min-height: 100vh; }
+
+/* The welcome: a modal over the whole sidebar, one thing to set up a step. */
+.welcome-back { position: fixed; inset: 0; z-index: 100; background: rgba(11, 12, 12, .55); overflow: auto; padding: 12px 8px; display: flex; align-items: flex-start; justify-content: center; }
+.welcome { background: var(--panel); width: 100%; max-width: 520px; padding: 20px 16px 16px; display: flex; flex-direction: column; gap: 12px; border-top: 5px solid var(--accent); box-shadow: 0 0 0 1px var(--border); }
+.welcome > h2, .welcome .row > h2 { font-size: 27px; margin: 0; padding-right: 32px; }
+.welcome .row > h2 { font-size: 24px; padding-right: 0; }
+.welcome-count { margin: 0 0 -8px; }
+.welcome-close { position: absolute; top: 6px; right: 6px; }
+.welcome-list { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 6px; }
+.welcome-list li > span:first-child { margin-right: 8px; font-weight: 700; }
+.welcome-body { border-top: 1px solid var(--border); padding-top: 12px; }
+.welcome-nav { border-top: 1px solid var(--border); padding-top: 12px; }
+.welcome-nav .spacer { flex: 1; }

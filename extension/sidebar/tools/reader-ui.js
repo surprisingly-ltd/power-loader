@@ -21,6 +21,7 @@ import { allowed, restricts } from '../../lib/access.js';
 import { enhancedGate, modeSeg, tools } from './tools.js';
 import { aiReady } from '../../lib/ai/settings.js';
 import { runAi, showExtractResult } from '../privacy.js';
+import { Button, Paragraph } from '../../ui/components.js';
 
 const CONF = { high: ['ok', 'High'], medium: ['warn', 'Medium'], low: ['bad', 'Low'] };
 // send: how ✦ Enhanced reads a picture: 'text' (read here, send the redacted text) or 'image' (send the picture).
@@ -192,7 +193,7 @@ function jobView({ act }) {
       const state = s.fail ? 'fail' : s.done ? 'ok' : i === j.steps.length - 1 ? 'run' : 'todo';
       return h('li', { class: state }, h('span', { class: 'si', 'aria-hidden': 'true' }, state === 'ok' ? '✓' : state === 'fail' ? '✕' : state === 'run' ? h('span', { class: 'spinner' }) : '·'), s.t);
     })),
-    failed(j) ? null : h('button', { type: 'button', class: 'sm', 'data-key': 'rd-cancel', style: 'align-self:flex-start', onclick: () => { stopReader(); rd.error = { message: 'Reading was cancelled.' }; act.render(); } }, 'Cancel'));
+    failed(j) ? null : Button({ size: 's', 'data-key': 'rd-cancel', style: 'align-self:flex-start', onclick: () => { stopReader(); rd.error = { message: 'Reading was cancelled.' }; act.render(); } }, 'Cancel'));
 }
 
 function resultView(context) {
@@ -200,31 +201,31 @@ function resultView(context) {
   const r = rd.result;
   if (!r.rows.length) {
     return h('div', { class: 'card', role: 'region', 'aria-label': 'What the reader found' },
-      h('div', { class: 'row between' }, h('b', {}, r.text?.trim() ? 'Text read' : 'No text found'), h('span', { class: 'small muted' }, r.name)),
-      h('p', { class: 'small muted' }, r.stepId && r.text?.trim() ? `None of what ${r.stepName} reads was found in it. Check the picture shows it clearly, a little larger, and read it again; or copy the text.` : r.fromAi && r.text?.trim() ? 'The text the AI read in the picture. Any values it found for this case are in its answer.' : r.text?.trim()
+      h('div', { class: 'row between' }, h('b', {}, r.text?.trim() ? 'Text read' : 'No text found'), h('span', { class: 'muted' }, r.name)),
+      Paragraph({ muted: true }, r.stepId && r.text?.trim() ? `None of what ${r.stepName} reads was found in it. Check the picture shows it clearly, a little larger, and read it again; or copy the text.` : r.fromAi && r.text?.trim() ? 'The text the AI read in the picture. Any values it found for this case are in its answer.' : r.text?.trim()
         ? `None of it matches a field this case needs${r.fromAi ? '' : ', so nothing is added on its own'}. Copy the text, or keep it in the case as a note: the ✦ timeline and calculator read notes.`
         : r.how === 'region' ? 'Nothing could be read. Draw the box around the text, a little larger.' : 'Nothing could be read in it.'),
       textBlock(context, r, true),
-      h('button', { type: 'button', class: 'sm', 'data-key': 'rd-discard', style: 'align-self:flex-start', onclick: () => { rd.result = null; act.render(); } }, 'Close'));
+      Button({ icon: 'close', size: 's', 'data-key': 'rd-discard', style: 'align-self:flex-start', onclick: () => { rd.result = null; act.render(); } }, 'Close'));
   }
   const rows = r.rows.map((row) => ({ row, st: statusOf(context, row) }));
   const order = { new: 0, differs: 1, conflict: 2, invalid: 3, match: 4 };
   rows.sort((a, b) => order[a.st.s] - order[b.st.s]);
   const n = rows.filter(({ row, st }) => r.chosen.has(row.key) && st.s !== 'invalid').length;
   return h('div', { class: 'card', role: 'region', 'aria-label': 'What the reader found' },
-    h('div', { class: 'row between' }, h('b', {}, `Found ${plural(rows.length, 'value')}`), h('span', { class: 'small muted' }, r.name)),
-    h('p', { class: 'small muted' }, `${r.pages.map((p) => `page ${p.n}: ${p.how === 'ocr' ? 'OCR' : 'text layer'}`).join(', ')}${r.stepId ? ` · read for ${r.stepName}` : r.profile ? ` · read as ${r.profile.name} ${r.profile.version}` : ' · matched by field labels'}`),
-    r.pages.some((p) => p.how === 'ocr') ? h('p', { class: 'notice warn small' }, 'OCR can misread handwriting, stamps and faint text. Check each value against the document.') : null,
+    h('div', { class: 'row between' }, h('b', {}, `Found ${plural(rows.length, 'value')}`), h('span', { class: 'muted' }, r.name)),
+    Paragraph({ muted: true }, `${r.pages.map((p) => `page ${p.n}: ${p.how === 'ocr' ? 'OCR' : 'text layer'}`).join(', ')}${r.stepId ? ` · read for ${r.stepName}` : r.profile ? ` · read as ${r.profile.name} ${r.profile.version}` : ' · matched by field labels'}`),
+    r.pages.some((p) => p.how === 'ocr') ? Paragraph({ class: 'notice warn' }, 'OCR can misread handwriting, stamps and faint text. Check each value against the document.') : null,
     h('div', {}, rows.map(({ row, st }) => h('div', { class: 'rd-row' },
       h('input', { type: 'checkbox', 'data-key': `rd-${row.key}`, checked: r.chosen.has(row.key), 'aria-label': `Use ${fieldLabel(lib, row.key)}`, onchange: (e) => { if (e.target.checked) r.chosen.add(row.key); else r.chosen.delete(row.key); act.render(); } }),
       h('div', { class: 'stack', style: 'gap:3px;min-width:0' },
-        h('div', { class: 'row', style: 'gap:5px' }, h('span', { class: 'small muted' }, fieldLabel(lib, row.key)), h('span', { class: `pill ${st.c}` }, st.t), h('span', { class: `pill ${CONF[row.confidence][0]}` }, CONF[row.confidence][1])),
+        h('div', { class: 'row', style: 'gap:5px' }, h('span', { class: 'muted' }, fieldLabel(lib, row.key)), h('span', { class: `pill ${st.c}` }, st.t), h('span', { class: `pill ${CONF[row.confidence][0]}` }, CONF[row.confidence][1])),
         h('input', { type: 'text', 'data-key': `rd-v-${row.key}`, value: row.value || row.raw || '', 'aria-label': `${fieldLabel(lib, row.key)} value`, 'aria-invalid': String(st.s === 'invalid'), onchange: (e) => { row.value = e.target.value; act.render(); } }),
-        row.quote ? h('q', {}, row.quote) : null, h('span', { class: 'small muted' }, `page ${row.page}`))))),
+        row.quote ? h('q', {}, row.quote) : null, h('span', { class: 'muted' }, `page ${row.page}`))))),
     textBlock(context, r, false),
     h('div', { class: 'row' },
-      h('button', { type: 'button', class: 'primary', 'data-key': 'rd-add', disabled: !n, onclick: () => addToCase(context) }, `Add ${n} to case`),
-      h('button', { type: 'button', 'data-key': 'rd-discard', onclick: () => { rd.result = null; act.render(); } }, 'Discard')));
+      Button({ variant: 'primary', 'data-key': 'rd-add', disabled: !n, onclick: () => addToCase(context) }, `Add ${n} to case`),
+      Button({ icon: 'trash', 'data-key': 'rd-discard', onclick: () => { rd.result = null; act.render(); } }, 'Discard')));
 }
 
 // All the text read, to copy or keep in the case as a note (a customer's letter, a PDF with no matching fields).
@@ -233,11 +234,11 @@ function textBlock(context, r, open) {
   if (!text) return null;
   const lines = text.split('\n').length;
   return h('details', { class: 'stack', ...(open ? { open: true } : {}) },
-    h('summary', { class: 'small' }, `All the text read (${plural(lines, 'line')})`),
-    h('pre', { class: 'px-text small', tabindex: '0', 'data-key': 'rd-text', style: 'max-height:240px;overflow:auto;white-space:pre-wrap' }, text),
+    h('summary', {}, `All the text read (${plural(lines, 'line')})`),
+    h('pre', { class: 'px-text', tabindex: '0', 'data-key': 'rd-text', style: 'max-height:240px;overflow:auto;white-space:pre-wrap' }, text),
     h('div', { class: 'row' },
-      h('button', { type: 'button', class: 'sm', 'data-key': 'rd-copy', onclick: () => copyText(text, 'Text') }, 'Copy text'),
-      r.kept ? h('span', { class: 'pill ok' }, '✓ Kept in the case') : h('button', { type: 'button', class: 'sm', 'data-key': 'rd-keep', onclick: () => keepText(context) }, 'Keep the text in the case')));
+      Button({ size: 's', 'data-key': 'rd-copy', onclick: () => copyText(text, 'Text') }, 'Copy text'),
+      r.kept ? h('span', { class: 'pill ok' }, '✓ Kept in the case') : Button({ size: 's', 'data-key': 'rd-keep', onclick: () => keepText(context) }, 'Keep the text in the case')));
 }
 
 // The text as a clip with one note: it's in the case's clips, shows in the notes the ✦ tools read, and goes at teardown.
@@ -323,8 +324,8 @@ export async function selectRegion(context, step = null) {
 }
 
 const toolOffNotice = (context, name) => h('div', { class: 'card', 'data-key': `tool-off-${name}` },
-  h('p', { class: 'muted' }, `${TOOLS[name].label} is turned off${toolLocked(context, name) ? ' by your organisation' : ''}.`),
-  toolLocked(context, name) || !context.act.setTab ? null : h('button', { type: 'button', class: 'link sm', onclick: () => context.act.setTab('settings') }, 'Turn it on in Settings'));
+  Paragraph({ muted: true }, `${TOOLS[name].label} is turned off${toolLocked(context, name) ? ' by your organisation' : ''}.`),
+  toolLocked(context, name) || !context.act.setTab ? null : Button({ variant: 'link', size: 's', onclick: () => context.act.setTab('settings') }, 'Turn it on in Settings'));
 const toolLocked = (context, name) => context.data.policy?.locked instanceof Set && context.data.policy.locked.has(`tools.${name}`);
 export const captureOn = (context) => toolOn(context.data.policy, context.data.settings, 'capture');
 
@@ -340,7 +341,7 @@ export function readerBlock(context) {
     ondragleave: (e) => e.currentTarget.classList.remove('drag'),
     ondrop: (e) => { e.preventDefault(); e.currentTarget.classList.remove('drag'); const f = e.dataTransfer?.files?.[0]; if (f) read(context, f, 'drop'); },
   }, 'Click here and press ', h('b', {}, 'Ctrl+V'), ' to paste a screenshot, or drop a file.', h('br'),
-  h('span', { class: 'small' }, 'If you can’t select it on the page, snip it with ', h('b', {}, 'Win+Shift+S'), ' first.'));
+  h('span', {}, 'If you can’t select it on the page, snip it with ', h('b', {}, 'Win+Shift+S'), ' first.'));
   const e = rd.error;
   // A failed read stays on screen, with its steps, until something else is read.
   const busy = !!rd.job && !failed(rd.job);
@@ -349,26 +350,26 @@ export function readerBlock(context) {
     h('div', { class: 'row between' }, modeSeg(context, 'reader')),
     enhanced ? enhancedGate(context) || [
       h('fieldset', { class: 'stack', style: 'gap:4px;border:0;padding:0;margin:0' },
-        h('legend', { class: 'small' }, 'For a picture, a screen region or a screenshot'),
-        h('label', { class: 'check small' }, h('input', { type: 'radio', name: 'rd-send', 'data-key': 'rd-send-text', checked: rd.send !== 'image' || imagesBlocked(context), onchange: () => { rd.send = 'text'; act.render(); } }),
+        h('legend', {}, 'For a picture, a screen region or a screenshot'),
+        h('label', { class: 'check' }, h('input', { type: 'radio', name: 'rd-send', 'data-key': 'rd-send-text', checked: rd.send !== 'image' || imagesBlocked(context), onchange: () => { rd.send = 'text'; act.render(); } }),
           h('span', {}, h('b', {}, 'Read it here, then send the text'), h('br'), h('span', { class: 'muted' }, 'OCR on this computer; you check the redacted text before it’s sent.'))),
-        imagesBlocked(context) ? h('p', { class: 'small muted' }, 'Your organisation doesn’t allow pictures to be sent to the AI.')
-          : h('label', { class: 'check small' }, h('input', { type: 'radio', name: 'rd-send', 'data-key': 'rd-send-image', checked: rd.send === 'image', onchange: () => { rd.send = 'image'; act.render(); } }),
+        imagesBlocked(context) ? Paragraph({ muted: true }, 'Your organisation doesn’t allow pictures to be sent to the AI.')
+          : h('label', { class: 'check' }, h('input', { type: 'radio', name: 'rd-send', 'data-key': 'rd-send-image', checked: rd.send === 'image', onchange: () => { rd.send = 'image'; act.render(); } }),
             h('span', {}, h('b', {}, 'Send the picture itself'), h('br'), h('span', { class: 'muted' }, 'Better for handwriting, stamps and poor scans. The picture can’t be redacted: you see it, and confirm, before it’s sent.')))),
       h('div', { class: 'disclose' }, rd.send === 'image' && !imagesBlocked(context)
         ? '✦ Sends the picture as it is, with this case’s field names, to your organisation’s AI gateway. PDFs with a text layer are still read here and sent as redacted text.'
         : '✦ Reads the document here first, then sends the text it found, with this case’s field names, to your organisation’s AI gateway. Best for letters and statements in unusual layouts. You check a redacted preview first.'),
     ]
-      : h('p', { class: 'small muted' }, `Standard reads PDF text layers and runs OCR on this computer. Nothing leaves the browser. Up to ${LIMITS.pages} pages and ${LIMITS.bytes / 1024 / 1024} MB.`),
+      : Paragraph({ muted: true }, `Standard reads PDF text layers and runs OCR on this computer. Nothing leaves the browser. Up to ${LIMITS.pages} pages and ${LIMITS.bytes / 1024 / 1024} MB.`),
     h('div', { class: 'row', style: 'flex-wrap:nowrap' },
-      canRegion ? h('button', { type: 'button', 'data-key': 'rd-region', style: 'flex:1', disabled: busy, onclick: () => selectRegion(context) }, '⬚ Select a region') : null,
-      h('button', { type: 'button', 'data-key': 'rd-choose', style: 'flex:1', disabled: busy, onclick: () => document.getElementById('rd-file')?.click() }, 'Choose a file'),
+      canRegion ? Button({ 'data-key': 'rd-region', style: 'flex:1', disabled: busy, onclick: () => selectRegion(context) }, '⬚ Select a region') : null,
+      Button({ icon: 'upload', 'data-key': 'rd-choose', style: 'flex:1', disabled: busy, onclick: () => document.getElementById('rd-file')?.click() }, 'Choose a file'),
       h('label', { for: 'rd-file', class: 'sr' }, 'Choose a PDF or picture to read'), input),
     busy ? null : zone,
     jobView(context),
-    e ? h('div', { class: 'notice warn', role: 'alert' }, h('p', {}, e.message),
-      e.reason === 'too-many-pages' ? h('button', { type: 'button', class: 'sm', 'data-key': 'rd-first', onclick: () => read(context, e.file, e.how, [1, LIMITS.firstPages], e.step || null) }, `Read pages 1–${LIMITS.firstPages}`) : null,
-      canRegion && e.reason !== 'too-many-pages' ? h('p', { class: 'small' }, 'Read it from the screen instead with ⬚ Select a region, or snip it with Win+Shift+S and paste it above.') : null) : null,
+    e ? h('div', { class: 'notice warn', role: 'alert' }, Paragraph({}, e.message),
+      e.reason === 'too-many-pages' ? Button({ size: 's', 'data-key': 'rd-first', onclick: () => read(context, e.file, e.how, [1, LIMITS.firstPages], e.step || null) }, `Read pages 1–${LIMITS.firstPages}`) : null,
+      canRegion && e.reason !== 'too-many-pages' ? Paragraph({}, 'Read it from the screen instead with ⬚ Select a region, or snip it with Win+Shift+S and paste it above.') : null) : null,
     rd.result ? resultView(context) : null,
   ];
 }
@@ -401,13 +402,13 @@ export function stepReader(context, step) {
       ondrop: (ev) => { ev.preventDefault(); ev.currentTarget.classList.remove('drag'); const f = ev.dataTransfer?.files?.[0]; if (f) read(context, f, 'drop', undefined, step); },
     }, 'Snip it with ', h('b', {}, 'Win+Shift+S'), ', then click here and press ', h('b', {}, 'Ctrl+V'), '. Or drop a file.'),
     h('div', { class: 'row', style: 'flex-wrap:nowrap' },
-      canRegion ? h('button', { type: 'button', class: 'sm', 'data-key': 'st-rd-region', style: 'flex:1', disabled: busy, onclick: () => selectRegion(context, step) }, '⬚ Select a region of this tab') : null,
-      h('button', { type: 'button', class: 'sm', 'data-key': 'st-rd-choose', style: 'flex:1', disabled: busy, onclick: () => document.getElementById(id)?.click() }, 'Choose a file'),
+      canRegion ? Button({ size: 's', 'data-key': 'st-rd-region', style: 'flex:1', disabled: busy, onclick: () => selectRegion(context, step) }, '⬚ Select a region of this tab') : null,
+      Button({ icon: 'upload', size: 's', 'data-key': 'st-rd-choose', style: 'flex:1', disabled: busy, onclick: () => document.getElementById(id)?.click() }, 'Choose a file'),
       h('label', { for: id, class: 'sr' }, `Choose a picture or PDF for ${step.name}`), input),
-    h('span', { class: 'small muted' }, 'Read with OCR on this computer. Nothing leaves the browser.'),
+    h('span', { class: 'muted' }, 'Read with OCR on this computer. Nothing leaves the browser.'),
     mine(rd.job) ? jobView(context) : null,
-    e ? h('div', { class: 'notice warn', role: 'alert' }, h('p', {}, e.message),
-      e.reason === 'too-many-pages' ? h('button', { type: 'button', class: 'sm', 'data-key': 'rd-first', onclick: () => read(context, e.file, e.how, [1, LIMITS.firstPages], step) }, `Read pages 1–${LIMITS.firstPages}`) : null) : null,
+    e ? h('div', { class: 'notice warn', role: 'alert' }, Paragraph({}, e.message),
+      e.reason === 'too-many-pages' ? Button({ size: 's', 'data-key': 'rd-first', onclick: () => read(context, e.file, e.how, [1, LIMITS.firstPages], step) }, `Read pages 1–${LIMITS.firstPages}`) : null) : null,
     mine(rd.result) ? resultView(context) : null);
 }
 

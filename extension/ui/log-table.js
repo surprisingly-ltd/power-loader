@@ -1,6 +1,7 @@
 // The activity log as a table, shared by the Activity log page and the case page's Activity tab.
 import { h, time } from './dom.js';
 import { ACTIVITIES } from '../lib/activity.js';
+import { Button } from './components.js';
 
 const clock = (ts) => time(ts, { seconds: true });
 const day = (ts) => new Date(ts).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -33,21 +34,21 @@ export function logTable(opts) {
       const noteKey = `note-${e.id}`;
       return h('tr', {},
         opts.onSelect ? h('td', {}, h('input', { type: 'checkbox', 'data-key': `sel-${e.id}`, checked: opts.selected.has(e.id), 'aria-label': `Select ${ACTIVITIES[e.activity] || e.activity} at ${clock(e.timestamp)}`, onchange: (ev) => opts.onSelect(e.id, ev.target.checked) })) : null,
-        h('td', { class: 'small' }, clock(e.timestamp), h('br'), h('span', { class: 'muted' }, day(e.timestamp))),
-        opts.showCase ? h('td', { class: 'small' }, h('code', {}, r.caseId), h('br'), h('span', { class: 'muted' }, r.current ? 'open case' : r.outcome)) : null,
-        h('td', {}, ACTIVITIES[e.activity] || e.activity, h('br'), h('code', { class: 'small muted' }, e.activity)),
+        h('td', {}, clock(e.timestamp), h('br'), h('span', { class: 'muted' }, day(e.timestamp))),
+        opts.showCase ? h('td', {}, h('code', {}, r.caseId), h('br'), h('span', { class: 'muted' }, r.current ? 'open case' : r.outcome)) : null,
+        h('td', {}, ACTIVITIES[e.activity] || e.activity, h('br'), h('code', { class: 'muted' }, e.activity)),
         h('td', {}, h('code', {}, e.page_type || '—')),
-        h('td', { class: 'small', style: 'overflow-wrap:anywhere' }, opts.realLinks && r.current && e.url ? e.url : e.url_pattern),
-        h('td', { class: 'small' }, e.detail),
-        h('td', { class: 'small num' }, untilNext(rows, i)),
-        h('td', { class: 'small' }, editing
+        h('td', { style: 'overflow-wrap:anywhere' }, opts.realLinks && r.current && e.url ? e.url : e.url_pattern),
+        h('td', {}, e.detail),
+        h('td', { class: 'num' }, untilNext(rows, i)),
+        h('td', {}, editing
           ? h('div', { class: 'stack', style: 'gap:4px;min-width:180px' },
             h('label', { for: noteKey }, 'Note'),
             h('span', { class: 'muted', id: `${noteKey}-hint` }, 'Don’t write client details. Notes stay on this computer.'),
             h('textarea', { id: noteKey, 'data-key': noteKey, rows: 3, 'aria-describedby': `${noteKey}-hint`, oninput: (ev) => { opts.noteDraft[e.id] = ev.target.value; } }, opts.noteDraft[e.id] ?? e.note ?? ''),
             h('div', { class: 'row' },
-              h('button', { type: 'button', class: 'sm primary', 'data-key': `${noteKey}-save`, onclick: () => opts.onSave(r, opts.noteDraft[e.id] ?? e.note ?? '') }, 'Save'),
-              h('button', { type: 'button', class: 'sm', 'data-key': `${noteKey}-cancel`, onclick: () => opts.onCancel() }, 'Cancel')))
-          : [e.note ? h('span', {}, e.note, ' ') : null, opts.onEdit ? h('button', { type: 'button', class: 'link sm', 'data-key': `${noteKey}-edit`, onclick: () => opts.onEdit(e.id) }, e.note ? 'Edit note' : 'Add note') : null]));
+              Button({ variant: 'primary', size: 's', 'data-key': `${noteKey}-save`, onclick: () => opts.onSave(r, opts.noteDraft[e.id] ?? e.note ?? '') }, 'Save'),
+              Button({ size: 's', 'data-key': `${noteKey}-cancel`, onclick: () => opts.onCancel() }, 'Cancel')))
+          : [e.note ? h('span', {}, e.note, ' ') : null, opts.onEdit ? Button({ variant: 'link', size: 's', 'data-key': `${noteKey}-edit`, onclick: () => opts.onEdit(e.id) }, e.note ? 'Edit note' : 'Add note') : null]));
     }) : h('tr', {}, h('td', { colspan: '9' }, 'No events.'))));
 }

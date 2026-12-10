@@ -176,7 +176,7 @@ test('a conversation: the check, the start preview, a system’s first page open
   assert.equal(said(/You: /), 0, 'what the person did isn’t said back');
   assert.ok(!/Assistant/.test(doc.getElementById('announce')?.textContent || ''), 'no toast for the conversation');
   assert.match(byKey('as-log').textContent, /Assistant’s change: Tenancy type is typed by the caseworker/);
-  assert.match(byKey('as-undo').textContent, /^Undo the assistant’s last change$/);
+  assert.match(byKey('as-undo').textContent, /^Undo last change$/);
   // What it has seen: each entry with its text.
   assert.match(byKey('as-seen').textContent, /What the assistant has seen · \d+/);
   // Undo: not while the flow has changed since; then the last change, then the one before.
@@ -305,8 +305,9 @@ test('the assistant asks for a page and waits: It’s open shows the person what
   assert.equal(byKey('as-pending-title').textContent, 'Open a page in your tab');
   assert.match(byKey('as-pending').textContent, /Please open a tenancy from the partner portal\./);
   assert.match(byKey('as-pending').textContent, /This tab: Tenancy HH-10234/);
-  assert.equal(byKey('as-send').disabled, true, 'a message waits for the answer');
-  assert.equal(doc.querySelector('.as-typing'), null, 'no typing while the assistant waits for the person');
+  assert.equal(byKey('as-message'), null, 'no message box: the answer is the request’s');
+  assert.equal(byKey('as-working'), null, 'not working while the assistant waits for the person');
+  assert.ok(byKey('as-stop'), 'Stop is still there');
   byKey('as-open-done').click();
   const look = await sendPreview('the page');
   assert.match(look.textContent, /Monthly rent \(£\) 850\.00/);

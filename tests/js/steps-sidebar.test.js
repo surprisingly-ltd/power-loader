@@ -399,14 +399,14 @@ test('an error stays in the open step until the next action or Dismiss, and the 
   assert.equal(live.textContent, 'Next: Harbour Homes tenancy');
 });
 
-test('the sidebar has one h1, the standing line is in the header, and the open step’s name controls its body', async () => {
+test('the sidebar has one h1, the standing line is in the case’s panel, and the open step’s name controls its body', async () => {
   await go('cm/case-1009.html');
   await until(() => byKey('step-body'), 'an open step');
   const h1s = doc.querySelectorAll('h1');
   assert.equal(h1s.length, 1);
   assert.equal(h1s[0].textContent, 'Power Loader');
   assert.ok(h1s[0].classList.contains('sr'), 'visually hidden: Firefox’s own header shows the name');
-  assert.ok(byKey('close-note').closest('header'), 'the standing line is inside the header landmark');
+  assert.ok(byKey('close-note').closest('[role=tabpanel]'), 'the standing line is in the case’s panel, not the sticky header');
   const open = doc.querySelector('.step-name[aria-current=step]');
   assert.equal(open.getAttribute('aria-controls'), 'step-body');
   assert.equal(doc.getElementById('step-body'), byKey('step-body'));

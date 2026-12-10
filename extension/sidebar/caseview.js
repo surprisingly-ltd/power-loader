@@ -17,6 +17,7 @@ import { SOURCE_TEXT, allowed, globVerdict } from '../lib/access.js';
 import { stepsCard } from './steps.js';
 import { followNotice, isRinging, tallyLine, valueList } from './gather-ui.js';
 import { listNoun } from '../lib/fetch-steps.js';
+import { Button, Paragraph } from '../ui/components.js';
 
 const label = (lib, k) => lib.fields[k]?.label || k;
 const labels = (lib, keys) => keys.map((k) => label(lib, k)).join(', ');
@@ -50,8 +51,8 @@ export function missingInput(context, k) {
   return h('div', { class: 'row', style: 'flex-wrap:nowrap' },
     h('label', { class: 'sr', for: key }, varLabel(lib, k)),
     draftInput(key, { type: 'text', id: key, placeholder: varLabel(lib, k) }),
-    h('button', {
-      type: 'button', class: 'sm', 'data-key': `${key}-use`,
+    Button({
+      size: 's', 'data-key': `${key}-use`,
       onclick: () => {
         const v = (drafts.get(key) || '').trim();
         if (!v) return;
@@ -71,7 +72,7 @@ export function missingInput(context, k) {
 export function emailBlock(context, s, done, { main = !done } = {}) {
   const { data, lib, act } = context;
   const e = emailFor(s.email, caseVars(data.case, lib, { text: true }));
-  const row = (name, v) => (v ? h('div', { class: 'row small', style: 'gap:6px;flex-wrap:nowrap;align-items:baseline' }, h('span', { class: 'muted', style: 'min-width:4.5em' }, name), h('span', { style: 'min-width:0;overflow-wrap:anywhere' }, v)) : null);
+  const row = (name, v) => (v ? h('div', { class: 'row', style: 'gap:6px;flex-wrap:nowrap;align-items:baseline' }, h('span', { class: 'muted', style: 'min-width:4.5em' }, name), h('span', { style: 'min-width:0;overflow-wrap:anywhere' }, v)) : null);
   const opened = () => act.update((cs) => {
     logEvent(cs, 'open_email', { detail: s.name });
     if (!done) markStep(cs, s.id, true);
@@ -79,16 +80,16 @@ export function emailBlock(context, s, done, { main = !done } = {}) {
   return h('div', { class: 'stack', style: 'gap:6px' },
     h('div', { class: 'stack email-preview', style: 'gap:3px;border:1px solid var(--border);border-radius:6px;padding:8px' },
       row('To', e.to.join(', ') || h('i', { class: 'muted' }, 'you choose, in your email app')), row('Cc', e.cc.join(', ')), row('Subject', e.subject),
-      e.body ? h('pre', { class: 'small', 'data-key': 'step-email-body', style: 'white-space:pre-wrap;margin:4px 0 0;font:inherit;max-height:220px;overflow:auto' }, e.body) : null),
-    e.bad.length ? h('p', { class: 'notice warn small', role: 'alert' }, `${e.bad.map((a) => `“${a.slice(0, 60)}”`).join(', ')} ${e.bad.length === 1 ? 'isn’t an email address' : 'aren’t email addresses'}. Correct the value in the case, or copy the text and write the email yourself.`) : null,
-    e.mailto && e.mailto.length > MAILTO_SAFE ? h('p', { class: 'small muted' }, 'This email is long, and some email apps cut a long email short. If the text is cut, paste it in with Copy the text.') : null,
+      e.body ? h('pre', { 'data-key': 'step-email-body', style: 'white-space:pre-wrap;margin:4px 0 0;font:inherit;max-height:220px;overflow:auto' }, e.body) : null),
+    e.bad.length ? Paragraph({ class: 'notice warn', role: 'alert' }, `${e.bad.map((a) => `“${a.slice(0, 60)}”`).join(', ')} ${e.bad.length === 1 ? 'isn’t an email address' : 'aren’t email addresses'}. Correct the value in the case, or copy the text and write the email yourself.`) : null,
+    e.mailto && e.mailto.length > MAILTO_SAFE ? Paragraph({ muted: true }, 'This email is long, and some email apps cut a long email short. If the text is cut, paste it in with Copy the text.') : null,
     h('div', { class: 'row' },
       e.mailto
         ? h('a', { class: main ? 'button primary big' : 'button sm', href: e.mailto, 'data-key': 'step-email-open', role: 'button', onclick: opened }, 'Open in your email app')
-        : h('button', { type: 'button', class: main ? 'primary big' : 'sm', 'data-key': 'step-email-open', disabled: true, title: e.missing.length ? `Needs ${e.missing.map((k) => varLabel(lib, k)).join(', ')}` : 'Correct the addresses first' }, 'Open in your email app'),
-      e.subject ? h('button', { type: 'button', class: 'sm', 'data-key': 'step-email-subject', onclick: () => copyText(e.subject, 'Subject') }, 'Copy the subject') : null,
-      e.body ? h('button', { type: 'button', class: 'sm', 'data-key': 'step-email-text', onclick: () => copyText(e.body, 'Text') }, 'Copy the text') : null),
-    h('span', { class: 'small muted' }, 'Power Loader doesn’t send it: your email app opens with it written, for you to check and send.'));
+        : Button({ class: main ? 'primary big' : 'sm', 'data-key': 'step-email-open', disabled: true, title: e.missing.length ? `Needs ${e.missing.map((k) => varLabel(lib, k)).join(', ')}` : 'Correct the addresses first' }, 'Open in your email app'),
+      e.subject ? Button({ icon: 'copy', size: 's', 'data-key': 'step-email-subject', onclick: () => copyText(e.subject, 'Subject') }, 'Copy the subject') : null,
+      e.body ? Button({ icon: 'copy', size: 's', 'data-key': 'step-email-text', onclick: () => copyText(e.body, 'Text') }, 'Copy the text') : null),
+    h('span', { class: 'muted' }, 'Power Loader doesn’t send it: your email app opens with it written, for you to check and send.'));
 }
 
 /**
@@ -100,14 +101,14 @@ export function refNotice(context) {
   const c = data.case;
   if (ui.info?.otherRef && c.ref) {
     return h('div', { class: 'notice warn stack', role: 'alert', 'data-key': 'ref-other', style: 'gap:6px' },
-      h('p', {}, h('b', {}, `This is case ${ui.info.otherRef}, not this case (${c.ref}).`), ' Power Loader works on one case at a time, so nothing from this page goes into this case.'),
-      h('button', { type: 'button', class: 'sm', 'data-key': 'ref-finish', style: 'align-self:flex-start', onclick: () => act.finish() }, 'Finish this case first'));
+      Paragraph({}, h('b', {}, `This is case ${ui.info.otherRef}, not this case (${c.ref}).`), ' Power Loader works on one case at a time, so nothing from this page goes into this case.'),
+      Button({ size: 's', 'data-key': 'ref-finish', style: 'align-self:flex-start', onclick: () => act.finish() }, 'Finish this case first'));
   }
   if (c.refFrom?.from === 'address' && refChangeable(c)) {
     return h('div', { class: 'notice stack', role: 'status', 'data-key': 'ref-set', style: 'gap:4px' },
-      h('p', {}, 'Case reference set to ', h('b', {}, c.ref), ', from the case you opened.'),
-      h('button', {
-        type: 'button', class: 'link sm', 'data-key': 'ref-change', style: 'align-self:flex-start',
+      Paragraph({}, 'Case reference set to ', h('b', {}, c.ref), ', from the case you opened.'),
+      Button({
+        variant: 'link', size: 's', 'data-key': 'ref-change', style: 'align-self:flex-start',
         onclick: () => {
           // This page would set it again straight away: it doesn't, until the tab moves on.
           ui.refDeclined = ui.page?.url || null;
@@ -122,13 +123,13 @@ export function refNotice(context) {
 export function typeRefInput(context, s) {
   const { act } = context;
   const key = 'choose-ref';
-  return h('details', { class: 'small', 'data-key': 'choose-type' },
+  return h('details', { 'data-key': 'choose-type' },
     h('summary', {}, 'Or type the case reference'),
     h('div', { class: 'row', style: 'flex-wrap:nowrap' },
       h('label', { class: 'sr', for: key }, 'Case reference'),
       draftInput(key, { type: 'text', id: key, placeholder: 'Case reference' }),
-      h('button', {
-        type: 'button', class: 'sm', 'data-key': `${key}-use`,
+      Button({
+        size: 's', 'data-key': `${key}-use`,
         onclick: () => {
           const v = (drafts.get(key) || '').trim();
           if (!v) return;
@@ -143,9 +144,9 @@ export function blockedLink(data, url, key, label = 'Go to it') {
   if (!data.access || allowed(data.access, url, 'navigate').ok) return null;
   return h('div', { class: 'stack', style: 'gap:2px' },
     h('div', { class: 'row' },
-      h('button', { type: 'button', class: 'sm', 'data-key': key, disabled: true, title: NO_OPEN }, label),
-      h('button', { type: 'button', class: 'link sm', 'data-key': `${key}-copy`, onclick: () => copyText(url, 'The address') }, 'Copy the address')),
-    h('span', { class: 'small muted' }, `${NO_OPEN}.`));
+      Button({ size: 's', 'data-key': key, disabled: true, title: NO_OPEN }, label),
+      Button({ variant: 'link', size: 's', 'data-key': `${key}-copy`, onclick: () => copyText(url, 'The address') }, 'Copy the address')),
+    h('span', { class: 'muted' }, `${NO_OPEN}.`));
 }
 
 /** A scan step: what it reads, and the reader for a screenshot of it. Done once what it read is added. */
@@ -153,7 +154,7 @@ export function scanBlock(context, s, done) {
   const { lib } = context;
   const reads = Object.keys(s.scan?.fields || {}).map((k) => varLabel(lib, k));
   return h('div', { class: 'stack', style: 'gap:6px' },
-    h('span', { class: 'small' }, 'Reads ', h('b', {}, reads.join(', ')), done ? ' · added to the case' : ''),
+    h('span', {}, 'Reads ', h('b', {}, reads.join(', ')), done ? ' · added to the case' : ''),
     stepReader(context, s));
 }
 
@@ -165,8 +166,8 @@ function identityCard(context, clip) {
     h('b', {}, 'This may be a different person.'),
     h('span', {}, `${clip.name}: ${labels(lib, clip.identity.mismatched)} ${clip.identity.mismatched.length === 1 ? 'doesn’t' : 'don’t'} match the rest of the case.`),
     h('div', { class: 'row' },
-      h('button', { type: 'button', class: 'danger', 'data-key': `undo-${clip.id}`, onclick: () => act.removeClip(clip.id, 'Wrong person') }, 'Undo this clip'),
-      h('button', { type: 'button', 'data-key': `same-${clip.id}`, onclick: () => act.update((c) => confirmIdentity(c, clip.id), 'Kept. Power Loader won’t warn about this clip again.') }, 'It’s the same person')));
+      Button({ icon: 'undo', variant: 'warning', 'data-key': `undo-${clip.id}`, onclick: () => act.removeClip(clip.id, 'Wrong person') }, 'Undo this clip'),
+      Button({ 'data-key': `same-${clip.id}`, onclick: () => act.update((c) => confirmIdentity(c, clip.id), 'Kept. Power Loader won’t warn about this clip again.') }, 'It’s the same person')));
 }
 
 // ------------------------------------------------------------------ this page
@@ -177,13 +178,13 @@ export function blockedCard(info) {
   const rule = info.blocked?.read || info.blocked?.fill;
   return h('div', { class: 'card', 'data-key': 'blocked-card' },
     h('div', { class: 'ctx-head' }, h('span', { class: 'pill' }, '⛔ Site rules')),
-    h('p', {}, h('b', {}, 'Power Loader doesn’t work on this page. '), `The site rules ${ruleSource(rule)} block reading and filling here. You can still use the page yourself.`));
+    Paragraph({}, h('b', {}, 'Power Loader doesn’t work on this page. '), `The site rules ${ruleSource(rule)} block reading and filling here. You can still use the page yourself.`));
 }
 
 // Some actions blocked, not reading: say which.
 function partlyBlocked(info) {
   const b = info.blocked || {};
-  if (b.fill && !b.read) return h('p', { class: 'notice warn small', 'data-key': 'blocked-fill' }, `Power Loader can read this page but not fill it here: the site rules ${ruleSource(b.fill)} block filling.`);
+  if (b.fill && !b.read) return Paragraph({ class: 'notice warn', 'data-key': 'blocked-fill' }, `Power Loader can read this page but not fill it here: the site rules ${ruleSource(b.fill)} block filling.`);
   return null;
 }
 
@@ -195,24 +196,24 @@ export function contextCard(context, { inStep = false, main = true } = {}) {
   const { ui, data, lib, act } = context;
   const c = data.case;
   const info = ui.info || { kind: 'none' };
-  if (info.kind === 'none') return h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Power Loader works on web pages (http and https).'));
+  if (info.kind === 'none') return h('div', { class: 'card' }, Paragraph({ muted: true }, 'Power Loader works on web pages (http and https).'));
   if (info.kind === 'blocked' || (!info.access && info.originBlocked)) return blockedCard(info);
   if (!info.access && info.grantable === false) {
-    return h('div', { class: 'card', 'data-key': 'not-here' }, h('div', { class: 'ctx-head' }, h('span', { class: 'pill' }, 'Not this site')), h('p', {}, NOT_HERE));
+    return h('div', { class: 'card', 'data-key': 'not-here' }, h('div', { class: 'ctx-head' }, h('span', { class: 'pill' }, 'Not this site')), Paragraph({}, NOT_HERE));
   }
   if (!info.access) {
     let host = '';
     try { host = new URL(ui.page.url).host; } catch { /* not a URL */ }
     return h('div', { class: 'card' },
       h('div', { class: 'ctx-head' }, h('span', { class: 'pill' }, 'No access')),
-      h('p', {}, 'Power Loader needs your permission to read pages on this site.'),
-      h('button', { type: 'button', class: 'primary', 'data-key': 'allow', onclick: () => act.requestAccess() }, `Allow on ${host}`));
+      Paragraph({}, 'Power Loader needs your permission to read pages on this site.'),
+      Button({ variant: 'primary', 'data-key': 'allow', onclick: () => act.requestAccess() }, `Allow on ${host}`));
   }
   // Another case's page (D9): nothing from it goes into this case, so it isn't offered for clipping.
   if (info.kind === 'source' && info.otherRef && c.ref) {
     return h('div', { class: 'card ctx src' },
       h('div', { class: 'ctx-head' }, h('span', { class: 'pill warn' }, 'Another case'), h('strong', {}, info.profile.name)),
-      h('p', { class: 'muted' }, `This page is for case ${info.otherRef}. Finish this case (${c.ref}) before you work on it.`));
+      Paragraph({ muted: true }, `This page is for case ${info.otherRef}. Finish this case (${c.ref}) before you work on it.`));
   }
   if (info.kind === 'source') {
     const p = info.profile;
@@ -220,18 +221,18 @@ export function contextCard(context, { inStep = false, main = true } = {}) {
     return h('div', { class: inStep ? 'step-own' : 'card ctx src' },
       inStep ? null : h('div', { class: 'ctx-head' }, h('span', { class: 'pill acc' }, 'Recognised'), h('strong', {}, p.name)),
       clip ? [
-        h('p', { class: 'muted' }, `Clipped at ${time(clip.capturedAt)}${ui.lastClip?.url === ui.page.url && ui.lastClip.auto ? ' automatically' : ''}.`),
+        Paragraph({ muted: true }, `Clipped at ${time(clip.capturedAt)}${ui.lastClip?.url === ui.page.url && ui.lastClip.auto ? ' automatically' : ''}.`),
         tallyLine(context, clipTally(c, lib, clip)),
         h('div', { class: 'row' },
-          h('button', { type: 'button', class: 'sm', 'data-key': 'clip', disabled: !!ui.busy, onclick: () => act.clip(p) }, 'Clip again'),
-          h('button', { type: 'button', class: 'sm', 'data-key': 'undo-clip', onclick: () => act.removeClip(clip.id) }, 'Undo this clip')),
+          Button({ icon: 'refresh', size: 's', 'data-key': 'clip', disabled: !!ui.busy, onclick: () => act.clip(p) }, 'Clip again'),
+          Button({ icon: 'undo', size: 's', 'data-key': 'undo-clip', onclick: () => act.removeClip(clip.id) }, 'Undo this clip')),
         aiButton(context, 'ai-extract', '✦ Read this page with AI', () => act.extractWithAI()),
         fixLink(context, { profileId: p.id }),
       ] : [
         // The values it reads, listed here and outlined on the page (a page a fetch step reads, opened by hand).
         valueList(context, p, null, { live: true }),
-        h('button', { type: 'button', class: main ? 'primary big' : 'sm', 'data-key': 'clip', disabled: !!ui.busy, onclick: () => act.clip(p) }, ui.busy === 'clip' ? [h('span', { class: 'spinner' }), ' Clipping…'] : 'Clip this page'),
-        h('p', { class: 'small muted' }, `Reads ${plural(Object.keys(p.fields || {}).length, 'item')} with the flow’s template ${p.name} ${p.version}.`),
+        Button({ icon: ui.busy ? null : 'clip', class: main ? 'primary big' : 'sm', 'data-key': 'clip', disabled: !!ui.busy, onclick: () => act.clip(p) }, ui.busy === 'clip' ? [h('span', { class: 'spinner' }), ' Clipping…'] : 'Clip this page'),
+        Paragraph({ muted: true }, `Reads ${plural(Object.keys(p.fields || {}).length, 'item')} with the flow’s template ${p.name} ${p.version}.`),
       ]);
   }
   if (info.kind === 'form' && info.blocked?.fill) return h('div', { class: 'card' }, h('div', { class: 'ctx-head' }, h('span', { class: 'pill' }, 'Form'), h('strong', {}, lib.forms[info.formId]?.name || '')), partlyBlocked(info));
@@ -241,27 +242,27 @@ export function contextCard(context, { inStep = false, main = true } = {}) {
     if (!c.forms.some((x) => x.id === info.formId)) {
       return h('div', { class: 'card' },
         h('div', { class: 'ctx-head' }, h('span', { class: 'pill' }, 'Form'), h('strong', {}, f.name)),
-        h('p', { class: 'muted', 'data-key': 'form-not-in-flow' }, 'This form isn’t part of this flow.'));
+        Paragraph({ muted: true, 'data-key': 'form-not-in-flow' }, 'This form isn’t part of this flow.'));
     }
     const pr = formProgress(c, lib, f.id);
     const stale = fillStale(c, lib, f.id);
     return h('div', { class: inStep ? 'step-own' : 'card ctx form' },
       inStep ? null : h('div', { class: 'ctx-head' }, h('span', { class: 'pill ok' }, 'Target form'), h('strong', {}, `${f.name} ${f.version}`)),
       stale ? h('div', { class: 'notice bad', role: 'alert' }, 'Check again: this form was filled before the case changed. Values from a removed or changed source may still be in it. Fill it again, then check every box.') : null,
-      c.filled[f.id] ? null : h('p', { class: 'muted' }, `${pr.done} of ${pr.req} required fields ready${pr.conflicts.length ? `, ${plural(pr.conflicts.length, 'conflict')} will be left empty` : ''}${pr.invalid.length ? `, ${pr.invalid.length} need fixing` : ''}${pr.missing.length ? `, ${pr.missing.length} missing` : ''}.`),
+      c.filled[f.id] ? null : Paragraph({ muted: true }, `${pr.done} of ${pr.req} required fields ready${pr.conflicts.length ? `, ${plural(pr.conflicts.length, 'conflict')} will be left empty` : ''}${pr.invalid.length ? `, ${pr.invalid.length} need fixing` : ''}${pr.missing.length ? `, ${pr.missing.length} missing` : ''}.`),
       info.fillProfile ? (context.renderFill ? context.renderFill(f, { main }) : null)
-        : [h('p', { class: 'small muted' }, 'The flow doesn’t say how to fill this form yet: it has no template for its boxes.'), fixLink(context, { formId: f.id })],
+        : [Paragraph({ muted: true }, 'The flow doesn’t say how to fill this form yet: it has no template for its boxes.'), fixLink(context, { formId: f.id })],
       submittedControl(context, f));
   }
   if (info.kind === 'confirm') {
     const left = c.forms.filter((x) => !c.submitted[x.id]).map((x) => lib.forms[x.id]);
     return h('div', { class: 'card ctx form' },
       h('div', { class: 'ctx-head' }, h('span', { class: 'pill ok' }, 'Submitted'), h('strong', {}, lib.forms[info.formId]?.name)),
-      h('p', {}, `Power Loader saw the confirmation page with reference ${info.confirmation.ref}.`),
-      left.length ? [h('p', {}, `Still to do: ${left.map((x) => x.name).join(', ')}.`),
-        left.filter((x) => x.url).map((x) => h('button', { type: 'button', class: 'primary', 'data-key': `open-${x.id}`, style: 'align-self:flex-start', onclick: () => act.openUrl(x.url) }, `Open ${x.name}`))]
-        : [h('p', {}, h('b', {}, 'All forms submitted.'), ' Finish the case to delete its data from this browser.'),
-          h('button', { type: 'button', class: 'primary big', 'data-key': 'finish-here', onclick: () => act.finish() }, 'Finish case')]);
+      Paragraph({}, `Power Loader saw the confirmation page with reference ${info.confirmation.ref}.`),
+      left.length ? [Paragraph({}, `Still to do: ${left.map((x) => x.name).join(', ')}.`),
+        left.filter((x) => x.url).map((x) => Button({ variant: 'primary', 'data-key': `open-${x.id}`, style: 'align-self:flex-start', onclick: () => act.openUrl(x.url) }, `Open ${x.name}`))]
+        : [Paragraph({}, h('b', {}, 'All forms submitted.'), ' Finish the case to delete its data from this browser.'),
+          Button({ icon: 'check', variant: 'primary', block: true, 'data-key': 'finish-here', onclick: () => act.finish() }, 'Finish case')]);
   }
   // A page the flow doesn't know: nothing here offers to build (step 9 asks whether the flow is incomplete).
   return null;
@@ -275,24 +276,24 @@ export function contextCard(context, { inStep = false, main = true } = {}) {
 export function fixLink(context, { profileId = null, formId = null, stepId = null }) {
   const { act, lib } = context;
   const step = stepId ? { id: stepId } : (lib.steps || []).find((s) => (profileId && s.role === 'input' && s.profileId === profileId) || (formId && s.role === 'output' && s.formId === formId));
-  return h('details', { class: 'small', 'data-key': 'fix-wrong' },
+  return h('details', { 'data-key': 'fix-wrong' },
     h('summary', {}, formId ? 'This form can’t be filled yet' : 'A value is wrong or missing'),
-    h('button', { type: 'button', class: 'link sm', 'data-key': 'fix-in-build', onclick: () => act.fixInBuild(step?.id || null) }, 'Fix this in Build'));
+    Button({ variant: 'link', size: 's', 'data-key': 'fix-in-build', onclick: () => act.fixInBuild(step?.id || null) }, 'Fix this in Build'));
 }
 
 // ✦ buttons appear when Enhanced tools are set up. Every one goes through the redaction preview first.
 export function aiButton({ data, aiBusy }, key, label, onclick) {
   if (!aiReady(data.settings)) return null;
   return h('div', { class: 'stack', style: 'gap:2px' },
-    h('button', { type: 'button', class: 'sm magic', 'data-key': key, style: 'align-self:flex-start', disabled: aiBusy, onclick }, aiBusy ? [h('span', { class: 'spinner' }), ' Waiting for the AI…'] : label),
-    h('span', { class: 'small muted' }, 'You see it with personal data redacted before anything is sent.'));
+    Button({ variant: 'magic', size: 's', 'data-key': key, style: 'align-self:flex-start', disabled: aiBusy, onclick }, aiBusy ? [h('span', { class: 'spinner' }), ' Waiting for the AI…'] : label),
+    h('span', { class: 'muted' }, 'You see it with personal data redacted before anything is sent.'));
 }
 
 // "I submitted this": Power Loader can only see a submission when the library knows the confirmation page.
 function submittedControl({ data, act }, f) {
   const s = data.case.submitted[f.id];
-  if (s?.how === 'observed') return h('p', { class: 'small' }, h('span', { class: 'pill ok' }, '✓ Submitted'), ` Seen on the confirmation page${s.ref ? ` (${s.ref})` : ''}.`);
-  return h('label', { class: 'check small' },
+  if (s?.how === 'observed') return Paragraph({}, h('span', { class: 'pill ok' }, '✓ Submitted'), ` Seen on the confirmation page${s.ref ? ` (${s.ref})` : ''}.`);
+  return h('label', { class: 'check' },
     h('input', {
       type: 'checkbox', 'data-key': `submitted-${f.id}`, checked: !!s,
       onchange: (e) => {
@@ -320,14 +321,14 @@ export function sourceLink(context, clip, k, value) {
   const words = `${clip.name} ${time(clip.capturedAt)}`;
   const key = `cf-${k}-src-${clip.id}`;
   if (clip.kind === 'fetch' && act.openFetched) {
-    return h('button', { type: 'button', class: 'link sm', 'data-key': key, title: 'See what was read from this page', onclick: () => act.openFetched(clip.id, k) }, words);
+    return Button({ variant: 'link', size: 's', 'data-key': key, title: 'See what was read from this page', onclick: () => act.openFetched(clip.id, k) }, words);
   }
   if (clip.kind === 'fetch' || !/^https?:/.test(clip.url || '') || !act.followSource) return words;
   if (data.access && !allowed(data.access, clip.url, 'navigate').ok) {
-    return h('span', {}, h('button', { type: 'button', class: 'link sm', 'data-key': key, disabled: true, title: NO_OPEN }, words), h('span', { class: 'muted' }, ' · the site rules block this page'));
+    return h('span', {}, Button({ variant: 'link', size: 's', 'data-key': key, disabled: true, title: NO_OPEN }, words), h('span', { class: 'muted' }, ' · the site rules block this page'));
   }
-  return h('button', {
-    type: 'button', class: 'link sm', 'data-key': key, title: `Show ${label(lib, k)} on this page`,
+  return Button({
+    variant: 'link', size: 's', 'data-key': key, title: `Show ${label(lib, k)} on this page`,
     onclick: () => act.followSource({ url: clip.url, key: k, value: display(lib.fields[k], value), at: time(clip.capturedAt) }),
   }, words);
 }
@@ -344,17 +345,17 @@ export function conflictCard(context, k) {
   }, `${label(lib, k)} decided`);
   // The step's conflict links come here: the card can be scrolled to, focused and ringed.
   return h('div', { class: `cf${isRinging(k) ? ' ring' : ''}`, id: `cf-card-${k}`, 'data-key': `cf-card-${k}`, tabindex: '-1', role: 'group', 'aria-label': `Conflict: ${label(lib, k)}` },
-    h('div', { class: 'cf-title' }, h('b', {}, h('span', { 'aria-hidden': 'true' }, '⚠ '), label(lib, k)), h('span', { class: 'small muted' }, neededBy(c, lib, k).map((id) => lib.forms[id]?.short || id).join(' · '))),
-    st.reopened ? h('p', { class: 'small' }, h('b', {}, 'The sources changed since you decided. '), `You chose ${display(d, st.previous)}. Decide again.`) : null,
+    h('div', { class: 'cf-title' }, h('b', {}, h('span', { 'aria-hidden': 'true' }, '⚠ '), label(lib, k)), h('span', { class: 'muted' }, neededBy(c, lib, k).map((id) => lib.forms[id]?.short || id).join(' · '))),
+    st.reopened ? Paragraph({}, h('b', {}, 'The sources changed since you decided. '), `You chose ${display(d, st.previous)}. Decide again.`) : null,
     st.cands.map((cd, i) => h('div', { class: 'opt' },
       h('span', { class: 'v' }, display(d, cd.value)),
       h('span', { class: 's' }, cd.sources.map((id) => c.clips.find((x) => x.id === id)).filter(Boolean).map((x, j) => [j ? ', ' : null, sourceLink(context, x, k, cd.value)])),
-      h('button', { type: 'button', class: 'sm', 'data-key': `${key}-use-${i}`, onclick: () => choose(cd.value) }, 'Use this'))),
-    h('label', { class: 'small', for: `${key}-own` }, 'Or type the correct value'),
+      Button({ size: 's', 'data-key': `${key}-use-${i}`, onclick: () => choose(cd.value) }, 'Use this'))),
+    h('label', { for: `${key}-own` }, 'Or type the correct value'),
     h('div', { class: 'row', style: 'flex-wrap:nowrap' },
       draftInput(`${key}-own`, { type: 'text', id: `${key}-own` }),
-      h('button', {
-        type: 'button', class: 'sm', 'data-key': `${key}-own-use`,
+      Button({
+        size: 's', 'data-key': `${key}-own-use`,
         onclick: () => {
           const v = (drafts.get(`${key}-own`) || '').trim();
           if (!v) return;
@@ -371,15 +372,15 @@ function progressCard(context) {
   const c = data.case;
   return h('div', { class: 'card' },
     h('div', { class: 'row between' }, h('h3', {}, 'Progress'),
-      ui.view.formFilter ? h('button', { type: 'button', class: 'link sm', 'data-key': 'all-forms', onclick: () => { ui.view.formFilter = null; act.render(); } }, 'Show all forms') : null),
+      ui.view.formFilter ? Button({ variant: 'link', size: 's', 'data-key': 'all-forms', onclick: () => { ui.view.formFilter = null; act.render(); } }, 'Show all forms') : null),
     c.forms.map((fv) => {
       const f = lib.forms[fv.id];
       const p = formProgress(c, lib, fv.id);
       const stale = fillStale(c, lib, fv.id);
       const s = c.submitted[fv.id];
       return h('div', { class: 'stack', style: 'gap:2px' },
-        h('button', {
-          type: 'button', class: 'fp', 'data-key': `fp-${fv.id}`, 'aria-pressed': String(ui.view.formFilter === fv.id),
+        Button({
+          class: 'fp', 'data-key': `fp-${fv.id}`, 'aria-pressed': String(ui.view.formFilter === fv.id),
           'aria-label': `${f.name}: ${p.done} of ${p.req} required fields ready. Show only this form’s fields`,
           onclick: () => { ui.view.formFilter = ui.view.formFilter === fv.id ? null : fv.id; act.render(); },
         },
@@ -422,19 +423,19 @@ function groupRow(context, g, key) {
         h('b', {}, `${n} ${listNoun(g.request, n)} fetched by ${g.step.name}`),
         h('span', { class: 'muted' }, `${time(g.clips.at(-1).capturedAt)} · ${plural(g.clips.reduce((k, cl) => k + (cl.records?.length || 0), 0), 'row')}`)),
       h('div', { class: 'row', style: 'flex-wrap:nowrap' },
-        h('button', { type: 'button', class: 'sm', 'data-key': `view-group-${g.request.id}`, 'aria-expanded': String(open), onclick: () => { ui.view.clipOpen = open ? null : key; act.render(); } }, open ? 'Hide' : 'View'),
-        h('button', {
-          type: 'button', class: 'sm', 'data-key': `remove-group-${g.request.id}`,
+        Button({ size: 's', 'data-key': `view-group-${g.request.id}`, 'aria-expanded': String(open), onclick: () => { ui.view.clipOpen = open ? null : key; act.render(); } }, open ? 'Hide' : 'View'),
+        Button({
+          icon: 'trash', size: 's', 'data-key': `remove-group-${g.request.id}`,
           onclick: async () => {
             if (!await confirmDialog({ title: `Remove the ${n} ${listNoun(g.request, n)} fetched by ${g.step.name}?`, text: 'Fetch them again from the step’s page if you need them.', confirm: 'Remove them' })) return;
             act.update((cs, l) => { for (const cl of g.clips) if (cs.clips.some((x) => x.id === cl.id)) removeClip(cs, l, cl.id); }, 'Removed');
           },
         }, 'Remove'))),
     open ? h('ul', { class: 'plain clip-vals' }, g.clips.map((cl) => h('li', { class: 'row between', style: 'flex-wrap:nowrap' },
-      h('span', { class: 'small', style: 'min-width:0;overflow-wrap:anywhere' }, cl.title || shortUrl(cl.url)),
+      h('span', { style: 'min-width:0;overflow-wrap:anywhere' }, cl.title || shortUrl(cl.url)),
       h('span', { class: 'row', style: 'gap:8px;flex-wrap:nowrap' },
-        h('button', { type: 'button', class: 'link sm', 'data-key': `view-read-${cl.id}`, onclick: () => act.openFetched(cl.id) }, 'View what was read'),
-        h('button', { type: 'button', class: 'link sm', 'data-key': `open-${cl.id}`, onclick: () => act.openUrl(cl.url) }, 'Open the page'))))) : null);
+        Button({ icon: 'eye', variant: 'link', size: 's', 'data-key': `view-read-${cl.id}`, onclick: () => act.openFetched(cl.id) }, 'View what was read'),
+        Button({ icon: 'external', variant: 'link', size: 's', 'data-key': `open-${cl.id}`, onclick: () => act.openUrl(cl.url) }, 'Open the page'))))) : null);
 }
 
 function clipsCard(context) {
@@ -445,7 +446,7 @@ function clipsCard(context) {
   const list = [...c.clips].reverse().filter((cl) => !grouped.has(cl.id));
   const keys = new Set(caseKeys(c, lib));
   return h('div', { class: 'card' },
-    h('div', { class: 'row between' }, h('h3', {}, `Clips · ${c.clips.length}`), h('span', { class: 'small muted' }, 'Newest first')),
+    h('div', { class: 'row between' }, h('h3', {}, `Clips · ${c.clips.length}`), h('span', { class: 'muted' }, 'Newest first')),
     [...groups.entries()].map(([key, g]) => groupRow(context, g, key)),
     list.length || groups.size ? list.map((cl) => {
       const ks = Object.keys(cl.values);
@@ -457,7 +458,7 @@ function clipsCard(context) {
         h('div', { class: 'clip-top' },
           h('div', { class: 'clip-main' },
             h('b', {}, cl.name, cl.profile?.draft ? h('span', { class: 'pill magic', style: 'margin-left:6px' }, 'draft') : null),
-            cl.kind === 'fetch' ? h('span', { class: 'small', 'data-key': `fetched-${cl.id}` }, `${cl.format === 'json' ? 'data ' : ''}fetched by ${(lib.steps || []).find((x) => x.id === cl.via?.stepId)?.name || 'a step'}`) : null,
+            cl.kind === 'fetch' ? h('span', { 'data-key': `fetched-${cl.id}` }, `${cl.format === 'json' ? 'data ' : ''}fetched by ${(lib.steps || []).find((x) => x.id === cl.via?.stepId)?.name || 'a step'}`) : null,
             h('span', { class: 'muted' }, `${time(cl.capturedAt)} · ${shortUrl(cl.url)}`),
             h('span', { class: 'diff' },
               used ? h('span', { class: 'pill ok' }, `${used} used`) : null,
@@ -468,28 +469,28 @@ function clipsCard(context) {
               // Never removed silently: removing evidence is the caseworker's choice.
               cl.url && data.access && !allowed(data.access, cl.url, 'read').ok ? h('span', { class: 'pill warn', 'data-key': `blocked-clip-${cl.id}` }, 'From a page the site rules now block') : null)),
           h('div', { class: 'row', style: 'flex-wrap:nowrap' },
-            h('button', { type: 'button', class: 'sm', 'data-key': `view-${cl.id}`, 'aria-expanded': String(open), 'aria-controls': `clip-${cl.id}`, onclick: () => { ui.view.clipOpen = open ? null : cl.id; act.render(); } }, open ? 'Hide' : 'View'),
-            h('button', { type: 'button', class: 'sm', 'data-key': `remove-${cl.id}`, onclick: () => act.removeClip(cl.id) }, 'Remove'))),
+            Button({ size: 's', 'data-key': `view-${cl.id}`, 'aria-expanded': String(open), 'aria-controls': `clip-${cl.id}`, onclick: () => { ui.view.clipOpen = open ? null : cl.id; act.render(); } }, open ? 'Hide' : 'View'),
+            Button({ icon: 'trash', size: 's', 'data-key': `remove-${cl.id}`, onclick: () => act.removeClip(cl.id) }, 'Remove'))),
         open ? h('div', { class: 'clip-vals', id: `clip-${cl.id}` },
           ks.map((k, i) => h('div', { class: 'row between', style: 'flex-wrap:nowrap;align-items:baseline' },
             h('span', { style: 'min-width:0' }, `${label(lib, k)}: `, h('b', {}, display(lib.fields[k], cl.values[k])),
               // Where the value came from, as read: the only way to check a value against a response nobody sees.
-              cl.quotes?.[k] ? [h('br'), h('q', { class: 'small muted', 'data-key': `quote-${cl.id}-${k}` }, cl.quotes[k])] : null),
+              cl.quotes?.[k] ? [h('br'), h('q', { class: 'muted', 'data-key': `quote-${cl.id}-${k}` }, cl.quotes[k])] : null),
             h('span', { class: `pill ${states[i].c}` }, states[i].s === 'over' ? 'Not used' : states[i].t),
-            states[i].s === 'extra' ? null : h('button', {
-              type: 'button', class: 'link sm', 'data-key': `ex-${cl.id}-${k}`,
+            states[i].s === 'extra' ? null : Button({
+              variant: 'link', size: 's', 'data-key': `ex-${cl.id}-${k}`,
               onclick: () => act.update((cs, l) => {
                 if (states[i].s === 'excluded') { restoreValue(cs, cl.id, k); logEvent(cs, 'restore_source_value', { page: here(context), detail: label(l, k) }); }
                 else { excludeValue(cs, cl.id, k); logEvent(cs, 'exclude_source_value', { page: here(context), detail: label(l, k) }); }
               }, states[i].s === 'excluded' ? `${label(lib, k)} restored` : `${label(lib, k)} from ${cl.name} excluded`),
             }, states[i].s === 'excluded' ? 'Restore' : 'Exclude'))),
-          cl.records?.length ? h('span', { class: 'muted small' }, `${plural(cl.records.length, 'row')} for the tools`) : null,
+          cl.records?.length ? h('span', { class: 'muted' }, `${plural(cl.records.length, 'row')} for the tools`) : null,
           // A fetched page wasn't seen: it can be opened in the tab (a navigate check, as every opening is).
           cl.kind === 'fetch' ? h('div', { class: 'row', style: 'gap:10px' },
-            h('button', { type: 'button', class: 'link sm', 'data-key': `view-read-${cl.id}`, onclick: () => act.openFetched(cl.id) }, 'View what was read'),
-            h('button', { type: 'button', class: 'link sm', 'data-key': `open-${cl.id}`, onclick: () => act.openUrl(cl.url) }, 'Open the page')) : null,
+            Button({ icon: 'eye', variant: 'link', size: 's', 'data-key': `view-read-${cl.id}`, onclick: () => act.openFetched(cl.id) }, 'View what was read'),
+            Button({ icon: 'external', variant: 'link', size: 's', 'data-key': `open-${cl.id}`, onclick: () => act.openUrl(cl.url) }, 'Open the page')) : null,
           h('span', { class: 'url' }, cl.url)) : null);
-    }) : h('p', { class: 'muted' }, 'Nothing clipped yet.'));
+    }) : Paragraph({ muted: true }, 'Nothing clipped yet.'));
 }
 
 // ------------------------------------------------------------------ fields
@@ -524,8 +525,8 @@ function fieldRow(context, k) {
     val = d.manual ? 'Not on any page. Open to enter it.' : where.length ? `Missing. Usually on ${where.join(' or ')}` : 'Missing';
   }
   const detailId = `fd-${k}`;
-  const row = h('button', {
-    type: 'button', class: `frow s-${s.cls}`, 'data-key': `frow-${k}`, 'aria-expanded': String(open), 'aria-controls': detailId,
+  const row = Button({
+    class: `frow s-${s.cls}`, 'data-key': `frow-${k}`, 'aria-expanded': String(open), 'aria-controls': detailId,
     onclick: () => { ui.view.expanded = open ? null : k; act.render(); },
   },
   h('span', { class: 'ico', 'aria-hidden': 'true' }, s.icon),
@@ -550,30 +551,30 @@ function fieldDetail(context, k, st, id) {
   }, value ? `${d.label} saved` : `${d.label} cleared`);
   const parts = [];
   for (const cd of st.cands) {
-    parts.push(h('div', { class: 'small' }, h('b', {}, display(d, cd.value)), ' from ',
+    parts.push(h('div', {}, h('b', {}, display(d, cd.value)), ' from ',
       cd.sources.map((sid) => c.clips.find((x) => x.id === sid)).filter(Boolean).map((x) => `${x.name} at ${time(x.capturedAt)}`).join(', ')));
   }
-  if (settled(st.status) && !st.valid) parts.push(h('p', { class: 'error-text', id: errId }, `Needs fixing: ${st.error}. It won’t be filled until it’s fixed.`));
+  if (settled(st.status) && !st.valid) parts.push(Paragraph({ class: 'error-text', id: errId }, `Needs fixing: ${st.error}. It won’t be filled until it’s fixed.`));
   if (st.status === 'missing' && !d.manual) {
     const where = whereFound(lib, k);
-    if (where.length) parts.push(h('p', { class: 'small muted' }, `Usually on ${where.join(' or ')}. Open it and clip it.`));
+    if (where.length) parts.push(Paragraph({ muted: true }, `Usually on ${where.join(' or ')}. Open it and clip it.`));
   }
   if (d.options) {
     parts.push(h('div', { class: 'row', role: 'group', 'aria-label': d.label },
-      d.options.map((o) => h('button', { type: 'button', class: `sm${st.value === o ? ' primary' : ''}`, 'data-key': `${key}-${o}`, 'aria-pressed': String(st.status === 'manual' && st.value === o), onclick: () => save(o) }, o))));
+      d.options.map((o) => Button({ class: `sm${st.value === o ? ' primary' : ''}`, 'data-key': `${key}-${o}`, 'aria-pressed': String(st.status === 'manual' && st.value === o), onclick: () => save(o) }, o))));
   } else {
     const input = draftInput(key, {
       type: 'text', id: key, value: c.manual[k] || '', 'aria-describedby': settled(st.status) && !st.valid ? errId : undefined,
       'aria-invalid': settled(st.status) && !st.valid && st.status === 'manual' ? 'true' : undefined, rows: d.long ? 3 : undefined,
     }, d.long ? 'textarea' : 'input');
     parts.push(
-      h('label', { for: key, class: 'small' }, settled(st.status) && st.status !== 'manual' ? 'Override with your own value' : d.label),
+      h('label', { for: key, }, settled(st.status) && st.status !== 'manual' ? 'Override with your own value' : d.label),
       h('div', { class: 'row', style: 'flex-wrap:nowrap' }, input,
-        h('button', { type: 'button', class: 'sm', 'data-key': `${key}-save`, onclick: () => { const v = (drafts.get(key) ?? document.getElementById(key)?.value ?? '').trim(); clearDraft(key); save(v); } }, 'Save')));
+        Button({ size: 's', 'data-key': `${key}-save`, onclick: () => { const v = (drafts.get(key) ?? document.getElementById(key)?.value ?? '').trim(); clearDraft(key); save(v); } }, 'Save')));
   }
-  if (st.status === 'manual' && st.cands.length) parts.push(h('button', { type: 'button', class: 'link sm', 'data-key': `${key}-back`, style: 'align-self:flex-start', onclick: () => { clearDraft(key); save(''); } }, 'Go back to the clipped value'));
-  parts.push(h('button', { type: 'button', class: 'link sm', 'data-key': `${key}-full`, style: 'align-self:flex-start', onclick: () => act.openPage('case', { field: k }, `frow-${k}`) }, 'Open in the full case page'));
-  if (st.status === 'resolved') parts.push(h('button', { type: 'button', class: 'link sm', 'data-key': `${key}-change`, style: 'align-self:flex-start', onclick: () => act.update((cs) => undecide(cs, k), `${d.label} is open again`) }, 'Change my choice'));
+  if (st.status === 'manual' && st.cands.length) parts.push(Button({ variant: 'link', size: 's', 'data-key': `${key}-back`, style: 'align-self:flex-start', onclick: () => { clearDraft(key); save(''); } }, 'Go back to the clipped value'));
+  parts.push(Button({ variant: 'link', size: 's', 'data-key': `${key}-full`, style: 'align-self:flex-start', onclick: () => act.openPage('case', { field: k }, `frow-${k}`) }, 'Open in the full case page'));
+  if (st.status === 'resolved') parts.push(Button({ variant: 'link', size: 's', 'data-key': `${key}-change`, style: 'align-self:flex-start', onclick: () => act.update((cs) => undecide(cs, k), `${d.label} is open again`) }, 'Change my choice'));
   return h('div', { class: 'fdetail', id }, parts);
 }
 
@@ -588,7 +589,7 @@ function fieldsBlock(context) {
   const filters = [['all', 'All'], ['missing', 'Missing'], ['conflict', 'Conflicts'], ['fix', 'Needs fixing'], ['done', 'Gathered']].filter(([f]) => f !== 'fix' || counts.fix);
   const shown = keys.filter((k) => ui.view.fieldFilter === 'all' || bucket(k) === ui.view.fieldFilter);
   const out = [h('div', { class: 'chips', role: 'group', 'aria-label': 'Show fields' },
-    filters.map(([f, l]) => h('button', { type: 'button', 'data-key': `ff-${f}`, 'aria-pressed': String(ui.view.fieldFilter === f), onclick: () => { ui.view.fieldFilter = f; act.render(); } }, `${l} `, h('span', { class: 'num' }, String(counts[f])))))];
+    filters.map(([f, l]) => Button({ 'data-key': `ff-${f}`, 'aria-pressed': String(ui.view.fieldFilter === f), onclick: () => { ui.view.fieldFilter = f; act.render(); } }, `${l} `, h('span', { class: 'num' }, String(counts[f])))))];
   let section = null;
   const rows = [];
   for (const k of shown) {
@@ -598,7 +599,7 @@ function fieldsBlock(context) {
   }
   out.push(h('div', { class: 'stack', style: 'gap:2px' }, rows.length
     ? rows.map((g) => [g.title ? h('h4', { class: 'fsec' }, g.title) : null, h('div', { class: 'flist' }, g.items)])
-    : h('p', { class: 'muted' }, 'Nothing here.')));
+    : Paragraph({ muted: true }, 'Nothing here.')));
   return out;
 }
 
@@ -606,7 +607,7 @@ function notNeededCard({ data, lib }) {
   const keys = notNeededKeys(data.case, lib);
   if (!keys.length) return null;
   return h('div', { class: 'card' }, h('h3', {}, 'Not needed by these forms'),
-    h('p', { class: 'small muted' }, `${labels(lib, keys)}. Kept until you remove the clip or the case ends.`));
+    Paragraph({ muted: true }, `${labels(lib, keys)}. Kept until you remove the clip or the case ends.`));
 }
 
 export function renderCaseTab(context) {
@@ -623,7 +624,7 @@ export function renderCaseTab(context) {
     showsPage ? null : contextCard(context),
     conflicts.length ? h('div', { class: 'conflicts', id: 'conflicts' },
       h('h3', {}, `⚠ ${plural(conflicts.length, 'conflict')} to decide`),
-      h('p', { class: 'small' }, 'Sources disagree. Conflicting fields are left empty when you fill a form.'),
+      Paragraph({}, 'Sources disagree. Conflicting fields are left empty when you fill a form.'),
       conflicts.map((k) => conflictCard(context, k))) : null,
     // A case with no form (an inbox triage) has no progress to show: its results are on the step's card.
     c.forms.length ? progressCard(context) : null,

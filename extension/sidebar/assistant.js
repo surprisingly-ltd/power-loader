@@ -25,6 +25,7 @@ import { createSession } from '../lib/assistant/session.js';
 import { noteProblem, notesStore, otherNotes, writeNote } from '../lib/assistant/notes.js';
 import { boundaryContext } from './privacy.js';
 import { libraryFlows, makePageHere, openFlowAt, pageToMakeHere, templateForAssistant } from './flows.js';
+import { Button, Paragraph } from '../ui/components.js';
 
 export const asUi = {
   flowId: null, // the flow the conversation is about
@@ -34,6 +35,7 @@ export const asUi = {
   message: '', // what the person is typing
   pending: null, // a question for the person: { kind: 'ask' | 'open', …, resolve }
   seenOpen: false,
+  openRuns: new Set(), // the runs of the assistant's changes opened to read, by their first entry's n
   noteEdit: null, // the note being edited on the Procedures tab: { path, text }
   view: null, // the flow's tab: { flowId, tab: 'assistant' | 'manual' }, or null for the default
   interrupted: null, // a conversation that ended when the sidebar closed: { flowId }
@@ -56,7 +58,7 @@ const say = (who, text, { quiet = false, page = null } = {}) => {
 // own, so the sidebar is the one thing that scrolls. What follows the log (a question, else the message box) is
 // brought into view, and the latest message with it, just above.
 function toLatest() {
-  const el = ['as-pending', 'as-compose', 'as-chat'].map((k) => document.querySelector(`[data-key="${k}"]`)).find(Boolean);
+  const el = ['as-pending', 'as-working', 'as-compose', 'as-chat'].map((k) => document.querySelector(`[data-key="${k}"]`)).find(Boolean);
   el?.scrollIntoView?.({ block: 'nearest' });
 }
 function sayNew() {
@@ -160,7 +162,7 @@ function hostFor(start, flowId) {
 function endConversation() {
   asUi.pending?.resolve(null);
   asUi.session?.close();
-  Object.assign(asUi, { flowId: null, session: null, starting: false, log: [], message: '', pending: null, seenOpen: false, view: null, interrupted: null });
+  Object.assign(asUi, { flowId: null, session: null, starting: false, log: [], message: '', pending: null, seenOpen: false, openRuns: new Set(), view: null, interrupted: null });
   heard = n;
 }
 
@@ -282,13 +284,13 @@ function pageWords(context, page) {
 }
 
 // The tab, for a question that needs it: its title, or that it isn't a web page.
-const tabLine = (context, here) => (here ? h('span', { class: 'small' }, 'This tab: ', h('b', {}, context.ui.page.title || context.ui.page.url)) : h('span', { class: 'small muted' }, 'This tab isn’t showing a web page.'));
+const tabLine = (context, here) => (here ? h('span', {}, 'This tab: ', h('b', {}, context.ui.page.title || context.ui.page.url)) : h('span', { class: 'muted' }, 'This tab isn’t showing a web page.'));
 
 function pendingCard(context) {
   const p = asUi.pending;
   if (!p) return null;
   const title = h('h4', { 'data-key': 'as-pending-title', id: 'as-pending-title', tabindex: '-1' }, p.kind === 'open' ? 'Open a page in your tab' : 'The assistant asks');
-  const skip = (label) => h('button', { type: 'button', class: 'link sm', 'data-key': 'as-pending-skip', onclick: () => { answered(p, 'Didn’t answer.'); p.resolve(null); } }, label);
+  const skip = (label) => Button({ variant: 'link', size: 's', 'data-key': 'as-pending-skip', onclick: () => { answered(p, 'Didn’t answer.'); p.resolve(null); } }, label);
   const here = context.ui.page && isWeb(context.ui.page.url);
   const card = (...children) => h('div', { class: 'as-ask stack', role: 'group', 'aria-labelledby': 'as-pending-title', 'data-key': 'as-pending' }, ...children);
   if (p.kind === 'open') {
@@ -304,30 +306,30 @@ function pendingCard(context) {
     };
     return card(
       title,
-      h('p', { class: 'as-ask-text' }, p.request),
+      Paragraph({ class: 'as-ask-text' }, p.request),
       tabLine(context, here),
       // The page it becomes is said here, by its name, never on the button.
-      make ? h('p', { class: 'small', 'data-key': 'as-open-for' }, 'It becomes the page for: ', h('b', { style: 'white-space:pre-wrap' }, pageWords(context, make))) : null,
+      make ? Paragraph({ 'data-key': 'as-open-for' }, 'It becomes the page for: ', h('b', { style: 'white-space:pre-wrap' }, pageWords(context, make))) : null,
       // Its system's first page: the tab says where the system is, which is said here and kept on this computer.
-      p.system ? h('p', { class: 'small', 'data-key': 'as-open-system' }, `This tells the assistant where ${p.system.name} is: the address of this tab, up to its first part with a number in it, is kept on this computer, and the assistant sees its shape.`) : null,
+      p.system ? Paragraph({ 'data-key': 'as-open-system' }, `This tells the assistant where ${p.system.name} is: the address of this tab, up to its first part with a number in it, is kept on this computer, and the assistant sees its shape.`) : null,
       h('div', { class: 'row' },
-        h('button', { type: 'button', class: 'sm magic', 'data-key': 'as-open-done', disabled: !here, onclick: open }, make ? 'It’s open: use this tab' : 'It’s open'),
+        Button({ variant: 'magic', size: 's', 'data-key': 'as-open-done', disabled: !here, onclick: open }, make ? 'It’s open: use this tab' : 'It’s open'),
         skip('Skip')),
-      h('span', { class: 'small muted' }, make ? `This tab becomes the ${make.role === 'output' ? 'form' : 'page'} the flow uses for that step, as Use the current ${make.role === 'output' ? 'form' : 'page'} does. Then you see what the assistant will see of it, before it does.` : 'Then you see what the assistant will see of it, before it does.'));
+      h('span', { class: 'muted' }, make ? `This tab becomes the ${make.role === 'output' ? 'form' : 'page'} the flow uses for that step, as Use the current ${make.role === 'output' ? 'form' : 'page'} does. Then you see what the assistant will see of it, before it does.` : 'Then you see what the assistant will see of it, before it does.'));
   }
   if (p.answerTo) {
     // An email's recipient: typed, kept on this computer, and the assistant is told only that it was set.
     const send = () => { const v = document.getElementById('as-answer')?.value.trim(); if (!v) { announce('Type the address, or choose not to answer', { error: true }); return; } answered(p, 'Answered (kept on this computer).'); p.resolve({ answer: v }); };
     return card(
       title,
-      h('p', { class: 'as-ask-text' }, p.question),
-      h('span', { class: 'small muted' }, `Your answer goes into the email’s ${p.answerTo.part === 'to' ? 'recipient' : 'copy'} on this computer. The assistant is told only that it was set.`),
-      h('label', { class: 'small', for: 'as-answer' }, 'Email address'),
+      Paragraph({ class: 'as-ask-text' }, p.question),
+      h('span', { class: 'muted' }, `Your answer goes into the email’s ${p.answerTo.part === 'to' ? 'recipient' : 'copy'} on this computer. The assistant is told only that it was set.`),
+      h('label', { for: 'as-answer' }, 'Email address'),
       h('input', { type: 'email', id: 'as-answer', 'data-key': 'as-answer', multiple: true, onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } } }),
-      h('div', { class: 'row' }, h('button', { type: 'button', class: 'sm primary', 'data-key': 'as-answer-send', onclick: send }, 'Answer'), skip('Don’t answer')));
+      h('div', { class: 'row' }, Button({ variant: 'primary', size: 's', 'data-key': 'as-answer-send', onclick: send }, 'Answer'), skip('Don’t answer')));
   }
   return card(title, choices(context, p), h('div', { class: 'row' },
-    h('button', { type: 'button', class: 'sm primary', 'data-key': 'as-answer-send', onclick: () => sendChoice(p) }, 'Answer'),
+    Button({ variant: 'primary', size: 's', 'data-key': 'as-answer-send', onclick: () => sendChoice(p) }, 'Answer'),
     skip('Don’t answer')));
 }
 
@@ -351,7 +353,7 @@ function choices(context, p) {
   });
   if (!options.length) {
     p.other = true;
-    return [h('p', { class: 'as-ask-text', id: 'as-question' }, p.question), h('label', { class: 'sr', for: 'as-other' }, 'Your answer'), box()];
+    return [Paragraph({ class: 'as-ask-text', id: 'as-question' }, p.question), h('label', { class: 'sr', for: 'as-other' }, 'Your answer'), box()];
   }
   const item = (i, label) => {
     const id = `as-option-${i}`;
@@ -362,10 +364,10 @@ function choices(context, p) {
   };
   return h('fieldset', { class: 'pl-choices', 'aria-describedby': p.multiple ? 'as-choice-hint' : undefined },
     h('legend', { class: 'as-ask-text' }, p.question),
-    p.multiple ? h('span', { class: 'small muted', id: 'as-choice-hint' }, 'Select all that apply.') : null,
+    p.multiple ? h('span', { class: 'muted', id: 'as-choice-hint' }, 'Select all that apply.') : null,
     options.map((o, i) => item(i, o)),
     item('other', OTHER),
-    p.other ? h('div', { class: 'pl-reveal', id: 'as-reveal' }, h('label', { class: 'small', for: 'as-other' }, 'Your answer'), box()) : null);
+    p.other ? h('div', { class: 'pl-reveal', id: 'as-reveal' }, h('label', { for: 'as-other' }, 'Your answer'), box()) : null);
 }
 // A box that grows with its words, so a long answer wraps in view rather than scrolling inside it.
 function grow(el) { el.style.height = 'auto'; el.style.height = `${el.scrollHeight + 2}px`; }
@@ -382,7 +384,7 @@ function sendChoice(p) {
 // One entry of the conversation: the person's and the assistant's words as speech bubbles, the assistant's changes
 // as lines between them, and what went wrong as a notice. The speaker is said, and shown where there's no bubble.
 function bubble(x, context) {
-  const kind = x.who === 'you' ? 'as-you' : x.who === 'assistant' ? 'as-them' : x.who === 'refused' || x.who === 'error' ? 'as-bad notice bad small' : 'as-event small muted';
+  const kind = x.who === 'you' ? 'as-you' : x.who === 'assistant' ? 'as-them' : x.who === 'refused' || x.who === 'error' ? 'as-bad notice bad' : 'as-event';
   const label = x.who === 'you' || x.who === 'assistant' || x.who === 'tool';
   return h('li', { class: kind, 'data-key': `as-log-${x.n}` },
     x.who === 'tool' ? h('span', { 'aria-hidden': 'true' }, '✓ ') : null,
@@ -404,8 +406,33 @@ function checkFlow(context, flow) {
     focusKey('fv-tab-manual');
   };
   return h('div', { class: 'stack', style: 'gap:4px', 'data-key': 'as-check-flow' },
-    h('button', { type: 'button', class: 'sm', 'data-key': 'as-check', style: 'align-self:flex-start', onclick: go }, 'Check the flow'),
-    h('span', { class: 'small muted' }, page ? h('span', {}, 'In the flow builder, at the first page its checks name: ', h('b', { style: 'white-space:pre-wrap' }, pageWords(context, page))) : 'In the flow builder: its checks list no problem.'));
+    Button({ size: 's', 'data-key': 'as-check', style: 'align-self:flex-start', onclick: go }, 'Check the flow'),
+    Paragraph({ muted: true }, page ? h('span', {}, 'In the flow builder, at the first page its checks name: ', h('b', { style: 'white-space:pre-wrap' }, pageWords(context, page))) : 'In the flow builder: its checks list no problem.'));
+}
+
+const stopButton = (s) => Button({ icon: 'stop', size: 's', 'data-key': 'as-stop', onclick: () => { asUi.pending?.resolve(null); s.stop(); announce('Stopped'); } }, 'Stop');
+
+// The conversation's entries, with each run of the assistant's changes folded into one line ("✓ 6 changes"), opened
+// to read them. While the assistant is still on a run, its latest change shows under the fold, so something is
+// plainly happening without the list growing down the page.
+function logEntries(context, busy) {
+  const items = [];
+  let run = null;
+  for (const x of asUi.log) {
+    if (x.who !== 'tool') { run = null; items.push(x); continue; }
+    if (!run) items.push(run = { run: true, n: x.n, entries: [] });
+    run.entries.push(x);
+  }
+  return items.map((x, i) => {
+    if (!x.run) return bubble(x, context);
+    if (x.entries.length === 1) return bubble(x.entries[0], context);
+    const live = busy && i === items.length - 1;
+    return h('li', { class: 'as-run', 'data-key': `as-log-${x.n}` },
+      h('details', { open: asUi.openRuns.has(x.n), ontoggle: (e) => { if (e.target.open) asUi.openRuns.add(x.n); else asUi.openRuns.delete(x.n); } },
+        h('summary', {}, h('span', { 'aria-hidden': 'true' }, '✓ '), plural(x.entries.length, 'change')),
+        h('ol', { class: 'plain' }, x.entries.map((e) => h('li', { 'data-key': `as-log-${e.n}` }, h('span', { class: 'sr' }, `${WHO.tool}: `), e.text)))),
+      live ? Paragraph({ muted: true, class: 'as-run-latest', 'aria-hidden': 'true' }, x.entries.at(-1).text) : null);
+  });
 }
 
 const WHO = { assistant: 'Assistant', you: 'You', tool: 'Assistant’s change', couldnt: 'The assistant couldn’t', refused: 'Refused', error: 'Problem' };
@@ -415,7 +442,7 @@ const WHO = { assistant: 'Assistant', you: 'You', tool: 'Assistant’s change', 
 const tokens = (n) => (n >= 10000 ? Math.round(n / 1000) * 1000 : n).toLocaleString('en-GB');
 function sizeLine(u) {
   if (!u?.requests) return null;
-  return h('p', { class: 'small muted', 'data-key': 'as-size' }, `This conversation is about ${tokens(u.context)} tokens long.`,
+  return Paragraph({ muted: true, 'data-key': 'as-size' }, `This conversation is about ${tokens(u.context)} tokens long.`,
     u.trimming ? ` It passed ${tokens(u.limit)}, so older page reads are trimmed${u.trimmed ? ` (${plural(u.trimmed, 'read')} now)` : ''}: the assistant reads a page again if it needs it.` : '');
 }
 
@@ -423,10 +450,10 @@ function seenList() {
   const entries = asUi.session?.ledger.entries || [];
   return h('details', { 'data-key': 'as-seen', open: asUi.seenOpen, ontoggle: (e) => { asUi.seenOpen = e.target.open; } },
     h('summary', {}, `What the assistant has seen · ${entries.length}`),
-    h('p', { class: 'small muted' }, 'Everything sent to the AI is built from these, and each request is checked against them before it leaves.'),
+    Paragraph({ muted: true }, 'Everything sent to the AI is built from these, and each request is checked against them before it leaves.'),
     entries.length ? h('ol', { class: 'plain stack', style: 'gap:6px' }, entries.map((x) => h('li', { class: 'stack', style: 'gap:2px' },
-      h('span', { class: 'small' }, h('b', {}, x.label), ` · ${{ start: 'the start', look: 'a page you let in', message: 'your message', answer: 'your answer', file: 'a file it read', tool: 'its tool’s result' }[x.source] || x.source}`),
-      h('pre', { class: 'small', style: 'white-space:pre-wrap;max-height:160px;overflow:auto;margin:0', tabindex: '0', 'aria-label': `${x.label}, as sent` }, x.text.length > 4000 ? `${x.text.slice(0, 4000)}…` : x.text)))) : h('p', { class: 'small muted' }, 'Nothing yet.'));
+      h('span', {}, h('b', {}, x.label), ` · ${{ start: 'the start', look: 'a page you let in', message: 'your message', answer: 'your answer', file: 'a file it read', tool: 'its tool’s result' }[x.source] || x.source}`),
+      h('pre', { style: 'white-space:pre-wrap;max-height:160px;overflow:auto;margin:0', tabindex: '0', 'aria-label': `${x.label}, as sent` }, x.text.length > 4000 ? `${x.text.slice(0, 4000)}…` : x.text)))) : Paragraph({ muted: true }, 'Nothing yet.'));
 }
 
 /** A case opened (here or elsewhere): the assistant does nothing while one runs, so it is closed. */
@@ -448,26 +475,33 @@ export function assistantPane(context, flow) {
   const undoWhy = s?.changes.length ? s.undoBlocked(flow) : null;
   return h('section', { class: 'card stack', 'aria-labelledby': 'as-title', 'data-key': 'as-pane' },
     h('div', { class: 'row between' },
-      h('h3', { id: 'as-title', 'data-key': 'as-title', tabindex: '-1', style: 'margin:0' }, '✦ Assistant'),
-      h('button', { type: 'button', class: 'link sm', 'data-key': 'as-close', onclick: () => { closeAssistant(); announce('The assistant is closed. Nothing of the conversation is kept; its notes are.'); context.act.render(); focusKey('proc-assistant') || focusKey('fl-back') || focusKey('fv-tab-manual'); } }, 'Close the assistant')),
-    h('p', { class: 'small muted', 'data-key': 'as-about' }, `Work with the assistant to build a flow from ${fromWhat(flow)}. This conversation is lost when the sidebar closes.`),
+      // The tab above already says ✦ Assistant: the heading is for screen readers and for focus.
+      h('h3', { id: 'as-title', 'data-key': 'as-title', tabindex: '-1', class: 'sr' }, '✦ Assistant'),
+      Button({ icon: 'close', 'aria-label': 'Close the assistant', variant: 'link', size: 's', 'data-key': 'as-close', onclick: () => { closeAssistant(); announce('The assistant is closed. Nothing of the conversation is kept; its notes are.'); context.act.render(); focusKey('proc-assistant') || focusKey('fl-back') || focusKey('fv-tab-manual'); } }, 'Close')),
+    Paragraph({ muted: true, 'data-key': 'as-about' }, `Work with the assistant to build a flow from ${fromWhat(flow)}. This conversation is lost when the sidebar closes.`),
     h('h4', { id: 'as-log-title', class: 'sr' }, 'Conversation with the assistant'),
     h('div', { class: 'as-chat', 'data-key': 'as-chat' },
-      h('ol', { class: 'plain as-log', 'aria-labelledby': 'as-log-title', 'data-key': 'as-log' }, asUi.log.map((x) => bubble(x, context))),
-      busy && !asUi.pending ? h('p', { class: 'as-typing', role: 'status' }, h('span', { class: 'as-dots', 'aria-hidden': 'true' }, h('span'), h('span'), h('span')), h('span', { class: 'sr' }, asUi.starting ? 'Starting…' : 'Waiting for the assistant…')) : null),
+      h('ol', { class: 'plain as-log', 'aria-labelledby': 'as-log-title', 'data-key': 'as-log' }, logEntries(context, busy)),
+      // While it works there is nothing to type: the message box gives way to what it is doing, and Stop.
+      busy && !asUi.pending ? h('div', { class: 'as-working', 'data-key': 'as-working' },
+        Paragraph({ role: 'status' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), asUi.starting ? ' Starting…' : ' Working…'),
+        s ? stopButton(s) : null) : null),
     pendingCard(context),
     s?.started && !busy && !asUi.pending && asUi.log.length > 1 ? checkFlow(context, flow) : null,
     s?.started ? [
-      h('label', { class: 'sr', for: 'as-message' }, 'Message to the assistant'),
-      h('div', { class: 'as-compose', 'data-key': 'as-compose' },
-        h('textarea', { rows: 2, id: 'as-message', 'data-key': 'as-message', placeholder: asUi.pending ? 'Answer the question above first' : 'Message the assistant', 'aria-describedby': 'as-message-hint', value: asUi.message, oninput: (e) => { asUi.message = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMessage(context); } } }),
-        h('button', { type: 'button', class: 'sm magic', 'data-key': 'as-send', disabled: busy || !!asUi.pending, onclick: () => sendMessage(context) }, '✦ Send')),
-      h('span', { class: 'small muted', id: 'as-message-hint' }, 'Enter sends; Shift+Enter is a new line. Personal details found are replaced by placeholders before it is sent.'),
-      busy || s.changes.length ? h('div', { class: 'row' },
-        busy ? h('button', { type: 'button', class: 'sm', 'data-key': 'as-stop', onclick: () => { asUi.pending?.resolve(null); s.stop(); announce('Stopped'); } }, 'Stop') : null,
-        s.changes.length ? h('button', { type: 'button', class: 'sm', 'data-key': 'as-undo', disabled: busy || !!undoWhy, 'aria-describedby': undoWhy ? 'as-undo-why' : undefined, onclick: () => undoLast(context) }, 'Undo the assistant’s last change') : null) : null,
-      undoWhy ? h('p', { class: 'small muted', id: 'as-undo-why', 'data-key': 'as-undo-why' }, `Undo isn’t available: ${undoWhy}.`) : null,
-      s.changes.length ? h('p', { class: 'small muted' }, `It has made ${plural(s.changes.length, 'change')} in this conversation.`) : null,
+      busy ? null : [
+        h('label', { class: 'sr', for: 'as-message' }, 'Message to the assistant'),
+        h('div', { class: 'as-compose', 'data-key': 'as-compose' },
+          h('textarea', { rows: 2, id: 'as-message', 'data-key': 'as-message', placeholder: 'Message the assistant', 'aria-describedby': 'as-message-hint', value: asUi.message, oninput: (e) => { asUi.message = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMessage(context); } } }),
+          Button({ variant: 'magic', size: 's', 'data-key': 'as-send', onclick: () => sendMessage(context) }, '✦ Send')),
+        h('span', { class: 'sr', id: 'as-message-hint' }, 'Enter sends; Shift+Enter is a new line. Personal details found are replaced by placeholders before it is sent.'),
+      ],
+      // A question waiting: Stop is still there, under it.
+      busy && asUi.pending ? h('div', { class: 'row' }, stopButton(s)) : null,
+      !busy && s.changes.length ? h('div', { class: 'row' },
+        Button({ icon: 'undo', size: 's', 'data-key': 'as-undo', disabled: !!undoWhy, 'aria-describedby': undoWhy ? 'as-undo-why' : undefined, onclick: () => undoLast(context) }, 'Undo last change')) : null,
+      undoWhy ? Paragraph({ muted: true, id: 'as-undo-why', 'data-key': 'as-undo-why' }, `Undo isn’t available: ${undoWhy}.`) : null,
+      s.changes.length ? Paragraph({ muted: true }, `It has made ${plural(s.changes.length, 'change')} in this conversation.`) : null,
       sizeLine(s.usage),
       seenList(),
     ] : null);
@@ -510,7 +544,7 @@ export function flowTabs(context, flow, manual, above = null) {
   return [
     above,
     tabList({
-      id: 'fv', label: 'How you build this flow', selected,
+      id: 'fv', label: 'How you build this flow', selected, className: 'tabs fv-tabs',
       tabs: [{ key: 'assistant', label: '✦ Assistant', badge: selected === 'assistant' ? null : asUi.pending ? 'asks you' : open && asUi.session?.busy ? 'working' : null }, { key: 'manual', label: 'Flow builder' }],
       onSelect: (tab) => { showTab(flow.id, tab); context.act.render(); void context.act.syncPage?.(); },
     }),
@@ -535,10 +569,10 @@ function assistantTab(context, flow) {
   if (asUi.interrupted?.flowId === flow.id) return interruptedCard(context, flow, why);
   return h('section', { class: 'card stack', 'aria-labelledby': 'as-intro-title', 'data-key': 'as-intro' },
     h('h3', { id: 'as-intro-title', style: 'margin:0' }, '✦ Build it with the assistant'),
-    h('p', { class: 'small' }, `The assistant works through ${described(flow) ? 'the steps from your description' : 'the procedure'} with you, a step at a time: it asks where each system is and which page to open, finds the label that holds each value, and asks about what ${described(flow) ? 'they leave' : 'the procedure leaves'} out. You see everything before it does; it never clicks or types on a page.`),
-    stillToDo(flow) ? h('p', { class: 'small', 'data-key': 'as-intro-todo' }, stillToDo(flow)) : null,
-    why ? h('p', { class: 'small muted', 'data-key': 'as-intro-why' }, `${why.why}.`) : h('button', { type: 'button', class: 'magic', 'data-key': 'as-start', style: 'align-self:flex-start', onclick: () => openAssistant(context, flow) }, '✦ Start the assistant'),
-    h('span', { class: 'small muted' }, `You see what it starts from before anything is sent: ${described(flow) ? 'the steps' : 'the procedure'}, this draft and its notes on these systems. To build the flow yourself, use the Flow builder.`));
+    Paragraph({}, `The assistant works through ${described(flow) ? 'the steps from your description' : 'the procedure'} with you, a step at a time: it asks where each system is and which page to open, finds the label that holds each value, and asks about what ${described(flow) ? 'they leave' : 'the procedure leaves'} out. You see everything before it does; it never clicks or types on a page.`),
+    stillToDo(flow) ? Paragraph({ 'data-key': 'as-intro-todo' }, stillToDo(flow)) : null,
+    why ? Paragraph({ muted: true, 'data-key': 'as-intro-why' }, `${why.why}.`) : Button({ variant: 'magic', 'data-key': 'as-start', style: 'align-self:flex-start', onclick: () => openAssistant(context, flow) }, '✦ Start the assistant'),
+    h('span', { class: 'muted' }, `You see what it starts from before anything is sent: ${described(flow) ? 'the steps' : 'the procedure'}, this draft and its notes on these systems. To build the flow yourself, use the Flow builder.`));
 }
 
 // A conversation that ended when the sidebar closed: what is kept and what isn't, and a way to carry on.
@@ -546,21 +580,21 @@ function interruptedCard(context, flow, why) {
   const notNow = () => { closeAssistant(); announce('The assistant isn’t carried on. Start it again from this tab whenever you like.'); context.act.render(); focusKey('as-start') || focusKey('fv-tab-manual'); };
   return h('section', { class: 'card stack', 'aria-labelledby': 'as-resume-title', 'data-key': 'as-interrupted' },
     h('h3', { id: 'as-resume-title', style: 'margin:0' }, '✦ The conversation ended when the sidebar closed'),
-    h('p', { class: 'small' }, 'What the assistant changed in the flow is kept. The conversation isn’t, nor Undo for its changes: closing the sidebar ends them, and nothing of them is stored.'),
-    stillToDo(flow) ? h('p', { class: 'small', 'data-key': 'as-resume-todo' }, stillToDo(flow)) : null,
-    why ? h('p', { class: 'small muted', 'data-key': 'as-intro-why' }, `${why.why}.`) : null,
+    Paragraph({}, 'What the assistant changed in the flow is kept. The conversation isn’t, nor Undo for its changes: closing the sidebar ends them, and nothing of them is stored.'),
+    stillToDo(flow) ? Paragraph({ 'data-key': 'as-resume-todo' }, stillToDo(flow)) : null,
+    why ? Paragraph({ muted: true, 'data-key': 'as-intro-why' }, `${why.why}.`) : null,
     h('div', { class: 'row' },
-      why ? null : h('button', { type: 'button', class: 'magic', 'data-key': 'as-resume', onclick: () => openAssistant(context, flow, { resumed: true }) }, '✦ Carry on with the assistant'),
-      h('button', { type: 'button', class: 'link sm', 'data-key': 'as-resume-not-now', onclick: notNow }, 'Not now')),
-    why ? null : h('span', { class: 'small muted' }, 'A new conversation starts from the flow as it is now. You see what it starts from before anything is sent.'));
+      why ? null : Button({ variant: 'magic', 'data-key': 'as-resume', onclick: () => openAssistant(context, flow, { resumed: true }) }, '✦ Carry on with the assistant'),
+      Button({ variant: 'link', size: 's', 'data-key': 'as-resume-not-now', onclick: notNow }, 'Not now')),
+    why ? null : h('span', { class: 'muted' }, 'A new conversation starts from the flow as it is now. You see what it starts from before anything is sent.'));
 }
 
 /** In the procedure panel: ✦ Ground it with the assistant, where it is offered. */
 export function assistantButton(context, flow) {
   if (!assistantHere(context) || asUi.flowId === flow.id || asUi.interrupted?.flowId === flow.id) return null;
   return h('div', { class: 'stack', style: 'gap:4px' },
-    h('button', { type: 'button', class: 'sm magic', 'data-key': 'proc-assistant', style: 'align-self:flex-start', onclick: () => openAssistant(context, flow) }, '✦ Ground it with the assistant'),
-    h('span', { class: 'small muted' }, 'You see what it starts from before anything is sent: the procedure, this draft and its notes on these systems.'));
+    Button({ variant: 'magic', size: 's', 'data-key': 'proc-assistant', style: 'align-self:flex-start', onclick: () => openAssistant(context, flow) }, '✦ Ground it with the assistant'),
+    h('span', { class: 'muted' }, 'You see what it starts from before anything is sent: the procedure, this draft and its notes on these systems.'));
 }
 
 // ------------------------------------------------------------------ Assistant's notes, on the Procedures tab
@@ -579,7 +613,7 @@ export function assistantNotes(context) {
   const paths = Object.keys(notes).sort();
   return h('section', { class: 'card stack', 'aria-labelledby': 'as-notes-title', 'data-key': 'as-notes' },
     h('h3', { id: 'as-notes-title', style: 'margin:0' }, `Assistant’s notes · ${paths.length}`),
-    h('p', { class: 'small muted' }, 'What the assistant learned about your systems, for next time.'),
+    Paragraph({ muted: true }, 'What the assistant learned about your systems, for next time.'),
     paths.length ? h('ul', { class: 'plain stack', style: 'gap:8px' }, paths.map((path) => {
       const editing = asUi.noteEdit?.path === path;
       return h('li', { class: 'stack', style: 'gap:4px', 'data-key': `as-note-${path}` },
@@ -588,14 +622,14 @@ export function assistantNotes(context) {
           h('label', { class: 'sr', for: 'as-note-text' }, `Note ${path}`),
           h('textarea', { id: 'as-note-text', 'data-key': 'as-note-text', rows: 8, value: asUi.noteEdit.text, oninput: (e) => { asUi.noteEdit.text = e.target.value; } }),
           h('div', { class: 'row' },
-            h('button', { type: 'button', class: 'sm primary', 'data-key': 'as-note-save', onclick: () => saveNote(context, path, asUi.noteEdit.text) }, 'Save'),
-            h('button', { type: 'button', class: 'link sm', 'data-key': 'as-note-cancel', onclick: () => { asUi.noteEdit = null; context.act.render(); focusKey(`as-note-edit-${path}`); } }, 'Cancel')),
+            Button({ variant: 'primary', size: 's', 'data-key': 'as-note-save', onclick: () => saveNote(context, path, asUi.noteEdit.text) }, 'Save'),
+            Button({ variant: 'link', size: 's', 'data-key': 'as-note-cancel', onclick: () => { asUi.noteEdit = null; context.act.render(); focusKey(`as-note-edit-${path}`); } }, 'Cancel')),
         ] : [
-          h('pre', { class: 'small', style: 'white-space:pre-wrap;margin:0' }, notes[path]),
+          h('pre', { style: 'white-space:pre-wrap;margin:0' }, notes[path]),
           h('div', { class: 'row' },
-            h('button', { type: 'button', class: 'link sm', 'data-key': `as-note-edit-${path}`, onclick: () => { asUi.noteEdit = { path, text: notes[path] }; context.act.render(); focusKey('as-note-text'); } }, 'Edit'),
-            h('button', {
-              type: 'button', class: 'link sm danger', 'data-key': `as-note-delete-${path}`,
+            Button({ icon: 'edit', variant: 'link', size: 's', 'data-key': `as-note-edit-${path}`, onclick: () => { asUi.noteEdit = { path, text: notes[path] }; context.act.render(); focusKey('as-note-text'); } }, 'Edit'),
+            Button({
+              variant: 'link-warning', size: 's', 'data-key': `as-note-delete-${path}`,
               onclick: async () => {
                 if (!await confirmDialog({ title: `Delete ${path}?`, text: 'The assistant won’t have it next time.', confirm: 'Delete note', danger: true })) return;
                 try { await writeNote(path, null); announce('Note deleted'); } catch (e) { announce(describeError(e), { error: true }); }
@@ -604,6 +638,6 @@ export function assistantNotes(context) {
               },
             }, 'Delete')),
         ]);
-    })) : h('p', { class: 'small muted' }, 'None yet. The assistant writes them as it grounds a procedure with you.'));
+    })) : Paragraph({ muted: true }, 'None yet. The assistant writes them as it grounds a procedure with you.'));
 }
 

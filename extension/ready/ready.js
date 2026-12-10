@@ -16,6 +16,7 @@ import { describeModel, loadModel } from '../lib/privacy-client.js';
 import { collectFacts, diagnosticsReport, webgpuInfo } from '../lib/diagnostics.js';
 import { returnToSidebar } from '../lib/pages.js';
 import { fixedHosts } from '../lib/build-hosts.js';
+import { Button, Paragraph } from '../ui/components.js';
 
 // An organisation build's hosts are granted at install. A caseworker can still switch a site off in Firefox's
 // add-on manager: name what's missing, and how to turn it back on.
@@ -155,23 +156,23 @@ const ICON = { pass: ['ok', '✓ Pass'], warn: ['warn', '! Check'], fail: ['bad'
 function render() {
   rerender(document.getElementById('app'),
     h('div', { class: 'page-head' },
-      h('div', {}, h('div', { class: 'eyebrow' }, 'Support'), h('h1', {}, 'Check Power Loader is ready'), h('p', { class: 'meta' }, `Power Loader ${browser.runtime.getManifest().version}. Standard features stay available whatever fails here.`)),
+      h('div', {}, h('div', { class: 'eyebrow' }, 'Support'), h('h1', {}, 'Check Power Loader is ready'), Paragraph({ class: 'meta' }, `Power Loader ${browser.runtime.getManifest().version}. Standard features stay available whatever fails here.`)),
       h('div', { class: 'row' },
-        h('button', { type: 'button', 'data-key': 'back', onclick: async () => { const r = await returnToSidebar(); if (!r.ok) announce(r.reason); } }, 'Back to the sidebar'),
-        h('button', { type: 'button', class: 'primary', 'data-key': 'run', onclick: runAll }, 'Run the checks'),
-        h('button', { type: 'button', 'data-key': 'diag', onclick: copyDiagnostics }, 'Copy diagnostics'))),
+        Button({ icon: 'back', 'data-key': 'back', onclick: async () => { const r = await returnToSidebar(); if (!r.ok) announce(r.reason); } }, 'Back to the sidebar'),
+        Button({ variant: 'primary', 'data-key': 'run', onclick: runAll }, 'Run the checks'),
+        Button({ icon: 'copy', 'data-key': 'diag', onclick: copyDiagnostics }, 'Copy diagnostics'))),
     h('ol', { class: 'checks' }, checks.map((c) => {
       const r = results[c.id];
       return h('li', { class: `card ${r ? { pass: 'pass', warn: 'check', fail: 'fail' }[r.state] || '' : ''}` },
         h('div', { class: 'row between' }, h('h2', {}, c.title), r ? h('span', { class: `pill ${ICON[r.state][0]}`, role: 'status' }, ICON[r.state][1]) : h('span', { class: 'pill' }, 'Not run')),
-        r?.text ? h('p', {}, r.text) : null,
-        r?.fix ? h('p', { class: 'small' }, h('b', {}, 'To fix: '), r.fix) : null);
+        r?.text ? Paragraph({}, r.text) : null,
+        r?.fix ? Paragraph({}, h('b', {}, 'To fix: '), r.fix) : null);
     })),
     h('div', { class: 'card' },
       h('h2', {}, 'Checked by a person before rollout'),
-      h('p', { class: 'small muted' }, 'These can’t be proved from inside the browser. See section 5 of the release plan.'),
+      Paragraph({ muted: true }, 'These can’t be proved from inside the browser. See section 5 of the release plan.'),
       h('ul', { class: 'impact' }, HUMAN_CHECKS.map((t) => h('li', {}, t)))),
-    h('p', { class: 'small muted' }, 'A change to managed policy takes effect after Firefox restarts.'));
+    Paragraph({ muted: true }, 'A change to managed policy takes effect after Firefox restarts.'));
 }
 
 render();

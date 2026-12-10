@@ -110,13 +110,13 @@ const inp = () => flow().pages.find((p) => p.role === 'input');
 test('with no library, a flow is authored: the form by hand, the page with the AI, then checked and exported', async () => {
   // The first open starts on Settings, with what to set up and the privacy model's download right there.
   await until(() => /Welcome to Power Loader/.test(doc.body.textContent), 'welcome');
-  assert.equal(doc.querySelector('[role=tab][aria-selected=true]').textContent, 'Settings');
+  assert.equal(doc.querySelector('[data-key="sb-tab-settings"]').getAttribute('aria-pressed'), 'true');
   assert.ok(byKey('set-model-load') && /Download and test the model/.test(byKey('set-model-load').textContent));
   assert.ok(local.settings.welcomed, 'only the first time');
   // The Privacy tab works with no library.
-  [...doc.querySelectorAll('[role=tab]')].find((t) => t.textContent === 'Privacy').click();
+  doc.querySelector('[data-key="sb-tab-privacy"]').click();
   await until(() => /What to redact/.test(doc.body.textContent) && /Built-in patterns/.test(doc.body.textContent), 'privacy tab');
-  [...doc.querySelectorAll('[role=tab]')].find((t) => t.textContent === 'Settings').click();
+  doc.querySelector('[data-key="sb-tab-settings"]').click();
   (await until(() => byKey('welcome-done'), 'welcome again')).click();
   // No library and no flows: the start screen says so, and offers to connect one or to build a flow.
   await until(() => byKey('go-build'), 'start screen');
@@ -173,7 +173,7 @@ test('with no library, a flow is authored: the form by hand, the page with the A
   // No AI configured: the line and the button itself lead to where it's turned on, and the manual tool is there.
   assert.match(doc.body.textContent, /The ✦ Remote AI is off\. Turn it on in Settings, or make it by hand/);
   byKey('fl-ai').click();
-  await until(() => doc.querySelector('[role=tab][aria-selected=true]').textContent === 'Settings', 'sent to Settings');
+  await until(() => doc.querySelector('[data-key="sb-tab-settings"]').getAttribute('aria-pressed') === 'true', 'sent to Settings');
   assert.ok(doc.getElementById('ai-setup'));
   [...doc.querySelectorAll('[role=tab]')].find((t) => t.textContent === 'Flows').click();
   await until(() => byKey('fl-manual'), 'back to the page');
@@ -391,7 +391,7 @@ test('Build: a page in view that isn’t in the flow is added as any of the thre
   byKey('mode-build').click();
   await until(() => doc.querySelector('.sb-head.mode-build'), 'Build');
   // No library and nothing imported: the procedures' tab is Procedures.
-  assert.deepEqual([...doc.querySelectorAll('[role=tab]')].map((t) => t.textContent), ['Flows', 'Templates', 'Procedures', 'Privacy', 'Settings']);
+  assert.deepEqual([...doc.querySelectorAll('[role=tab]')].map((t) => t.textContent), ['Flows', 'Templates', 'Procedures']);
   // The tab is on the rent account, a page of the open flow: Build opens it in its editor.
   await until(() => byKey('fl-step-of') && byKey('fl-page-name')?.value === inp().name, 'the page in view, in its editor');
   assert.match(byKey('fl-step-of').textContent, /^Step \d of Renamed$/);
@@ -402,7 +402,7 @@ test('Build: a page in view that isn’t in the flow is added as any of the thre
   for (const [file, role] of [['employment-1042.html', 'input'], ['referral.html', 'output'], ['index.html', 'guide']]) {
     await go(file);
     const card = await until(() => byKey('fl-add-here'), `add card on ${file}`);
-    assert.match(card.textContent, /Add this page to Renamed/);
+    assert.match(card.textContent, /This tab isn’t in the flow/);
     const had = new Set(flow().pages.map((p) => p.id));
     byKey(`fl-add-here-${role}`).click();
     const made = await until(() => flow().pages.find((p) => !had.has(p.id) && p.role === role), `${role} page made`);

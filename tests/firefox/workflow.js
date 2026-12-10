@@ -8,7 +8,7 @@ export async function workflow() {
   await test('Connect a library through real HTTP and render its flows', async () => {
     // The first time it opens, the sidebar starts on Settings with the library form.
     await until(() => query('lib-url'), 'first run opens Settings with the library form');
-    equal(document.querySelector('[role=tab][aria-selected=true]')?.textContent, 'Settings', 'First-run tab');
+    equal(document.querySelector('[data-key="sb-tab-settings"]')?.getAttribute('aria-pressed'), 'true', 'First-run panel: Settings');
     // Origins are pre-granted only in the temporary test extension. Native permission prompts
     // need trusted browser input and remain a manual check; no permissions API is mocked here.
     await saveSettings({ library: { baseUrl: `${config.base}/demo/library/`, branch: 'main' } });
@@ -20,7 +20,7 @@ export async function workflow() {
   });
   await test('Keyboard navigation follows the selected sidebar tab', async () => {
     const tabs = [...document.querySelectorAll('[role=tab]')];
-    equal(tabs.map((tab) => tab.textContent), ['Case', 'Tools', 'Privacy', 'Settings'], 'Sidebar tabs in Casework');
+    equal(tabs.map((tab) => tab.textContent), ['Case', 'Tools'], 'Sidebar tabs in Casework (Privacy and Settings are in the header)');
     tabs[0].focus();
     tabs[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     await until(() => document.activeElement?.textContent === 'Tools', 'keyboard tab focus');

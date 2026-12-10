@@ -4,6 +4,7 @@ import { openDialog } from '../ui/dialog.js';
 import { caseJson, caseLabel, caseText, clipDependents, clipImpact, conflictKeys, counts, fillStale, removeClip } from '../lib/case.js';
 import { logEvent, purgeSets, removeEvents } from '../lib/activity.js';
 import { endCase } from '../lib/teardown.js';
+import { Button, Paragraph } from '../ui/components.js';
 
 const REASONS = ['Wrong person', 'Wrong page', 'Out of date', 'Other'];
 const labels = (lib, keys) => keys.map((k) => lib.fields[k]?.label || k).join(', ');
@@ -24,7 +25,7 @@ export function openRemoveClip({ data, lib, act }, clipId, preset) {
     title: 'Remove clip',
     initialFocus: preset ? '[data-act=remove]' : undefined,
     body: (dlg) => [
-      h('div', {}, h('b', {}, clip.name), h('div', { class: 'small muted url' }, `${clip.url} · clipped ${time(clip.capturedAt)}`)),
+      h('div', {}, h('b', {}, clip.name), h('div', { class: 'muted url' }, `${clip.url} · clipped ${time(clip.capturedAt)}`)),
       h('div', {}, h('b', {}, 'What changes in the case'), h('ul', { class: 'impact' },
         h('li', {}, `${plural(Object.keys(clip.values).length, 'value')}${clip.records?.length ? ` and ${plural(clip.records.length, 'row')} for the tools` : ''} leave the case.`),
         impact.conflictsGone.length ? h('li', {}, `Conflicts that go away: ${labels(lib, impact.conflictsGone)}`) : null,
@@ -50,9 +51,9 @@ export function openRemoveClip({ data, lib, act }, clipId, preset) {
         radio('log', 'own', `Remove this clip from the log (${plural(sets.own.length, 'item')})`, 'The visit to the page stays.', (v) => { state.log = v; }),
         radio('log', 'page', `Remove the clip and everything logged on that page (${plural(sets.page.length, 'item')})`, 'Use this for a page about the wrong person. Nothing about it stays in the log.', (v) => { state.log = v; })),
       h('div', { class: 'actions' },
-        h('button', { type: 'button', onclick: () => dlg.close() }, 'Cancel'),
-        h('button', {
-          type: 'button', class: 'danger', 'data-act': 'remove',
+        Button({ onclick: () => dlg.close() }, 'Cancel'),
+        Button({
+          variant: 'warning', 'data-act': 'remove',
           onclick: async () => {
             dlg.close();
             await act.update((cs, l) => {
@@ -81,7 +82,7 @@ export function openFinish(context) {
     body: (dlg) => {
       const allDone = c.forms.every((f) => c.submitted[f.id]);
       return [
-        h('p', { class: 'muted' }, caseLabel(c, lib)),
+        Paragraph({ muted: true }, caseLabel(c, lib)),
         h('ol', { class: 'steps' },
           h('li', { class: allDone ? 'ok' : 'warn' }, h('div', {}, h('b', {}, 'Submit the forms'),
             h('ul', { class: 'plain', style: 'margin-top:4px' }, c.forms.map((fv) => {
@@ -93,21 +94,21 @@ export function openFinish(context) {
                     : h('span', { class: 'pill warn' }, 'Not filled');
               return h('li', { class: 'row between' }, h('span', {}, f?.name || fv.id), st);
             })),
-            allDone ? null : h('p', { class: 'small muted' }, 'You can still finish. Unsubmitted forms will need the data typing in again.'))),
+            allDone ? null : Paragraph({ muted: true }, 'You can still finish. Unsubmitted forms will need the data typing in again.'))),
           h('li', {}, h('div', {}, h('b', {}, 'Keep a copy (optional)'),
-            h('p', { class: 'small muted' }, `Paste it into the case notes if your team keeps one.${conflicts ? ` Includes ${plural(conflicts, 'unresolved conflict')}.` : ''}`),
+            Paragraph({ muted: true }, `Paste it into the case notes if your team keeps one.${conflicts ? ` Includes ${plural(conflicts, 'unresolved conflict')}.` : ''}`),
             h('div', { class: 'row' },
-              h('button', { type: 'button', class: 'sm', onclick: () => copyText(caseText(c, lib), 'Case text') }, 'Copy as text'),
-              h('button', { type: 'button', class: 'sm', onclick: () => copyText(JSON.stringify(caseJson(c, lib), null, 2), 'Case JSON') }, 'Copy as JSON')))),
+              Button({ icon: 'copy', size: 's', onclick: () => copyText(caseText(c, lib), 'Case text') }, 'Copy as text'),
+              Button({ icon: 'copy', size: 's', onclick: () => copyText(JSON.stringify(caseJson(c, lib), null, 2), 'Case JSON') }, 'Copy as JSON')))),
           h('li', {}, h('div', {}, h('b', {}, 'Delete case data from this browser'),
-            h('p', { class: 'small muted' }, `${plural(n.clips, 'clip')}, ${plural(n.values, 'value')}, ${plural(n.decisions, 'decision')}${n.workings ? ` and ${plural(n.workings, 'saved working')}` : ''}. This can’t be undone.`),
-            h('p', { class: 'small muted' }, `The activity log (${plural(c.log.length + 1, 'event')}) is kept without case values or real links. Notes stay on this computer.`)))),
+            Paragraph({ muted: true }, `${plural(n.clips, 'clip')}, ${plural(n.values, 'value')}, ${plural(n.decisions, 'decision')}${n.workings ? ` and ${plural(n.workings, 'saved working')}` : ''}. This can’t be undone.`),
+            Paragraph({ muted: true }, `The activity log (${plural(c.log.length + 1, 'event')}) is kept without case values or real links. Notes stay on this computer.`)))),
         h('label', { class: 'confirm-box' },
           h('input', { type: 'checkbox', checked: state.ok, onchange: (e) => { state.ok = e.target.checked; dlg.refresh(); } }),
           h('span', {}, 'I’ve submitted what I need and copied anything I want to keep.')),
         h('div', { class: 'actions' },
-          h('button', { type: 'button', onclick: () => dlg.close() }, 'Not yet'),
-          h('button', { type: 'button', class: 'danger', disabled: !state.ok || state.busy, onclick: () => runTeardown(context, dlg, 'finished', state) }, 'Finish and delete data')),
+          Button({ onclick: () => dlg.close() }, 'Not yet'),
+          Button({ variant: 'warning', disabled: !state.ok || state.busy, onclick: () => runTeardown(context, dlg, 'finished', state) }, 'Finish and delete data')),
       ];
     },
   });
@@ -120,11 +121,11 @@ export function openDiscard(context) {
   openDialog({
     title: 'Discard this case?',
     body: (dlg) => [
-      h('p', {}, `This deletes ${plural(c.clips.length, 'clip')} and everything you entered for ${caseLabel(c, lib)} from this browser. Nothing in the client systems changes.`),
-      h('p', { class: 'small muted' }, 'The activity log is kept without case values or real links, marked as discarded.'),
+      Paragraph({}, `This deletes ${plural(c.clips.length, 'clip')} and everything you entered for ${caseLabel(c, lib)} from this browser. Nothing in the client systems changes.`),
+      Paragraph({ muted: true }, 'The activity log is kept without case values or real links, marked as discarded.'),
       h('div', { class: 'actions' },
-        h('button', { type: 'button', onclick: () => dlg.close() }, 'Keep case'),
-        h('button', { type: 'button', class: 'danger', disabled: state.busy, onclick: () => runTeardown(context, dlg, 'discarded', state) }, 'Discard case')),
+        Button({ onclick: () => dlg.close() }, 'Keep case'),
+        Button({ icon: 'trash', variant: 'warning', disabled: state.busy, onclick: () => runTeardown(context, dlg, 'discarded', state) }, 'Discard case')),
     ],
   });
 }

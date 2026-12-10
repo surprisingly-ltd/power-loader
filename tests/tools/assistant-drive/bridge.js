@@ -37,14 +37,15 @@ const ops = {
   async look(c) {
     const tab = await demoTab();
     const pane = document.querySelector('[data-key="as-pane"]');
-    const items = pane ? [...pane.querySelectorAll('.as-log > li')].map(txt) : [];
+    // A folded run of changes is read whole: closed, its list isn't in innerText.
+    const items = pane ? [...pane.querySelectorAll('.as-log > li')].map((li) => (li.classList.contains('as-run') ? [...li.querySelectorAll('li')].map((x) => x.textContent).join('\n') : txt(li))) : [];
     const pending = document.querySelector('[data-key="as-pending"]');
     const dialogs = [...document.querySelectorAll('[role=dialog]')].filter(shown);
     return {
       tab: { title: tab?.title || '', url: tab?.url || '' },
       announce: txt(document.getElementById('announce')),
       pane: !!pane,
-      busy: !!pane?.querySelector('.as-typing'),
+      busy: !!pane?.querySelector('[data-key="as-working"]'),
       log: items.slice(-(c.last || 8)),
       logCount: items.length,
       pending: pending ? { text: txt(pending), controls: controlsIn(pending) } : null,

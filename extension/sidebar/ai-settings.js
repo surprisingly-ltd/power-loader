@@ -11,13 +11,14 @@ import { approve, prepare } from '../lib/ai/boundary.js';
 import { effectiveSettings } from '../lib/privacy-detect.js';
 import { allowedFor } from '../lib/policy.js';
 import { allowedNote, refuseOutside } from './org-policy.js';
+import { Button, Paragraph } from '../ui/components.js';
 
 export function aiSettingsCard({ data, act }) {
   // Turned off by the organisation (policy gateway.enabled false): nothing to set up.
   if (data.policy?.values?.gateway?.enabled === false) {
     return h('div', { class: 'card', 'data-key': 'ai-off-by-org' },
       h('div', { class: 'row between' }, h('h2', {}, '✦ Remote AI'), h('span', { class: 'pill' }, '🔒 Off')),
-      h('p', {}, 'Your organisation has turned off the remote AI. Nothing is sent to one. Everything else works on this computer.'));
+      Paragraph({}, 'Your organisation has turned off the remote AI. Nothing is sent to one. Everything else works on this computer.'));
   }
   const settings = data.settings || {};
   const ai = { ...(settings.ai || {}) };
@@ -29,7 +30,7 @@ export function aiSettingsCard({ data, act }) {
   // The assistant is the only thing that uses the api: with it off by the organisation, there's no choice.
   const assistant = assistantAllowed(data.policy);
   const form = data.aiForm || (data.aiForm = { baseUrl: ai.baseUrl || '', model: ai.model || 'fast', api: ai.api || AI_DEFAULTS.api, key: '', remember: false, consent: aiAcknowledged(settings) });
-  const status = h('p', { class: 'small', role: 'status', 'aria-live': 'polite', 'data-key': 'ai-status' }, data.aiStatus || '');
+  const status = Paragraph({ role: 'status', 'aria-live': 'polite', 'data-key': 'ai-status' }, data.aiStatus || '');
   const say = (text) => { data.aiStatus = text; act.render?.(); };
   const field = (label, key, attrs = {}) => h('label', { class: 'field' }, label, h('input', { ...attrs, 'data-key': `ai-${key}`, value: form[key], oninput: (e) => { form[key] = e.target.value; } }));
   const save = () => {
@@ -93,7 +94,7 @@ export function aiSettingsCard({ data, act }) {
   const on = aiAcknowledged(settings) && settings.ai?.baseUrl;
   return h('div', { class: 'card' },
     h('div', { class: 'row between' }, h('h2', {}, '✦ Remote AI'), locked.baseUrl ? h('span', { class: 'pill' }, '🔒 Set by your organisation') : on ? h('span', { class: 'pill ok' }, 'On') : h('span', { class: 'pill' }, 'Off')),
-    h('p', { class: 'small muted' }, 'An OpenAI-compatible chat completions endpoint, such as your organisation’s AI gateway. It powers the ✦ buttons, including asking for a page’s template while building a flow. Nothing is sent until you press an ✦ button and check the preview, with personal data replaced by placeholders. Standard tools never leave this browser.'),
+    Paragraph({ muted: true }, 'An OpenAI-compatible chat completions endpoint, such as your organisation’s AI gateway. It powers the ✦ buttons, including asking for a page’s template while building a flow. Nothing is sent until you press an ✦ button and check the preview, with personal data replaced by placeholders. Standard tools never leave this browser.'),
     field('Endpoint address (including /v1)', 'baseUrl', { type: 'url', disabled: locked.baseUrl, placeholder: 'https://gateway.example.gov.uk/v1' }),
     locked.baseUrl ? null : allowedNote(allowedFor(data.policy, 'gateway.baseUrl'), { 'data-key': 'ai-allowed-url' }),
     field('Model name', 'model', { type: 'text', disabled: locked.model }),
@@ -102,18 +103,18 @@ export function aiSettingsCard({ data, act }) {
       h('span', { class: 'hint' }, 'For the assistant, which needs tool calling. The ✦ buttons always use chat completions. The Anthropic Messages API is at the same /v1 address, at /v1/messages.'),
       h('select', { 'data-key': 'ai-api', disabled: locked.api, onchange: (e) => { form.api = e.target.value; } },
         Object.entries(AI_APIS).map(([value, label]) => h('option', { value, selected: form.api === value }, label)))) : null,
-    check ? h('p', { class: 'small', 'data-key': 'ai-tool-calling' }, check.ok ? 'Tool calling works with this connection: the assistant is offered.' : `No tool calling with this connection (${check.why}): the assistant isn’t offered. Test the connection again after changing it.`) : null,
+    check ? Paragraph({ 'data-key': 'ai-tool-calling' }, check.ok ? 'Tool calling works with this connection: the assistant is offered.' : `No tool calling with this connection (${check.why}): the assistant isn’t offered. Test the connection again after changing it.`) : null,
     h('label', { class: 'field' }, 'API key', h('span', { class: 'hint' }, 'This extension’s own key, such as a virtual key from IT. Never a personal or provider account key.'),
       h('input', { type: 'password', autocomplete: 'new-password', 'data-key': 'ai-key', value: form.key, oninput: (e) => { form.key = e.target.value; } })),
-    h('label', { class: 'check small' }, h('input', { type: 'checkbox', 'data-key': 'ai-remember', checked: form.remember, onchange: (e) => { form.remember = e.target.checked; } }),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', 'data-key': 'ai-remember', checked: form.remember, onchange: (e) => { form.remember = e.target.checked; } }),
       h('span', {}, 'Remember the key in this browser (otherwise it lasts for this session)')),
     h('div', { class: 'notice warn' },
-      h('label', { class: 'check small' }, h('input', { type: 'checkbox', 'data-key': 'ai-consent', checked: form.consent, onchange: (e) => { form.consent = e.target.checked; } }),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', 'data-key': 'ai-consent', checked: form.consent, onchange: (e) => { form.consent = e.target.checked; } }),
         h('span', {}, AI_ACK_TEXT))),
     h('div', { class: 'row' },
-      h('button', { type: 'button', class: 'primary sm', 'data-key': 'ai-save', onclick: save }, on ? 'Save' : 'Turn on the remote AI'),
-      h('button', { type: 'button', class: 'sm', 'data-key': 'ai-test', onclick: testGateway }, 'Test the connection'),
-      on && !locked.baseUrl ? h('button', { type: 'button', class: 'sm', 'data-key': 'ai-off', onclick: async () => { await saveSettings({ aiConsent: null }); form.consent = false; data.aiStatus = 'Remote AI turned off. Nothing will be sent.'; act.refresh(); } }, 'Turn off') : null,
-      h('button', { type: 'button', class: 'sm', 'data-key': 'ai-forget', onclick: async () => { await forgetCredential(); data.aiStatus = 'Key forgotten.'; act.refresh(); } }, 'Forget key')),
+      Button({ variant: 'primary', size: 's', 'data-key': 'ai-save', onclick: save }, on ? 'Save' : 'Turn on the remote AI'),
+      Button({ icon: 'check', size: 's', 'data-key': 'ai-test', onclick: testGateway }, 'Test connection'),
+      on && !locked.baseUrl ? Button({ size: 's', 'data-key': 'ai-off', onclick: async () => { await saveSettings({ aiConsent: null }); form.consent = false; data.aiStatus = 'Remote AI turned off. Nothing will be sent.'; act.refresh(); } }, 'Turn off') : null,
+      Button({ size: 's', 'data-key': 'ai-forget', onclick: async () => { await forgetCredential(); data.aiStatus = 'Key forgotten.'; act.refresh(); } }, 'Forget key')),
     status);
 }

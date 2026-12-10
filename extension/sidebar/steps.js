@@ -17,6 +17,7 @@ import { fetchBlock, fetchMissing } from './fetch-ui.js';
 import {
   STEP_ROLE, aiButton, blockedLink, contextCard, emailBlock, fixLink, missingInput, refNotice, scanBlock, stepBlocked, typeRefInput, varLabel,
 } from './caseview.js';
+import { Button, Paragraph } from '../ui/components.js';
 
 /**
  * A page a step clips, on that page: the values it gives, listed before the clip and with their values after
@@ -32,20 +33,20 @@ export function clipBlock(context, profile, { main = true, stepId = null } = {})
   const top = h('div', { class: 'stack', style: 'gap:8px', 'data-key': 'clip-block' },
     h('div', { class: 'gv-head' },
       h('b', {}, clip ? `Clipped at ${time(clip.capturedAt)}${ui.lastClip?.url === ui.page.url && ui.lastClip.auto ? ', automatically' : ''}` : `This page gives ${plural(n, 'value')}`),
-      h('span', { class: 'small muted' }, clip ? '' : 'outlined on the page')),
+      h('span', { class: 'muted' }, clip ? '' : 'outlined on the page')),
     valueList(context, profile, clip, { live: true }),
-    clip ? null : h('button', { type: 'button', class: main ? 'primary big' : 'sm', 'data-key': 'clip', disabled: !!ui.busy, onclick: () => act.clip(profile) },
+    clip ? null : Button({ icon: ui.busy ? null : 'clip', class: main ? 'primary big' : 'sm', 'data-key': 'clip', disabled: !!ui.busy, onclick: () => act.clip(profile) },
       ui.busy === 'clip' || (auto && ui.autoClipping) ? [h('span', { class: 'spinner' }), ' Clipping…'] : 'Clip this page'));
-  const after = h('div', { class: 'stack small', style: 'gap:6px' },
+  const after = h('div', { class: 'stack', style: 'gap:6px' },
     // What the clip is to the case now, kept up to date as its conflicts are decided.
     clip ? tallyLine(context, clipTally(c, lib, clip)) : null,
     // Auto-clip, where the caseworker is when they want it, as well as in Settings.
-    h('label', { class: 'check small' },
+    h('label', { class: 'check' },
       h('input', { type: 'checkbox', 'data-key': 'step-autoclip', checked: auto, onchange: async (e) => { await saveSettings({ autoClip: e.target.checked }); announce(e.target.checked ? 'Auto-clip is on' : 'Auto-clip is off'); act.refresh(); } }),
       h('span', {}, 'Clip pages like this as soon as I open them')),
     clip ? h('div', { class: 'row', style: 'gap:12px' },
-      h('button', { type: 'button', class: 'link sm', 'data-key': 'clip', disabled: !!ui.busy, onclick: () => act.clip(profile) }, 'Clip again'),
-      h('button', { type: 'button', class: 'link sm', 'data-key': 'undo-clip', onclick: () => act.removeClip(clip.id) }, 'Undo this clip')) : null,
+      Button({ icon: 'refresh', variant: 'link', size: 's', 'data-key': 'clip', disabled: !!ui.busy, onclick: () => act.clip(profile) }, 'Clip again'),
+      Button({ icon: 'undo', variant: 'link', size: 's', 'data-key': 'undo-clip', onclick: () => act.removeClip(clip.id) }, 'Undo this clip')) : null,
     clip ? aiButton(context, 'ai-extract', '✦ Read this page with AI', () => act.extractWithAI()) : null,
     clip ? fixLink(context, { profileId: profile.id, stepId }) : null);
   return { top, after };
@@ -157,8 +158,8 @@ export function stepsCard(context) {
     const words = st === 'done' ? 'done' : st === 'filled' ? 'filled, not submitted' : st === 'skipped' ? 'not needed' : 'to do';
     return h('li', { class: `step ${st}${isCur ? ' open' : ''}${here ? ' here' : ''}` },
       h('div', { class: 'step-row' },
-        h('button', {
-          type: 'button', class: 'step-name', 'data-key': `step-go-${s.id}`, 'aria-current': isCur ? 'step' : undefined, 'aria-expanded': String(isCur),
+        Button({
+          class: 'step-name', 'data-key': `step-go-${s.id}`, 'aria-current': isCur ? 'step' : undefined, 'aria-expanded': String(isCur),
           'aria-controls': isCur && body ? 'step-body' : undefined,
           // Clicking a step's name opens it in place; choosing the open one again closes it.
           onclick: () => { ui.view.step = isCur && cur.chosen ? null : s.id; act.render(); },
@@ -168,13 +169,13 @@ export function stepsCard(context) {
           h('span', { class: 'sr' }, `, ${words}${blocked ? ', the site rules block its page' : ''}`))),
         tag ? h('span', { class: `step-tag${here ? ' here' : ''}` }, tag) : null,
         // The arrow at the end of its row goes to its page.
-        a?.url && (!data.access || allowed(data.access, a.url, 'navigate').ok) ? h('button', { type: 'button', class: 'step-jump', 'data-key': `step-jump-${s.id}`, title: `Go to ${s.name}`, 'aria-label': `Go to ${s.name}`, onclick: () => { open(a.url); act.update((cs) => logEvent(cs, 'follow_step_link', { detail: s.name })).catch(() => {}); } }, '→') : null),
+        a?.url && (!data.access || allowed(data.access, a.url, 'navigate').ok) ? Button({ class: 'step-jump', 'data-key': `step-jump-${s.id}`, title: `Go to ${s.name}`, 'aria-label': `Go to ${s.name}`, onclick: () => { open(a.url); act.update((cs) => logEvent(cs, 'follow_step_link', { detail: s.name })).catch(() => {}); } }, '→') : null),
       isCur ? body : null);
   }));
   const card = h('div', { class: 'card steps flowux', role: 'region', 'aria-label': 'Steps' },
     h('div', { class: 'steps-head' },
       h('h3', {}, c.library?.flow?.name || 'Steps'),
-      h('span', { class: 'small muted', 'data-key': 'steps-count' }, `${done} of ${steps.length} steps done${skipped ? ` · ${skipped} not needed` : ''}`)),
+      h('span', { class: 'muted', 'data-key': 'steps-count' }, `${done} of ${steps.length} steps done${skipped ? ` · ${skipped} not needed` : ''}`)),
     h('div', { class: 'steps-meter', 'aria-hidden': 'true' }, steps.map((s) => h('i', { class: status[s.id] === 'done' ? 'done' : status[s.id] === 'skipped' ? 'skipped' : cur?.step.id === s.id ? 'open' : '' }))),
     // Another case's page: the warning stays at the top of the card.
     ui.info?.otherRef ? refNotice(context) : null,
@@ -182,9 +183,9 @@ export function stepsCard(context) {
     changedFlowLine(context),
     incompleteBox(context, cur),
     cur ? null : h('div', { class: 'stack', style: 'gap:6px' },
-      h('p', {}, h('b', {}, 'Every step is done. '), c.forms.length ? 'Finish the case when the forms are submitted.' : 'Finish the case when you’re ready.'),
+      Paragraph({}, h('b', {}, 'Every step is done. '), c.forms.length ? 'Finish the case when the forms are submitted.' : 'Finish the case when you’re ready.'),
       // The confirmation page's own card has the same button.
-      main?.kind === 'finish' ? h('button', { type: 'button', class: 'primary big', 'data-key': 'steps-finish', onclick: () => act.finish() }, 'Finish case') : null));
+      main?.kind === 'finish' ? Button({ icon: 'check', variant: 'primary', block: true, 'data-key': 'steps-finish', onclick: () => act.finish() }, 'Finish case') : null));
   return { card, showsPage };
 }
 
@@ -208,11 +209,11 @@ function incompleteBox(context, cur) {
   const from = c.library?.flow;
   const copied = from?.fromLibrary && (data.flows || []).some((f) => f.copiedFrom?.path === from.fromLibrary.path);
   return h('div', { class: 'notice stack', style: 'gap:6px', 'data-key': 'flow-incomplete', role: 'status' },
-    h('p', {}, h('b', {}, 'Is this flow incomplete? '), 'This page isn’t one of its steps. If you are using it to complete this case, it should be in the flow, perhaps as a step that is only sometimes needed.'),
-    from?.fromLibrary && !copied ? h('p', { class: 'small', 'data-key': 'flow-incomplete-copy' }, 'This flow is from your library, so a copy is made on this computer for you to change.') : null,
+    Paragraph({}, h('b', {}, 'Is this flow incomplete? '), 'This page isn’t one of its steps. If you are using it to complete this case, it should be in the flow, perhaps as a step that is only sometimes needed.'),
+    from?.fromLibrary && !copied ? Paragraph({ 'data-key': 'flow-incomplete-copy' }, 'This flow is from your library, so a copy is made on this computer for you to change.') : null,
     h('div', { class: 'row' },
-      h('button', { type: 'button', class: 'sm', 'data-key': 'flow-incomplete-add', onclick: () => act.fixInBuild(null, { after: cur?.step.id || null, sometimes: true }) }, 'Add this page to the flow'),
-      h('button', { type: 'button', class: 'link sm', 'data-key': 'flow-incomplete-no', onclick: () => act.update((cs) => markNotInFlow(cs, url), 'Not asked again on this page for this case') }, 'Not needed for this flow')));
+      Button({ size: 's', 'data-key': 'flow-incomplete-add', onclick: () => act.fixInBuild(null, { after: cur?.step.id || null, sometimes: true }) }, 'Add this page to the flow'),
+      Button({ variant: 'link', size: 's', 'data-key': 'flow-incomplete-no', onclick: () => act.update((cs) => markNotInFlow(cs, url), 'Not asked again on this page for this case') }, 'Not needed for this flow')));
 }
 
 /** The case's flow (or the copy made from it) has changed on this computer since the case started (D17). */
@@ -222,8 +223,8 @@ function changedFlowLine(context) {
   const set = data.library?.sets?.[c.library?.commit];
   const changed = changedFlowFor(c, data.flows || [], set);
   if (!changed) return null;
-  return h('p', { class: 'small notice', 'data-key': 'flow-changed' }, 'This flow has been changed on this computer since the case started · ',
-    h('button', { type: 'button', class: 'link sm', 'data-key': 'flow-use-changed', onclick: () => act.useChangedFlow(changed.id) }, 'Use the changed flow'));
+  return Paragraph({ class: 'notice', 'data-key': 'flow-changed' }, 'This flow has been changed on this computer since the case started · ',
+    Button({ variant: 'link', size: 's', 'data-key': 'flow-use-changed', onclick: () => act.useChangedFlow(changed.id) }, 'Use the changed flow'));
 }
 
 /** The open step: what to do, this page's own controls when it is the step's page, and one main button. */
@@ -243,9 +244,9 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
   // A step that isn't needed: why, and Do it anyway, which opens it as a normal step for this case.
   if (st === 'skipped') {
     parts.push(h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'step-not-needed' },
-      h('p', { class: 'small' }, notNeededWhy(c, lib, s, (k) => varLabel(lib, k))),
-      h('button', {
-        type: 'button', class: 'sm', 'data-key': 'step-anyway', style: 'align-self:flex-start',
+      Paragraph({}, notNeededWhy(c, lib, s, (k) => varLabel(lib, k))),
+      Button({
+        size: 's', 'data-key': 'step-anyway', style: 'align-self:flex-start',
         onclick: () => act.update((cs) => { wantStep(cs, s.id); logEvent(cs, 'reopen_step', { detail: s.name }); }, `${s.name} is open for this case`),
       }, 'Do it anyway')));
   }
@@ -273,11 +274,11 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
   if (s.role === 'scan') parts.push(scanBlock(context, s, st === 'done'));
   // The fetch step's own way on is the same place as Next, so it isn't repeated.
   if (s.role === 'fetch' && (cur.here || st === 'done')) parts.push(fetchBlock(context, s, { done: st === 'done', main: isMain('fetch'), then: !next }));
-  if (main?.stepId === s.id && main.kind === 'on-page') parts.push(h('p', { class: 'on-page', 'data-key': 'step-on-page' }, h('span', { 'aria-hidden': 'true' }, '☞ '), main.text));
+  if (main?.stepId === s.id && main.kind === 'on-page') parts.push(Paragraph({ class: 'on-page', 'data-key': 'step-on-page' }, h('span', { 'aria-hidden': 'true' }, '☞ '), main.text));
   // Its own page, when the caseworker isn't on it.
   if (own.url && st !== 'done') {
-    parts.push(blockedLink(data, own.url, 'step-open') || h('button', {
-      type: 'button', class: isMain('go') ? 'primary big' : 'sm', 'data-key': 'step-open', 'data-main': isMain('go') ? '' : undefined,
+    parts.push(blockedLink(data, own.url, 'step-open') || Button({
+      class: isMain('go') ? 'primary big' : 'sm', 'data-key': 'step-open', 'data-main': isMain('go') ? '' : undefined,
       onclick: () => (isMain('go') ? main.run() : open(own.url)),
     }, (s.links || []).find((l) => sameAddress(fillTemplate(l.url, vars).url, own.url))?.label || `Go to ${s.name}`));
   }
@@ -288,8 +289,8 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
     .filter(({ l, f }) => !(s.role === 'input' && st !== 'done') && !sameAddress(f.url, ui.page?.url) && !(own.url && sameAddress(f.url, own.url)) && !(next && l.to === next.id) && !(next && f.url && sameAddress(f.url, addressOf(next).url)));
   const linkMain = (i) => main?.stepId === s.id && main.kind === 'link' && main.linkIndex === i;
   if (links.length) {
-    (st === 'done' ? after : parts).push(h('div', { class: 'row', style: 'gap:6px' }, links.map(({ l, i, f }) => blockedLink(data, f.url, `step-link-${i}`, l.label) || h('button', {
-      type: 'button', class: linkMain(i) ? 'primary big' : 'sm', 'data-key': `step-link-${i}`, disabled: !f.url, 'data-main': linkMain(i) ? '' : undefined,
+    (st === 'done' ? after : parts).push(h('div', { class: 'row', style: 'gap:6px' }, links.map(({ l, i, f }) => blockedLink(data, f.url, `step-link-${i}`, l.label) || Button({
+      class: linkMain(i) ? 'primary big' : 'sm', 'data-key': `step-link-${i}`, disabled: !f.url, 'data-main': linkMain(i) ? '' : undefined,
       title: f.url ? f.url : `Needs ${f.missing.map((k) => varLabel(lib, k)).join(', ')}`,
       onclick: () => {
         if (linkMain(i)) { main.run(); return; }
@@ -302,9 +303,9 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
   }
   // On to the next step, once this one is done.
   if (isMain('next')) {
-    parts.push(h('button', { type: 'button', class: 'primary big', 'data-key': 'step-next', 'data-main': '', onclick: () => main.run() }, h('span', {}, 'Next: ', h('b', {}, next?.name || '')), h('span', { 'aria-hidden': 'true' }, ' →')));
+    parts.push(Button({ variant: 'primary', block: true, 'data-key': 'step-next', 'data-main': '', onclick: () => main.run() }, h('span', {}, 'Next: ', h('b', {}, next?.name || '')), h('span', { 'aria-hidden': 'true' }, ' →')));
   }
-  if (isMain('finish') && !next) parts.push(h('button', { type: 'button', class: 'primary big', 'data-key': 'steps-finish', 'data-main': '', onclick: () => act.finish() }, 'Finish case'));
+  if (isMain('finish') && !next) parts.push(Button({ icon: 'check', variant: 'primary', block: true, 'data-key': 'steps-finish', 'data-main': '', onclick: () => act.finish() }, 'Finish case'));
   // What a link needs ("the links need Tenancy reference") is asked for only when something shown needs it,
   // and says where it comes from.
   const nextAt = next ? addressOf(next) : null;
@@ -318,8 +319,8 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
   if (missing.length) {
     const from = missing.map((k) => (k === 'ref' ? steps.find((x) => x.role === 'guide' && x.choose) : steps.find((x) => x.role === 'input' && x.id !== s.id && Object.prototype.hasOwnProperty.call(lib.profiles.find((p) => p.id === x.profileId)?.fields || {}, k)))).find(Boolean);
     parts.push(h('div', { class: 'stack needs', style: 'gap:4px', 'data-key': 'step-needs' },
-      h('span', { class: 'small' }, `${s.role === 'email' ? 'The email needs' : 'To go on, Power Loader needs'} the ${missing.map((k) => varLabel(lib, k)).join(' and ')}. `,
-        from ? [h('button', { type: 'button', class: 'link sm', 'data-key': 'step-needs-from', onclick: () => { ui.view.step = from.id; act.render(); } }, `${from.name} has ${missing.length === 1 ? 'it' : 'them'}`), ', or type ', missing.length === 1 ? 'it' : 'them', ' here:'] : `Type ${missing.length === 1 ? 'it' : 'them'} here:`),
+      h('span', {}, `${s.role === 'email' ? 'The email needs' : 'To go on, Power Loader needs'} the ${missing.map((k) => varLabel(lib, k)).join(' and ')}. `,
+        from ? [Button({ variant: 'link', size: 's', 'data-key': 'step-needs-from', onclick: () => { ui.view.step = from.id; act.render(); } }, `${from.name} has ${missing.length === 1 ? 'it' : 'them'}`), ', or type ', missing.length === 1 ? 'it' : 'them', ' here:'] : `Type ${missing.length === 1 ? 'it' : 'them'} here:`),
       missing.map((k) => missingInput(context, k))));
   }
   if (choosing) parts.push(typeRefInput(context, s));
@@ -329,18 +330,18 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
   const skip = s.role === 'input' ? 'Skip this page' : s.role === 'output' ? 'Done with this form' : s.role === 'email' ? 'Sent another way, or not needed' : s.role === 'guide' ? 'Mark as done' : 'Skip this step';
   const foot = h('div', { class: 'row step-foot' },
     choosing || st === 'skipped' ? null : st === 'done'
-      ? (c.steps?.[s.id] ? h('button', { type: 'button', class: 'link sm', 'data-key': 'step-undo', onclick: () => act.update((cs) => markStep(cs, s.id, false), `${s.name} is open again`) }, 'Not done yet') : null)
-      : h('button', {
-        type: 'button', class: 'link sm', 'data-key': 'step-done',
+      ? (c.steps?.[s.id] ? Button({ variant: 'link', size: 's', 'data-key': 'step-undo', onclick: () => act.update((cs) => markStep(cs, s.id, false), `${s.name} is open again`) }, 'Not done yet') : null)
+      : Button({
+        variant: 'link', size: 's', 'data-key': 'step-done',
         onclick: () => {
           const after2 = nextStepAfter(c, lib, s);
           act.update((cs) => { markStep(cs, s.id, true); logEvent(cs, ['input', 'scan', 'fetch'].includes(s.role) ? 'skip_step' : 'complete_step', { detail: s.name }); }, after2 ? `Next: ${after2.name}` : 'Every step is done').then(() => { ui.view.step = null; ui.focusMain = true; act.render(); });
         },
       }, skip),
-    cur.chosen ? h('button', { type: 'button', class: 'link sm', 'data-key': 'step-current', onclick: () => { ui.view.step = null; act.render(); } }, 'Back to where you are') : null);
+    cur.chosen ? Button({ variant: 'link', size: 's', 'data-key': 'step-current', onclick: () => { ui.view.step = null; act.render(); } }, 'Back to where you are') : null);
   const body = h('div', { class: 'step-body', 'data-key': 'step-body', id: 'step-body' },
-    h('div', { class: 'step-kind small muted' }, `${STEP_ROLE[s.role]}${cur.here ? ' · you’re on it now' : ''}`),
-    s.text ? h('p', { class: 'step-text' }, s.text) : null,
+    h('div', { class: 'step-kind muted' }, `${STEP_ROLE[s.role]}${cur.here ? ' · you’re on it now' : ''}`),
+    s.text ? Paragraph({ class: 'step-text' }, s.text) : null,
     // An error from the last action stays here, where the work is, until the next one.
     errorNotice(),
     parts, after, foot);

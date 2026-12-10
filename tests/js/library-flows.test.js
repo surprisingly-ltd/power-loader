@@ -98,7 +98,8 @@ test('the start screen and the Flows tab list the library’s flows, labelled, b
   // Read-only: it can be looked at, started or copied, never edited or deleted in place.
   const card = byKey(`fl-lib-${rsr.id}`);
   const labels = [...card.querySelectorAll('button')].map((b) => b.textContent);
-  assert.deepEqual(labels, ['Look at it', 'Make a copy to edit', 'Try it']);
+  assert.deepEqual(labels, ['View', 'Edit a copy', 'Try']);
+  assert.deepEqual([...card.querySelectorAll('button')].map((b) => b.getAttribute('aria-label')), [`View ${rsr.name}`, `Edit a copy of ${rsr.name}`, `Try ${rsr.name}`], 'each names its flow');
   byKey(`fl-lib-view-${rsr.id}`).click();
   const detail = await until(() => byKey(`fl-lib-detail-${rsr.id}`), 'detail');
   assert.match(detail.textContent, /^1\. Choose a case\. Go to the work queue/);
@@ -148,7 +149,7 @@ test('in a case of a library flow, Add this page to the flow copies the flow, op
   assert.equal(copy.copiedFrom.path, 'flows/rent-support-review.flow.json');
   assert.ok(copy.pages.some((p) => p.id === open), 'the copy keeps the library flow’s page ids, which are the case’s step ids');
   const card = await until(() => byKey('fl-add-here'), 'Add this page');
-  assert.match(card.textContent, /It goes after Choose a case/);
+  assert.match(card.textContent, /a step after Choose a case/);
   assert.ok(byKey('fl-add-sometimes'), 'Only needed sometimes');
   byKey('fl-add-here-guide').click();
   await until(() => (local.flows[0].journey || []).length > 0 && local.flows[0].pages.length === copy.pages.length + 1, 'added');

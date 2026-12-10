@@ -11,6 +11,7 @@ import { libraryConfig, syncFailureShown, syncLibrary } from '../lib/library-syn
 import { fieldState, settled } from '../lib/case.js';
 import { display } from '../lib/fields.js';
 import { returnToSidebar } from '../lib/pages.js';
+import { Button, Paragraph } from '../ui/components.js';
 
 const params = new URLSearchParams(location.search);
 const ui = { tab: params.get('tab') || 'page', open: null, values: {} };
@@ -48,7 +49,7 @@ function profileRow(p) {
   const fields = Object.keys(p.fields || {}).length;
   return [
     h('tr', {},
-      h('td', {}, h('button', { type: 'button', class: 'link', 'data-key': `open-${p.id}`, onclick: () => open({ kind: 'profile', id: p.id }) }, p.name), h('br'), h('code', {}, p.id)),
+      h('td', {}, Button({ variant: 'link', 'data-key': `open-${p.id}`, onclick: () => open({ kind: 'profile', id: p.id }) }, p.name), h('br'), h('code', {}, p.id)),
       h('td', {}, p.version),
       h('td', {}, h('code', {}, p.urlPattern || '(link not kept)')),
       h('td', { class: 'num' }, String(fields)),
@@ -69,12 +70,12 @@ function formsList() {
     h('tbody', {}, formList(data.lib).map((f) => {
       const fp = fillProfileFor(data.lib, f.id);
       return h('tr', {},
-        h('td', {}, h('b', {}, f.name), h('br'), h('span', { class: 'small muted' }, f.category || ''),
-          (f.sideEffects || []).length ? h('p', { class: 'small' }, h('b', {}, 'Side effects when filled: '), f.sideEffects.join(' ')) : null),
+        h('td', {}, h('b', {}, f.name), h('br'), h('span', { class: 'muted' }, f.category || ''),
+          (f.sideEffects || []).length ? Paragraph({}, h('b', {}, 'Side effects when filled: '), f.sideEffects.join(' ')) : null),
         h('td', {}, f.version),
         h('td', {}, `${f.fields.length} (${f.fields.filter((x) => x.required).length} required)`),
-        h('td', {}, fp ? h('button', { type: 'button', class: 'link', 'data-key': `open-${fp.id}`, onclick: () => open({ kind: 'profile', id: fp.id }) }, `${fp.id} ${fp.version}`)
-          : h('span', { class: 'small muted' }, 'None yet: it is made in a flow that fills this form')));
+        h('td', {}, fp ? Button({ variant: 'link', 'data-key': `open-${fp.id}`, onclick: () => open({ kind: 'profile', id: fp.id }) }, `${fp.id} ${fp.version}`)
+          : h('span', { class: 'muted' }, 'None yet: it is made in a flow that fills this form')));
     })));
 }
 
@@ -91,7 +92,7 @@ function fieldsTable(p, values) {
     }
     if (Array.isArray(spec)) {
       return h('tr', {}, h('td', {}, `${k} (rows)`), h('td', {}, h('code', {}, spec[0]), h('br'),
-        h('span', { class: 'small muted' }, `Row fields: ${Object.entries(spec[1] || {}).map(([a, b]) => `${a} = ${b}`).join('; ')}`)), h('td', {}, ''));
+        h('span', { class: 'muted' }, `Row fields: ${Object.entries(spec[1] || {}).map(([a, b]) => `${a} = ${b}`).join('; ')}`)), h('td', {}, ''));
     }
     const v = values?.[k];
     return h('tr', {}, h('td', {}, fieldLabel(k)), h('td', {}, h('code', {}, spec)),
@@ -108,8 +109,8 @@ function profileDetail(p) {
   return [
     h('div', { class: 'row between' }, h('div', {}, h('h2', {}, `${p.name} ${p.version}`), h('code', {}, p.id)),
       h('div', { class: 'row' },
-        h('button', { type: 'button', 'data-key': 'back-list', onclick: () => open(null) }, 'Back to the list'))),
-    h('dl', { class: 'cols small' },
+        Button({ 'data-key': 'back-list', onclick: () => open(null) }, 'Back to the list'))),
+    h('dl', { class: 'cols' },
       h('div', {}, h('dt', {}, h('b', {}, 'Matches')), h('dd', {}, h('code', {}, [p.match].flat().join(' ')))),
       h('div', {}, h('dt', {}, h('b', {}, 'Link pattern')), h('dd', {}, h('code', {}, p.urlPattern || '(link not kept)'))),
       p.when ? h('div', {}, h('dt', {}, h('b', {}, 'Only when the page has')), h('dd', {}, h('code', {}, p.when))) : null),
@@ -147,9 +148,9 @@ function render() {
     h('div', {}, h('div', { class: 'eyebrow' }, 'Forms library · read-only copy on this computer'), h('h1', {}, 'Library'),
       h('div', { class: 'meta' }, `${data.cfg.baseUrl || 'Not connected'} · ${data.cfg.branch || 'main'}${lib ? ` · commit ${lib.commit}, synced ${when(lib.syncedAt)}` : ''}`)),
     h('div', { class: 'row' },
-      h('button', { type: 'button', 'data-key': 'back', onclick: async () => { const r = await returnToSidebar(); if (!r.ok) announce(r.reason); } }, 'Back to the sidebar'),
-      h('button', {
-        type: 'button', 'data-key': 'sync',
+      Button({ icon: 'back', 'data-key': 'back', onclick: async () => { const r = await returnToSidebar(); if (!r.ok) announce(r.reason); } }, 'Back to the sidebar'),
+      Button({
+        icon: 'refresh', 'data-key': 'sync',
         onclick: async () => { announce('Syncing…'); const r = await syncLibrary(); announce(r.ok ? `Synced: commit ${r.commit}` : `Sync failed: ${r.error}`); refresh(); },
       }, 'Sync now')));
   // Who changes what: anyone can change a flow, and with it the templates it uses; the library team publishes.
@@ -159,7 +160,7 @@ function render() {
       h('li', {}, h('b', {}, 'Anyone'), ' can change how a page is read or a form is filled: in the sidebar, switch to ', h('b', {}, 'Build'), ', open the flow (a library flow is copied to this computer first) and change its page, then test it on the page.'),
       h('li', {}, 'The changed flow is used on your computer. ', h('b', {}, 'Export'), ' it from Build and send the file to your library team.'),
       h('li', {}, h('b', {}, 'The library team'), ' reviews it, adds it to the library and publishes it. Everyone gets it at their next sync.')));
-  if (!lib) return rerender(app, headParts, h('p', {}, 'Connect the library from the sidebar’s Settings first.'));
+  if (!lib) return rerender(app, headParts, Paragraph({}, 'Connect the library from the sidebar’s Settings first.'));
   const counts = { page: lib.profiles.length, fill: lib.fill.length, forms: Object.keys(lib.forms).length };
   const tabs = [['page', 'Page templates'], ['fill', 'Fill templates'], ['forms', 'Forms']].map(([key, label]) => ({ key, label: `${label} (${counts[key]})` }));
   let body;
@@ -172,10 +173,10 @@ function render() {
     lib.problems.length ? h('div', { class: 'notice bad' }, `${plural(lib.problems.length, 'file')} skipped: `, lib.problems.map((p) => `${p.path} (${p.errors[0]})`).join('; ')) : null,
     // Procedures and context notes left out: the rest of the library is used as usual.
     lib.procedureProblems.length ? h('div', { class: 'notice warn', 'data-key': 'lib-procedure-problems' }, `${plural(lib.procedureProblems.length, 'procedure or note', 'procedures or notes')} skipped; the rest of the library is used: `,
-      h('ul', { class: 'small' }, lib.procedureProblems.map((p) => h('li', {}, `${p.path} (${p.errors[0]})`)))) : null,
+      h('ul', {}, lib.procedureProblems.map((p) => h('li', {}, `${p.path} (${p.errors[0]})`)))) : null,
     siteRuleNotice(lib),
     ui.open || ui.tab === 'forms' || ui.tab === 'fill' ? null : roles,
-    tabList({ id: 'lib', label: 'Library', tabs, selected: ui.tab, className: 'lib-tabs', onSelect: (t) => { ui.tab = t; ui.open = null; render(); } }),
+    tabList({ id: 'lib', label: 'Library', tabs, selected: ui.tab, onSelect: (t) => { ui.tab = t; ui.open = null; render(); } }),
     tabPanel('lib', ui.tab, body));
 }
 
@@ -186,7 +187,7 @@ function siteRuleNotice(lib) {
   if (!issues.length) return null;
   return h('div', { class: 'notice warn', 'data-key': 'lib-blocked' },
     h('b', {}, 'Site rules: '), `${plural(issues.length, 'template or form', 'templates or forms')} can’t be used as they are. `,
-    h('ul', { class: 'small' }, issues.map((i) => h('li', {}, `${i.path}: ${i.text}`))));
+    h('ul', {}, issues.map((i) => h('li', {}, `${i.path}: ${i.text}`))));
 }
 
 browser.storage.onChanged.addListener((changes, area) => {

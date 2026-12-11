@@ -1,7 +1,7 @@
 # Visualise: a procedure, a flow and its grounding as a graph you can move around
 
-**Status: In progress.** Written 2026-12-11 with the owner. Steps 1 to 5 are built on one branch (*Progress*); step 6, the
-drive, is not run yet.
+**Status: In progress.** Written 2026-12-11 with the owner. Steps 1 to 6 are done on one branch (*Progress*): the
+arrears-recovery drive passed, two cases grounding their routes (7 of 9) and one carrying on alone.
 
 Builds on `per-case-grounding.md` (routes, grounded pages, carry on alone) and `procedures.md`.
 

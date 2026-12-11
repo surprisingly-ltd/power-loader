@@ -1,7 +1,7 @@
 # Grounding a procedure one route at a time, a case at a time
 
 **Status: In progress.** Agreed with the owner 2026-12-11: four decisions were settled first, and the five open
-ones were answered (*Decided*, below). Step 1 of the work is built (*Progress*). Written 2026-12-10.
+ones were answered (*Decided*, below). Steps 1 and 2 of the work are built (*Progress*). Written 2026-12-10.
 
 Builds on `procedures.md` (procedures, drafting a flow from one, the ✦ Assistant grounding it),
 `decision-steps.md` (a decision in a flow) and `assistant-file-tools.md` (the flow as files for the assistant).
@@ -193,8 +193,17 @@ The owner's answers, 2026-12-11:
   `lib/procedures.js`; `pageGrounded()` and `routesOfFlow()` in `lib/flows.js`, where `validateFlow()` gives a
   page not visited yet the level `todo`. `updateFlow()` (`lib/core.js`) keeps the dates, and the assistant is
   told *not visited yet* for that level. Tests: `procedure-routes.test.js` and the last test of
-  `procedures-sidebar.test.js`. Still to check, with step 2: how 1.5.1 runs a library flow with steps not made.
-  The library accepts the compiled files.
+  `procedures-sidebar.test.js`.
+- **Step 2, built** (2026-12-11): `compileFlow()` keeps a page not visited yet as a step marked `notVisited`
+  (a page to clip or fill not made yet becomes words to go through, with `types`: the values it would clip), and
+  `validateSteps()` checks both keys. On the Case tab (`sidebar/steps.js`) the first such step says *No automation
+  for this case from here yet*, with **✦ Ground this route with this case** first (Build, through
+  `fixInBuild()`: a library flow is copied, a local one opened) and *Carry on alone*, kept in the case as
+  `byHand` and logged; the route's steps are tagged *By hand* and keep a quiet line to ground it. A flow made from
+  a procedure starts with no form made. A library flow takes its procedure back from the same library, same
+  version only (`withProcedure()`); with another version, or in 1.5.1, steps not made are left out as before, and
+  a library flow with no form made can't start in 1.5.1. Tests: `by-hand-sidebar.test.js` and the last test of
+  `procedure-routes.test.js`.
 
 ## Order of work
 

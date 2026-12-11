@@ -1,0 +1,151 @@
+// A case on a route no case has taken yet (docs/plans/per-case-grounding.md), in jsdom: the demo's Rent arrears
+// recovery, grounded on its deepest route, run on a case with no Universal Credit. From the first step of that
+// route the Case tab says there is no automation for this case yet, offers ✦ Ground this route with this case
+// first and Carry on alone, and each step of it has the procedure's words and boxes for what it would clip.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { JSDOM } from 'jsdom';
+import '../../extension/lib/extract.js';
+import '../../extension/lib/locators.js';
+import { registerStorageWriter } from '../../extension/lib/storage.js';
+import { demoLibrary } from './helpers/library.js';
+import { draftFromProcedure, flattenSteps } from '../../extension/lib/procedures.js';
+import { routesOfFlow } from '../../extension/lib/flows.js';
+import { canonical } from '../../extension/lib/hash.js';
+import { markStep, stepNeeded, stepStatus } from '../../extension/lib/journey.js';
+import { setManual } from '../../extension/lib/case.js';
+
+const lib = demoLibrary();
+const B = 'http://localhost:8787/demo/';
+const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
+const dom = new JSDOM(read('extension/sidebar/sidebar.html'), { url: 'https://extension.invalid/sidebar/sidebar.html', pretendToBeVisual: true });
+const { window } = dom;
+const doc = window.document;
+Object.assign(globalThis, { window, document: doc, DOMParser: window.DOMParser, Node: window.Node });
+globalThis.CSS = window.CSS?.escape ? window.CSS : { escape: (s) => String(s).replace(/[^\w-]/g, (ch) => `\\${ch}`) };
+const events = () => ({ listeners: [], addListener(fn) { this.listeners.push(fn); }, removeListener() {} });
+const changed = events();
+const E = globalThis.PowerLoaderExtract;
+const pageDoc = (url) => new JSDOM(read(`demo/${url.split('/demo/')[1].split(/[?#]/)[0]}`), { url }).window.document;
+// The procedure's draft, grounded on the deepest route as case 1035 would ground it: an address for each page to
+// go through, a template made and tested for each page to clip.
+const ARREARS = JSON.parse(read('demo/library/procedures/northshire-handbook/arrears-recovery.json'));
+const arrears = draftFromProcedure(ARREARS, lib).flow;
+arrears.name = 'Rent arrears recovery';
+{
+  const ids = routesOfFlow(arrears).find((r) => r.key.endsWith('r30=Yes')).pages;
+  const reads = new Map(flattenSteps(ARREARS).map(({ step }) => [step.id, step.reads || []]));
+  for (const p of arrears.pages.filter((x) => ids.includes(x.id))) {
+    if (p.role === 'guide') p.url = `${B}cm/case-1035.html`;
+    if (p.role !== 'input') continue;
+    const profile = { id: `cm/${p.id}`, match: [`${B}cm/*`], fields: Object.fromEntries(p.procedure.flatMap((s) => reads.get(s)).map((k) => [k, `#${k}`])) };
+    p.draft = { kind: 'extract', profile, tested: { ok: true, fields: {}, leaks: [], snapshot: canonical(profile) } };
+  }
+}
+const local = { settings: { welcomed: '2026-11-24T09:00:00.000Z' }, flows: [arrears] };
+const session = {};
+const area = (data, name) => ({
+  get: async (keys) => structuredClone(Object.fromEntries((Array.isArray(keys) ? keys : [keys]).filter((k) => k in data).map((k) => [k, data[k]]))),
+  set: async (patch) => {
+    const changes = Object.fromEntries(Object.keys(patch).map((k) => [k, { oldValue: data[k], newValue: structuredClone(patch[k]) }]));
+    Object.assign(data, structuredClone(patch));
+    queueMicrotask(() => changed.listeners.forEach((fn) => fn(changes, name)));
+  },
+  remove: async (keys) => { for (const k of [keys].flat()) delete data[k]; },
+  clear: async () => { for (const k of Object.keys(data)) delete data[k]; },
+});
+const sent = [];
+let gatherFails = false;
+let page = { id: 1, windowId: 1, active: true, url: `${B}index.html`, title: 'Demo' };
+const runtime = events(), tabsUpdated = events(), tabsActivated = events();
+globalThis.browser = {
+  storage: { local: area(local, 'local'), session: area(session, 'session'), onChanged: changed },
+  runtime: {
+    id: 'extension', getURL: (p) => p, getManifest: () => ({ version: 'test' }), onMessage: runtime,
+    sendMessage: async (msg) => { const out = await Promise.all(runtime.listeners.map((fn) => fn(msg, { id: 'extension' }))); return out.find((x) => x !== undefined); },
+  },
+  windows: { getCurrent: async () => ({ id: 1 }) },
+  permissions: { contains: async () => true, request: async () => true, onAdded: events() },
+  scripting: { executeScript: async () => [] },
+  tabs: {
+    query: async () => [page], get: async () => page, onUpdated: tabsUpdated, onActivated: tabsActivated,
+    update: async (id, { url }) => { page = { ...page, url }; },
+    sendMessage: async (id, msg) => {
+      sent.push({ type: msg.type, url: page.url });
+      const d = pageDoc(page.url);
+      if (msg.type === 'powerloader:showValues') return { found: Object.keys(msg.fields).filter((k) => typeof msg.fields[k] !== 'string' || (msg.schema === 'powerloader-profile/2' ? E.locate(d, msg.fields[k], { schema: msg.schema }) : E.locate(d, E.locatorOf(msg.fields[k]))).length), shownIn: 0 };
+      if (msg.type === 'powerloader:gatherValues') { if (gatherFails) throw new Error('gone'); return { toLeft: true, items: Object.keys(msg.fields).map((key) => ({ key, at: 0, y: null })) }; }
+      if (msg.type === 'powerloader:ping') return true;
+      if (msg.type === 'powerloader:applies') return msg.profiles.map((p) => E.profileApplies(p, page.url, d));
+      if (msg.type === 'powerloader:extract') return { ...E.extract(d, msg.profile, { baseUrl: page.url }), url: page.url, title: d.title };
+      if (msg.type === 'powerloader:pageText') return { text: d.body.textContent, url: page.url, title: d.title };
+      if (msg.type === 'powerloader:values') return [];
+      return null;
+    },
+  },
+};
+globalThis.fetch = async (url) => new Response(read(`extension/${url}`));
+globalThis.Worker = class { postMessage() {} terminate() {} };
+registerStorageWriter();
+await import('../../extension/sidebar/sidebar.js');
+const { mainControl } = await import('../../extension/sidebar/steps.js');
+
+const tick = () => new Promise((r) => setTimeout(r, 5));
+const until = async (fn, what = 'UI') => { for (let i = 0; i < 300; i++) { const v = fn(); if (v) return v; await tick(); } throw new Error(`${what} did not settle: ${doc.body.textContent.slice(0, 900)}`); };
+const byKey = (k) => doc.querySelector(`[data-key="${k}"]`);
+const go = async (file) => {
+  page = { ...page, url: `${B}${file}` };
+  tabsActivated.listeners.forEach((fn) => fn({ windowId: 1, tabId: 1 }));
+  await tick(); await tick();
+};
+const flow = local.flows[0];
+const text = (k) => byKey(k)?.textContent || '';
+
+test('a case that goes a way the flow hasn’t been shown: no automation from here, ground it first or carry on alone', async () => {
+  // A flow made from a procedure starts with no form made: its form is on a route no case has taken yet.
+  (await until(() => byKey(`start-flow-${flow.id}`), 'start card')).click();
+  await until(() => local.case, 'case');
+  // The case answers its way onto the route with no Universal Credit, and every step before it is done.
+  const answer = { r5: 'Yes', r8: 'Yes', r12: 'Yes', r17: 'No' };
+  const fieldOf = (step) => Object.keys(flow.fields).find((k) => flow.fields[k].procedure === step);
+  const c = structuredClone(local.case);
+  for (const [step, value] of Object.entries(answer)) setManual(c, fieldOf(step), value);
+  const steps = (await import('../../extension/lib/flows.js')).compileFlow(flow).files['steps.json'].steps;
+  const caseLib = { ...lib, steps, fields: { ...lib.fields, ...flow.fields } };
+  for (const s of steps) {
+    if (s.id === 'p-r18a') break;
+    if (stepNeeded(c, caseLib, s) !== false) markStep(c, s.id, true);
+  }
+  await browser.storage.local.set({ case: c });
+  const start = await until(() => byKey('step-by-hand-start'), 'no automation from here');
+  assert.match(start.textContent, /^No automation for this case from here yet\. This case has gone a way the flow hasn’t been shown/);
+  assert.equal(byKey('step-go-p-r18a').getAttribute('aria-current'), 'step', 'the first step of the route is open');
+  assert.match(text('step-body'), /By hand: not automated yet/);
+  assert.match(text('step-body'), /Open Apply for a discretionary housing payment from the case’s Forms\./, 'the procedure’s words');
+  // Grounding first: it is the primary button.
+  assert.equal(byKey('step-ground').textContent, '✦ Ground this route with this case');
+  assert.ok(byKey('step-ground').classList.contains('primary'));
+  assert.equal(byKey('step-by-hand-go').textContent, 'Carry on alone');
+  // Every step of the route is tagged By hand in the list.
+  for (const id of ['p-r18a', 'p-r18c', 'p-r18e']) assert.match(byKey(`step-go-${id}`).parentElement.textContent, /By hand/, id);
+  // Carry on alone: the choice is kept for this case, and isn't asked again.
+  byKey('step-by-hand-go').click();
+  await until(() => local.case.byHand?.includes('p-r18a') && byKey('step-by-hand-chosen'), 'carrying on by hand');
+  assert.equal(byKey('step-by-hand-start'), null);
+  assert.match(text('step-by-hand-chosen'), /^By hand for this case: no automation from here yet\./);
+  assert.equal(local.case.log.at(-1).activity, 'by_hand');
+  // The next steps of the route say nothing more about it; the one that reads the application's reference asks for it.
+  byKey('step-done').click();
+  await until(() => byKey('step-go-p-r18c')?.getAttribute('aria-current') === 'step', 'the next step');
+  assert.equal(byKey('step-by-hand-start'), null, 'said once, where the stretch begins');
+  byKey('step-done').click();
+  await until(() => byKey('step-go-p-r18e')?.getAttribute('aria-current') === 'step', 'the step that reads the reference');
+  assert.match(text('step-by-hand-types'), /^Type what this step would clip: the Application reference\./);
+  assert.ok(byKey('step-var-dhpRef'));
+  // ✦ Ground this route with this case, on every step of it, opens Build on this flow, at that step's page.
+  assert.match(text('step-by-hand-chosen'), /✦ Ground this route with this case$/);
+  byKey('step-ground').click();
+  await until(() => local.settings.mode === 'build', 'Build');
+  assert.equal(stepStatus(local.case, steps.find((s) => s.id === 'p-r18a'), caseLib), 'done');
+});

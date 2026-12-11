@@ -154,7 +154,7 @@ export function stepsCard(context) {
     const blocked = stepBlocked(data, lib, s);
     const a = !isCur && !here && !blocked ? addressOf(s) : null;
     const ifNeeded = s.when && st === 'todo' && !c.steps?.[s.id]?.wanted && stepNeeded(c, lib, s) === null;
-    const tag = blocked ? 'Blocked' : here ? 'This page' : st === 'done' ? (s.role === 'guide' && s.choose && c.ref ? c.ref : 'Done') : st === 'filled' ? 'Filled' : st === 'skipped' ? 'Not needed' : ifNeeded ? 'If needed' : '';
+    const tag = blocked ? 'Blocked' : here ? 'This page' : s.notVisited && st === 'todo' ? 'By hand' : st === 'done' ? (s.role === 'guide' && s.choose && c.ref ? c.ref : 'Done') : st === 'filled' ? 'Filled' : st === 'skipped' ? 'Not needed' : ifNeeded ? 'If needed' : '';
     const words = st === 'done' ? 'done' : st === 'filled' ? 'filled, not submitted' : st === 'skipped' ? 'not needed' : 'to do';
     return h('li', { class: `step ${st}${isCur ? ' open' : ''}${here ? ' here' : ''}` },
       h('div', { class: 'step-row' },
@@ -250,6 +250,10 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
         onclick: () => act.update((cs) => { wantStep(cs, s.id); logEvent(cs, 'reopen_step', { detail: s.name }); }, `${s.name} is open for this case`),
       }, 'Do it anyway')));
   }
+  // A step on a route no case has taken yet: no automation for this case from here, said plainly where the
+  // stretch begins, with the choice to ground the route with this case (first: it makes the next case like this
+  // one easier) or carry on alone. Each step of it has the procedure's words and boxes for what it would clip.
+  if (s.notVisited && st !== 'done' && st !== 'skipped') parts.push(byHandBlock(context, s, steps, status));
   // What the page is to the case, when this is the step's page: the same controls, in the step.
   const otherCase = info.otherRef && c.ref;
   if (cur.here && s.role === 'input' && info.kind === 'source' && info.access && !otherCase && info.profile.id === s.profileId) {
@@ -340,10 +344,44 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
       }, skip),
     cur.chosen ? Button({ variant: 'link', size: 's', 'data-key': 'step-current', onclick: () => { ui.view.step = null; act.render(); } }, 'Back to where you are') : null);
   const body = h('div', { class: 'step-body', 'data-key': 'step-body', id: 'step-body' },
-    h('div', { class: 'step-kind muted' }, `${STEP_ROLE[s.role]}${cur.here ? ' · you’re on it now' : ''}`),
+    h('div', { class: 'step-kind muted' }, `${s.notVisited ? 'By hand: not automated yet' : STEP_ROLE[s.role]}${cur.here ? ' · you’re on it now' : ''}`),
     s.text ? Paragraph({ class: 'step-text' }, s.text) : null,
     // An error from the last action stays here, where the work is, until the next one.
     errorNotice(),
     parts, after, foot);
   return { body, showsPage };
+}
+
+/**
+ * A step on a route no case has taken yet (steps.json notVisited). At the first such step after an automated
+ * one: no automation for this case from here, and why, with ✦ Ground this route with this case first (Build,
+ * on the flow or the copy made of a library flow) and Carry on alone. Once chosen, and on the route's other
+ * steps, a quiet line keeps ✦ Ground this route with this case. Every such step: boxes for the values it would
+ * clip (`types`) that the case doesn't have, typed by the caseworker.
+ */
+function byHandBlock(context, s, steps, status) {
+  const { data, lib, act, ui } = context;
+  const c = data.case;
+  const i = steps.indexOf(s);
+  const before = steps.slice(0, i).filter((x) => status[x.id] !== 'skipped').at(-1);
+  const starts = !before?.notVisited;
+  // Once the caseworker chose to carry on alone, the choice isn't asked again for this stretch.
+  const chosen = (Array.isArray(c.byHand) ? c.byHand : []).includes(s.id);
+  const missing = (Array.isArray(s.types) ? s.types : []).filter((k) => !String(caseVars(c, lib)[k] ?? '').trim());
+  const fromLibrary = !!c.library?.flow?.fromLibrary;
+  return h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'step-by-hand' },
+    starts && !chosen ? h('div', { class: 'notice warn stack', style: 'gap:6px', role: 'status', 'data-key': 'step-by-hand-start' },
+      Paragraph({}, h('b', {}, 'No automation for this case from here yet. '), 'This case has gone a way the flow hasn’t been shown, so Power Loader can’t open, clip or fill these pages. Ground this route with this case, and the next case like it is automated. Or carry on alone, from the procedure’s words.'),
+      fromLibrary ? Paragraph({ muted: true, 'data-key': 'step-by-hand-copy' }, 'This flow is from your library: grounding makes a copy on this computer for you to change.') : null,
+      h('div', { class: 'row', style: 'gap:6px' },
+        Button({ variant: 'primary', size: 's', 'data-key': 'step-ground', onclick: () => act.fixInBuild(s.id) }, '✦ Ground this route with this case'),
+        Button({
+          size: 's', 'data-key': 'step-by-hand-go',
+          onclick: () => act.update((cs) => { cs.byHand = [...new Set([...(Array.isArray(cs.byHand) ? cs.byHand : []), s.id])]; logEvent(cs, 'by_hand', { detail: s.name }); }, 'Carrying on alone: each step has the procedure’s words. Mark each as done when it’s done').then(() => { ui.focusMain = true; act.render(); }),
+        }, 'Carry on alone'))) : null,
+    !starts || chosen ? Paragraph({ muted: true, 'data-key': 'step-by-hand-chosen' }, 'By hand for this case: no automation from here yet. ',
+      Button({ variant: 'link', size: 's', 'data-key': 'step-ground', onclick: () => act.fixInBuild(s.id) }, '✦ Ground this route with this case')) : null,
+    missing.length ? h('div', { class: 'stack needs', style: 'gap:4px', 'data-key': 'step-by-hand-types' },
+      h('span', {}, `Type what this step would clip: the ${missing.map((k) => varLabel(lib, k)).join(' and ')}.`),
+      missing.map((k) => missingInput(context, k))) : null);
 }

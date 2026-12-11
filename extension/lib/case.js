@@ -11,7 +11,9 @@
 //   Clip: { id, source, kind: 'page'|'document'|'ai'|'fetch', profile: { id, version, draft? }, name, url, title,
 //           capturedAt, revision, values: {key: value}, records: [Record], quotes: {key: text}, extra: {key: value},
 //           identity?: { mismatched: [key], confirmed? }, via?: { stepId, requestId } (a page a fetch step fetched),
-//           format?: 'json' (read from a JSON response; for display only, nothing else reads it) }
+//           format?: 'json' (read from a JSON response; for display only, nothing else reads it),
+//           stepId? (a screenshot read for a step: the step's id) }
+//   rounds?: [Round] (lib/journey.js goBack(): what the steps gone back over gave the case, kept as history)
 //   Fill: { at, items: [{ box, key, value, clips: [clipId] }], report, stale? }
 import { DEFAULT_IDENTITY, checkRules, display, norm, validateValue } from './fields.js';
 import { logEvent } from './activity.js';

@@ -77,8 +77,8 @@ test('the demo procedures are valid, each with its report kept out of the librar
   const dir = `${root}demo/library/procedures/northshire-handbook/`;
   const reports = `${root}fixtures/procedures/demo/`;
   const files = readdirSync(dir).sort();
-  assert.deepEqual(files, ['arrears-recovery.json', 'change-of-circumstances.json', 'rent-support-review.json']);
-  assert.deepEqual(readdirSync(reports).sort(), ['arrears-recovery.report.md', 'change-of-circumstances.report.md', 'change-of-circumstances.txt', 'rent-support-review.report.md']);
+  assert.deepEqual(files, ['arrears-chase.json', 'arrears-recovery.json', 'change-of-circumstances.json', 'rent-support-review.json']);
+  assert.deepEqual(readdirSync(reports).sort(), ['arrears-chase.report.md', 'arrears-recovery.report.md', 'change-of-circumstances.report.md', 'change-of-circumstances.txt', 'rent-support-review.report.md']);
   const docs = files.map((f) => {
     const { doc, errors, warnings } = readProcedure(readFileSync(dir + f, 'utf8'));
     assert.deepEqual({ errors, warnings }, { errors: [], warnings: [] }, f);

@@ -132,11 +132,34 @@ function checkDraft(bp, { fields: library = {}, systems = {} } = {}) {
     else if (!Object.hasOwn(library, v.id)) assert.equal(f.manual, undefined, `${v.id} isn't typed`);
   }
 
+  // Every answer that goes back has one page that goes back, a page to visit with no address and no steps, after
+  // the answer's own pages, to a page before it: the target step's, or one at its path after it; with none, a note.
+  const order = journeyOf(flow).map((p) => p.id);
+  for (const { step } of flat) {
+    if (kindOf(step) !== 'decide') continue;
+    for (const a of step.answers) {
+      const backs = flow.pages.filter((p) => p.back?.procedure?.step === step.id && p.back.procedure.answer === a.answer);
+      if (typeof a.back !== 'string') { assert.equal(backs.length, 0, `${step.id} “${a.answer}” doesn't go back`); continue; }
+      assert.equal(backs.length, 1, `${step.id} “${a.answer}” goes back once`);
+      const [b] = backs;
+      assert.deepEqual([b.role, b.url, b.procedure, b.step.links], ['guide', '', [], []], `${b.id} is a page to visit with no address, steps or links`);
+      const under = flow.pages.filter((p) => p.procedure.some((id) => within([...pathOf.get(step.id), { step: step.id, answer: a.answer }], pathOf.get(id))));
+      assert.ok(under.every((p) => order.indexOf(p.id) < order.indexOf(b.id)), `${b.id} comes after the answer's own pages`);
+      if (!b.back.to) { assert.ok(notes.some((n) => n.code === 'back-no-page' && n.step === step.id), `${b.id} with no target is noted`); continue; }
+      assert.ok(order.indexOf(b.back.to) < order.indexOf(b.id), `${b.id} goes back to a page before it`);
+      // At the target's own path, so going back never re-asks a question the target is under.
+      const target = flow.pages.find((p) => p.id === b.back.to);
+      assert.deepEqual(conditionsOf(target.step.when), whenOf(pathOf.get(a.back)), `${b.id} goes back to a page at step ${a.back}'s path`);
+    }
+  }
+
   // Conditions from the path of the page's steps; required fields are the read ones.
   const decisionKey = decisionKeyOf;
   for (const p of flow.pages) {
     const holds = lined.find((x) => p.step.text.split('\n').includes(lineOf(x)) && isDeepStrictEqual(conditionsOf(p.step.when), whenOf(x.path)));
-    const path = p.procedure.length ? pathOf.get(p.procedure[0]) : holds ? holds.path : [];
+    // A page that goes back is under the answer it was drafted from.
+    const back = p.back?.procedure ? [...pathOf.get(p.back.procedure.step), { step: p.back.procedure.step, answer: p.back.procedure.answer }] : null;
+    const path = back || (p.procedure.length ? pathOf.get(p.procedure[0]) : holds ? holds.path : []);
     const want = path.map((x) => ({ field: decisionKey(x.step), is: 'equals', value: x.answer }));
     assert.deepEqual(conditionsOf(p.step.when), want, `page ${p.id}'s condition is its path`);
     if (want.length === 1) assert.ok(!Array.isArray(p.step.when), 'one condition is kept on its own');
@@ -155,7 +178,9 @@ function checkDraft(bp, { fields: library = {}, systems = {} } = {}) {
     const p = flow.pages.find((x) => x.id === e.pageId);
     // An email's {name} is the procedure's words, copied and noted: one that isn't a field is for the person.
     const unknownName = e.code === 'email-bad' && /\{[A-Za-z]\w*\}/.test(e.text) && notes.some((n) => n.code === 'email-placeholder' && p.procedure.includes(n.step));
-    const ok = (e.code === 'unbound' && ['input', 'output'].includes(p?.role)) || (e.code === 'email-bad' && /needs a subject or some text$/.test(e.text) && !p.email.subject.trim() && !p.email.body.trim()) || unknownName;
+    // A page that goes back to a step on no page before it has no target yet, and the draft says so.
+    const noTarget = e.code === 'back-to' && !p.back.to && notes.some((n) => n.code === 'back-no-page' && n.step === p.back.procedure.step);
+    const ok = noTarget || (e.code === 'unbound' && ['input', 'output'].includes(p?.role)) || (e.code === 'email-bad' && /needs a subject or some text$/.test(e.text) && !p.email.subject.trim() && !p.email.body.trim()) || unknownName;
     assert.ok(ok, `unexpected error: ${e.code} ${e.text}`);
   }
   // coverage() finds every step, and every value used.
@@ -571,6 +596,18 @@ function generate(seed) {
   const list = (depth, len) => { const out = []; for (let i = 0; i < len && n < budget; i++) out.push(step(depth)); return out; };
   const steps = list(0, budget);
   if (!steps.length) steps.push(step(0));
+  // Now and then an answer goes back, to a step before its decision on its path that isn't a decision. Its own
+  // generator, so the procedures are otherwise the ones they always were.
+  const rb = rng(seed + 7919);
+  const backs = (items, earlier) => items.forEach((s, i) => {
+    const before = [...earlier, ...items.slice(0, i)].filter((x) => x.kind !== 'decide');
+    if (s.kind !== 'decide') return;
+    for (const a of s.answers) {
+      if (Array.isArray(a.steps)) backs(a.steps, before);
+      if (before.length && rb() < 0.25) a.back = before[Math.floor(rb() * before.length)].id;
+    }
+  });
+  backs(steps, []);
   return { schema: 'powerloader-procedure/1', id: `gen-${seed}`, name: `Generated ${seed}`, ...(r() < 0.5 ? { intro: words(20) } : {}), systems, values, steps };
 }
 

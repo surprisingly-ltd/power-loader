@@ -217,8 +217,9 @@ folder's. `indexLibrary()` gives each library procedure its `group` (`{ id, name
   the key is `kind`, not a flow page's `role`: kinds and roles don't map one to one.
 - **Branches nest.** Each answer's `steps` is a list, which can hold more decisions; after the decision, the
   procedure carries on with the next step at the outer level. An answer may have no steps ("No: carry on"). A
-  yes/no question is a decision with the answers `Yes` and `No`. There is no goto: a procedure that jumps back
-  ("repeat from step 3") is written as `other`, for the person to decide.
+  yes/no question is a decision with the answers `Yes` and `No`. An answer may end by going back (`back`: a step's
+  id) to an earlier step on its own path, not a decision, to do the steps from there again ("repeat from step
+  3"): see [procedure-loops.md](procedure-loops.md). There is no other goto.
 - **Systems are names.** `system` is the id of one of the procedure's `systems`: `{ id, name, hint? }`, `name`
   as the procedure names it ("the VAT system"), `hint` any words the procedure gives on reaching it ("open it
   from the desktop shortcut"). Where it is on this computer is given by the person, when the assistant asks

@@ -648,8 +648,8 @@ test('New flow, step 1: the library’s procedures by source and its forms, to p
   assert.equal(byKey('fl-start-skip').textContent, 'Continue without a procedure');
   assert.equal(byKey('fl-start-procedures').open, false, 'folded until opened');
   assert.equal(byKey('fl-start-forms').open, false);
-  assert.match(byKey('fl-start-procedures').querySelector('summary').textContent, /Written procedures3/);
-  assert.match(byKey('fl-start-group-northshire-handbook').textContent, /^Northshire Handbook3 procedures/);
+  assert.match(byKey('fl-start-procedures').querySelector('summary').textContent, /Written procedures4/);
+  assert.match(byKey('fl-start-group-northshire-handbook').textContent, /^Northshire Handbook4 procedures/);
   assert.equal(byKey('fl-start-pager-group-northshire-handbook'), null, 'one page');
   const use = byKey('fl-start-use-library-change-of-circumstances');
   assert.equal(use.textContent, '✦ Use this', 'it starts the assistant');

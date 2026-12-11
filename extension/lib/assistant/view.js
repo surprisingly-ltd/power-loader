@@ -63,7 +63,10 @@ export function procedureText(doc, { source = '', group = groupOf(doc), others =
       const how = ['below', 'above', 'equals'].find((k) => k in step.check);
       parts.push(`${pad}   checks ${val(step.check.value)}${how ? ` is ${how} ${JSON.stringify(step.check[how])}` : ''}`);
     }
-    if (kind === 'decide') parts.push(`${pad}   answers: ${step.answers.map((a) => quote(a.answer)).join(', ')}`);
+    if (kind === 'decide') {
+      parts.push(`${pad}   answers: ${step.answers.map((a) => quote(a.answer)).join(', ')}`);
+      for (const a of step.answers) if (typeof a?.back === 'string') parts.push(`${pad}   ${quote(a.answer)} then goes back to ${a.back}, to do the steps from there again`);
+    }
     lines.push(...parts);
   });
   if ((doc.values || []).length) {

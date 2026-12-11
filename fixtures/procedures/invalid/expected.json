@@ -19,6 +19,31 @@
       "Step s2 has answers, but only a decide step has answers"
     ]
   },
+  "back-later-step.json": {
+    "errors": [
+      "Step s2, answer 2, goes back to step s4, which isn't before the decision: an answer can only go back to an earlier step"
+    ]
+  },
+  "back-not-text.json": {
+    "errors": [
+      "Step s2, answer 2, goes back to a step that isn't allowed (it is a number): a step's id"
+    ]
+  },
+  "back-other-branch.json": {
+    "errors": [
+      "Step s5, answer 1, goes back to step s3, which is on another answer's branch: an answer can only go back to a step at its decision's level or one it is under"
+    ]
+  },
+  "back-to-decision.json": {
+    "errors": [
+      "Step s5, answer 1, goes back to step s2, a decision: go back to the step before it, and the decision is asked again"
+    ]
+  },
+  "back-unknown-step.json": {
+    "errors": [
+      "Step s2, answer 2, goes back to \"s9\", which isn't one of the procedure's steps"
+    ]
+  },
   "bad-id.json": {
     "errors": [
       "The procedure's id \"rent check\" isn't allowed: 1 to 40 letters, digits, - or _"

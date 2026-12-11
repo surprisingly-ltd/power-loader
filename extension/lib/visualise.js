@@ -13,6 +13,8 @@ export const PATH_SCHEMA = 'powerloader-path/1';
 export const HOWS = ['done', 'byHand', 'notNeeded', 'notDone'];
 // An answer that isn't one of its field's options: kept as this, never as what was typed.
 export const OTHER = '(other)';
+// The words on an edge back to an earlier step.
+export const BACK_LABEL = 'Go back';
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const condKey = (w) => `${w.field}\u0000${w.is}\u0000${w.is === 'equals' ? String(w.value) : ''}`;
@@ -21,8 +23,9 @@ const condKey = (w) => `${w.field}\u0000${w.is}\u0000${w.is === 'equals' ? Strin
 
 /**
  * A procedure's steps as a graph: each step a node, numbered as the procedure lists them; a decision's answers
- * are edges named with their words, and the steps under each lead on to the step after the decision.
- * { nodes: [{ id, type: 'start' | 'end' | 'step' | 'decision', kind, n, text }], edges: [{ id, source, target, label }] }
+ * are edges named with their words, and the steps under each lead on to the step after the decision. An answer
+ * that goes back ends in an edge back to its step (back: true), and doesn't lead on.
+ * { nodes: [{ id, type: 'start' | 'end' | 'step' | 'decision', kind, n, text }], edges: [{ id, source, target, label, back? }] }
  */
 export function procedureGraph(procedure) {
   const nodes = [{ id: 'start', type: 'start' }];
@@ -41,7 +44,9 @@ export function procedureGraph(procedure) {
       const next = [];
       for (const a of Array.isArray(st.answers) ? st.answers : []) {
         const own = [{ id: st.id, label: String(a?.answer ?? '') }];
-        next.push(...(Array.isArray(a?.steps) && a.steps.length ? walk(a.steps, own) : own));
+        const ends = Array.isArray(a?.steps) && a.steps.length ? walk(a.steps, own) : own;
+        if (typeof a?.back !== 'string') { next.push(...ends); continue; }
+        for (const p of ends) edges.push({ id: `e${edges.length + 1}`, source: p.id, target: a.back, label: p.label || BACK_LABEL, back: true });
       }
       at = next.length ? next : [{ id: st.id }];
     }
@@ -59,9 +64,10 @@ export function procedureGraph(procedure) {
  * A flow's pages (or a case's steps, which are the same with the same ids) as a graph, in their order. A page
  * with conditions sits under a question node for the field the condition is on: one edge for each answer the
  * pages use, and an edge past them (Otherwise) unless the answers cover all the field's options.
- * items: [{ id, role, name, text, when }] in order; fields: { key: { label, options } }.
- * { nodes: [{ id, type: 'start' | 'end' | 'page' | 'question', role, name, text, field, n }],
- *   edges: [{ id, source, target, label, when }] }: an edge's when is the condition it is taken on,
+ * A step that goes back has an edge back to its target (back: true); under a condition, its branch doesn't lead on.
+ * items: [{ id, role, name, text, when, back? }] in order (back: the id it goes back to); fields: { key: { label, options } }.
+ * { nodes: [{ id, type: 'start' | 'end' | 'page' | 'question', role, name, text, field, n, back? }],
+ *   edges: [{ id, source, target, label, when, back? }] }: an edge's when is the condition it is taken on,
  *   { field, is, value } or { field, not: [condition] } for Otherwise.
  */
 export function flowGraph(items, fields = {}) {
@@ -87,10 +93,14 @@ export function flowGraph(items, fields = {}) {
       const cs = conds(it);
       if (cs.length <= depth) {
         n += 1;
-        nodes.push({ id: it.id, type: 'page', role: it.role, name: String(it.name || ''), text: String(it.text || ''), n });
+        nodes.push({ id: it.id, type: 'page', role: it.role, name: String(it.name || ''), text: String(it.text || ''), n, ...(it.back ? { back: true } : {}) });
         link(at, it.id);
         at = [{ id: it.id }];
         i += 1;
+        if (it.back && nodes.some((x) => x.id === it.back)) {
+          edges.push({ id: `e${edges.length + 1}`, source: it.id, target: it.back, label: BACK_LABEL, back: true });
+          if (cs.length) at = [];
+        }
         continue;
       }
       // The pages after this one under a condition on the same field, at this depth: one question.
@@ -124,10 +134,10 @@ export function flowGraph(items, fields = {}) {
 }
 
 /** A flow's pages as flowGraph() takes them. */
-export const flowItems = (flow) => (flow?.pages || []).map((p) => ({ id: p.id, role: p.role, name: p.name, text: p.step?.text || '', when: p.step?.when }));
+export const flowItems = (flow) => (flow?.pages || []).map((p) => ({ id: p.id, role: p.role, name: p.name, text: p.step?.text || '', when: p.step?.when, ...(p.role === 'guide' && isObj(p.back) && p.back.to ? { back: p.back.to } : {}) }));
 
 /** A case's steps (its library's, lib.steps) as flowGraph() takes them. */
-export const stepItems = (lib) => (lib?.steps || []).map((s) => ({ id: s.id, role: s.role, name: s.name, text: s.text || '', when: s.when }));
+export const stepItems = (lib) => (lib?.steps || []).map((s) => ({ id: s.id, role: s.role, name: s.name, text: s.text || '', when: s.when, ...(isObj(s.back) && s.back.to ? { back: s.back.to } : {}) }));
 
 // ------------------------------------------------------------------ paths: how a case went through a flow
 
@@ -181,6 +191,8 @@ export function pathOf(c, lib, status, { grounding = false } = {}) {
     grounding: !!grounding,
     answers: caseAnswers(c, lib),
     steps,
+    // Each time a step went back: the two steps, no values.
+    ...(Array.isArray(c.rounds) && c.rounds.length ? { back: c.rounds.map((r) => ({ from: String(r.from), to: String(r.to) })) } : {}),
   };
 }
 
@@ -226,7 +238,12 @@ export function pathCounts(graph, paths) {
       nodes[id].cases += 1;
       if (how.get(id) === 'byHand') nodes[id].byHand += 1;
     }
-    for (const e of graph.edges) if (seen.has(e.source) && seen.has(e.target) && takes(path, e.when)) edges[e.id] += 1;
+    // An edge back is counted once for each time the case went back along it.
+    const back = Array.isArray(path.back) ? path.back : [];
+    for (const e of graph.edges) {
+      if (e.back) edges[e.id] += back.filter((b) => b?.from === e.source && b?.to === e.target).length;
+      else if (seen.has(e.source) && seen.has(e.target) && takes(path, e.when)) edges[e.id] += 1;
+    }
   }
   return { cases: paths.length, nodes, edges };
 }

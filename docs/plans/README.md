@@ -12,6 +12,7 @@ Every plan here starts with a status line in the same form. Reviewed 2026-11-26.
 
 ## In progress
 
+- [Going back to an earlier step: procedures and flows with loops](procedure-loops.md). Agreed 2026-12-11 and built on one branch: an answer's `back`, a flow's step that goes back (drafted, or added by hand), a case's rounds, Visualise's edges back, the demo's *Arrears chase* and its drive.
 - [Visualise: a procedure, a flow and its grounding as a graph](visualise.md). Agreed 2026-12-11 and built on one branch: the Visualise tab in Build and on the Case tab, a procedure's steps, the paths cases took (no values), and the fix for visits counted as grounded by their system's address.
 - [Grounding a procedure one route at a time, a case at a time](per-case-grounding.md). Agreed 2026-12-11, step 1 of 5 built (routes, and pages not visited yet); the demo's *Rent arrears recovery* procedure (8 decisions deep, 9 routes) is built for it (#37).
 - [The site in four parts: home, set up, try it, customise](site-sections.md). Planned 2026-12-03 and being built; the films are re-recorded after it.

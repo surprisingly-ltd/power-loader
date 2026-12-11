@@ -66,6 +66,8 @@ function style() {
       width: 'data(width)', 'line-color': c.border, 'target-arrow-color': c.border, 'target-arrow-shape': 'triangle', 'curve-style': 'taxi', 'taxi-direction': 'downward',
       label: 'data(label)', 'font-size': 16, 'font-family': c.font, color: c.text, 'text-background-color': c.bg, 'text-background-opacity': 1, 'text-background-padding': 2, 'text-wrap': 'wrap', 'text-max-width': 180,
     } },
+    // Going back: dashed, curving back up beside the steps it goes back over (docs/plans/procedure-loops.md).
+    { selector: 'edge.back', style: { 'line-style': 'dashed', 'curve-style': 'unbundled-bezier', 'control-point-distances': 'data(bend)', 'control-point-weights': 0.5 } },
     { selector: 'edge.route', style: { 'line-color': c.accent, 'target-arrow-color': c.accent } },
     { selector: 'edge.away', style: { opacity: 0.35 } },
   ];
@@ -85,12 +87,12 @@ function elements(graph, look) {
   const edges = graph.edges.map((e) => {
     const l = look.edges?.[e.id] || {};
     const label = [e.label, l.note].filter(Boolean).join(' · ');
-    return { group: 'edges', data: { id: e.id, source: e.source, target: e.target, label, width: l.width || 1.5, weight: into.get(e.target) > 1 ? 1 : 8 }, classes: [l.route ? 'route' : '', l.away ? 'away' : ''].filter(Boolean).join(' ') };
+    return { group: 'edges', data: { id: e.id, source: e.source, target: e.target, label, width: l.width || 1.5, weight: e.back ? 0 : into.get(e.target) > 1 ? 1 : 8, ...(e.back ? { bend: -120 } : {}) }, classes: [e.back ? 'back' : '', l.route ? 'route' : '', l.away ? 'away' : ''].filter(Boolean).join(' ') };
   });
   return [...nodes, ...edges];
 }
 
-const shapeOf = (graph) => JSON.stringify([graph.nodes.map((x) => [x.id, nodeLabel(x)]), graph.edges.map((e) => [e.id, e.source, e.target, e.label])]);
+const shapeOf = (graph) => JSON.stringify([graph.nodes.map((x) => [x.id, nodeLabel(x)]), graph.edges.map((e) => [e.id, e.source, e.target, e.label, !!e.back])]);
 
 // Scroll moves around the graph; Ctrl and scroll (a pinch, on a touchpad) zooms where the pointer is. At an edge
 // of the graph, scroll goes on to the page, so the sidebar still scrolls past it.
@@ -143,7 +145,8 @@ function sync(key) {
   if (g.drawn !== g.shape) {
     cy.elements().remove();
     cy.add(elements(g.graph, g.look));
-    cy.layout({ name: 'dagre', rankDir: 'TB', nodeSep: 30, rankSep: 44, edgeSep: 12, fit: false, edgeWeight: (edge) => edge.data('weight') }).run();
+    // Laid out without the edges back, so the steps stay in their order; those are drawn over it.
+    cy.elements().not('edge.back').layout({ name: 'dagre', rankDir: 'TB', nodeSep: 30, rankSep: 44, edgeSep: 12, fit: false, edgeWeight: (edge) => edge.data('weight') }).run();
     // Readable from the start: as near full size as the window's width lets a step be, at the chosen node, or
     // with the start at the top.
     cy.zoom(Math.min(1, Math.max(0.5, (g.el.clientWidth - 24) / 270)));

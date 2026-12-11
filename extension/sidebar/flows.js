@@ -23,7 +23,7 @@ import {
   addRead, readsOf, removeRead, setEmail, setRead, addNote, notable, notesOf, removeNote, setNote, setAutoClipDelay,
   splitRowSelector, testCurrent, timelineOf, unmapKey, validateFlow, routesOfFlow,
   addRequest, addListRequest, isListRequest, linkLists, setShow, fetchedNow, recordFetchedTest, removeRequest, requestPreview, requestUrl, requestsOf, setRequest, setThen, stepPagesOf, thenUrl,
-  bindJsonPage, readsJson,
+  bindJsonPage, readsJson, addBackPage, backChoices, backTarget, isBackPage, roleName, setBack,
 } from '../lib/flows.js';
 import { FETCH_LIMITS, FORMATS, failureText, formatOf, judgeDocument, judgeFetched, keyIsPersonal, listAddresses, planRequest } from '../lib/fetch-steps.js';
 import { jsonTree } from './json-tree.js';
@@ -515,7 +515,7 @@ function fixButtons(context, flow, i) {
   return out.length ? h('div', { class: 'row', style: 'gap:10px' }, out) : null;
 }
 
-function problemsList(context, flow, all, { title = 'Checks', page = false } = {}) {
+function problemsList(context, flow, all, { title = 'Checks', page = false, made = true } = {}) {
   // Pages on a route no case has taken yet are flagged, never shouted: a quiet line, not a problem or a warning.
   const todo = all.filter((i) => i.level === 'todo');
   const issues = all.filter((i) => i.level !== 'todo');
@@ -529,7 +529,7 @@ function problemsList(context, flow, all, { title = 'Checks', page = false } = {
     h('div', { class: 'sec-title' }, h('span', {}, title), h('span', { class: `pill ${pill[0]}`.trim() }, pill[1])),
     issues.length ? h('ul', { class: 'plain stack', style: 'gap:8px' }, issues.map((i) => h('li', { class: `notice ${i.level === 'error' ? 'bad' : 'warn'} stack`, style: 'gap:4px' },
       h('span', {}, i.text), fixButtons(context, flow, i))))
-      : todo.length ? null : Paragraph({ muted: true }, page ? 'This page is made and tested.' : 'Every page is made and tested, and every field a form needs is gathered.'),
+      : todo.length || !made ? null : Paragraph({ muted: true }, page ? 'This page is made and tested.' : 'Every page is made and tested, and every field a form needs is gathered.'),
     quiet);
 }
 
@@ -700,6 +700,7 @@ function pageStatus(flow, page, issues) {
   if (page.role === 'fetch') return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : requestsOf(page).length ? h('span', { class: 'pill ok' }, `✓ Fetches ${plural(requestsOf(page).length, 'page')}`) : h('span', { class: 'pill warn' }, 'Fetches nothing yet');
   if (page.role === 'email') return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : h('span', { class: 'pill ok' }, '✓ Written');
   if (page.role === 'scan') return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : h('span', { class: 'pill ok' }, `✓ Reads ${plural(readsOf(page).length, 'value')}`);
+  if (isBackPage(page)) return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : h('span', { class: 'pill ok' }, `✓ Goes back to ${backTarget(flow, page)?.name}`);
   if (page.role === 'guide') return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : issues.some((i) => i.pageId === page.id && i.code === 'guide-system') ? h('span', { class: 'pill warn' }, 'Check its address') : page.url ? h('span', { class: 'pill ok' }, `✓ ${page.step?.text ? 'With instructions' : 'Address set'}`) : h('span', { class: 'pill warn' }, 'No address yet');
   if (!page.draft) return h('span', { class: 'pill warn' }, 'Not made yet');
   if (mine.length) return h('span', { class: 'pill bad' }, plural(mine.length, 'problem'));
@@ -712,7 +713,7 @@ function pageList(context, flow, role, issues) {
   return h('div', { class: 'stack', style: 'gap:6px' },
     pages.map((p) => h('div', { class: 'fcard flow' },
       h('span', { class: 'nm' }, p.name),
-      h('span', { class: 'meta' }, p.role === 'fetch' ? `${requestsOf(p).map((r) => r.name).join(', ') || 'No pages yet'}${p.url ? ` · from ${p.url.replace(/^https?:\/\//, '')}` : ''}` : p.role === 'email' ? (p.email?.subject ? `Subject: ${p.email.subject}` : 'No subject yet') : p.role === 'scan' ? (readsOf(p).map((r) => (r.key === 'ref' ? REF_LABEL : flow.fields[r.key]?.label || r.key)).join(', ') || 'Reads nothing yet') : p.url ? p.url.replace(/^https?:\/\//, '') : 'No page chosen yet', p.draft ? ` · ${plural(keysOf(p).length, 'field')}` : '', p.step?.links?.length ? ` · ${plural(p.step.links.length, 'link')}` : ''),
+      h('span', { class: 'meta' }, isBackPage(p) ? `${roleName(p)} · to ${backTarget(flow, p)?.name || 'no step yet'}` : p.role === 'fetch' ? `${requestsOf(p).map((r) => r.name).join(', ') || 'No pages yet'}${p.url ? ` · from ${p.url.replace(/^https?:\/\//, '')}` : ''}` : p.role === 'email' ? (p.email?.subject ? `Subject: ${p.email.subject}` : 'No subject yet') : p.role === 'scan' ? (readsOf(p).map((r) => (r.key === 'ref' ? REF_LABEL : flow.fields[r.key]?.label || r.key)).join(', ') || 'Reads nothing yet') : p.url ? p.url.replace(/^https?:\/\//, '') : 'No page chosen yet', p.draft ? ` · ${plural(keysOf(p).length, 'field')}` : '', p.step?.links?.length ? ` · ${plural(p.step.links.length, 'link')}` : ''),
       h('span', { class: 'acts' }, pageStatus(flow, p, issues),
         ['input', 'output'].includes(p.role) ? Button({ variant: 'link', size: 's', 'data-key': `fl-tpl-${p.id}`, 'aria-label': `The template for ${p.name}`, onclick: () => openTemplate(context, { flow, page: p }) }, 'Template') : null,
         Button({ icon: 'edit', variant: 'primary', size: 's', 'data-key': `fl-page-${p.id}`, 'aria-label': `Edit ${p.name}`, onclick: async () => { await openAt(flow.id, p.id); context.act.refresh(); } }, 'Edit')))),
@@ -722,7 +723,12 @@ function pageList(context, flow, role, issues) {
       : role === 'fetch' ? (pages.length ? 'Add another fetch step' : 'Add a fetch step')
       : role === 'email' ? (pages.length ? 'Add another email' : 'Add an email to send')
         : role === 'scan' ? (pages.length ? 'Add another screenshot to read' : 'Add a screenshot to read')
-          : pages.length ? 'Add another page to visit' : 'Add a page to visit'));
+          : pages.length ? 'Add another page to visit' : 'Add a page to visit'),
+    // Going back to an earlier step, to do the steps from there again (docs/plans/procedure-loops.md).
+    role === 'guide' ? Button({
+      icon: 'plus', variant: 'link', size: 's', 'data-key': 'fl-add-back', style: 'align-self:flex-start',
+      onclick: async () => { let id = null; await change(context, (f) => { id = addBackPage(f).id; }, 'Go back step added'); if (id) { await openAt(flow.id, id); context.act.refresh(); } },
+    }, 'Add a step that goes back') : null);
 }
 
 function contractTable(context, flow) {
@@ -1052,6 +1058,7 @@ function pageEditor(context, flow, page, issues) {
 }
 
 function pageEditorBody(context, flow, page, issues) {
+  if (isBackPage(page)) return backEditor(context, flow, page, issues);
   if (page.role === 'guide') return guideEditor(context, flow, page, issues);
   if (page.role === 'email') return offPageEditor(context, flow, page, issues, emailCard(context, flow, page));
   if (page.role === 'scan') return offPageEditor(context, flow, page, issues, scanCard(context, flow, page));
@@ -1612,6 +1619,44 @@ function guideEditor(context, flow, page, issues) {
   ];
 }
 
+// ------------------------------------------------------------------ going back
+
+/** A step that goes back: its name, the step it goes back to, when it is needed, its words and its checks. */
+function backEditor(context, flow, page, issues) {
+  const { act } = context;
+  const choices = backChoices(flow, page);
+  return [
+    Button({ icon: 'back', 'aria-label': `Back to ${flow.name || 'the flow'}`, variant: 'link', size: 's', 'data-key': 'fl-back', style: 'align-self:flex-start', onclick: async () => { await openAt(flow.id); act.refresh(); } }, 'Back'),
+    h('div', { class: 'card stack', style: 'border:2px solid var(--magic);gap:8px', 'data-key': 'fl-back-card' },
+      h('div', { class: 'ctx-head' }, h('span', { class: 'pill' }, roleName(page)), h('strong', {}, page.name)),
+      h('label', { class: 'field' }, 'Name',
+        h('input', { type: 'text', 'data-key': 'fl-page-name', value: page.name, onchange: (e) => changePage(context, (f, p) => renamePage(p, e.target.value)) })),
+      h('label', { class: 'field' }, 'Goes back to',
+        h('span', { class: 'hint' }, 'The steps from there to this one open again. What they gave the case is kept as an earlier round.'),
+        h('select', { 'data-key': 'fl-back-to', onchange: (e) => changePage(context, (f, p) => setBack(p, e.target.value), 'Saved') },
+          h('option', { value: '', selected: !page.back.to }, 'Choose a step…'),
+          choices.map((p, i) => h('option', { value: p.id, selected: page.back.to === p.id }, `${i + 1}. ${p.name}`)))),
+      choices.length ? null : Paragraph({ class: 'notice warn' }, 'There is no step before this one. Move it later in the flow’s steps.')),
+    h('div', { class: 'card stack', style: 'gap:8px' },
+      h('h3', {}, 'When it goes back'),
+      whenEditor(context, flow, page),
+      h('label', { class: 'field' }, 'What the caseworker reads here (optional)',
+        draftInput(`fl-step-${page.id}`, { id: `fl-step-${page.id}`, rows: 2, value: page.step?.text || '', placeholder: 'e.g. Wait for their reply first.', onchange: (e) => changePage(context, (f, p) => setStepText(p, e.target.value), 'Instructions saved') }, 'textarea'))),
+    problemsList(context, flow, issues.filter((i) => i.pageId === page.id), { title: 'This step’s checks', page: true, made: false }),
+    h('div', { class: 'row' },
+      Button({ icon: 'back', 'aria-label': 'Back to the flow', size: 's', 'data-key': 'fl-page-done', onclick: async () => { await openAt(flow.id); act.refresh(); } }, 'Back'),
+      Button({
+        variant: 'link-warning', size: 's', 'data-key': 'fl-page-rm',
+        onclick: async () => {
+          if (!await confirmDialog({ title: `Remove ${page.name} from the flow?`, text: 'Cases no longer go back here.', confirm: 'Remove it', danger: true })) return;
+          await change(context, (f) => removePage(f, page.id), 'Removed from the flow');
+          await openAt(flow.id);
+          act.refresh();
+        },
+      }, 'Remove from the flow')),
+  ];
+}
+
 // ------------------------------------------------------------------ emails and screenshots
 
 // A step that isn't a web page: its name, its own card, its instructions and links, its checks.
@@ -2027,7 +2072,7 @@ function stepsSection(context, flow, issues) {
     Paragraph({ muted: true }, 'A case from this flow shows each step on the Case tab: what to do there and links to the next page, with values from the case in them.'),
     h('ol', { class: 'plain stack', style: 'gap:6px' }, order.map((p, i) => h('li', { class: 'fcard flow' },
       h('span', { class: 'nm' }, `${i + 1}. ${p.name}`),
-      h('span', { class: 'meta' }, `${ROLES[p.role]} · ${p.step?.text?.trim() ? 'with instructions' : 'no instructions yet'}${p.step?.links?.length ? ` · ${plural(p.step.links.length, 'link')}` : ''}${choosesFrom(flow, p) ? ` · Sets the case reference from the address of ${choosesFrom(flow, p).name}` : ''}`, bad(p) ? h('span', { class: 'pill bad', style: 'margin-left:4px' }, 'link problem') : null),
+      h('span', { class: 'meta' }, `${roleName(p)} · ${p.step?.text?.trim() ? 'with instructions' : 'no instructions yet'}${p.step?.links?.length ? ` · ${plural(p.step.links.length, 'link')}` : ''}${choosesFrom(flow, p) ? ` · Sets the case reference from the address of ${choosesFrom(flow, p).name}` : ''}`, bad(p) ? h('span', { class: 'pill bad', style: 'margin-left:4px' }, 'link problem') : null),
       h('span', { class: 'acts' },
         Button({ size: 's', class: 'icon', 'data-key': `fl-up-${p.id}`, 'aria-label': `Move ${p.name} earlier`, disabled: i === 0, onclick: () => change(context, (f) => moveStep(f, p.id, -1)) }, '↑'),
         Button({ size: 's', class: 'icon', 'data-key': `fl-down-${p.id}`, 'aria-label': `Move ${p.name} later`, disabled: i === order.length - 1, onclick: () => change(context, (f) => moveStep(f, p.id, 1)) }, '↓'),

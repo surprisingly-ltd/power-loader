@@ -49,6 +49,7 @@ const VALID_WARNINGS = {
   'demo-field-clash.json': [],
   'every-kind.json': [],
   'grouped.json': [],
+  'loops.json': [],
   'nested-10-deep.json': [],
   'no-fill.json': ['Value landlordContact isn\'t used by any step'],
   // Kept for the redaction tests: a procedure must not have personal data, so each is a warning.
@@ -301,6 +302,10 @@ const SCHEMA_CANT = {
   'check-above-on-text-value.json': 'below and above need a value of type money or number',
   'too-many-steps.json': '200 steps counting nested ones',
   'file-too-big.json': 'the file’s size, which isn’t part of the JSON',
+  'back-unknown-step.json': 'an answer goes back to one of the procedure’s steps',
+  'back-later-step.json': 'an answer goes back to a step before its decision',
+  'back-other-branch.json': 'an answer goes back to a step on its own path',
+  'back-to-decision.json': 'an answer doesn’t go back to a decision',
 };
 
 test('the schema uses only keywords the evaluator here knows', () => {

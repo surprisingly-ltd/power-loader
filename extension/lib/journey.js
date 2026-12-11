@@ -13,7 +13,9 @@
 //                   sources? [{ text, url }] (where the procedure steps it came from are written, to refer back to),
 //                   autoClipDelay? ms (input: with auto-clip on, wait this long after the page loads, for pages that load their data),
 //                   when? Condition | [Condition] (the step is needed only when the condition holds, or all of a list
-//                   of 1 to 10 do; Next passes over a step that isn't needed) }
+//                   of 1 to 10 do; Next passes over a step that isn't needed),
+//                   back? { to } (guide: a step that goes back to an earlier step, to, and does the steps from there
+//                   again: a new round, goBack(); docs/plans/procedure-loops.md) }
 //   Condition     { field, is: 'missing' | 'present' }: the case lacks, or has, a value; field is a field key or ref,
 //                 the case reference. Or { field, is: 'equals', value }: the case's value of a field with options
 //                 is that option (value, one of them).
@@ -418,6 +420,12 @@ export function validateSteps(doc, fields = {}) {
     if (s.autoClipDelay !== undefined && !(Number.isInteger(s.autoClipDelay) && s.autoClipDelay >= 0 && s.autoClipDelay <= MAX_CLIP_DELAY)) errors.push(`${at}: "autoClipDelay" must be a whole number of milliseconds, at most ${MAX_CLIP_DELAY}`);
     if (s.role === 'scan') for (const e of scanErrors(s.scan, fields)) errors.push(`${at}: ${e}`);
     if (s.role === 'fetch') for (const e of fetchStepErrors(s.fetch, fields)) errors.push(`${at}: ${e}`);
+    if (s.back !== undefined) {
+      const to = isObj(s.back) ? doc.steps.findIndex((x) => isObj(x) && x.id === s.back.to) : -1;
+      if (s.role !== 'guide') errors.push(`${at}: only a page to visit can go back to an earlier step`);
+      else if (!isObj(s.back) || !str(s.back.to, 80)) errors.push(`${at}: "back" must be { to }, an earlier step's id`);
+      else if (to < 0 || to >= i) errors.push(`${at}: "back.to" must be the id of a step before it`);
+    }
     if (s.match !== undefined && !(Array.isArray(s.match) && s.match.every((m) => typeof m === 'string'))) errors.push(`${at}: "match" must be a list of URL patterns`);
     // A step on a route no case has taken yet, run by hand: the values it would clip, for the caseworker to type.
     if (s.notVisited !== undefined && s.notVisited !== true) errors.push(`${at}: "notVisited" must be true when it is there`);
@@ -690,7 +698,8 @@ export function nextStepAfter(c, lib, step) {
  * { kind, label, stepId, url?, missing?, text?, linkIndex? } or null for no main button. kind is one of
  * 'go' (to the step's page), 'needs' (its address needs a value the case lacks: no button), 'clip', 'fill',
  * 'on-page' (the step is done on the page: no button, text says what), 'link' (a page to visit's first link),
- * 'email', 'fetch', 'next' (to the next step not done), 'finish', 'blocked' (no button).
+ * 'email', 'fetch', 'next' (to the next step not done), 'finish', 'blocked' (no button), 'back' (go back to toId: goBack())
+ * and 'carry-on' (a step that has gone back the most times: mark it done).
  */
 export function nextStepAction(c, lib, { url = null, info = {}, chosen = null, blocked = () => false, navigable = () => true } = {}) {
   const cur = openStep(c, lib, { url, chosen });
@@ -706,6 +715,13 @@ export function nextStepAction(c, lib, { url = null, info = {}, chosen = null, b
     if (!next) return info?.kind === 'confirm' ? null : { kind: 'finish', label: 'Finish case', ...base };
     const at = stepUrl(c, lib, next, vars);
     return { kind: 'next', label: `Next: ${next.name}`, ...base, nextId: next.id, url: at.url && navigable(at.url) && !sameAddress(at.url, url) ? at.url : null };
+  }
+  // A step that goes back, once it is needed: Go back to its target; after the most rounds, Carry on past it.
+  if (isBackStep(s)) {
+    const range = backRange(lib, s);
+    if (!range || stepNeeded(c, lib, s) !== true) return null;
+    if (roundsFrom(c, s.id) >= MAX_ROUNDS) return { kind: 'carry-on', label: 'Carry on', ...base };
+    return { kind: 'back', label: `Go back to ${range.target.name}`, ...base, toId: range.target.id };
   }
   if (blocked(s)) return { kind: 'blocked', label: '', ...base };
   if (cur.here) {
@@ -735,6 +751,76 @@ export function nextStepAction(c, lib, { url = null, info = {}, chosen = null, b
     return { kind: 'needs', label: '', missing: f.missing, ...base };
   }
   return null;
+}
+
+// ------------------------------------------------------------------ going back: rounds (docs/plans/procedure-loops.md)
+
+/** The most rounds one step can start: after them, it says so and Next carries on past it. */
+export const MAX_ROUNDS = 10;
+/** Does the step go back to an earlier one? */
+export const isBackStep = (s) => s?.role === 'guide' && isObj(s.back);
+/** The case's round now: 1, then one more each time a step went back. */
+export const roundOf = (c) => 1 + (Array.isArray(c?.rounds) ? c.rounds.length : 0);
+/** How many times this step has gone back in this case. */
+export const roundsFrom = (c, id) => (Array.isArray(c?.rounds) ? c.rounds.filter((r) => r?.from === id).length : 0);
+
+/**
+ * What going back from a step does: the step gone back to (target) and every step from it to this one, in order
+ * (steps). null when the step doesn't go back, or its target isn't a step before it.
+ */
+export function backRange(lib, step) {
+  const steps = lib?.steps || [];
+  const i = steps.indexOf(step);
+  const t = isBackStep(step) ? steps.findIndex((x) => x.id === step.back.to) : -1;
+  return t < 0 || t >= i ? null : { target: steps[t], steps: steps.slice(t, i + 1) };
+}
+
+// The pages a step reads with (their profiles), for the clips it gave.
+const profilesOf = (s) => (s.role === 'input' ? [s.profileId] : s.role === 'fetch' ? (s.fetch?.requests || []).flatMap((r) => [r.profileId, r.each?.profileId]) : []).filter(Boolean);
+// The decision fields a step's conditions compare.
+const decisionsOf = (s) => conditionsOf(s.when).filter((w) => w?.is === 'equals' && typeof w.field === 'string').map((w) => w.field);
+
+/**
+ * Go back from a step to its target: a new round. Every step from the target to this one is open again, and what
+ * those steps gave the case is kept with the round, as history, no longer counted: their clips, their forms' fills
+ * and submissions, their marks, and the typed values of the fields only they give (a value their pages read that
+ * no other step's page reads, a value a step not visited yet asks to be typed, and the answer to a decision first
+ * asked among them that the target isn't under). Returns the round, { n, at, from, to, steps, clips, manual,
+ * filled, submitted, marks }. Throws when the step can't go back.
+ */
+export function goBack(c, lib, stepId, at = new Date().toISOString()) {
+  const step = (lib?.steps || []).find((s) => s.id === stepId);
+  const range = step ? backRange(lib, step) : null;
+  if (!range) throw new Error('This step has no earlier step to go back to');
+  if (roundsFrom(c, step.id) >= MAX_ROUNDS) throw new Error(`This step has gone back ${MAX_ROUNDS} times, the most a step can`);
+  const steps = lib.steps;
+  const ids = new Set(range.steps.map((s) => s.id));
+  const inRange = (s) => ids.has(s.id);
+  const profiles = new Set(range.steps.flatMap(profilesOf));
+  const clips = c.clips.filter((cl) => profiles.has(cl.profile?.id) || ids.has(cl.via?.stepId) || ids.has(cl.stepId));
+  // Typed values of the fields only these steps give.
+  const readElsewhere = new Set(steps.filter((s) => !inRange(s)).flatMap(profilesOf).flatMap((pid) => Object.keys(lib.profiles?.find((p) => p.id === pid)?.fields || {})));
+  const keys = new Set([...profiles].flatMap((pid) => Object.keys(lib.profiles?.find((p) => p.id === pid)?.fields || {})).filter((k) => !readElsewhere.has(k)));
+  for (const s of range.steps) for (const k of Array.isArray(s.types) ? s.types : []) keys.add(k);
+  const start = steps.indexOf(range.target);
+  const outer = new Set([...steps.slice(0, start).flatMap(decisionsOf), ...decisionsOf(range.target)]);
+  for (const s of range.steps) for (const k of decisionsOf(s)) if (!outer.has(k)) keys.add(k);
+  const manual = {};
+  for (const k of keys) if (c.manual && Object.hasOwn(c.manual, k)) { manual[k] = c.manual[k]; delete c.manual[k]; }
+  const forms = new Set(range.steps.filter((s) => s.role === 'output').map((s) => s.formId));
+  const filled = {};
+  const submitted = {};
+  for (const f of forms) {
+    if (c.filled && Object.hasOwn(c.filled, f)) { filled[f] = c.filled[f]; delete c.filled[f]; }
+    if (c.submitted && Object.hasOwn(c.submitted, f)) { submitted[f] = c.submitted[f]; delete c.submitted[f]; }
+  }
+  const marks = {};
+  for (const id of ids) if (c.steps && Object.hasOwn(c.steps, id)) marks[id] = c.steps[id];
+  c.steps = Object.fromEntries(Object.entries(c.steps || {}).filter(([id]) => !ids.has(id)));
+  c.clips = c.clips.filter((cl) => !clips.includes(cl));
+  const round = { n: roundOf(c) + 1, at, from: step.id, to: range.target.id, steps: [...ids], clips, manual, filled, submitted, marks };
+  c.rounds = [...(Array.isArray(c.rounds) ? c.rounds : []), round];
+  return round;
 }
 
 export function markStep(c, id, done, at = new Date().toISOString()) {

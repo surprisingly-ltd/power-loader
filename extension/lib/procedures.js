@@ -3,7 +3,7 @@
 // starts a case and adds no hosts or site rules. Pure functions, no browser APIs.
 
 import { TYPES, ruleErrors, typeOf } from './fields.js';
-import { EMAIL_PARTS as EMAIL_LIMITS, FLOW_SCHEMA, ROLES, cleanDef, fieldKey, guessType, journeyOf, libraryDef } from './flows.js';
+import { BACK_NAME, EMAIL_PARTS as EMAIL_LIMITS, FLOW_SCHEMA, ROLES, cleanDef, fieldKey, guessType, journeyOf, libraryDef } from './flows.js';
 import { MAX_SOURCES, conditionsOf, isAddress, templateVars } from './journey.js';
 
 export const SCHEMA = 'powerloader-procedure/1';
@@ -80,14 +80,19 @@ const answers = (v, at, c, step, path, jsonPath) => {
   list.forEach((a, i) => {
     const where = `${at}, answer ${i + 1},`;
     if (!isObj(a)) { c.errors.push(`${where} isn't an object`); return; }
-    c.unused(a, ['answer', 'steps'], where);
+    c.unused(a, ['answer', 'steps', 'back'], where);
     if (!isText(a.answer)) c.errors.push(`${where} has no text`);
     else {
       if (chars(a.answer) > LIMITS.name) c.errors.push(`${where} is over ${LIMITS.name} characters`);
       if (seen.has(squash(a.answer))) c.errors.push(`${at} has the answer ${show(a.answer.trim())} twice`);
       seen.add(squash(a.answer));
     }
-    if (a.steps === undefined || (Array.isArray(a.steps) && !a.steps.length)) { empty++; return; }
+    // Going back (docs/plans/procedure-loops.md): checked once every step's place is known.
+    if ('back' in a) {
+      if (typeof a.back !== 'string' || !ID.test(a.back)) c.errors.push(`${where} goes back to a step that isn't allowed${typeof a.back === 'string' ? `, ${show(a.back)}` : ` (it is ${typeName(a.back)})`}: a step's id`);
+      else c.backs.push({ where, target: a.back, decision: step.id, path });
+    }
+    if (a.steps === undefined || (Array.isArray(a.steps) && !a.steps.length)) { if (!('back' in a)) empty++; return; }
     if (!Array.isArray(a.steps)) { c.errors.push(`${where} has steps that aren't a list`); return; }
     c.walk(a.steps, [...path, { step: step.id, answer: isText(a.answer) ? a.answer : '' }], `${jsonPath}.answers[${i}].steps`);
   });
@@ -203,7 +208,7 @@ export const KINDS = {
   read: { label: 'Read', keys: { system, reads: valueList('reads', 'reads') }, draft: draftRead, prompt: 'read: take the values in `reads` from what is on screen, on a system' },
   note: { label: 'Write down', keys: { notes }, draft: draftNote, prompt: 'note: the caseworker writes something down or makes a judgement, the value in `notes`' },
   check: { label: 'Check', keys: { check }, draft: draftCheck, prompt: 'check: confirm something holds; `check` gives a value and a constant it must be below, above or equal to' },
-  decide: { label: 'Decide', keys: { answers }, draft: draftDecide, prompt: 'decide: a question with two or more answers, and the steps for each answer' },
+  decide: { label: 'Decide', keys: { answers }, draft: draftDecide, prompt: 'decide: a question with two or more answers, and the steps for each answer; an answer may end by going back (`back`) to an earlier step at its level or above, not a decision, to do the steps from there again' },
   fill: { label: 'Fill in', keys: { system, fills: valueList('fills', 'fills') }, draft: draftFill, prompt: 'fill: put the values in `fills` into a form, on a system' },
   email: { label: 'Email', keys: { email }, draft: draftEmail, prompt: 'email: send an email; `to` and `cc` are who the procedure says, in words' },
   other: { label: 'Other', keys: {}, draft: draftOther, prompt: 'other: a step the conversion did not place; the person decides what it becomes' },
@@ -234,6 +239,18 @@ const personalIn = (texts) => {
   return found;
 };
 const personalWarning = (at, found) => `${at} may have personal data in it, ${found.join(' and ')}: a procedure must not have any, so replace it with a description or a team’s address`;
+
+// An answer may go back to a step before its decision, at the decision's own level or one it is nested in, and
+// not to a decision: in a flow a decision is asked where its answer is first needed (procedure-loops.md).
+function backError({ where, target, decision, path }, places) {
+  const to = places.get(target);
+  const from = places.get(decision);
+  if (!to) return `${where} goes back to ${show(target)}, which isn't one of the procedure's steps`;
+  if (!from || to.index >= from.index) return `${where} goes back to step ${target}, which isn't before the decision: an answer can only go back to an earlier step`;
+  if (!within(to.path, path)) return `${where} goes back to step ${target}, which is on another answer's branch: an answer can only go back to a step at its decision's level or one it is under`;
+  if (to.kind === 'decide') return `${where} goes back to step ${target}, a decision: go back to the step before it, and the decision is asked again`;
+  return '';
+}
 
 /**
  * Check a parsed procedure. Returns { errors, warnings }, each a list of sentences; a procedure with errors is
@@ -314,9 +331,11 @@ export function validateProcedure(doc) {
 
   const used = new Set();
   const stepIds = new Set();
+  // Each step's place, in reading order: its index and path, for checking where an answer goes back to.
+  const places = new Map();
   let count = 0;
   const c = {
-    errors, warnings, systems, values, unused,
+    errors, warnings, systems, values, unused, backs: [],
     use(id, at, verb) {
       used.add(id);
       if (!values.has(id)) errors.push(`${at} ${verb} ${show(id)}, which isn't one of the procedure's values`);
@@ -331,6 +350,7 @@ export function validateProcedure(doc) {
         else if (typeof step.id !== 'string' || !ID.test(step.id)) errors.push(badId(p, step.id, ID_RULE));
         else {
           if (stepIds.has(step.id)) errors.push(`The step id ${step.id} is used more than once`);
+          else places.set(step.id, { index: places.size, path, kind: step.kind });
           stepIds.add(step.id);
           at = `Step ${step.id}`;
         }
@@ -364,6 +384,7 @@ export function validateProcedure(doc) {
   else {
     c.walk(doc.steps, [], 'steps');
     if (count > LIMITS.steps) errors.push(`The procedure has ${count} steps counting nested ones: at most ${LIMITS.steps}`);
+    for (const b of c.backs) { const e = backError(b, places); if (e) errors.push(e); }
   }
   for (const id of values.keys()) if (!used.has(id)) warnings.push(`Value ${id} isn't used by any step`);
   const about = personalIn([doc.name, doc.summary, doc.intro, ...(Array.isArray(doc.tags) ? doc.tags : []),
@@ -590,6 +611,7 @@ export function draftFromProcedure(procedure, { fields: library = {}, systems = 
     notes.push({ code: 'no-fill', text: 'The procedure has no step that fills in a form, so the draft has an empty form to fill, “Form to fill”: a flow needs one' });
   }
   for (const fn of pending.lines) fn();
+  draftBacks(flat, keys, entries, { placed, held, page, notes });
   firstPage();
 
   // Instructions in reading order, and a condition for each decision the page's steps are under.
@@ -610,6 +632,39 @@ export function draftFromProcedure(procedure, { fields: library = {}, systems = 
   flow.pages = entries.map((e) => e.page);
   flow.journey = flow.pages.map((p) => p.id);
   return { flow, notes };
+}
+
+/**
+ * A page for each answer that goes back (procedure-loops.md, *Drafting*): a page to visit with no address, after the
+ * answer's own pages, with `back: { to, procedure: { step, answer } }`. It goes back to a page made before the
+ * decision at the target step's own path: the page the step is on or its words are a line on, else the first page
+ * after it, else the last page before it; with none, a note says so and the page has no target.
+ */
+function draftBacks(flat, keys, entries, { placed, held, page, notes }) {
+  const index = new Map(flat.map(({ step }, i) => [step.id, i]));
+  flat.forEach(({ step, path }, i) => {
+    if (kindOf(step) !== 'decide') return;
+    // Each answer's steps come after the earlier answers' in reading order: its page goes after the last of them.
+    let upTo = i;
+    step.answers.forEach((a, n) => {
+      const branch = [...path, { step: step.id, answer: a.answer }];
+      const own = flat.map((x, j) => (within(branch, x.path) ? j : -1)).filter((j) => j > i);
+      const last = own.length ? Math.max(...own) : upTo;
+      upTo = Math.max(upTo, last);
+      if (typeof a?.back !== 'string' || !index.has(a.back)) return;
+      const ti = index.get(a.back);
+      // A page made before the decision, at the target's own path, so going back never re-asks an outer question.
+      const made = (p) => entries.find((e) => e.page === p);
+      const before = (p) => !!p && made(p)?.index < i && pathKey(made(p).path) === keys[ti];
+      const at = (from, to) => entries.filter((e) => e.index > from && e.index < to && pathKey(e.path) === keys[ti]).sort((x, y) => x.index - y.index);
+      const target = [placed.get(ti), held.get(ti)].find(before) || at(ti, i)[0]?.page || at(-Infinity, ti).at(-1)?.page || null;
+      // Named Go back: the step it goes back to is named as it is when the flow is compiled (flows.js stepName()).
+      const p = page('guide', BACK_NAME, `p-back-${step.id}-${n + 1}`, last + 0.5, branch);
+      delete p.match;
+      p.back = { to: target ? target.id : '', procedure: { step: step.id, answer: a.answer } };
+      if (!target) notes.push({ code: 'back-no-page', step: step.id, text: `Step ${step.id}’s answer “${a.answer}” goes back to step ${a.back}, which isn’t on a page, so its Go back step has no step to go back to yet: choose one` });
+    });
+  });
 }
 
 // The kinds whose step is a page of a role of its own; any other step on a page is a line in its instructions.

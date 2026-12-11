@@ -7,6 +7,9 @@
 //         journey?: [pageId] (the order the caseworker takes the pages), timelines?: [Timeline] }
 // Page: { id, role: 'output' | 'input' | 'guide' | 'email' | 'scan' | 'fetch', name, url, required: [key], draft: Draft | null,
 //         match? (guide pages and fetch steps), step?: { text, links: [{ id, label, url, to }], when? (a condition or a list: lib/journey.js) },
+//         back?: { to: pageId, procedure?: { step, answer } } (a guide page with no address that goes back to an
+//         earlier step, to, to do the steps from there again: docs/plans/procedure-loops.md; procedure, the answer it
+//         was drafted from),
 //         choose?: { label, next: pageId } (a guide page where the caseworker chooses the case: the next page's
 //         address, which has {ref} in it, gives the case reference),
 //         fetch? { requests: [{ id, name, pageId, url, required, each? }], then: { to, url, open: 'ask' }, show? } (fetch
@@ -90,6 +93,7 @@ export function removePage(flow, id) {
   for (const q of flow.pages) if (q.role === 'fetch') q.fetch.requests = requestsOf(q).filter((r) => r.pageId !== id && r.each?.pageId !== id);
   for (const q of flow.pages) for (const l of q.step?.links || []) if (l.to === id) l.to = '';
   for (const q of flow.pages) if (q.choose?.next === id) delete q.choose;
+  for (const q of flow.pages) if (isBackPage(q) && q.back.to === id) q.back.to = '';
   for (const q of flow.pages) if (q.fetch?.then?.to === id) q.fetch.then.to = '';
   for (const t of flow.timelines || []) for (const s of t.series) if (s.source?.pageId === id) s.source.pageId = '';
   // What a procedure's draft said about the page's steps goes with it: making a step again says it anew.
@@ -208,6 +212,42 @@ export function setChoose(page, next) {
 }
 /** The page a choose step takes the reference from, if it has one. */
 export const choosesFrom = (flow, page) => (page?.role === 'guide' && page.choose?.next ? pageOf(flow, page.choose.next) : null);
+
+// ------------------------------------------------------------------ going back (docs/plans/procedure-loops.md)
+
+export const BACK_NAME = 'Go back';
+/** Does the page go back to an earlier step? A page to visit with `back`. */
+export const isBackPage = (p) => p?.role === 'guide' && isObj(p.back);
+/** The step a back step goes back to, when it is one of the flow's steps before it; null otherwise. */
+export function backTarget(flow, page) {
+  if (!isBackPage(page) || !page.back.to) return null;
+  const order = journeyOf(flow);
+  const t = order.findIndex((x) => x.id === page.back.to);
+  return t >= 0 && t < order.indexOf(page) ? order[t] : null;
+}
+/** What kind of step a page is, in words: its role's, or Go back. */
+export const roleName = (p) => (isBackPage(p) ? BACK_NAME : ROLES[p?.role] || '');
+/** The steps a back step can go back to: every step before it in the caseworker's order. */
+export const backChoices = (flow, page) => { const order = journeyOf(flow); return order.slice(0, Math.max(0, order.indexOf(page))); };
+/** Add a step that goes back, after the page `after` (or last), going back to `to` (or nothing yet). */
+export function addBackPage(flow, { after = null, to = '' } = {}) {
+  const p = { ...newPage('guide'), name: BACK_NAME, back: { to: String(to || '') } };
+  delete p.match;
+  flow.pages.push(p);
+  const order = journeyOf(flow).map((x) => x.id).filter((x) => x !== p.id);
+  const at = after ? order.indexOf(after) : -1;
+  order.splice(at < 0 ? order.length : at + 1, 0, p.id);
+  flow.journey = order;
+  return p;
+}
+/** A step's name for the caseworker: its page's, and a back step named only Go back says where to, by that page's name now. */
+export const stepName = (flow, p) => (isBackPage(p) && p.name === BACK_NAME && backTarget(flow, p) ? `${BACK_NAME} to ${backTarget(flow, p).name}`.slice(0, PAGE_NAME_MAX) : p.name);
+/** Choose the step a back step goes back to; a page drafted from a procedure is the person's once changed. */
+export function setBack(page, to) {
+  if (!isBackPage(page)) return;
+  page.back = { ...page.back, to: String(to || '') };
+  changed(page);
+}
 
 // ------------------------------------------------------------------ fetch steps
 
@@ -847,6 +887,7 @@ const notVisited = (p) => issue('todo', p.role === 'guide' ? 'guide-unbound' : '
  * page to go through with its address, or with words only; an email, a scan or a fetch as they are.
  */
 export function pageGrounded(flow, p) {
+  if (isBackPage(p)) return true;
   if (p.role === 'guide') return (!!p.url && !addressFromSystem(p)) || instructionsOnly(flow, p);
   if (p.role !== 'input' && p.role !== 'output') return true;
   return !!(p.draft && testCurrent(p.draft) && p.draft.tested.ok);
@@ -917,6 +958,11 @@ export function validateFlow(flow, { access = null } = {}) {
   for (const p of flow.pages) {
     const what = `${p.name}`;
     stepIssues(flow, p, out);
+    if (isBackPage(p)) {
+      if (!p.back.to) out.push(issue('error', 'back-to', `${what}: choose the step to go back to`, { pageId: p.id }));
+      else if (!backTarget(flow, p)) out.push(issue('error', 'back-to', `${what} goes back to ${pageOf(flow, p.back.to)?.name || 'a step the flow doesn’t have'}, which isn’t a step before it: choose another`, { pageId: p.id }));
+      continue;
+    }
     if (p.role === 'guide') {
       if (!p.url && !instructionsOnly(flow, p)) out.push(todo.has(p.id) ? notVisited(p) : issue('warn', 'guide-unbound', `${what} has no address yet: open it on its page`, { pageId: p.id }));
       // Only its system's start, on a route a case has taken: it opens, but nobody has checked it is the page.
@@ -1214,15 +1260,16 @@ function compileSteps(flow, compiled) {
   // Where the page's procedure steps are written, for the caseworker to refer back to. Versions before 1.6 ignore it.
   const sourcesOf = (p) => pageSources(flow, p).map(({ text, url }) => ({ text, url }));
   for (const p of journeyOf(flow)) {
-    const byHand = todo.has(p.id);
+    const byHand = todo.has(p.id) && !isBackPage(p);
     if (['input', 'output'].includes(p.role) && !compiled[p.id] && !byHand) continue;
     const types = byHand && p.role === 'input' ? [...new Set((p.procedure || []).flatMap((id) => reads.get(id) || []))].filter((k) => Object.hasOwn(flow.fields, k)) : [];
     const links = (p.step?.links || []).map((l) => ({ label: l.label.trim() || `Open ${pageOf(flow, l.to)?.name || 'the page'}`, url: linkUrl(flow, l), ...(l.to ? { to: l.to } : {}) })).filter((l) => l.url);
     steps.push({
-      id: p.id, name: p.name, role: byHand && !compiled[p.id] ? 'guide' : p.role, text: p.step?.text || '', links, ...compiled[p.id],
+      id: p.id, name: stepName(flow, p), role: byHand && !compiled[p.id] ? 'guide' : p.role, text: p.step?.text || '', links, ...compiled[p.id],
       ...(byHand ? { notVisited: true, ...(types.length ? { types } : {}) } : {}),
       ...((p.role === 'guide' || p.role === 'fetch') && p.url ? { url: p.url, match: [p.match || `${p.url}*`] } : {}),
       ...(choosesFrom(flow, p) ? { choose: { label: p.choose.label || CHOOSE_LABEL, next: p.choose.next, url: pageAddress(choosesFrom(flow, p)) } } : {}),
+      ...(backTarget(flow, p) ? { back: { to: p.back.to } } : {}),
       ...(p.role === 'fetch' ? { fetch: fetchSpec(flow, p, compiled) } : {}),
       ...(p.role === 'email' ? { email: emailSpec(p) } : {}), ...(p.role === 'scan' ? { scan: scanSpec(p) } : {}),
       ...(notesOf(p).length ? { annotations: structuredClone(notesOf(p)) } : {}),
@@ -1230,6 +1277,15 @@ function compileSteps(flow, compiled) {
       ...(p.role === 'input' && p.autoClipDelay ? { autoClipDelay: p.autoClipDelay } : {}),
       ...(conditionsOf(p.step?.when).length && !whenErrors(p.step.when, flow.fields).length ? { when: structuredClone(p.step.when) } : {}),
     });
+  }
+  // A back step's target that isn't a step of its own (a page not made, left out) is the next step that is.
+  const order = journeyOf(flow).map((p) => p.id);
+  for (const st of steps) {
+    if (!st.back) continue;
+    const here = steps.indexOf(st);
+    const to = steps.find((x, i) => i < here && order.indexOf(x.id) >= order.indexOf(st.back.to));
+    if (to) st.back = { to: to.id };
+    else delete st.back;
   }
   return { schema: STEPS_SCHEMA, steps };
 }
@@ -1274,6 +1330,10 @@ function pageExtras(p) {
   // A visit whose address is only its system's start (lib/procedures.js useSystemAddress()): not grounded yet.
   if (p.role === 'guide' && typeof p.fromSystem === 'string' && p.fromSystem && p.fromSystem === p.url) out.fromSystem = p.fromSystem.slice(0, 2000);
   if (p.role === 'input' && typeof p.parent === 'string' && p.parent) out.parent = p.parent.slice(0, 40);
+  if (p.role === 'guide' && isObj(p.back)) {
+    const from = isObj(p.back.procedure) && typeof p.back.procedure.step === 'string' && typeof p.back.procedure.answer === 'string' ? { procedure: { step: p.back.procedure.step.slice(0, 40), answer: p.back.procedure.answer.slice(0, 80) } } : {};
+    out.back = { to: typeof p.back.to === 'string' ? p.back.to.slice(0, 40) : '', ...from };
+  }
   if (p.role === 'guide' && isObj(p.choose) && typeof p.choose.next === 'string' && p.choose.next) out.choose = { label: String(p.choose.label || CHOOSE_LABEL).slice(0, 80), next: p.choose.next.slice(0, 40) };
   if (p.role === 'fetch') {
     const f = isObj(p.fetch) ? p.fetch : {};
@@ -1398,6 +1458,8 @@ export function importFlow(doc, { keepIds = false } = {}) {
   for (const p of flow.pages) for (const l of p.step?.links || []) l.to = id(l.to);
   // A choose step follows the page it reads the reference from, and is dropped if that page is missing.
   for (const p of flow.pages) if (p.choose) { p.choose.next = id(p.choose.next); if (!p.choose.next) delete p.choose; }
+  // A back step follows the step it goes back to; one that is missing is left to choose (a problem).
+  for (const p of flow.pages) if (isBackPage(p)) p.back.to = id(p.back.to);
   // A fetch step's requests follow their pages; a request whose page is missing is dropped, and a page whose
   // fetch step is missing is an ordinary page to clip.
   for (const p of flow.pages) if (p.parent) p.parent = id(p.parent);

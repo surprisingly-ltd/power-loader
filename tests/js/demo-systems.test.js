@@ -638,7 +638,7 @@ test('hosted: the library moved to the site keeps its fetch rule, and the manife
 
 test('the Northshire Handbook: a page for every step of every demo procedure, at the address the step’s url gives', () => {
   const docs = handbookProcedures();
-  assert.deepEqual(docs.map((d) => d.id).sort(), ['arrears-recovery', 'change-of-circumstances', 'rent-support-review']);
+  assert.deepEqual(docs.map((d) => d.id).sort(), ['arrears-chase', 'arrears-recovery', 'change-of-circumstances', 'rent-support-review']);
   for (const d of docs) {
     assert.ok(`handbook/${d.id}/index.html` in files, `${d.id} has its contents page`);
     assert.match(files['handbook/index.html'], new RegExp(`href="${d.id}/index\\.html">${d.name}<`));

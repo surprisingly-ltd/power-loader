@@ -8,7 +8,7 @@ import { announce, errorNotice, h, plural, time } from '../ui/dom.js';
 import { saveSettings } from '../lib/ai/settings.js';
 import { tallyLine, valueList, valueRows } from './gather-ui.js';
 import { logEvent } from '../lib/activity.js';
-import { caseVars, conditionsOf, emailFor, fillTemplate, markStep, nextStepAction, notNeededWhy, openStep, nextStepAfter, stepAddress, stepForPage, stepNeeded, stepStatus, wantStep } from '../lib/journey.js';
+import { MAX_ROUNDS, backRange, caseVars, conditionsOf, emailFor, fillTemplate, goBack, isBackStep, markStep, nextStepAction, notNeededWhy, openStep, nextStepAfter, roundOf, roundsFrom, stepAddress, stepForPage, stepNeeded, stepStatus, wantStep } from '../lib/journey.js';
 import { allowed } from '../lib/access.js';
 import { clipTally, clipValueState, fieldState, markNotInFlow, notInFlow, setManual, settled } from '../lib/case.js';
 import { changedFlowFor } from '../lib/core.js';
@@ -113,6 +113,17 @@ export function nextAction(context) {
       if (next) announce(`Next: ${next.name}`);
     },
     finish: () => act.finish(),
+    // Going back: a new round, from the step gone back to (docs/plans/procedure-loops.md).
+    back: () => {
+      const to = steps.find((s) => s.id === a.toId);
+      ui.focusMain = true;
+      act.update((cs, l) => { const r = goBack(cs, l, a.stepId); logEvent(cs, 'go_back', { detail: `${step?.name || ''} → ${to?.name || ''} · round ${r.n}` }); }, `Back to ${to?.name || 'an earlier step'}: round ${roundOf(c) + 1}`)
+        .then(() => { ui.view.step = null; act.render(); });
+    },
+    'carry-on': () => {
+      ui.focusMain = true;
+      act.update((cs) => { markStep(cs, a.stepId, true); logEvent(cs, 'complete_step', { detail: step?.name || '' }); }, 'Carrying on').then(() => { ui.view.step = null; act.render(); });
+    },
   }[a.kind] || null;
   return { ...a, run };
 }
@@ -178,7 +189,7 @@ export function stepsCard(context) {
   const card = h('div', { class: 'card steps flowux', role: 'region', 'aria-label': 'Steps' },
     h('div', { class: 'steps-head' },
       h('h3', {}, c.library?.flow?.name || 'Steps'),
-      h('span', { class: 'muted', 'data-key': 'steps-count' }, `${done} of ${steps.length} steps done${skipped ? ` · ${skipped} not needed` : ''}`)),
+      h('span', { class: 'muted', 'data-key': 'steps-count' }, `${done} of ${steps.length} steps done${skipped ? ` · ${skipped} not needed` : ''}${roundOf(c) > 1 ? ` · round ${roundOf(c)}` : ''}`)),
     h('div', { class: 'steps-meter', 'aria-hidden': 'true' }, steps.map((s) => h('i', { class: status[s.id] === 'done' ? 'done' : status[s.id] === 'skipped' ? 'skipped' : cur?.step.id === s.id ? 'open' : '' }))),
     viewSwitch(context, 'case'),
     // Another case's page: the warning stays at the top of the card.
@@ -285,6 +296,8 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
   if (s.role === 'scan') parts.push(scanBlock(context, s, st === 'done'));
   // The fetch step's own way on is the same place as Next, so it isn't repeated.
   if (s.role === 'fetch' && (cur.here || st === 'done')) parts.push(fetchBlock(context, s, { done: st === 'done', main: isMain('fetch'), then: !next }));
+  // A step that goes back: what going back does, and its button (or, after the most rounds, Carry on).
+  if (isBackStep(s) && st === 'todo' && stepNeeded(c, lib, s) === true) parts.push(backBlock(context, s, { main }));
   if (main?.stepId === s.id && main.kind === 'on-page') parts.push(Paragraph({ class: 'on-page', 'data-key': 'step-on-page' }, h('span', { 'aria-hidden': 'true' }, '☞ '), main.text));
   // Its own page, when the caseworker isn't on it.
   if (own.url && st !== 'done') {
@@ -338,9 +351,10 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
   // After the main button: a page or form that reads the wrong thing is mended in Build.
   if ((s.role === 'input' && st === 'done' && !showsPage) || (s.role === 'output' && cur.here)) after.push(fixLink(context, { stepId: s.id }));
 
-  const skip = s.role === 'input' ? 'Skip this page' : s.role === 'output' ? 'Done with this form' : s.role === 'email' ? 'Sent another way, or not needed' : s.role === 'guide' ? 'Mark as done' : 'Skip this step';
+  const skip = isBackStep(s) ? 'Carry on without going back' : s.role === 'input' ? 'Skip this page' : s.role === 'output' ? 'Done with this form' : s.role === 'email' ? 'Sent another way, or not needed' : s.role === 'guide' ? 'Mark as done' : 'Skip this step';
   const foot = h('div', { class: 'row step-foot' },
-    choosing || st === 'skipped' ? null : st === 'done'
+    // A step that has gone back the most times has Carry on as its button: no second way past it.
+    choosing || st === 'skipped' || (isBackStep(s) && roundsFrom(c, s.id) >= MAX_ROUNDS && st !== 'done') ? null : st === 'done'
       ? (c.steps?.[s.id] ? Button({ variant: 'link', size: 's', 'data-key': 'step-undo', onclick: () => act.update((cs) => markStep(cs, s.id, false), `${s.name} is open again`) }, 'Not done yet') : null)
       : Button({
         variant: 'link', size: 's', 'data-key': 'step-done',
@@ -358,6 +372,25 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
     errorNotice(),
     parts, after, foot);
   return { body, showsPage };
+}
+
+/**
+ * A step that goes back: the steps that open again, and what happens to what they gave the case, then its one
+ * button, Go back to <target>. After MAX_ROUNDS from it, it says so and its button is Carry on.
+ */
+function backBlock(context, s, { main }) {
+  const { data, lib } = context;
+  const c = data.case;
+  const range = backRange(lib, s);
+  if (!range) return Paragraph({ class: 'notice warn', 'data-key': 'step-back-bad' }, 'This step has no earlier step to go back to. Mend it in Build.');
+  const used = roundsFrom(c, s.id);
+  const isMain = (kind) => main?.stepId === s.id && main.kind === kind;
+  return h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'step-back' },
+    used >= MAX_ROUNDS
+      ? Paragraph({ class: 'notice', 'data-key': 'step-back-most' }, `Gone back ${MAX_ROUNDS} times, the most a step can: carry on.`)
+      : Paragraph({ muted: true }, `The ${range.steps.length - 1 === 1 ? 'step' : `${range.steps.length - 1} steps`} from `, h('b', {}, range.target.name), ` open again. What ${range.steps.length - 1 === 1 ? 'it' : 'they'} gave this case is kept as round ${roundOf(c)}.`),
+    isMain('back') ? Button({ variant: 'primary', block: true, 'data-key': 'step-back-go', 'data-main': '', onclick: () => main.run() }, h('span', {}, 'Go back to ', h('b', {}, range.target.name)), h('span', { 'aria-hidden': 'true' }, ' ↺')) : null,
+    isMain('carry-on') ? Button({ variant: 'primary', block: true, 'data-key': 'step-carry-on', 'data-main': '', onclick: () => main.run() }, 'Carry on') : null);
 }
 
 /**

@@ -34,8 +34,9 @@ at, and run it again before calling it a regression.
 - A provider's key in the environment or `.env.eval` (as for the evals; the same provider `tools/try-local.sh`
   gives the assistant: `POWERLOADER_AI_PROVIDER`, else the first of Anthropic, OpenRouter, OpenAI).
 - Port 8787 free, or serving this checkout's demo (`tools/try-local.sh` or `pnpm demo` already running is used
-  as it is). A server from another checkout (another worktree, another agent's run) is refused, not used: wait
-  for it to stop, and never stop someone else's. Port 8799 free (the driver's own, which the sidebar's bridge
+  as it is). A server from another checkout (another worktree, another agent's run) is refused, not used: give
+  this run another port with `--demo-port n` (the demo and the copy of the extension have every address moved
+  there, as `tools/try-local.sh --port` does), or wait for it to stop; never stop someone else's. Port 8799 free (the driver's own, which the sidebar's bridge
   polls), or give another with `--port`.
   A driver that started the demo server leaves it running while another driver is.
 - Firefox with WebGPU: the on-device privacy model must be ready before anything is sent. It runs headless
@@ -54,6 +55,8 @@ pnpm drive:assistant rent-support-review --no-case     # one procedure, the flow
 pnpm drive:assistant change-of-circumstances --watch   # see it: Firefox's own sidebar, paced
 pnpm drive:assistant change-of-circumstances --runs 3 --out /tmp/before   # three runs: run-1/, run-2/, run-3/
 pnpm drive:assistant arrears-recovery                  # several cases, one route at a time (about 10 minutes)
+pnpm drive:assistant arrears-chase                     # a procedure that goes back: cases going round again
+pnpm drive:assistant arrears-chase --demo-port 8793 --port 8803   # beside another checkout's demo on 8787
 node tests/tools/assistant-drive-compare.mjs /tmp/before /tmp/after       # two sets of runs compared
 ```
 
@@ -132,5 +135,10 @@ its own page, a grounded case meets no step by hand, and the one carried on alon
 three times without being done stops the run, saying which template clipped and which the step wants. The report
 lists each case (with its conversation's cost), the reruns' clips, and any note rewritten from an earlier case and
 kept; `<procedure>.json` holds the flow as it was at the end.
+
+`arrears-chase.json` is the same for a procedure that goes back (`docs/plans/procedure-loops.md`). A case's answer
+may be a list, one for each time the decision is asked: at a step that goes back the driver presses *Go back to …*
+(*Carry on* after the most rounds) and the next round's answers are used. Its route is its last round's answers.
+A page clipped again is counted per round.
 
 When a procedure's systems or demo pages change, update its scenario in the same change.

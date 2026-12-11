@@ -12,7 +12,7 @@ import { display, TYPES, validateValue } from '../fields.js';
 import { PERIOD_CATS } from '../timeline.js';
 import { SCHEMA as SCHEMA_2, suggestPatterns } from '../drafts.js';
 import { WHEN_IS, whenErrors } from '../journey.js';
-import { GUIDANCE_CHARS, KINDS, procedureFromAnswer } from '../procedures.js';
+import { GUIDANCE_CHARS } from '../procedures.js';
 
 const E = globalThis.PowerLoaderExtract;
 export const PURPOSES = {
@@ -26,12 +26,9 @@ export const PURPOSES = {
   calc: { title: '✦ Ask about these amounts', activity: 'Calculator question' },
   tlFind: { title: '✦ Find periods in the notes', activity: 'Timeline: find periods' },
   tlExplain: { title: '✦ Explain the timeline', activity: 'Timeline: explain' },
-  procedure: { title: '✦ Draft the flow’s steps from your description', activity: 'Flow: steps from a description' },
 };
-const PROMPTS = { extract: 'extract-values', read: 'extract-values', readImage: 'read-image', flowSteps: 'flow-steps', form: 'map-form', profile: 'profile', flowForm: 'flow-form', calc: 'ask-amounts', tlFind: 'find-periods', tlExplain: 'explain-timeline', procedure: 'procedure-from-description' };
+const PROMPTS = { extract: 'extract-values', read: 'extract-values', readImage: 'read-image', flowSteps: 'flow-steps', form: 'map-form', profile: 'profile', flowForm: 'flow-form', calc: 'ask-amounts', tlFind: 'find-periods', tlExplain: 'explain-timeline' };
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
-// The most of a description the ✦ procedure request sends.
-export const DESCRIPTION_CHARS = 5000;
 const money = (n) => display({ type: 'money' }, n);
 // Case notes as numbered lines, with the date each was written, for the calculator and the timeline.
 const notesParts = (notes) => (notes?.length ? [{ id: 'notes', label: 'Case notes', kind: 'text', text: notes.map((n, i) => `[${i + 1}] ${n.date || 'undated'}: ${n.text}`).join('\n') }] : []);
@@ -156,21 +153,6 @@ export function buildRequest(purpose, input, { lib, system, maxHtmlChars = 12000
       ],
     };
   }
-  if (purpose === 'procedure') {
-    // The flow's name and the person's description of the work, scanned and previewed. Nothing from a page.
-    const kinds = Object.entries(KINDS).filter(([k]) => k !== 'other').map(([, k]) => `- ${k.prompt}`).join('\n');
-    return {
-      purpose, title: PURPOSES.procedure.title,
-      parts: [
-        { id: 'name', label: 'The flow’s name', kind: 'text', text: String(input.name || '').trim().slice(0, 80) },
-        { id: 'description', label: 'Your description of the work', kind: 'text', text: String(input.description || '').trim().slice(0, DESCRIPTION_CHARS) },
-      ],
-      compose: (sent) => [
-        { role: 'system', content: system },
-        { role: 'user', content: `Flow name: ${sent.name}\n\nThe author's description:\n${sent.description}\n\nKinds of step:\n${kinds}\n- other: a step you could not place` },
-      ],
-    };
-  }
   if (purpose === 'form') {
     return {
       purpose, title: PURPOSES.form.title,
@@ -281,12 +263,6 @@ export function parseAnswer(purpose, payload, text, { lib, request, input }) {
       steps.push({ page: page.id, text: text.text, links, ...(when ? { when } : {}) });
     }
     return { steps, notes: typeof reply.notes === 'string' ? free(reply.notes.slice(0, 500)).text : '' };
-  }
-  if (purpose === 'procedure') {
-    // Checked as an imported file is: an answer with errors is never used. A placeholder becomes the kind of
-    // value it hid, never the value (procedureFromAnswer()).
-    const { doc, errors, warnings } = procedureFromAnswer(reply, { name: input.name });
-    return { doc, errors, warnings, notes: typeof reply.notes === 'string' ? reply.notes.slice(0, 500) : '' };
   }
   if (purpose === 'extract' || purpose === 'read' || purpose === 'readImage') {
     const values = reply.values && typeof reply.values === 'object' ? reply.values : {};

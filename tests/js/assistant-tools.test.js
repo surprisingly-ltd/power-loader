@@ -3,12 +3,12 @@
 // that no tool sets a `scan` or `fetch` role, a selector or an address, changes an email, or removes the person's work.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bindValue, markTyped, mergePages, placeStep, Refusal, setCondition, setRule, splitPage, OPERATIONS } from '../../extension/lib/assistant/tools.js';
-import { coverage } from '../../extension/lib/procedures.js';
+import { bindValue, markSometimes, markTyped, mergePages, placeStep, Refusal, setCondition, setRule, splitPage, writeEmail, writeSteps, OPERATIONS } from '../../extension/lib/assistant/tools.js';
+import { DESCRIBED, coverage } from '../../extension/lib/procedures.js';
 import { JSDOM } from 'jsdom';
 import { buildRequest } from '../../extension/lib/ai/tasks.js';
 import { procedureGuidance } from '../../extension/lib/procedures.js';
-import { applyStepsAnswer, boundChecked, failedKeys, keepEmailPart, testByKey, setEmail, setField, compileFlow, flowLib, pageOf, renamePage, setStepWhen, validateFlow, exportFlow, importFlow } from '../../extension/lib/flows.js';
+import { newFlow, applyStepsAnswer, boundChecked, failedKeys, keepEmailPart, testByKey, setEmail, setField, compileFlow, flowLib, pageOf, renamePage, setStepWhen, validateFlow, exportFlow, importFlow } from '../../extension/lib/flows.js';
 import { noteProblem } from '../../extension/lib/assistant/notes.js';
 import { closedBackend, filesBackend, notesBackend } from '../../extension/lib/assistant/fs.js';
 import { draftOf, RSR } from './helpers/assistant.js';
@@ -137,6 +137,20 @@ test('mark_typed: the caseworker types it; refused for an unknown value', () => 
   assert.equal(flow.fields.tenancyType.bound, 'typed');
   assert.equal(flow.fields.tenancyType.manual, true);
   refused(() => markTyped(flow, { value: 'nope' }), /no value/);
+});
+
+test('mark_sometimes: only some cases have the value, and back; refused for a typed value or not a yes or no', () => {
+  const flow = draftOf();
+  assert.match(markSometimes(flow, { value: 'arrears', sometimes: true }), /only some cases/);
+  assert.equal(flow.fields.arrears.sometimes, true);
+  assert.match(markSometimes(flow, { value: 'arrears', sometimes: false }), /every case/);
+  assert.equal(flow.fields.arrears.sometimes, undefined);
+  markTyped(flow, { value: 'tenancyType' });
+  refused(() => markSometimes(flow, { value: 'tenancyType', sometimes: true }), /typed by the caseworker/);
+  refused(() => markSometimes(flow, { value: 'arrears', sometimes: 'yes' }), /true \(only some cases have it\) or false/);
+  refused(() => markSometimes(flow, { value: 'nope', sometimes: true }), /no value/);
+  flow.fields.arrears.type = 'boolean';
+  refused(() => markSometimes(flow, { value: 'arrears', sometimes: true }), /yes or no: every case has one/);
 });
 
 test('set_rule: a check becomes its rule; refused with no check, a text field, a value not gathered, already a rule', () => {
@@ -453,6 +467,10 @@ test('a write to a field’s file: bound to a label or typed, a rule added; unbo
   refused(() => write('monthlyRent', { rules: [] }), /never takes a rule away/);
   assert.deepEqual(write('monthlyRent', { rules: ['s45'] }, files[fieldPath('monthlyRent')].replace('rules: ["s45"]', 'rules: []')), [{ name: 'set_rule', args: { step: 's45' } }]);
   refused(() => write('nope', { bound: 'typed' }, null), /no field with that key/);
+  // sometimes: in the file as false; true marks it, after a binding in the same write.
+  assert.match(files[fieldPath('monthlyRent')], /sometimes: false/);
+  assert.deepEqual(write('monthlyRent', { bound: { page: 'p-s15', label: 'Monthly rent (£)' }, sometimes: true }), [
+    { name: 'bind_value', args: { value: 'monthlyRent', page: 'p-s15', label: 'Monthly rent (£)' } }, { name: 'mark_sometimes', args: { value: 'monthlyRent', sometimes: true } }]);
 });
 
 test('a write to a page’s values: each value’s label on it bound, or "typed"; unbound refused; a key not a procedure value’s refused', async () => {
@@ -483,4 +501,140 @@ test('a page’s values: one its template finds, bound since on a form, is "foun
   flow.fields.firstName.bound = { page: 'p-s36', label: 'First name', by: 'ai' };
   const values = parseFile(flowFiles(flow)[pagePath('p-s9')]).front.values;
   assert.equal(values.firstName, 'found by its template');
+});
+
+// ------------------------------------------------------------------ write_steps: a flow with no procedure
+
+const STEPS = {
+  summary: 'Help with rent arrears',
+  systems: [{ id: 'hh', name: 'Harbour Homes' }],
+  values: [{ id: 'rentArrears', name: 'Rent arrears', type: 'money' }, { id: 'clientId', name: 'Client ID' }],
+  steps: [
+    { id: 's1', kind: 'read', text: 'Read the arrears from the rent account.', system: 'hh', reads: ['rentArrears', 'clientId'] },
+    { id: 's2', kind: 'check', text: 'Check the arrears are under £2,000.', check: { value: 'rentArrears', below: 2000 } },
+    { id: 's3', kind: 'fill', text: 'Fill the DHP form.', fills: ['rentArrears', 'clientId'] },
+  ],
+};
+
+test('write_steps: an empty flow is drafted from the steps, keeping its id, name and the person’s guidance', () => {
+  const flow = newFlow({ name: 'Arrears help', guidance: 'In my words' });
+  const id = flow.id;
+  assert.match(writeSteps(flow, STEPS, { systems: { hh: 'https://hh.example/' } }), /The steps are written \(3 steps, \/procedure\/procedure\.md\), and the flow is drafted from them: 2 pages/);
+  assert.equal(flow.id, id);
+  assert.equal(flow.name, 'Arrears help');
+  assert.equal(flow.guidance, 'In my words');
+  assert.equal(flow.procedure.from, DESCRIBED);
+  assert.deepEqual(flow.pages.map((p) => [p.role, p.procedure]), [['input', ['s1']], ['output', ['s3']]], 'the check a rule, not a page');
+  assert.ok(flow.pages.every((p) => p.drafted), 'as drafted: the assistant’s other tools work on them');
+  assert.deepEqual(Object.keys(flow.fields).sort(), ['clientId', 'rentArrears']);
+  // Written again before anything is made: drafted again from them.
+  assert.match(writeSteps(flow, { ...STEPS, steps: [...STEPS.steps, { id: 's4', kind: 'email', text: 'Email the income team.', email: { to: 'the income team', body: 'Arrears {rentArrears}' } }] }), /written again \(4 steps/);
+  assert.equal(flow.pages.length, 3);
+  // With no guidance of the person's, the steps' intro is it.
+  const bare = newFlow({ name: 'Bare' });
+  writeSteps(bare, { ...STEPS, intro: 'For tenants in arrears.' });
+  assert.equal(bare.guidance, 'For tenants in arrears.');
+});
+
+test('write_steps refuses: steps that fail the procedure’s checks, each said; a flow from a library’s procedure', () => {
+  const flow = newFlow({ name: 'Arrears help' });
+  const before = structuredClone(flow);
+  refused(() => writeSteps(flow, { ...STEPS, steps: [...STEPS.steps, { id: 's4', kind: 'note', text: 'Note them.', notes: ['rentArrears', 'clientId'] }, { id: 's5', kind: 'check', text: 'The right person', check: 'same person' }] }),
+    /^The steps can’t be used, so nothing changed: Step s4: notes must be a value id; Step s5: check must be an object\. Fix each and write them again$/);
+  refused(() => writeSteps(flow, { steps: [] }), /The procedure has no steps/);
+  assert.deepEqual(flow, before, 'nothing changed');
+  refused(() => writeSteps(draftOf(), STEPS), /This flow is made from a procedure: its steps are the procedure’s/);
+});
+
+test('write_steps once a page is made: the steps before kept, new ones added for the assistant to place; else refused', async () => {
+  const flow = newFlow({ name: 'Arrears help' });
+  writeSteps(flow, STEPS);
+  made(flow, 'p-s1');
+  const more = { ...STEPS, values: [...STEPS.values, { id: 'reviewRef', name: 'Review reference' }], steps: [...STEPS.steps, { id: 's4', kind: 'read', text: 'Read the review reference.', reads: ['reviewRef'] }] };
+  refused(() => writeSteps(flow, { ...more, steps: more.steps.slice(1) }), /Pages of the flow are made, so the steps written before must stay as they are, with steps added: step `s1` is gone/);
+  refused(() => writeSteps(flow, { ...more, steps: more.steps.map((x) => (x.id === 's3' ? { ...x, text: 'Fill it.' } : x)) }), /step `s3` isn’t the same kind with the same words/);
+  refused(() => writeSteps(flow, { ...more, values: more.values.map((v) => (v.id === 'rentArrears' ? { ...v, type: 'number' } : v)) }), /value `rentArrears` is gone or of another type/);
+  const pages = structuredClone(flow.pages);
+  assert.match(writeSteps(flow, more), /add the new steps, `s4`, to the `steps` of the page each belongs on/);
+  assert.deepEqual(flow.pages, pages, 'the pages as they were');
+  assert.equal(coverage(flow, flow.procedure.doc).missing, 1, 'the new step: the check procedure-missing');
+  // Placed as any step not in the flow is: a new page's file (place_step on "new"), with a field for its value.
+  assert.match(placeStep(flow, { step: 's4', page: 'new' }), /Step 4 is now on a new page, `p-s4` \(Page to clip\)/);
+  assert.ok(Object.hasOwn(flow.fields, 'reviewRef'));
+  assert.match(writeSteps(flow, more), /Nothing changed/);
+});
+
+test('write_steps on a flow with made pages and no procedure: the steps kept, nothing drafted over them', () => {
+  const flow = newFlow({ name: 'From a form' });
+  flow.pages[0].draft = { kind: 'form', profile: { fields: {} } };
+  const pages = structuredClone(flow.pages);
+  assert.match(writeSteps(flow, STEPS), /Pages of the flow are made, so add the new steps, `s1`, `s2`, `s3`/);
+  assert.deepEqual(flow.pages, pages);
+  assert.equal(flow.procedure.from, DESCRIBED);
+  assert.equal(coverage(flow, flow.procedure.doc).missing, 3);
+});
+
+// ------------------------------------------------------------------ write_email: the words of a flow's own email
+
+const WITH_EMAIL = { ...STEPS, steps: [...STEPS.steps, { id: 's4', kind: 'email', text: 'Email the income team.', email: { to: 'the income team', subject: 'Arrears', body: 'Some arrears.' } }] };
+
+test('write_email: the subject and body of an email on a flow whose steps the assistant wrote, with {names} of its fields, marked for the person', () => {
+  const flow = newFlow({ name: 'Arrears help' });
+  writeSteps(flow, WITH_EMAIL);
+  const email = flow.pages.find((p) => p.role === 'email');
+  assert.match(writeEmail(flow, { page: email.id, subject: 'Arrears for {clientId}', body: 'Case {ref}: arrears are {rentArrears}.' }),
+    /`p-s4`’s subject and body are written, with \{clientId\}, \{ref\}, \{rentArrears\} filled in from each case\. The person checks it/);
+  assert.equal(email.email.body, 'Case {ref}: arrears are {rentArrears}.');
+  assert.deepEqual(email.emailBy, { subject: 'ai', body: 'ai' });
+  assert.equal(email.email.to, '', 'never the recipient');
+  // Kept through a save; the person editing a part makes it theirs, and the assistant can't write it again.
+  assert.deepEqual(importFlow(exportFlow(flow)).pages.find((p) => p.role === 'email').emailBy, { subject: 'ai', body: 'ai' });
+  setEmail(email, { body: 'My own words {rentArrears}' });
+  delete email.drafted;
+  assert.deepEqual(email.emailBy, { subject: 'ai' });
+  refused(() => writeEmail(flow, { page: email.id, body: 'Again' }), /The person wrote `p-s4`’s body: they change it in the flow builder/);
+  assert.match(writeEmail(flow, { page: email.id, subject: 'Arrears {clientId}' }), /subject is written/);
+});
+
+test('write_email refuses: a procedure’s flow; not an email; an unknown {name}; a placeholder; nothing or too much', () => {
+  refused(() => writeEmail(draftOf(), { page: 'p-s41', body: 'x' }), /This flow’s emails are its procedure’s/);
+  const flow = newFlow({ name: 'Arrears help' });
+  writeSteps(flow, WITH_EMAIL);
+  const email = flow.pages.find((p) => p.role === 'email').id;
+  refused(() => writeEmail(flow, { page: 'p-s1', body: 'x' }), /`p-s1` isn’t an email/);
+  refused(() => writeEmail(flow, { page: email, body: 'Arrears {arrears} for {who}' }), /^\{arrears\}, \{who\} aren’t the case reference \(\{ref\}\) or a field of the flow/);
+  refused(() => writeEmail(flow, { page: email, body: 'For <redacted:person_name|ref:ab12.1>' }), /hold no redacted value/);
+  refused(() => writeEmail(flow, { page: email }), /Give the email’s subject, its body, or both/);
+  refused(() => writeEmail(flow, { page: email, subject: 'x'.repeat(301) }), /over 300 characters/);
+});
+
+test('an email’s page file: its subject and body in the front matter on a flow whose steps the assistant wrote, never who it goes to; a write is write_email', async () => {
+  const { changesOf, flowFiles, pagePath } = await import('../../extension/lib/assistant/flowfiles.js');
+  const flow = newFlow({ name: 'Arrears help' });
+  writeSteps(flow, WITH_EMAIL);
+  const email = flow.pages.find((p) => p.role === 'email');
+  setEmail(email, { to: 'income.team@example.org' });
+  const file = flowFiles(flow)[pagePath(email.id)];
+  assert.match(file, /^email: \{"subject":"Arrears","body":"Some arrears\."\}$/m);
+  assert.match(file, /- Recipient: set; subject and body are in its front matter/);
+  assert.doesNotMatch(file, /income\.team@example\.org/, 'the address stays on this computer');
+  assert.deepEqual(changesOf(flow, pagePath(email.id), '---\nemail: {"subject":"Arrears","body":"Case {ref}"}\n---\n', file), [{ name: 'write_email', args: { page: email.id, body: 'Case {ref}' } }]);
+  // A recipient goes to write_email, which takes only {key} of an email field; any other key is refused here.
+  assert.deepEqual(changesOf(flow, pagePath(email.id), '---\nemail: {"to":"x@example.org"}\n---\n', file), [{ name: 'write_email', args: { page: email.id, to: 'x@example.org' } }]);
+  refused(() => writeEmail(flow, { page: email.id, to: 'x@example.org' }), /an address is the person’s to type/);
+  refused(() => changesOf(flow, pagePath(email.id), '---\nemail: {"from":"x@example.org"}\n---\n', file), /an address is the person’s to type \(ask_user with answerTo\)/);
+  // A procedure's email has no email key.
+  const proc = draftOf();
+  assert.doesNotMatch(flowFiles(proc)[pagePath('p-s41')], /^email:/m);
+});
+
+test('write_email: a recipient only as {key} of an email address field of the case, never an address', () => {
+  const flow = newFlow({ name: 'Arrears help' });
+  writeSteps(flow, { ...WITH_EMAIL, values: [...WITH_EMAIL.values, { id: 'email', name: 'Client email', type: 'email' }], steps: [{ ...WITH_EMAIL.steps[0], reads: ['rentArrears', 'clientId', 'email'] }, ...WITH_EMAIL.steps.slice(1)] });
+  const email = flow.pages.find((p) => p.role === 'email');
+  assert.match(writeEmail(flow, { page: email.id, to: '{email}' }), /`p-s4`’s recipient is written, with \{email\} filled in/);
+  assert.equal(email.email.to, '{email}');
+  assert.equal(email.emailBy.to, 'ai');
+  refused(() => writeEmail(flow, { page: email.id, cc: 'income.team@example.org' }), /cc is only \{key\} of the flow’s email address fields/);
+  refused(() => writeEmail(flow, { page: email.id, to: '{clientId}' }), /to is only \{key\} of the flow’s email address fields/);
 });

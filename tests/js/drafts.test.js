@@ -61,6 +61,19 @@ test('a test fails on ambiguous, empty or invalid fields and on literal values',
   assert.equal(lt.ok, false);
 });
 
+test('a value only some cases have: found with something else in its place passes, empty; found nowhere still fails', () => {
+  const d = newPageDraft({ url: 'http://localhost:8787/demo/x.html', title: 'X' });
+  editPicks(d, (p) => p.push({ key: 'dob', selector: "page.valueFor('Date asked')", part: 'all' }));
+  const some = { ...lib, fields: { ...lib.fields, dob: { ...lib.fields.dob, sometimes: true } } };
+  assert.equal(judgeTest(d, { dob: { count: 1, value: 'None requested' } }, { url: 'u', lib }).fields.dob.error, 'Not a date', 'on every case: a misread');
+  const t = judgeTest(d, { dob: { count: 1, value: 'None requested' } }, { url: 'u', lib: some });
+  assert.equal(t.ok, true);
+  assert.deepEqual(t.fields.dob, { count: 1, ok: true, error: null, absent: true });
+  assert.equal(judgeTest(d, { dob: { count: 1, value: '' } }, { url: 'u', lib: some }).ok, true, 'nothing there');
+  assert.equal(judgeTest(d, { dob: { count: 1, value: '06/11/2026' } }, { url: 'u', lib: some }).fields.dob.absent, undefined, 'a case that has it: tested as a date');
+  assert.equal(judgeTest(d, { dob: { count: 0, value: null } }, { url: 'u', lib: some }).fields.dob.error, 'Matches nothing on this page');
+});
+
 test('a second passing record is kept alongside the first', () => {
   const d = draftFromProfile(lib.profiles.find((p) => p.id === 'cm/client-record'), lib.commit);
   const t1 = judgeTest(d, probe(page('client-1042.html'), d), { url: 'http://localhost:8787/demo/client-1042.html', lib });

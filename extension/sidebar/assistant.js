@@ -16,7 +16,7 @@ import { confirmDialog } from '../ui/dialog.js';
 import { allowed } from '../lib/access.js';
 import { getPolicy } from '../lib/policy.js';
 import { approveUnseen, previewBeforeSend } from '../lib/ai/boundary.js';
-import { ASSISTANT_OFF_TEXT, aiReady, assistantAllowed, assistantConfig, assistantOffered, getSettings, saveSettings, toolCallingCheck } from '../lib/ai/settings.js';
+import { ASSISTANT_OFF_TEXT, aiAllowed, aiReady, assistantAllowed, assistantConfig, assistantOffered, getSettings, saveSettings, toolCallingCheck } from '../lib/ai/settings.js';
 import { DESCRIBED, coverage, flattenSteps, setSystemAddress, systemAddressFromTab } from '../lib/procedures.js';
 import { changedFlowFor, pageLabelledValues, pageTextOf, setProcedureSystem, updateCase, updateFlow } from '../lib/core.js';
 import { setManual } from '../lib/case.js';
@@ -586,13 +586,15 @@ export function assistantPane(context, flow) {
 // ------------------------------------------------------------------ the flow's two tabs
 
 const showTab = (flowId, tab) => { asUi.view = { flowId, tab }; };
-// Whether the flow is built with the assistant's tab beside the manual one: a flow drafted from a procedure, while
-// the assistant is offered, or while it is open on it, or a route is to be grounded on it with the open case.
-const tabbed = (context, flow) => asUi.flowId === flow.id || asUi.interrupted?.flowId === flow.id || groundingHere(context, flow) || (assistantHere(context) && isObj(flow.procedure));
+// Whether the flow is built with the assistant's tab beside the manual one: every flow, however it was made, unless
+// the organisation has turned the assistant off or a case is open (its tab then says why it can't start, such as the
+// ✦ Remote AI being off); and while it is open on it, or a route is to be grounded on it with the open case.
+const tabbed = (context, flow) => asUi.flowId === flow.id || asUi.interrupted?.flowId === flow.id || groundingHere(context, flow)
+  || (aiAllowed(context.data.policy) && assistantAllowed(context.data.policy) && !context.data.case);
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 // A flow drafted from steps the ✦ request wrote from the person's description, not from a written procedure.
 const described = (flow) => flow.procedure?.from === DESCRIBED;
-const fromWhat = (flow) => (described(flow) ? 'the steps from your description' : `the ${flow.procedure?.name || flow.procedure?.id || ''} procedure`);
+const fromWhat = (flow) => (!flow.procedure ? 'what you tell it' : described(flow) ? 'the steps from your description' : `the ${flow.procedure?.name || flow.procedure?.id || ''} procedure`);
 
 // What is left to do on a flow from a procedure, in words, as its checks say: its pages not made and tested yet, and
 // the procedure's steps not in it. null when there's nothing.
@@ -670,6 +672,14 @@ function assistantTab(context, flow) {
       why ? Paragraph({ muted: true, 'data-key': 'as-intro-why' }, `${why.why}.`) : Button({ variant: 'magic', 'data-key': 'as-start', style: 'align-self:flex-start', onclick: () => openAssistant(context, flow) }, '✦ Start the assistant'));
   }
   if (asUi.interrupted?.flowId === flow.id) return interruptedCard(context, flow, why);
+  // A flow with no procedure: the assistant asks how the work is done, writes the steps, then grounds them.
+  if (!flow.procedure) {
+    return h('section', { class: 'card stack', 'aria-labelledby': 'as-intro-title', 'data-key': 'as-intro' },
+      h('h3', { id: 'as-intro-title', style: 'margin:0' }, '✦ Build it with the assistant'),
+      Paragraph({}, `The assistant asks you how the work is done, writes the flow’s steps from what you say, then works through them with you along the way one case of yours goes: it asks where each system is and which page to open, and finds the label that holds each value. Cases that go another way are added when you meet them. ${String(flow.guidance || '').trim() ? 'It starts from your guidance. ' : ''}You see everything before it does; it never clicks or types on a page.`),
+      why ? Paragraph({ muted: true, 'data-key': 'as-intro-why' }, `${why.why}.`) : Button({ variant: 'magic', 'data-key': 'as-start', style: 'align-self:flex-start', onclick: () => openAssistant(context, flow) }, '✦ Start the assistant'),
+      h('span', { class: 'muted' }, `You see what it starts from before anything is sent: the flow’s name${String(flow.guidance || '').trim() ? ', your guidance' : ''} and the flow as it is. To build the flow yourself, use the Flow builder.`));
+  }
   return h('section', { class: 'card stack', 'aria-labelledby': 'as-intro-title', 'data-key': 'as-intro' },
     h('h3', { id: 'as-intro-title', style: 'margin:0' }, '✦ Build it with the assistant'),
     Paragraph({}, `The assistant works through ${described(flow) ? 'the steps from your description' : 'the procedure'} with you, a step at a time: it asks where each system is and which page to open, finds the label that holds each value, and asks about what ${described(flow) ? 'they leave' : 'the procedure leaves'} out. You see everything before it does; it never clicks or types on a page.`),

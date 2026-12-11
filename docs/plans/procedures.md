@@ -1725,19 +1725,38 @@ depend on it.
    2. **Name the flow**, then *How do you want to build it?*: *✦ Describe it to the assistant* (once named; when the
       assistant isn't offered it says why, with *Open Settings* where that fixes it) or *Build it manually* (an
       empty flow with the name, as *New flow* made before).
-   3. **✦ Describe it to the assistant**: *How is the work done?*, then *✦ Send to the assistant*, previewed as any
-      ✦ request (`procedure`, titled *Draft the flow's steps from your description*;
-      `prompts/procedure-from-description.md`). The answer becomes a procedure (`procedureFromAnswer()`): the
-      person's name, an id `described-<name>`, and a placeholder the AI copied becoming the kind of value it hid
-      (`[first name]`), never the value; then `validateProcedure()`, as an imported file. One with errors is never
-      used: the dialog says why, with *Change the description* and *Build it manually*. A valid one is shown as its
-      steps (*Check the steps*); *✦ Use these steps* drafts the flow by rule and starts the assistant. Its `from` is
-      `described`; the flow's guidance is the person's own description.
+   3. **✦ Describe it to the assistant**: *How is the work done?* (a few points will do), then *✦ Start the
+      assistant*: the flow is made with the name and the description as its guidance, and the assistant starts on
+      it (2026-12-11, below: it once went to a one-shot ✦ request that drafted the steps for the person to check,
+      refused whole for one malformed step).
 
    Steps 2 and 3 never say *procedure*: the person asked for a flow. A flow from a description says *Steps from your
    description* in its panel and the assistant's pane. A flow file carries no copy of a procedure, and a described
    one is in no library, so the panel offers *Save these steps as a procedure file*. The existing ✦ requests don't
    change.
+
+13. **The assistant on every flow** (the owner, 2026-12-11). The *✦ Assistant* tab is on every flow in Build,
+   however it was made (from a procedure, described, built manually, copied from a library form, imported), unless
+   the organisation has turned the assistant off or a case is open; where it can't start (the ✦ Remote AI off) the
+   tab says why. On a flow with no procedure the start is the flow's name, the person's guidance if any and the flow
+   as it is (*Help me build this flow…*), and the assistant asks what it needs with `ask_user`, then writes the
+   steps itself with a tool of its own, `write_steps` (`writeSteps()` in `lib/assistant/tools.js`): the same shape
+   as a procedure file's systems, values and steps, made a procedure by `procedureFromAnswer()` (`from: described`)
+   and checked by `validateProcedure()`. A refusal names each problem for the assistant to fix, so a note of
+   several values or a check with no constant costs a turn, not the flow. While nothing of the flow is made (its
+   pages as the steps drafted them, or blank), the flow is drafted from the steps again, keeping its id, name and
+   the person's guidance; once a page is made, every step and value written before must be kept and new ones are
+   placed as any step not in the flow is (`procedure-missing`). A flow from a library's or a file's procedure is
+   refused: those steps are the organisation's. From then on every other tool works as on a procedure's draft, and
+   `/procedure/procedure.md` is the steps as the flow has them (so *Undo* takes them back too). The one-shot
+   ✦ request (`procedure`, `prompts/procedure-from-description.md`) is gone. On such a flow the assistant also
+   writes its emails' words (the owner, 2026-12-11): an email page's file has `email: { subject, body }`, a write
+   being `write_email` (`writeEmail()`): {ref} and the flow's field keys only, each part marked *Set by the
+   assistant · check this* until the person keeps or edits it; a part the person wrote is theirs. A recipient it
+   writes is only {key} of an email address field (the client's own, `{email}`); any address is typed by the person
+   (`ask_user` with `answerTo`), so no address reaches the model. The prompt has it check each email's content
+   and never leave an answer vague ("the client's details": which values?). `pnpm drive:assistant
+   rent-support-review --start described|empty|both` drives it end to end on the demo with no procedure.
 
 ## Decisions
 

@@ -153,6 +153,16 @@ and a page that matches one already made on another route **starts from that pag
 made page's template for the new one, the person checks it on this case's page, and it is tested there. If the
 test fails, the assistant fixes the new page only. The made page stays locked.
 
+## A value only some cases have
+
+A page on every route can hold a value only some cases have. In the demo, the Universal Credit award shows the
+date an alternative payment arrangement was asked for, or *None requested*. Made on a case without one, the
+date failed its test, so the page wasn't made and every case stopped there. Now the field can be marked **only on
+some cases** (`sometimes`): the assistant marks it when the person has said so, and the person can tick or untick
+*Only on some cases* in the flow builder. A page test then passes for it when its template finds the place
+(exactly one element) and reads something that isn't a value of its type, and a clip keeps nothing for it. A
+template that finds nothing still fails. The first case that shows the value tests it as usual.
+
 ## The drive (proving it)
 
 A new scenario for `pnpm drive:assistant`, *arrears-recovery*, real AI with a model playing the caseworker:

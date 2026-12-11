@@ -382,13 +382,17 @@ async function runTest(context) {
 export function pageToMakeHere(context, flowId, pageId) {
   const flow = (context.data.flows || []).find((f) => f.id === flowId);
   const page = flow && pageId && pageOf(flow, pageId);
-  if (!page || page.draft || !['input', 'output'].includes(page.role)) return null;
+  if (!page || !['input', 'output'].includes(page.role)) return null;
   if (!isWeb(context.ui.page?.url) || context.ui.info?.blocked?.[page.role === 'output' ? 'fill' : 'read']) return null;
+  // A page made but never tested, opened again on another page (its values are on the notice, not the tenancy it
+  // was first made from): made again from this tab. A page tested OK stays as it is.
+  if (page.draft && (page.draft.tested?.ok || pageMatches(page, context.ui.page.url, E.matchUrl))) return null;
   return page;
 }
 
 /**
- * The person's "It's open" on the assistant's open_page, for a page not made yet: the tab is made into that page,
+ * The person's "It's open" on the assistant's open_page, for a page not made yet (or made, never tested, and now
+ * opened on another page): the tab is made into that page,
  * as Use the current page does (Firefox asks for the site first, in the click). true when it was.
  */
 export async function makePageHere(context, flowId, pageId) {
@@ -425,8 +429,13 @@ function pageKeys(flow, page) {
  * use, which only the person chooses); the assistant never sets an address. { found, test: { ok, failed: [field keys] } }:
  * a form's test is by box, so only the fields' keys are said, never a selector.
  */
-export async function templateForAssistant(context, flowId, pageId, { presentFor = null } = {}) {
-  const flow = (context.data.flows || []).find((f) => f.id === flowId);
+export async function templateForAssistant(given, flowId, pageId, { presentFor = null } = {}) {
+  // The flows as stored now: the assistant has just bound values on this page (its labels go in the request), and
+  // the sidebar's copy catches up only when the storage change reaches it. Without this, the request went without
+  // them, and the template keyed on the step's words, not the page's ("consent" for a note that says "agreed").
+  const { flows: stored = [] } = await browser.storage.local.get('flows');
+  const context = { ...given, data: { ...given.data, flows: stored } };
+  const flow = stored.find((f) => f.id === flowId);
   const page = flow && pageOf(flow, pageId);
   if (!page) throw new Refusal('That page isn’t in the flow');
   // The model is told ids only: a page's name may be words the person typed since the start.
@@ -448,7 +457,10 @@ export async function templateForAssistant(context, flowId, pageId, { presentFor
   const leaked = !!test.leaks?.length;
   const values = leaked ? await pageValues(context.ui.page.id).catch(() => []) : [];
   const inName = leaked && leaksIn(JSON.stringify(String(pageOf(now, pageId)?.draft?.profile?.name || '')), values).length > 0;
-  return { found, test: { ok: !!test.ok, failed: failedKeys(now, pageOf(now, pageId), test), leaks: leaked, inName } };
+  // Found where the template looks, but not a value of its type ("None requested" for a date): perhaps a value
+  // this case hasn't.
+  const misread = page.role === 'input' ? Object.entries(test.fields || {}).filter(([, f]) => !f.ok && f.count === 1).map(([k]) => k) : [];
+  return { found, test: { ok: !!test.ok, failed: failedKeys(now, pageOf(now, pageId), test), misread, leaks: leaked, inName } };
 }
 
 // ------------------------------------------------------------------ problems and their fixes
@@ -581,8 +593,8 @@ export async function startFromFlow(context, flow, { libraryPath = null } = {}) 
 }
 
 /** An empty flow, built by hand (Build it by hand, on the start card): name, the name typed there. */
-export async function startNewFlow(context, { name = '' } = {}) {
-  const flow = newFlow({ name: name.slice(0, 80) });
+export async function startNewFlow(context, { name = '', guidance = '' } = {}) {
+  const flow = newFlow({ name: name.slice(0, 80), guidance });
   await updateFlows((list) => { list.push(flow); });
   await context.act.reload();
   await openAt(flow.id);
@@ -590,6 +602,7 @@ export async function startNewFlow(context, { name = '' } = {}) {
   announce(name ? `New flow ${flow.name}. Add guidance if you like, then open the form to fill.` : 'New flow. Name it, add guidance if you like, then open the form to fill.');
   await context.act.refresh();
   document.querySelector('[data-key="fl-name"]')?.focus();
+  return flow;
 }
 
 /**
@@ -732,6 +745,11 @@ function contractTable(context, flow) {
           h('label', { class: 'row', style: 'flex-wrap:nowrap;gap:4px' },
             h('input', { type: 'checkbox', 'data-key': `${id}-manual`, checked: !!r.manual, onchange: (e) => change(context, (f) => setField(f, r.key, { manual: e.target.checked })) }),
             'The caseworker types it'),
+          // Read from a page, but only some cases have it (the assistant marks it, when the person says so): a page
+          // without it passes its test. Shown only while marked, to see and undo.
+          r.manual || !flow.fields[r.key]?.sometimes ? null : h('label', { class: 'row', style: 'flex-wrap:nowrap;gap:4px' },
+            h('input', { type: 'checkbox', 'data-key': `${id}-sometimes`, checked: !!flow.fields[r.key]?.sometimes, onchange: (e) => change(context, (f) => setField(f, r.key, { sometimes: e.target.checked })) }),
+            'Only on some cases'),
           Button({
             icon: 'trash', variant: 'link-warning', size: 's', 'data-key': `${id}-rm`,
             onclick: async () => { if (await confirmDialog({ title: `Remove ${r.label}?`, text: 'It’s removed from the flow and from every page that maps it.', confirm: 'Remove it', danger: true })) change(context, (f) => removeField(f, r.key), 'Field removed'); },
@@ -1634,7 +1652,7 @@ function emailCard(context, flow, page) {
     return h('div', { class: 'field' },
       h('label', { for: id }, label),
       page.emailBy?.[k] === 'ai' ? h('div', { class: 'row', style: 'gap:6px' },
-        h('span', { class: 'pill warn', 'data-key': `fl-em-by-ai-${k}` }, 'From your answer to the assistant · check this'),
+        h('span', { class: 'pill warn', 'data-key': `fl-em-by-ai-${k}` }, 'Set by the assistant · check this'),
         Button({ variant: 'link', size: 's', 'data-key': `fl-em-keep-${k}`, onclick: () => changePage(context, (f, p) => keepEmailPart(p, k), 'Kept as it is').then(() => document.getElementById(id)?.focus()) }, 'Keep it')) : null,
       hint ? h('span', { class: 'hint', id: `${id}-hint` }, hint) : null,
       draftInput(id, { id, 'aria-describedby': hint ? `${id}-hint` : undefined, value: e[k] || '', ...attrs, onchange: (ev) => changePage(context, (f, p) => setEmail(p, { [k]: ev.target.value }), 'Email saved') }, tag));

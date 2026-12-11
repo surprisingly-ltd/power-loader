@@ -40,7 +40,9 @@ const area = (data, name) => ({
   set: async (patch) => {
     const changes = Object.fromEntries(Object.keys(patch).map((k) => [k, { oldValue: data[k], newValue: structuredClone(patch[k]) }]));
     Object.assign(data, structuredClone(patch));
-    queueMicrotask(() => changed.listeners.forEach((fn) => fn(changes, name)));
+    const tell = () => changed.listeners.forEach((fn) => fn(changes, name));
+    // Firefox tells the sidebar later, across processes: held back, a test sees what reads the sidebar's copy then.
+    if (held) held.push(tell); else queueMicrotask(tell);
   },
   // Reported as Firefox does, so the sidebar sees a case go.
   remove: async (keys) => {
@@ -51,6 +53,9 @@ const area = (data, name) => ({
   },
   clear: async () => { for (const k of Object.keys(data)) delete data[k]; },
 });
+let held = null; // storage changes not yet told to the sidebar, while a test holds them back
+const hold = () => { held = []; };
+const release = () => { const h = held || []; held = null; h.forEach((tell) => tell()); };
 const sentToPage = []; // the messages to the page, by type: pick mode on and off
 const toPage = []; // the same messages, whole
 let pageText = 'Tenancy\nMonthly rent (£) 850.00';
@@ -103,10 +108,11 @@ async function openFlow() {
 }
 const lastBody = (n) => JSON.stringify(gateway.requests[n].body.messages.at(-1));
 // The start: sent without a preview, as nothing in it is from the browser. Its text as the gateway got it.
+const START = /Help me ground this draft flow|Help me build this flow/;
 const startSent = async () => {
-  await until(() => gateway.requests.some((r) => /What the assistant starts from|Help me ground this draft flow/.test(JSON.stringify(r.body.messages))), 'the start sent');
+  await until(() => gateway.requests.some((r) => START.test(JSON.stringify(r.body.messages))), 'the start sent');
   assert.doesNotMatch(doc.querySelector('[role=dialog]')?.textContent || '', /What the assistant starts from/, 'no preview of the start');
-  const r = gateway.requests.find((x) => /Help me ground this draft flow/.test(JSON.stringify(x.body.messages)));
+  const r = gateway.requests.find((x) => START.test(JSON.stringify(x.body.messages)));
   return r.body.messages.filter((m) => m.role === 'user').map((m) => (typeof m.content === 'string' ? m.content : m.content.map((c) => c.text).join(''))).join('\n');
 };
 const sendPreview = async (what) => {
@@ -710,9 +716,9 @@ test('New flow with a case open: the case is closed first, before any step', asy
   byKey('fl-start-cancel').click();
 });
 
-test('New flow, skipped to the name, ✦ described: the steps drafted, previewed first and checked before use; the assistant starts on them', async () => {
-  const description = 'Read the arrears from the Harbour Homes rent account. Check they are under £2,000. Then fill the DHP form.';
-  const reply = {
+test('New flow, skipped to the name, ✦ described: the flow made with the description as its guidance, and the assistant starts on it, writes the steps and drafts the flow', async () => {
+  const description = '1. Read the arrears on Harbour Homes\n2. Under £2,000\n3. Fill the DHP form';
+  const steps = {
     summary: 'Help with rent arrears',
     systems: [{ id: 'hh', name: 'Harbour Homes' }],
     values: [{ id: 'rentArrears', name: 'Rent arrears', type: 'money' }],
@@ -721,9 +727,13 @@ test('New flow, skipped to the name, ✦ described: the steps drafted, previewed
       { id: 's2', kind: 'check', text: 'Check the arrears are under £2,000.', check: { value: 'rentArrears', below: 2000 } },
       { id: 's3', kind: 'fill', text: 'Fill the DHP form.', fills: ['rentArrears'] },
     ],
-    notes: 'The DHP form’s system isn’t named.',
   };
-  gateway = scriptedGateway([gatewayJson({ steps: [{ id: 's1', kind: 'read', text: 'Read it.', reads: ['missing'] }] }), gatewayJson(reply), { text: 'Where is Harbour Homes?' }]);
+  gateway = scriptedGateway([
+    // A note of several values: refused with the reason, for the assistant to fix; nothing changes.
+    { calls: [{ name: 'write_steps', args: { ...steps, steps: [...steps.steps, { id: 's4', kind: 'note', text: 'Note it.', notes: ['rentArrears'] }] } }] },
+    { calls: [{ name: 'write_steps', args: steps }] },
+    { text: 'Where is Harbour Homes?' },
+  ]);
   await newFlow();
   byKey('fl-start-skip').click();
   await until(() => byKey('fl-start-title')?.textContent === 'Step 2 of 3: Name the flow', 'the name');
@@ -740,43 +750,29 @@ test('New flow, skipped to the name, ✦ described: the steps drafted, previewed
   assert.equal(byKey('fl-start-send').disabled, true, 'nothing to send yet');
   type(byKey('fl-start-describe'), description);
   await until(() => !byKey('fl-start-send').disabled, 'ready');
-  // An answer that can't be used: nothing is made, and it says why.
   byKey('fl-start-send').click();
-  const preview = await sendPreview('the description');
-  assert.match(preview.textContent, /Draft the flow’s steps from your description/);
-  assert.match(preview.textContent, /Your description of the work/);
-  await until(() => byKey('fl-start-errors'), 'the errors');
-  byKey('fl-start-review-edit').click();
-  await until(() => !doc.querySelector('[role=dialog]') && doc.activeElement === byKey('fl-start-describe'), 'back to the description');
-  assert.equal(byKey('fl-start-describe').value, description, 'kept');
-  assert.ok(!local.flows.some((f) => f.name === 'Arrears help'), 'nothing made');
-  // Again: steps, shown before anything is made.
-  byKey('fl-start-send').click();
-  await sendPreview('the description again');
-  await until(() => byKey('fl-start-steps'), 'the steps to check');
-  assert.match(byKey('fl-start-steps').textContent, /Read the arrears from the rent account/);
-  // Visualised in the dialog, a button for each step; the steps as text a switch away, which redraws the dialog.
-  assert.ok(byKey('fl-start-steps').querySelector('[data-key^="vis-node-proc-review-"]'), 'the steps as a graph');
-  byKey('vw-review-tab-text').click();
-  await until(() => byKey('fl-start-steps') && !byKey('fl-start-steps').querySelector('.vis'), 'the steps as text');
-  assert.match(byKey('fl-start-steps').textContent, /Read the arrears from the rent account/);
-  byKey('vw-review-tab-visualise').click();
-  await until(() => byKey('fl-start-steps')?.querySelector('.vis'), 'visualised again');
-  assert.match(byKey('fl-start-notes').textContent, /The DHP form’s system isn’t named/);
-  byKey('fl-start-review-use').click();
-  assert.match(await startSent(), /Arrears help/);
+  // The start: the name, the description and the flow as it is, and no procedure.
+  const start = await startSent();
+  assert.match(start, /Help me build this flow\. It has no procedure and no steps yet/);
+  assert.match(start, /Arrears help/);
+  assert.match(start, /Under £2,000/);
   await until(() => /Where is Harbour Homes\?/.test(byKey('as-log')?.textContent || ''), 'the assistant’s first message');
-  assert.match(byKey('as-about').textContent, /build a flow from the steps from your description/);
+  const refusal = JSON.stringify(gateway.requests[1].body.messages.at(-1));
+  assert.match(refusal, /The steps can’t be used, so nothing changed: Step s4: notes must be a value id/);
   const made = local.flows.find((f) => f.name === 'Arrears help');
+  assert.equal(made.guidance, description, 'the guidance is the person’s own words');
   assert.equal(made.procedure.from, 'described');
   assert.equal(made.procedure.id, 'described-arrears-help');
-  assert.equal(made.guidance, description, 'the guidance is the person’s own words');
+  assert.deepEqual(made.procedure.doc.steps.map((x) => x.id), ['s1', 's2', 's3']);
+  assert.deepEqual(made.pages.map((p) => p.role).sort(), ['input', 'output'], 'drafted from the steps, the blank pages gone');
+  assert.ok(Object.hasOwn(made.fields, 'rentArrears'));
+  assert.match(byKey('as-about').textContent, /build a flow from the steps from your description/);
+  // Undo takes the steps back too.
+  byKey('as-undo').click();
+  await until(() => !local.flows.find((f) => f.name === 'Arrears help').procedure, 'undone');
   byKey('as-close').click();
   await until(() => !byKey('as-pane'), 'closed');
-  byKey('fv-tab-manual')?.click();
-  await until(() => byKey('proc-save-described'), 'the steps can be saved as a procedure file');
-  assert.equal(byKey('proc-panel-title').textContent, 'Steps from your description');
-  await browser.storage.local.set({ flows: local.flows.filter((f) => f !== made) });
+  await browser.storage.local.set({ flows: local.flows.filter((f) => f.name !== 'Arrears help') });
 });
 
 test('New flow, Change and Cancel; built manually: an empty flow with the name typed, as before', async () => {
@@ -794,6 +790,18 @@ test('New flow, Change and Cancel; built manually: an empty flow with the name t
   await until(() => byKey('fl-name')?.value === 'Manual', 'the new flow, named');
   const made = local.flows.find((f) => f.name === 'Manual');
   assert.ok(made && !made.procedure);
+  // The assistant's tab is there on a flow built manually too, the flow builder chosen; started, it builds from
+  // what the person tells it.
+  assert.equal(byKey('fv-tab-manual').getAttribute('aria-selected'), 'true');
+  gateway = scriptedGateway([{ text: 'How is the work done?' }]);
+  byKey('fv-tab-assistant').click();
+  (await until(() => byKey('as-start'), 'the assistant’s tab')).click();
+  const start = await startSent();
+  assert.match(start, /It has no procedure and no steps yet: I haven’t said how the work is done yet/);
+  assert.match(start, /The flow is called “Manual”/);
+  await until(() => /How is the work done\?/.test(byKey('as-log')?.textContent || ''), 'its first message');
+  byKey('as-close').click();
+  await until(() => !byKey('as-pane'), 'closed');
   await browser.storage.local.set({ flows: local.flows.filter((f) => f !== made) });
 });
 
@@ -805,4 +813,43 @@ test('New flow, step 1: a library form, copied with its templates, as Make a flo
   assert.ok(made.pages.some((p) => p.role === 'output' && p.draft), 'the form, with its template');
   assert.equal(byKey('fl-lib-form'), null, 'no other place to do it');
   await browser.storage.local.set({ flows: local.flows.filter((f) => f !== made) });
+});
+
+test('It’s open for a page made but never tested, now open on another page (the notice, not the tenancy): made again from the tab; one tested OK stays', async () => {
+  const { pageToMakeHere } = await import('../../extension/sidebar/flows.js');
+  const tenancy = 'https://hh.example/tenancy-HH-1.html';
+  const notice = 'https://hh.example/notice-HH-1.html';
+  const page = { id: 'p-s7', role: 'input', name: 'Possession notice', draft: newPageDraft({ url: tenancy, title: 'Tenancy', from: 'you' }) };
+  const at = (url) => ({ data: { flows: [{ id: 'f1', pages: [page], fields: {} }] }, ui: { page: { url }, info: {} } });
+  assert.equal(pageToMakeHere(at(tenancy), 'f1', 'p-s7'), null, 'open where it was made: nothing to make');
+  assert.equal(pageToMakeHere(at(notice), 'f1', 'p-s7'), page, 'open on another page: made again from it');
+  page.draft.tested = { ok: true, fields: {}, leaks: [] };
+  assert.equal(pageToMakeHere(at(notice), 'f1', 'p-s7'), null, 'tested OK: stays as it is');
+});
+
+test('make_template with a value to bind: the template request carries the label just bound, though the sidebar hasn’t caught up yet', async () => {
+  const { updateFlow } = await import('../../extension/lib/core.js');
+  await updateFlow(drafted.id, (f) => { f.pages.find((p) => p.id === 'p-s15').draft = newPageDraft({ url: page.url, title: 'Tenancy' }); delete f.fields.monthlyRent?.bound; });
+  await setSettings({ toolCalling: { baseUrl: AI.baseUrl, model: AI.model, api: AI.api, ok: true, at: '2026-12-04T09:00:00.000Z' } });
+  gateway = scriptedGateway([
+    { calls: [{ name: 'open_page', args: { request: 'Open the tenancy.', page: 'p-s15' } }] },
+    // From the binding on, the sidebar isn't told of the change until the template request has been sent.
+    () => { hold(); return { calls: [{ name: 'make_template', args: { page: 'p-s15', values: { monthlyRent: 'Monthly rent (£)' } } }] }; },
+    () => { release(); return { text: JSON.stringify({ name: 'Tenancy', fields: { monthlyRent: "page.valueFor('Monthly rent (£)') | number" } }) }; },
+    { text: 'Done.' },
+  ]);
+  await openFlow();
+  (await until(() => byKey('proc-assistant'), 'offered')).click();
+  await startSent();
+  byKey(await until(() => byKey('as-open-done') && 'as-open-done', 'the request')).click();
+  await letPageIn();
+  // The template request, on the page just let in: sent with the label the same call bound.
+  await until(() => gateway.requests.length >= 3 || doc.querySelector('[role=dialog]') || /make the template/.test(byKey('as-pending-title')?.textContent || ''), `the template request (${gateway.requests.length} requests; ${byKey('as-log')?.textContent.slice(-300)})`);
+  if (doc.querySelector('[role=dialog]')) byKey('px-send').click();
+  else if (byKey('as-look-send')) byKey('as-look-send').click();
+  const sent = await until(() => gateway.requests.find((r) => /Case fields:/.test(JSON.stringify(r.body))), 'the template request sent');
+  assert.match(JSON.stringify(sent.body), /next to “Monthly rent \(£\)”/);
+  await until(() => /Done\./.test(byKey('as-log').textContent), 'the conversation goes on');
+  byKey('as-close').click();
+  await until(() => !byKey('as-pane'), 'closed');
 });

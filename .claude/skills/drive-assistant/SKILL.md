@@ -57,6 +57,18 @@ pnpm drive:assistant arrears-recovery                  # several cases, one rout
 node tests/tools/assistant-drive-compare.mjs /tmp/before /tmp/after       # two sets of runs compared
 ```
 
+### Without the procedure
+
+`--start described|empty|both` makes the same flow with no procedure, from the scenario's `withoutProcedure`
+(only `rent-support-review.json` has one): its `name`, the `outline` the caseworker types (a few numbered points,
+as a person would type by hand, never the procedure) and `facts` (what they know of the work, in place of the facts
+that name the procedure). `described` is New flow → the name → ✦ Describe it to the assistant → the outline →
+✦ Start the assistant; `empty` is New flow → the name → Build it manually → the flow's ✦ Assistant tab → ✦ Start
+the assistant. Either way the assistant asks, writes the steps (`write_steps`), then grounds them as usual; the
+report has the steps it wrote. The case run is the same
+case, compared by value, not field key, as the flow names its fields its own way. Reports are
+`rent-support-review.<start>.md`; the outline and the steps drafted from it are in them.
+
 `--watch` shows Firefox's own sidebar, as when it is opened from Firefox's sidebar menu, pauses between actions
 (`--pace ms` changes it) and leaves Firefox open at the end until it is closed or Ctrl+C is pressed. Started in
 the background (from Claude Code), tell the person to close Firefox when they have looked, or stop the task. Without it, the sidebar is a background tab and the window can be

@@ -263,6 +263,9 @@ export function judgeTest(d, probes, { url, lib, pageValues = [], at = now() }) 
       else if (p.partial) error = `Finds ${p.count} of the list’s ${p.partial} rows: the page draws only those in view, so the rest would be missed`;
     }
     else if (p.count !== 1) { ok = false; error = p.count ? `Matches ${p.count} elements, not one` : 'Matches nothing on this page'; }
+    // A value only some cases have: found where it would be, with nothing there or something else ("None
+    // requested"), is this case not having it. Still one element: a template that finds nothing fails.
+    else if (lib?.fields[key]?.sometimes && !validateValue(lib.fields[key], p.value).ok) { fields[key] = { count: p.count, ok: true, error: null, absent: true }; continue; }
     else if (p.value == null || p.value === '') { ok = false; error = 'Reads nothing'; }
     else if (lib?.fields[key]) {
       const check = validateValue(lib.fields[key], p.value);

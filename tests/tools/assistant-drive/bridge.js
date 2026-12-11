@@ -104,6 +104,8 @@ const ops = {
     return { mailto: open.getAttribute('href') || null, title: open.title || '', body: txt(document.querySelector('[data-key="step-email-body"]')) };
   },
   async stored(c) { return browser.storage.local.get(c.keys || null); },
+  // A flow an earlier run built (--flow), put in place as the sidebar keeps it.
+  async store(c) { await browser.storage.local.set(c.values || {}); return true; },
   // What the assistant's conversation cost (lib/assistant/session.js, metrics): the driver's copy of the sidebar
   // keeps the session where this can read it. Tool names, paths and token counts: never what was said.
   async metrics() { return globalThis.driveSession?.metrics || null; },

@@ -1,7 +1,7 @@
 # Grounding a procedure one route at a time, a case at a time
 
-**Status: Needs decisions.** A design only, for the owner to agree before it is built. Four decisions are
-settled (below); five are open (*Open decisions*). Written 2026-12-10.
+**Status: Ready for development.** Agreed with the owner 2026-12-11: four decisions were settled first, and the
+five open ones were answered (*Decided*, below). Written 2026-12-10.
 
 Builds on `procedures.md` (procedures, drafting a flow from one, the ✦ Assistant grounding it),
 `decision-steps.md` (a decision in a flow) and `assistant-file-tools.md` (the flow as files for the assistant).
@@ -63,30 +63,32 @@ cases (`recoveryCases()` in `tools/build-demo-systems.mjs`):
 - A route is **grounded** when every page on it is grounded.
 
 Routes and grounding are worked out from the pages each time, as `coverage()` works out where each step is.
-Nothing new is stored, so a flow file needs no new format. The one exception is open decision C.
+Nothing new is stored for that, so a flow file needs no new format. Only the date each route was grounded is kept
+(decision C).
 
 ## A flow that is partly grounded
 
 Today every page that isn't made is an error (`unbound`, `empty`, `untested` in `validateFlow()`), so a flow
 grounded on one route shows a problem for every page of the other eight. With this design:
 
-- A page that is **drafted and not made**, and **not on any grounded route**, isn't a problem: it is still to
-  ground. The flow builder counts it under the procedure's coverage, not in the problems.
+- A page that is **drafted and not made**, and **not on any grounded route**, isn't a problem. It is marked
+  **Not visited yet**: flagged quietly, never shouted. It isn't counted in the problems or the warnings, and it
+  doesn't turn the pill red (decision A).
 - A page that has been made and is now wrong (`changed`, `broken`, `leaks`) is still a problem, wherever it is.
-- The trunk must be grounded before the flow can be used. That is at least one whole route, since every
-  route starts with the trunk.
 - The flow builder's procedure panel gains **Routes: 3 of 9 grounded**. Each route is listed by its answers in
   the procedure's words ("More than two months' rent: Yes › Notice served: Yes › …"), and opens to its pages
-  that are still to ground.
+  that are not visited yet. A grounded route shows the date it was grounded ("grounded 11 Dec").
 - Export works as it does now. A library flow that is partly grounded must still open in 1.5.1 and older,
   which don't know about routes. Not checked yet: how they run a page with no template. Step 1 of the work
   checks it.
 
 ## Running a case: carry on alone, or ground
 
-When a case answers a decision and the next needed page is **not grounded**, the Case tab doesn't send the
-caseworker to a page it can't open. It shows that stretch of the route. A stretch runs from the decision to
-where the route rejoins the trunk, or to the end.
+A case runs as it does today as long as its pages are grounded. When the next needed page is **not grounded**,
+the Case tab says plainly that **Power Loader has no automation for this case from here yet**, and why: this
+case went a way the flow hasn't been shown. It doesn't send the caseworker to a page it can't open. It shows
+that stretch of the route, which runs from the decision to where the route rejoins the trunk, or to the end
+(decision E).
 
 - **The procedure's words**, step by step, whole, as the procedure has them (never trimmed).
 - **The values that stretch would clip**, as boxes to type in. They are the flow's fields already, so later
@@ -94,15 +96,24 @@ where the route rejoins the trunk, or to the end.
   typed in the case today.
 - The route's emails, filled from the case and from what was typed: they are drafted from the procedure, so
   they work without grounding.
-- Two buttons:
-  - **Carry on alone**: mark the stretch done and go on to where the route rejoins the trunk (in the demo, *Write
-    the outcome* and *Mark as done*). This case is finished by hand. Nothing is sent anywhere.
+- Two buttons, with grounding first, because that is what makes the next case like this one easier:
   - **Ground this route with this case**: open Build on this flow with the assistant, starting at this
     decision, with this case's answers so far. When it has finished, the caseworker comes back to the case at
     the same step, which is now grounded.
+  - **Carry on alone**: mark the stretch done and go on to where the route rejoins the trunk (in the demo, *Write
+    the outcome* and *Mark as done*). This case is finished by hand. Nothing is sent anywhere.
 
 Neither button calls the model by itself: the assistant starts only when the person presses Send in Build, as
 it does today.
+
+**A flow with nothing grounded yet** is the same case, one step earlier: the stretch starts at the first page.
+The Case tab offers the same two buttons for the whole procedure: ground with this case, or work it by hand from
+the procedure's words as a checklist. A flow is never refused for being partly grounded, because a case that
+only meets grounded pages runs as it does today.
+
+**Whose flow is changed** (decision D). Grounding changes the flow, so for a library flow, **Ground this route**
+first makes the caseworker their own copy (*Your flows*), and the case goes on with that copy. They send it to
+the library's maintainer as they would any flow. A flow that is already their own is updated in place.
 
 ## Grounding with a case
 
@@ -130,8 +141,10 @@ starts from. Today a session starts from the whole draft. What changes:
 
 Conditions on a page must **all** hold, so a page can't be on two routes that differ at a decision. In the demo,
 the discretionary housing payment form is reached under *no Universal Credit* and under *paid to the claimant,
-in work*. Drafting already makes two pages for it (r18a…, r24a…). When the second route is grounded, the
-assistant would make the same form again from scratch. Open decision B.
+in work*. Drafting already makes two pages for it (r18a…, r24a…). Decision B: the conditions stay as they are,
+and a page that matches one already made on another route **starts from that page**. The assistant offers the
+made page's template for the new one, the person checks it on this case's page, and it is tested there. If the
+test fails, the assistant fixes the new page only. The made page stays locked.
 
 ## The drive (proving it)
 
@@ -150,34 +163,34 @@ A new scenario for `pnpm drive:assistant`, *arrears-recovery*, real AI with a mo
 
 The driver already counts the assistant's requests. Steps 2, 4 and 5 must show none.
 
-## Open decisions
+## Decided
 
-- **A. Problems on a route that isn't grounded.** As above, a page drafted and not made, on no grounded route, is
-  not a problem. Is that the rule? Or should the person mark a route *not needed* (a branch their team never
-  meets), as a procedure step can be *not needed* today?
-- **B. The same page on two routes.** One of these:
-  1. A condition may be **any of** several lists (`when: { any: [[…], […]] }`), so one page is on both routes.
-     That changes the steps format, and older versions refuse such a flow.
-  2. The assistant may **copy a made page's template** to a page on the new route, then test it on this case.
-     Two pages, as drafted. No format change.
+The owner's answers, 2026-12-11:
 
-  I'd do 2 first.
-- **C. Remembering which case grounded a route.** Worth keeping a date per route
-  (`flow.procedure.grounded: [{ route, on }]`), so the panel can say "grounded 10 Dec"? Never the case's
+- **A. Pages on a route nobody has grounded:** "Mark it as not visited yet. It's not a problem but should be
+  flagged not shouted."
+- **B. The same page on two routes:** "it should at least start from the previously grounded page and check it
+  works for this case." So it is copied, not shared: two pages, no format change.
+- **C. Keep the date a route was grounded:** yes (`flow.procedure.grounded: [{ route, on }]`). Never the case's
   reference or anything about the person.
-- **D. Who may ground.** Grounding changes the flow. A caseworker running a library flow has their own copy, not
-  the library's. Should **Ground this route** make them a local copy (*Your flows*), to send to the library's
-  maintainer as now? Or should it be offered only on flows they made?
-- **E. Carry on alone with no grounded route.** If the trunk itself isn't grounded, there's nothing to run.
-  Should the Case tab offer the procedure's words for the whole case, as a checklist? Or should it offer only
-  **Ground with this case**?
+- **D. Grounding a library flow:** "If the flow wasn't their own local copy already then yes they should get a
+  local copy. If it's already a local copy then it should just be updated."
+- **E. A case that meets steps not grounded:** "If the flow can be executed without grounding a new case then it
+  should be offered. If the flow has ungrounded steps then it should be obvious to the caseworker that they are
+  now going to have to work with the assistant to continue this case (or do it manually) but either way there is
+  no automation yet for this case. … we want them to continue to make future cases like this one easier."
 
 ## Order of work
 
 1. The words above in code: routes worked out from a flow's pages and a procedure (`lib/procedures.js`), with
-   tests on the demo's draft. `validateFlow()` and the flow builder's coverage then use them.
-2. The Case tab's stretch for a route that isn't grounded, with *Carry on alone* (no AI), and the screenshot.
+   tests on the demo's draft. `validateFlow()` marks pages *Not visited yet* instead of problems, the flow
+   builder shows the routes, and grounded dates are kept. Check how 1.5.1 runs a library flow that is partly
+   grounded.
+2. The Case tab's stretch for a route that isn't grounded: no automation from here, the procedure's words, with
+   *Carry on alone* (no AI); and the screenshot.
 3. The assistant: a route to ground, `/flow/pages` marks, locks on made and tested pages, `ask_user` answers put
-   into the case. Offline evals (`pnpm eval:assistant`) for the locks and for staying on the route.
-4. *Ground this route with this case*, from the Case tab to Build and back.
+   into the case, and starting a page from one made on another route. Offline evals (`pnpm eval:assistant`) for
+   the locks and for staying on the route.
+4. *Ground this route with this case*, from the Case tab to Build and back, making a local copy of a library
+   flow first.
 5. The drive scenario above, run until it passes as written.

@@ -8,9 +8,9 @@ import { announce, errorNotice, h, plural, time } from '../ui/dom.js';
 import { saveSettings } from '../lib/ai/settings.js';
 import { tallyLine, valueList, valueRows } from './gather-ui.js';
 import { logEvent } from '../lib/activity.js';
-import { caseVars, emailFor, fillTemplate, markStep, nextStepAction, notNeededWhy, openStep, nextStepAfter, stepAddress, stepForPage, stepNeeded, stepStatus, wantStep } from '../lib/journey.js';
+import { caseVars, conditionsOf, emailFor, fillTemplate, markStep, nextStepAction, notNeededWhy, openStep, nextStepAfter, stepAddress, stepForPage, stepNeeded, stepStatus, wantStep } from '../lib/journey.js';
 import { allowed } from '../lib/access.js';
-import { clipTally, clipValueState, markNotInFlow, notInFlow } from '../lib/case.js';
+import { clipTally, clipValueState, fieldState, markNotInFlow, notInFlow, setManual, settled } from '../lib/case.js';
 import { changedFlowFor } from '../lib/core.js';
 import { scanTarget } from './tools/reader-ui.js';
 import { fetchBlock, fetchMissing } from './fetch-ui.js';
@@ -253,7 +253,10 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
   // A step on a route no case has taken yet: no automation for this case from here, said plainly where the
   // stretch begins, with the choice to ground the route with this case (first: it makes the next case like this
   // one easier) or carry on alone. Each step of it has the procedure's words and boxes for what it would clip.
-  if (s.notVisited && st !== 'done' && st !== 'skipped') parts.push(byHandBlock(context, s, steps, status));
+  // A step that depends on a decision the case hasn't answered: the question, with its answers, here.
+  const undecided = st === 'todo' ? decisionsFor(context, s) : [];
+  if (undecided.length) parts.push(decideBlock(context, undecided));
+  else if (s.notVisited && st !== 'done' && st !== 'skipped') parts.push(byHandBlock(context, s, steps, status));
   // What the page is to the case, when this is the step's page: the same controls, in the step.
   const otherCase = info.otherRef && c.ref;
   if (cur.here && s.role === 'input' && info.kind === 'source' && info.access && !otherCase && info.profile.id === s.profileId) {
@@ -344,7 +347,7 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
       }, skip),
     cur.chosen ? Button({ variant: 'link', size: 's', 'data-key': 'step-current', onclick: () => { ui.view.step = null; act.render(); } }, 'Back to where you are') : null);
   const body = h('div', { class: 'step-body', 'data-key': 'step-body', id: 'step-body' },
-    h('div', { class: 'step-kind muted' }, `${s.notVisited ? 'By hand: not automated yet' : STEP_ROLE[s.role]}${cur.here ? ' · you’re on it now' : ''}`),
+    h('div', { class: 'step-kind muted' }, `${s.notVisited && !undecided.length ? 'By hand: not automated yet' : STEP_ROLE[s.role]}${cur.here ? ' · you’re on it now' : ''}`),
     s.text ? Paragraph({ class: 'step-text' }, s.text) : null,
     // An error from the last action stays here, where the work is, until the next one.
     errorNotice(),
@@ -384,4 +387,27 @@ function byHandBlock(context, s, steps, status) {
     missing.length ? h('div', { class: 'stack needs', style: 'gap:4px', 'data-key': 'step-by-hand-types' },
       h('span', {}, `Type what this step would clip: the ${missing.map((k) => varLabel(lib, k)).join(' and ')}.`),
       missing.map((k) => missingInput(context, k))) : null);
+}
+
+/**
+ * The decisions a step waits on: its conditions comparing a choice field with one of its answers, where the case
+ * has no answer yet and the steps before it are done (so it is If needed). [{ key, label, options }].
+ */
+function decisionsFor(context, s) {
+  const { data, lib } = context;
+  const c = data.case;
+  if (!conditionsOf(s.when).length || stepNeeded(c, lib, s) !== null) return [];
+  const keys = [...new Set(conditionsOf(s.when).filter((w) => w.is === 'equals' && lib.fields?.[w.field]?.options?.length && !settled(fieldState(c, lib, w.field).status)).map((w) => w.field))];
+  return keys.map((k) => ({ key: k, label: lib.fields[k].label || k, options: lib.fields[k].options }));
+}
+
+/** The question a decision asks, with its answers as buttons: the answer goes into the case as the caseworker's. */
+function decideBlock(context, undecided) {
+  const { act } = context;
+  return h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'step-decide' }, undecided.map(({ key, label: q, options }) => h('div', { class: 'stack', style: 'gap:4px', role: 'group', 'aria-label': q },
+    Paragraph({}, h('b', {}, q)),
+    h('div', { class: 'row', style: 'gap:6px' }, options.map((o) => Button({
+      size: 's', 'data-key': `step-answer-${key}-${o}`,
+      onclick: () => act.update((cs, l) => { setManual(cs, key, o); logEvent(cs, 'edit_value', { detail: l.fields?.[key]?.label || key }); }, `${q} ${o}`),
+    }, o))))));
 }

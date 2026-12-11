@@ -107,7 +107,7 @@ test('a case that goes a way the flow hasn’t been shown: no automation from he
   (await until(() => byKey(`start-flow-${flow.id}`), 'start card')).click();
   await until(() => local.case, 'case');
   // The case answers its way onto the route with no Universal Credit, and every step before it is done.
-  const answer = { r5: 'Yes', r8: 'Yes', r12: 'Yes', r17: 'No' };
+  const answer = { r5: 'Yes', r8: 'Yes', r12: 'Yes' };
   const fieldOf = (step) => Object.keys(flow.fields).find((k) => flow.fields[k].procedure === step);
   const c = structuredClone(local.case);
   for (const [step, value] of Object.entries(answer)) setManual(c, fieldOf(step), value);
@@ -118,6 +118,13 @@ test('a case that goes a way the flow hasn’t been shown: no automation from he
     if (stepNeeded(c, caseLib, s) !== false) markStep(c, s.id, true);
   }
   await browser.storage.local.set({ case: c });
+  // The first step of the stretch waits on a decision the case hasn't answered: the question is asked there.
+  const k17 = fieldOf('r17');
+  const decide = await until(() => byKey('step-decide'), 'the decision asked');
+  assert.match(decide.textContent, /^Does the client get Universal Credit\?/);
+  assert.equal(byKey('step-by-hand-start'), null, 'no By hand before the step is known to be needed');
+  byKey(`step-answer-${k17}-No`).click();
+  await until(() => local.case.manual?.[k17] === 'No', 'the answer in the case');
   const start = await until(() => byKey('step-by-hand-start'), 'no automation from here');
   assert.match(start.textContent, /^No automation for this case from here yet\. This case has gone a way the flow hasn’t been shown/);
   assert.equal(byKey('step-go-p-r18a').getAttribute('aria-current'), 'step', 'the first step of the route is open');

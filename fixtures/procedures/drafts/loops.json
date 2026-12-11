@@ -1,0 +1,309 @@
+{
+  "about": "The flow draftFromProcedure() must give for valid/loops.json with the inputs below (fields: a library fields.json; systems: this computer’s addresses). flow.procedure.doc, the copy of the procedure, is left out here and checked by the test.",
+  "input": {},
+  "flow": {
+    "schema": "powerloader-flow/1",
+    "id": "f-evidence-loops",
+    "name": "Evidence check with loops",
+    "guidance": "",
+    "created": "",
+    "updated": "",
+    "fields": {
+      "clientName": {
+        "label": "Client's name",
+        "procedure": "clientName",
+        "drafted": true
+      },
+      "evidenceDate": {
+        "label": "Date of the evidence",
+        "type": "date",
+        "procedure": "evidenceDate",
+        "drafted": true
+      },
+      "income": {
+        "label": "Weekly income",
+        "type": "money",
+        "procedure": "income",
+        "drafted": true
+      },
+      "isTheEvidenceComplete": {
+        "label": "Is the evidence complete?",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "manual": true,
+        "procedure": "e5",
+        "drafted": true
+      },
+      "isTheIncomeUnderTheLimit": {
+        "label": "Is the income under the limit?",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "manual": true,
+        "procedure": "e8",
+        "drafted": true
+      },
+      "reason": {
+        "label": "Reason",
+        "type": "longtext",
+        "manual": true,
+        "procedure": "reason",
+        "drafted": true
+      },
+      "doesATeamLeaderAgree": {
+        "label": "Does a team leader agree?",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "manual": true,
+        "procedure": "e10",
+        "drafted": true
+      }
+    },
+    "pages": [
+      {
+        "id": "p-e1",
+        "role": "guide",
+        "name": "Open the case",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Open the case",
+          "links": []
+        },
+        "procedure": [
+          "e1"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-e2",
+        "role": "input",
+        "name": "Note the client's name",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "Note the client's name",
+          "links": []
+        },
+        "procedure": [
+          "e2"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-e4",
+        "role": "input",
+        "name": "Note the date of the evidence and the weekly income",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "Open the evidence the client sent\nNote the date of the evidence and the weekly income\nAnswer “Is the evidence complete?”\nAnswer “Is the income under the limit?”",
+          "links": []
+        },
+        "procedure": [
+          "e3",
+          "e4"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-e6",
+        "role": "email",
+        "name": "Ask the client for the missing evidence",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "email": {
+          "to": "",
+          "cc": "",
+          "subject": "Your evidence",
+          "body": "Please send the rest of your evidence."
+        },
+        "step": {
+          "text": "Ask the client for the missing evidence\nWait for their reply",
+          "links": [],
+          "when": {
+            "field": "isTheEvidenceComplete",
+            "is": "equals",
+            "value": "No"
+          }
+        },
+        "procedure": [
+          "e6",
+          "e7"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-back-e5-2",
+        "role": "guide",
+        "name": "Go back",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "",
+          "links": [],
+          "when": {
+            "field": "isTheEvidenceComplete",
+            "is": "equals",
+            "value": "No"
+          }
+        },
+        "procedure": [],
+        "drafted": true,
+        "back": {
+          "to": "p-e4",
+          "procedure": {
+            "step": "e5",
+            "answer": "No"
+          }
+        }
+      },
+      {
+        "id": "p-e9",
+        "role": "guide",
+        "name": "Write why help is needed",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Write why help is needed\nAnswer “Does a team leader agree?”",
+          "links": [],
+          "when": {
+            "field": "isTheIncomeUnderTheLimit",
+            "is": "equals",
+            "value": "Yes"
+          }
+        },
+        "procedure": [],
+        "drafted": true
+      },
+      {
+        "id": "p-e11",
+        "role": "output",
+        "name": "Fill in the award form",
+        "url": "",
+        "required": [
+          "clientName",
+          "income"
+        ],
+        "draft": null,
+        "step": {
+          "text": "Fill in the award form",
+          "links": [],
+          "when": [
+            {
+              "field": "isTheIncomeUnderTheLimit",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "doesATeamLeaderAgree",
+              "is": "equals",
+              "value": "Yes"
+            }
+          ]
+        },
+        "procedure": [
+          "e11"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-back-e10-2",
+        "role": "guide",
+        "name": "Go back",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "",
+          "links": [],
+          "when": [
+            {
+              "field": "isTheIncomeUnderTheLimit",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "doesATeamLeaderAgree",
+              "is": "equals",
+              "value": "No"
+            }
+          ]
+        },
+        "procedure": [],
+        "drafted": true,
+        "back": {
+          "to": "p-e9",
+          "procedure": {
+            "step": "e10",
+            "answer": "No"
+          }
+        }
+      },
+      {
+        "id": "p-e12",
+        "role": "guide",
+        "name": "Close the case",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Close the case",
+          "links": [],
+          "when": {
+            "field": "isTheIncomeUnderTheLimit",
+            "is": "equals",
+            "value": "No"
+          }
+        },
+        "procedure": [
+          "e12"
+        ],
+        "drafted": true
+      }
+    ],
+    "journey": [
+      "p-e1",
+      "p-e2",
+      "p-e4",
+      "p-e6",
+      "p-back-e5-2",
+      "p-e9",
+      "p-e11",
+      "p-back-e10-2",
+      "p-e12"
+    ],
+    "timelines": [],
+    "procedure": {
+      "id": "evidence-loops",
+      "version": "",
+      "name": "Evidence check with loops",
+      "from": "library",
+      "notNeeded": []
+    }
+  },
+  "notes": [
+    {
+      "code": "email-who",
+      "step": "e6",
+      "text": "Step e6’s email goes to “the client”, as the procedure says, which isn’t one email address, so it is left out: put in the address, or the field that holds it (such as {email})"
+    }
+  ]
+}

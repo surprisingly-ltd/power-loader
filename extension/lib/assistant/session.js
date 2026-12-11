@@ -12,7 +12,7 @@ import { effectiveSettings } from '../privacy-detect.js';
 import { isAddress } from '../journey.js';
 import { escapeRe } from '../pii.js';
 import { leaksIn } from '../drafts.js';
-import { ROLES, keysOf, pageOf, renamePage, testCurrent, validateFlow } from '../flows.js';
+import { ROLES, isBackPage, keysOf, pageOf, renamePage, testCurrent, validateFlow } from '../flows.js';
 import { canonical } from '../hash.js';
 import { CHARS_PER_TOKEN, donePages, meteredFetch, trimReads } from './context.js';
 import { DESCRIBED, addressFromSystem, confirmVisits, flattenSteps, groupOf, useSystemAddress } from '../procedures.js';
@@ -22,6 +22,9 @@ import { INDEX, changesOf, flowFiles, flowIndex, flowPathOf, pagePath, pageValue
 import { closedBackend, filesBackend, norm, notesBackend } from './fs.js';
 import { noteProblem, otherNotes, systemNotePath } from './notes.js';
 import { OPERATIONS, Refusal, systemOf, tag, writeSteps } from './tools.js';
+
+// A step that goes back to an earlier one (docs/plans/procedure-loops.md): the person's, with no page to open or make.
+const backWhy = (p) => `${tag(p.id)} goes back to an earlier step: it has no page to open, and the person makes and changes it in the flow builder`;
 
 export { Refusal };
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -262,7 +265,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   const change = (name, args) => apply(name, (f) => OPERATIONS[name](f, args, { lookedAt, systems: host.systems() }));
 
   const tools = () => [
-    tool('write_steps', `Write the flow's steps, when it has no procedure: what the person told you, structured as a procedure, each step of a kind. The steps are checked as a procedure is, and refused with each problem to fix. While no page is made, the flow is drafted from them again (its pages and fields), as a procedure's draft is; once a page is made, keep every step written before and add new ones, which you then place. Then /procedure/procedure.md is the steps. summary: one line on what the work is for. intro: what applies throughout, or leave it out. systems: each system the person names, { id, name }. values: each thing the steps read, write down, check or fill, { id (camelCase), name, type (text, longtext, money, number, date, boolean, email, phone, postcode or nino; leave it out when unsure), note? }. steps: in the caseworker's order, ids s1, s2… across all of them, nested ones included, each { id, kind, text } plus its kind's keys: visit, read and fill: system (a system's id); read: reads (value ids); fill: fills (value ids); note: notes (one value id: a note of several values is a read); check: check, only with a constant ({ value, below | above: a number, for money or number; or equals: text }), else no check key; decide: answers, 2 to 12 of { answer, steps }; email: email { to, cc, subject, body } (who, in words; {valueId} puts a value in). Never a person's details, an address or a page you haven't been told.`,
+    tool('write_steps', `Write the flow's steps, when it has no procedure: what the person told you, structured as a procedure, each step of a kind. The steps are checked as a procedure is, and refused with each problem to fix. While no page is made, the flow is drafted from them again (its pages and fields), as a procedure's draft is; once a page is made, keep every step written before and add new ones, which you then place. Then /procedure/procedure.md is the steps. summary: one line on what the work is for. intro: what applies throughout, or leave it out. systems: each system the person names, { id, name }. values: each thing the steps read, write down, check or fill, { id (camelCase), name, type (text, longtext, money, number, date, boolean, email, phone, postcode or nino; leave it out when unsure), note? }. steps: in the caseworker's order, ids s1, s2… across all of them, nested ones included, each { id, kind, text } plus its kind's keys: visit, read and fill: system (a system's id); read: reads (value ids); fill: fills (value ids); note: notes (one value id: a note of several values is a read); check: check, only with a constant ({ value, below | above: a number, for money or number; or equals: text }), else no check key; decide: answers, 2 to 12 of { answer, steps, back? } (back: the id of an earlier step, at the decision's level or one it is under and not a decision, that the answer goes back to after its steps, for work done again until something holds, such as a reminder until they pay); email: email { to, cc, subject, body } (who, in words; {valueId} puts a value in). Never a person's details, an address or a page you haven't been told.`,
       Type.Object({ summary: Type.Optional(Type.String()), intro: Type.Optional(Type.String()), systems: Type.Optional(Type.Array(Type.Any())), values: Type.Optional(Type.Array(Type.Any())), steps: Type.Array(Type.Any()) }, { additionalProperties: false }), writeStepsTool),
     tool('open_page', 'Ask the person to open a page in their tab, and wait until they say it is open; then you see it. Use it for every page you need, rather than asking in a message: you never open, click or type into a page yourself. page: the drafted page it is (its id). request: what to open and how to reach it, in a sentence or two. On the first page of a system, the person’s tab also tells you where the system is (its address’s shape). A page not made yet is made from their tab. What you see is kept as /tab/<page>.txt.',
       Type.Object({ page: Type.String({ description: 'The drafted page’s id' }), request: Type.String() }, { additionalProperties: false }), openPage),
@@ -309,6 +312,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const flow = await host.flow();
     const p = pageOf(flow, page);
     if (!p) throw new Refusal('There is no page with that id in the flow: the pages are in /flow/flow.md');
+    if (isBackPage(p)) throw new Refusal(backWhy(p));
     if (grounding.locked.has(p.id) && p.role !== 'guide') throw new Refusal(lockedWhy(p.id));
     if (routeMark(flow, p, grounding)?.mark === 'other') throw new Refusal(`${tag(p.id)} is on another route, not the one this case takes: leave it for a case that takes it`);
     // A visit with its address: nothing to see or make there, and the person needn't open it.
@@ -396,6 +400,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const flow = await host.flow();
     const p = pageOf(flow, page);
     if (!p) throw new Refusal('There is no page with that id in the flow');
+    if (isBackPage(p)) throw new Refusal(backWhy(p));
     if (!made && p.draft) throw new Refusal(`${tag(p.id)}’s template is made, and carries its name: leave the name as it is (the person can change it in the flow builder)`);
     const n = String(name).replace(/\s+/g, ' ').trim();
     if (placeholdersIn(n).length || /redacted:/i.test(n)) throw new Refusal('A page’s name holds no redacted value');
@@ -423,6 +428,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const flow = await host.flow();
     const at = flowPathOf(path);
     const given = Object.hasOwn(flowSent, path) ? flowSent[path] : at?.kind === 'page' ? null : undefined;
+    if (at?.kind === 'page' && isBackPage(pageOf(flow, at.id))) throw new Refusal(backWhy(pageOf(flow, at.id)));
     if (given === undefined) throw new Refusal(at?.kind === 'field' ? 'There is no field with that key in the flow: the fields are in /flow/flow.md' : '/flow/ holds flow.md, pages/ and fields/: write a page’s or a field’s file');
     const ops = changesOf(flow, path, text, given);
     if (!ops.length) return 'Nothing changed: the keys you can set are as they were';
@@ -454,6 +460,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const flow = await host.flow();
     const p = pageOf(flow, page);
     if (!p) throw new Refusal('There is no page with that id in the flow');
+    if (isBackPage(p)) throw new Refusal(backWhy(p));
     // Made and tested, and nothing new to bind: only a new name, which the person can give it in the flow builder.
     const has = ([k, v]) => (isObj(flow.fields[k]?.bound) && flow.fields[k].bound.page === p.id && flow.fields[k].bound.label === v) || (v !== 'typed' && keysOf(p).includes(k)) || (v === 'typed' && flow.fields[k]?.bound === 'typed');
     if (name !== undefined && p.draft && testCurrent(p.draft) && p.draft.tested?.ok && Object.entries(values || {}).every(has)) {

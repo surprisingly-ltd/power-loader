@@ -16,7 +16,7 @@ The kinds of step:
 - read: take the values in `reads` from what is on screen, on a system
 - note: the caseworker writes something down or makes a judgement
 - check: confirm something holds; it may give a value and a constant it must be below, above or equal to
-- decide: a question with two or more answers, and the steps for each answer
+- decide: a question with two or more answers, and the steps for each answer; an answer may end by going back (`back`) to an earlier step at its level or above, not a decision, to do the steps from there again
 - fill: put values into a form, on a system
 - email: send an email
 - other: a step the conversion didn't place

@@ -139,7 +139,7 @@
                 "items": {
                   "type": "object",
                   "required": ["answer"],
-                  "properties": { "answer": { "$ref": "#/$defs/name" }, "steps": { "type": "array" } }
+                  "properties": { "answer": { "$ref": "#/$defs/name" }, "steps": { "type": "array" }, "back": { "$ref": "#/$defs/id", "description": "The id of an earlier step to go back to after the answer's steps, to do the steps from there again: at the decision's level or one it is under, before the decision, and not a decision (checked by validateProcedure())." } }
                 }
               }
             }

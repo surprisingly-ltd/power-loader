@@ -172,7 +172,7 @@ async function addToCase(context) {
   const activity = r.how === 'paste' ? 'read_pasted_image' : r.how === 'region' ? 'read_screen_region' : 'read_document';
   const type = r.stepId ? 'screenshot' : r.profile ? `${r.profile.id}@${r.profile.version}` : 'document';
   await act.update((c, l) => {
-    const summary = Object.keys(values).length ? addClip(c, l, { source: `document|${r.name}|${r.size}|${Date.now()}`, kind: r.how === 'region' ? 'region' : 'document', profile: r.stepId ? { id: 'screenshot', version: '' } : r.profile ? { id: r.profile.id, version: r.profile.version } : { id: 'document', version: '' }, name: r.stepName ? `${r.stepName}: ${r.name}` : r.name, url: r.url || '', title: r.name, capturedAt: new Date().toISOString(), values, quotes, pages, records: [], extra: {} }) : null;
+    const summary = Object.keys(values).length ? addClip(c, l, { source: `document|${r.name}|${r.size}|${Date.now()}`, kind: r.how === 'region' ? 'region' : 'document', profile: r.stepId ? { id: 'screenshot', version: '' } : r.profile ? { id: r.profile.id, version: r.profile.version } : { id: 'document', version: '' }, name: r.stepName ? `${r.stepName}: ${r.name}` : r.name, url: r.url || '', title: r.name, capturedAt: new Date().toISOString(), values, quotes, pages, records: [], extra: {}, ...(r.stepId ? { stepId: String(r.stepId) } : {}) }) : null;
     if (ref) c.ref = ref;
     logEvent(c, activity, { page: { type }, detail: `${plural(r.pages.length, 'page')}, ${plural(n, 'value')}${ref ? ', case reference' : ''}`, ...(summary ? { clip: summary.clipId } : {}) });
     // A scan step is done once what it read is in the case.

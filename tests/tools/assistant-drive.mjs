@@ -19,6 +19,8 @@
 //   --pace ms   the pause between actions (0; 1500 with --watch)
 //   --no-case   make the flow only, without running a case through it
 //   --port n    the driver's own port, which the sidebar polls (8799): another for a second run at the same time
+//   --demo-port n  the demo's port (8787): another beside a demo already on 8787 (another checkout's), with every
+//               address in the demo and the copy of the extension moved there, as tools/try-local.sh --port does
 //   --flow file without the procedure, case by case: start from the flow an earlier run built (its report's
 //               .json, which keeps it as "built"), skipping the first conversation: to iterate on the cases fast
 //   --headful   Firefox's window shown (without --watch it runs headless, as the Firefox suites do: headless
@@ -32,7 +34,8 @@
 //               flow, named, Build it manually, then the assistant on the empty flow); both, one after the other
 //
 // Needs: a provider's key in the environment or .env.eval (as for pnpm eval:assistant), Firefox, and the demo
-// server's port 8787 free or already serving the demo (it is started, with the model mirror, when it isn't).
+// server's port 8787 (or --demo-port's) free or already serving this checkout's demo (it is started, with the model
+// mirror, when it isn't).
 import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -49,10 +52,13 @@ import { flattenSteps } from '../../extension/lib/procedures.js';
 import { norm, typeOf } from '../../extension/lib/fields.js';
 import { buildData, buildRecovery } from '../../tools/build-demo-systems.mjs';
 import { metricsOf } from './assistant-drive/metrics.mjs';
+import { movePort, movedManifest } from '../../tools/serve-demo.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const here = path.join(root, 'tests/tools/assistant-drive');
-const DEMO = 'http://localhost:8787/demo/';
+const DEMO_PORT = Number(process.argv.includes('--demo-port') ? process.argv[process.argv.indexOf('--demo-port') + 1] : 8787);
+if (!Number.isInteger(DEMO_PORT) || DEMO_PORT < 1024 || DEMO_PORT > 65535) { console.error('--demo-port takes a port, 1024 to 65535'); process.exit(2); }
+const DEMO = `http://localhost:${DEMO_PORT}/demo/`;
 const ALL = ['rent-support-review', 'change-of-circumstances'];
 
 // ------------------------------------------------------------------ arguments
@@ -83,7 +89,7 @@ if (!STARTS[opts.start]) { console.error('--start takes procedure, described, em
 const CTL_PORT = opts.port; // the bridge's copy is given it (makeCopy)
 if (argv.includes('--runs') && !(Number.isInteger(opts.runs) && opts.runs >= 1)) { console.error('--runs takes a whole number, 1 or more'); process.exit(2); }
 if (opts.watch && opts.runs > 1) { console.error('--watch and --runs more than 1 don’t go together'); process.exit(2); }
-const named = argv.filter((a, i) => !a.startsWith('--') && !['--pace', '--out', '--runs', '--port', '--start', '--flow', '--until'].includes(argv[i - 1]));
+const named = argv.filter((a, i) => !a.startsWith('--') && !['--pace', '--out', '--runs', '--port', '--demo-port', '--start', '--flow', '--until'].includes(argv[i - 1]));
 const procedures = named.length ? named : ALL;
 for (const p of procedures) if (!fs.existsSync(path.join(here, 'scenarios', `${p}.json`))) { console.error(`No scenario for ${p}: tests/tools/assistant-drive/scenarios/${p}.json`); process.exit(2); }
 for (const p of procedures) {
@@ -152,19 +158,21 @@ async function startDemo() {
   }
   if (await serving()) {
     // Another checkout's server (another worktree, another run) serves its own demo: never test against that.
-    const same = async (file) => (await fetch(`${DEMO}${file}`).then((r) => r.text(), () => '')) === fs.readFileSync(path.join(root, 'demo', file), 'utf8');
+    // On another port the demo is served with its addresses moved, and library.json with the hashes of the files so.
+    const asServed = async (file) => { const disk = fs.readFileSync(path.join(root, 'demo', file)); return DEMO_PORT === 8787 ? disk.toString('utf8') : file === 'library/library.json' ? (await movedManifest(disk, DEMO_PORT)).toString('utf8') : movePort(disk.toString('utf8'), DEMO_PORT); };
+    const same = async (file) => (await fetch(`${DEMO}${file}`).then((r) => r.text(), () => '')) === await asServed(file);
     if (!(await same('assets/casework.js')) || !(await same('library/library.json'))) {
-      throw new Error('Port 8787 serves a different copy of the demo (another checkout?): wait until it stops, then run this again');
+      throw new Error(`Port ${DEMO_PORT} serves a different copy of the demo (another checkout?): wait until it stops, or give this run another with --demo-port`);
     }
-    say('Using the demo already served on http://localhost:8787');
+    say(`Using the demo already served on ${DEMO}`);
     return;
   }
   demoServer = spawn(process.execPath, ['tools/serve-demo.mjs'], {
     cwd: root, stdio: 'ignore',
-    env: { ...process.env, POWERLOADER_MODEL_CACHE: process.env.POWERLOADER_MODEL_CACHE || path.join(os.homedir(), '.cache/power-loader/models') },
+    env: { ...process.env, PORT: String(DEMO_PORT), POWERLOADER_MODEL_CACHE: process.env.POWERLOADER_MODEL_CACHE || path.join(os.homedir(), '.cache/power-loader/models') },
   });
   for (let i = 0; i < 100 && !(await serving()); i++) await sleep(100);
-  if (!(await serving())) throw new Error('The demo server didn’t start on port 8787');
+  if (!(await serving())) throw new Error(`The demo server didn’t start on port ${DEMO_PORT}`);
 }
 
 // The background tools/try-local.sh gives its copy (the remote AI, the model mirror, the demo library), then the
@@ -219,6 +227,14 @@ function makeCopy(dir) {
   if (opts.watch) manifest.sidebar_action.open_at_install = true;
   manifest.host_permissions = [...(manifest.host_permissions || []), 'http://localhost/*', 'http://127.0.0.1/*', ai.origin];
   fs.writeFileSync(path.join(dev, 'manifest.json'), JSON.stringify(manifest, null, 2));
+  // On another port, every address the copy names on 8787 (the setup above, its bundled templates) is moved there.
+  if (DEMO_PORT !== 8787) {
+    for (const e of fs.readdirSync(dev, { recursive: true, withFileTypes: true })) {
+      if (!e.isFile() || !/\.(js|json)$/.test(e.name)) continue;
+      const file = path.join(e.parentPath, e.name);
+      fs.writeFileSync(file, movePort(fs.readFileSync(file, 'utf8'), DEMO_PORT));
+    }
+  }
   return dev;
 }
 
@@ -688,7 +704,7 @@ const caseScenario = (s, c) => ({
   ...s,
   facts: [...s.facts, s.without
     ? `The case you have in front of you is ${c.no} (HSG/2026/${c.no}): ${c.situation} When the assistant asks which way your case goes at a decision, answer from that. When it asks you to open a page for a step your case doesn't take, skip it.`
-    : `Your case is ${c.no} (HSG/2026/${c.no}). Its answers at the procedure's decisions: ${Object.entries(c.answers).map(([id, a]) => `${questionOf(s, id)} ${a}`).join('; ')}.`],
+    : `Your case is ${c.no} (HSG/2026/${c.no}). Its answers at the procedure's decisions: ${Object.entries(c.answers).map(([id, a]) => (Array.isArray(a) ? `${questionOf(s, id)} ${a.join(', then ')} (one answer each time it is asked, in order: the case goes back and is asked again; it ends on ${a.at(-1)})` : `${questionOf(s, id)} ${a}`)).join('; ')}.${c.story ? ` ${c.story}` : ''}`],
   pages: c.pages,
 });
 // Without the procedure the decisions are the assistant's own words: the caseworker picks its case's answer, as
@@ -717,7 +733,12 @@ const questionOf = (s, id) => {
 };
 const storedFlow = async (s) => flowOf(s, (await cmd({ op: 'stored', keys: ['flows'] })).flows || []);
 const fieldOf = (flow, step) => Object.keys(flow.fields).find((k) => flow.fields[k].procedure === step);
-const routeKeyOf = (c) => Object.entries(c.answers).map(([id, a]) => `${id}=${a}`).join('>');
+// A case that goes back (docs/plans/procedure-loops.md) answers a decision once a round it is asked in: a list, in
+// order. Its route is its last round's: each decision's answer in that round, if it is asked in it.
+const routeKeyOf = (c) => {
+  const rounds = Math.max(1, ...Object.values(c.answers).map((a) => (Array.isArray(a) ? a.length : 1)));
+  return Object.entries(c.answers).map(([id, a]) => [id, Array.isArray(a) ? a[rounds - 1] : a]).filter(([, a]) => a != null).map(([id, a]) => `${id}=${a}`).join('>');
+};
 
 async function startCase(s, c, flow) {
   await cmd({ op: 'click', key: 'mode-casework' }); await sleep(800);
@@ -750,8 +771,10 @@ const urlMatches = (page, u) => [page?.draft?.profile?.match].flat().filter(Bool
  * typing what the stretch would clip), or when every step is done. { byHand: step id met by hand, or null; clips }.
  */
 async function walk(flow, c, { clip = false, alone = false, choose = null, emails = null } = {}) {
-  const out = { byHand: null, clips: [], decided: [], steps: 0 };
+  const out = { byHand: null, clips: [], decided: [], steps: 0, rounds: 1 };
   let opened = null;
+  // How many times each decision has been answered: a case that goes back answers it again, with its next answer.
+  const asked = {};
   await stepsAsText();
   for (let i = 0; i < 90; i++) {
     const { step } = await openNow(flow);
@@ -767,9 +790,15 @@ async function walk(flow, c, { clip = false, alone = false, choose = null, email
       const question = flow.procedure?.doc ? (function find(steps) { for (const x of steps || []) { if (x.id === flow.fields[field]?.procedure) return x.text; for (const a of x.answers || []) { const f = find(a.steps); if (f) return f; } } return null; })(flow.procedure.doc.steps) : null;
       // The answers as the Case tab offers them: its buttons, step-answer-<field>-<answer>.
       const offered = [...keys].filter((k) => k?.startsWith(`step-answer-${field}-`)).map((k) => k.slice(`step-answer-${field}-`.length));
-      const want = choose ? await choose(question || flow.fields[field]?.label || field, offered) : c.answers[flow.fields[field]?.procedure];
+      const proc = flow.fields[field]?.procedure;
+      const given = c.answers[proc];
+      const n = asked[proc] || 0;
+      const want = choose ? await choose(question || flow.fields[field]?.label || field, offered) : Array.isArray(given) ? given[Math.min(n, given.length - 1)] : given;
       if (!want) throw new Error(`Case ${c.as} has no answer for ${field}`);
-      await cmd({ op: 'click', key: `step-answer-${field}-${want}` }); await sleep(800);
+      await cmd({ op: 'click', key: `step-answer-${field}-${want}` });
+      for (let t = 0; t < 20 && (await cmd({ op: 'stored', keys: ['case'] })).case?.manual?.[field] !== want; t++) await sleep(250);
+      await sleep(500);
+      asked[proc] = n + 1;
       out.decided.push(`${flow.fields[field].procedure}=${want}`);
       continue;
     }
@@ -778,6 +807,15 @@ async function walk(flow, c, { clip = false, alone = false, choose = null, email
       out.byHand ||= step.id;
       if (!alone) return out;
       await cmd({ op: 'click', key: 'step-by-hand-go' }); await sleep(900);
+      continue;
+    }
+    // A step that goes back: Go back, as the caseworker would (Carry on once it has gone back the most times).
+    if (keys.has('step-back-go') || keys.has('step-carry-on')) {
+      const back = keys.has('step-back-go');
+      await cmd({ op: 'click', key: back ? 'step-back-go' : 'step-carry-on' }); await sleep(1000);
+      if (back) { out.rounds++; out.decided.push(`↺ round ${out.rounds}`); say(`  ↺ ${step.name}: round ${out.rounds}`); }
+      opened = null;
+      out.steps++;
       continue;
     }
     if (step.notVisited) out.byHand ||= step.id;
@@ -803,12 +841,12 @@ async function walk(flow, c, { clip = false, alone = false, choose = null, email
       }
       const reads = Object.keys(page.draft.profile.fields || {});
       const n = reads.filter((k) => got?.values?.[k] != null && String(got.values[k]).trim() !== '').length;
-      out.clips.push({ step: step.id, url, ok: !!got && n === reads.length, said: offered ? `${n} of ${reads.length} values` : 'no Clip this page', template: got?.profile?.id || null, revision: got?.revision || null });
+      out.clips.push({ step: step.id, round: out.rounds, url, ok: !!got && n === reads.length, said: offered ? `${n} of ${reads.length} values` : 'no Clip this page', template: got?.profile?.id || null, revision: got?.revision || null });
       say(`  ✂ ${url}: ${offered ? `${n} of ${reads.length} values` : 'no clip offered'}`);
       if (got) {
         out.steps++;
         // The same step clipped again and again: it isn't the clip the step is done by.
-        if (out.clips.filter((x) => x.step === step.id).length >= 3) throw new Error(`Case ${c.as}: ${step.id} isn’t done by its clip on ${url}: the clip used template ${got.profile?.id}, the step wants ${step.profileId}; the Case tab says ${((await look({ app: true })).app || '').split('\n').slice(0, 40).join(' | ').slice(0, 1200)}`);
+        if (out.clips.filter((x) => x.step === step.id && x.round === out.rounds).length >= 3) throw new Error(`Case ${c.as}: ${step.id} isn’t done by its clip on ${url}: the clip used template ${got.profile?.id}, the step wants ${step.profileId}; the Case tab says ${((await look({ app: true })).app || '').split('\n').slice(0, 40).join(' | ').slice(0, 1200)}`);
         continue;
       }
     }

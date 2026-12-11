@@ -75,7 +75,9 @@ function stepPage(doc, at, { step, path, n, after }) {
     parts.push(`<div class="template"><dl>${[['To', e.to], ['Cc', e.cc], ['Subject', e.subject]].filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>${e.body ? `<p>${esc(e.body).replaceAll('\n', '<br>')}</p>` : ''}</div>`);
   }
   if (kind === 'decide') {
-    parts.push(`<h2>Answers</h2><ul class="answers">${step.answers.map((a) => `<li><b>${esc(a.answer)}</b>: go to ${stepLink(at, a.steps?.length ? a.steps[0].id : after)}</li>`).join('')}</ul>`);
+    // An answer that goes back: after its own steps, back to an earlier step to do the steps from there again.
+    const where = (a) => (a.steps?.length ? `go to ${stepLink(at, a.steps[0].id)}${a.back ? `, then back to ${stepLink(at, a.back)}` : ''}` : a.back ? `go back to ${stepLink(at, a.back)}` : `go to ${stepLink(at, after)}`);
+    parts.push(`<h2>Answers</h2><ul class="answers">${step.answers.map((a) => `<li><b>${esc(a.answer)}</b>: ${where(a)}</li>`).join('')}</ul>`);
   } else {
     parts.push(`<p class="next">Then go to ${stepLink(at, after)}.</p>`);
   }
@@ -90,7 +92,8 @@ function stepPage(doc, at, { step, path, n, after }) {
 function contentsPage(doc, at) {
   const list = (steps) => `<ol class="steps">${steps.map((s) => {
     const { n } = at.get(s.id);
-    const answers = kindOf(s) === 'decide' ? `<ul>${s.answers.map((a) => `<li><b>${esc(a.answer)}</b>${a.steps?.length ? list(a.steps) : ': carry on'}</li>`).join('')}</ul>` : '';
+    const back = (a) => (a.back ? ` Then go back to <a href="${esc(a.back)}.html">step ${at.get(a.back).n}</a>.` : '');
+    const answers = kindOf(s) === 'decide' ? `<ul>${s.answers.map((a) => `<li><b>${esc(a.answer)}</b>${a.steps?.length ? `${list(a.steps)}${back(a)}` : a.back ? `:${back(a)}` : ': carry on'}</li>`).join('')}</ul>` : '';
     return `<li value="${n}"><a href="${esc(s.id)}.html">Step ${n}</a> · ${esc(KINDS[kindOf(s)].label)} · ${esc(s.text.split('\n')[0])}${answers}</li>`;
   }).join('')}</ol>`;
   const updated = doc.source?.updated || doc.version || '';

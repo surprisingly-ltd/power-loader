@@ -1,0 +1,253 @@
+{
+  "schema": "powerloader-procedure/1",
+  "id": "arrears-chase",
+  "name": "Arrears chase",
+  "version": "2026-12-11",
+  "summary": "Remind a Harbour Homes tenant about their rent arrears until they pay or agree a plan, and after three reminders start a rent support review",
+  "tags": [
+    "housing",
+    "rent",
+    "arrears"
+  ],
+  "source": {
+    "updated": "2026-12-11"
+  },
+  "systems": [
+    {
+      "id": "cm",
+      "name": "Case Manager"
+    },
+    {
+      "id": "harbourHomes",
+      "name": "Harbour Homes partner portal",
+      "hint": "Open the Rent account link on the case"
+    }
+  ],
+  "intro": "An arrears chase reminds a tenant of Harbour Homes about the rent they owe, every 14 days, until they pay it or agree a payment plan. After three reminders with no payment and no plan, start a rent support review so the team can decide what help they need.\n\nWho this applies to: every caseworker in the Housing Support Team with an arrears case in their work queue.",
+  "values": [
+    {
+      "id": "caseRef",
+      "name": "Case reference"
+    },
+    {
+      "id": "clientId",
+      "name": "Client ID"
+    },
+    {
+      "id": "firstName",
+      "name": "First name"
+    },
+    {
+      "id": "lastName",
+      "name": "Last name"
+    },
+    {
+      "id": "dob",
+      "name": "Date of birth",
+      "type": "date"
+    },
+    {
+      "id": "nino",
+      "name": "NI number",
+      "type": "nino"
+    },
+    {
+      "id": "address",
+      "name": "Address"
+    },
+    {
+      "id": "postcode",
+      "name": "Postcode",
+      "type": "postcode"
+    },
+    {
+      "id": "email",
+      "name": "Email address",
+      "type": "email"
+    },
+    {
+      "id": "tenancyRef",
+      "name": "Landlord reference",
+      "note": "The Harbour Homes tenancy reference, which starts HH-"
+    },
+    {
+      "id": "monthlyRent",
+      "name": "Monthly rent",
+      "type": "money"
+    },
+    {
+      "id": "tenancyStart",
+      "name": "Tenancy start date",
+      "type": "date"
+    },
+    {
+      "id": "arrears",
+      "name": "Arrears",
+      "type": "money",
+      "note": "The Rent account balance, exactly as shown: it changes as the tenant pays"
+    },
+    {
+      "id": "outcome",
+      "name": "What they paid or agreed",
+      "type": "longtext"
+    },
+    {
+      "id": "reason",
+      "name": "Your recommendation",
+      "type": "longtext"
+    }
+  ],
+  "steps": [
+    {
+      "id": "c1",
+      "kind": "visit",
+      "system": "cm",
+      "text": "Open the case from your work queue.",
+      "url": "http://localhost:8787/demo/handbook/arrears-chase/c1.html"
+    },
+    {
+      "id": "c2",
+      "kind": "read",
+      "system": "cm",
+      "text": "On the case page, note the case reference from Case summary, and from Client: the client ID, the name, the date of birth, the NI number, the address and postcode, the email address and the landlord reference.",
+      "reads": [
+        "caseRef",
+        "clientId",
+        "firstName",
+        "lastName",
+        "dob",
+        "nino",
+        "address",
+        "postcode",
+        "email",
+        "tenancyRef"
+      ],
+      "url": "http://localhost:8787/demo/handbook/arrears-chase/c2.html"
+    },
+    {
+      "id": "c3",
+      "kind": "visit",
+      "system": "harbourHomes",
+      "text": "Open the Rent account link on the case.",
+      "url": "http://localhost:8787/demo/handbook/arrears-chase/c3.html"
+    },
+    {
+      "id": "c4",
+      "kind": "read",
+      "system": "harbourHomes",
+      "text": "Note the monthly rent, the tenancy start date and the arrears (open Rent account balance). Look again each time: the arrears change as the tenant pays.",
+      "reads": [
+        "monthlyRent",
+        "tenancyStart",
+        "arrears"
+      ],
+      "url": "http://localhost:8787/demo/handbook/arrears-chase/c4.html"
+    },
+    {
+      "id": "c5",
+      "kind": "email",
+      "text": "Remind the client: email them, using these words.",
+      "email": {
+        "to": "{email}",
+        "subject": "Your rent account {tenancyRef}",
+        "body": "Dear {firstName} {lastName},\n\nYour rent account with Harbour Homes is £{arrears} in arrears. Please pay what you owe, or contact us to agree a payment plan, within 14 days.\n\nHousing Support Team, Northshire Council"
+      },
+      "url": "http://localhost:8787/demo/handbook/arrears-chase/c5.html"
+    },
+    {
+      "id": "c6",
+      "kind": "other",
+      "text": "Wait 14 days for the client to pay or reply.",
+      "url": "http://localhost:8787/demo/handbook/arrears-chase/c6.html"
+    },
+    {
+      "id": "c7",
+      "kind": "decide",
+      "text": "Has the client paid the arrears, or agreed a payment plan?",
+      "answers": [
+        {
+          "answer": "Yes",
+          "steps": [
+            {
+              "id": "c8",
+              "kind": "note",
+              "text": "Write down what they paid or agreed.",
+              "notes": "outcome",
+              "url": "http://localhost:8787/demo/handbook/arrears-chase/c8.html"
+            }
+          ]
+        },
+        {
+          "answer": "No",
+          "steps": [
+            {
+              "id": "c9",
+              "kind": "decide",
+              "text": "Have you sent three reminders?",
+              "answers": [
+                {
+                  "answer": "No",
+                  "back": "c3"
+                },
+                {
+                  "answer": "Yes",
+                  "steps": [
+                    {
+                      "id": "c10",
+                      "kind": "visit",
+                      "system": "cm",
+                      "text": "Open Start a rent support review from the case’s Forms.",
+                      "url": "http://localhost:8787/demo/handbook/arrears-chase/c10.html"
+                    },
+                    {
+                      "id": "c11",
+                      "kind": "note",
+                      "text": "Under Your recommendation, write in your own words why: three reminders, no payment and no plan, with the arrears now.",
+                      "notes": "reason",
+                      "url": "http://localhost:8787/demo/handbook/arrears-chase/c11.html"
+                    },
+                    {
+                      "id": "c12",
+                      "kind": "fill",
+                      "system": "cm",
+                      "text": "Fill in the client’s details from the case (step 2), the tenancy and the arrears from the rent account (step 4), and your recommendation.",
+                      "fills": [
+                        "clientId",
+                        "firstName",
+                        "lastName",
+                        "dob",
+                        "nino",
+                        "address",
+                        "postcode",
+                        "tenancyRef",
+                        "monthlyRent",
+                        "arrears",
+                        "tenancyStart",
+                        "reason"
+                      ],
+                      "url": "http://localhost:8787/demo/handbook/arrears-chase/c12.html"
+                    },
+                    {
+                      "id": "c13",
+                      "kind": "other",
+                      "text": "Submit the review.",
+                      "url": "http://localhost:8787/demo/handbook/arrears-chase/c13.html"
+                    }
+                  ]
+                }
+              ],
+              "url": "http://localhost:8787/demo/handbook/arrears-chase/c9.html"
+            }
+          ]
+        }
+      ],
+      "url": "http://localhost:8787/demo/handbook/arrears-chase/c7.html"
+    },
+    {
+      "id": "c15",
+      "kind": "other",
+      "text": "Write what you did and why as a case note, in your own words.",
+      "url": "http://localhost:8787/demo/handbook/arrears-chase/c15.html"
+    }
+  ]
+}

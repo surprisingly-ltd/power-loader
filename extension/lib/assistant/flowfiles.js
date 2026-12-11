@@ -5,7 +5,7 @@
 // the tools ran them, with their refusals. Like the flow's view (view.js), the files hold the flow's structure
 // only, never an address's ids, an email's words or a template's selectors. Pure functions.
 import { DESCRIBED, coverage, flattenSteps, routesOf } from '../procedures.js';
-import { ROLES, journeyOf, keysOf, pageOf, testCurrent } from '../flows.js';
+import { isBackPage, journeyOf, keysOf, pageOf, roleName, testCurrent } from '../flows.js';
 import { conditionsOf } from '../journey.js';
 import { addressShape, checksView } from './view.js';
 import { Refusal, systemOf, tag } from './tools.js';
@@ -73,6 +73,7 @@ export function twinOf(flow, p) {
 
 // A page's template, in words.
 function templateState(p) {
+  if (isBackPage(p)) return `goes back to ${p.back.to || 'no step yet'} (the person's: nothing to open or change)`;
   if (!['input', 'output'].includes(p.role)) return p.role === 'guide' ? (p.url ? 'its address is set' : 'no address') : 'nothing to make';
   if (!p.draft) return 'template not made yet';
   const t = p.draft.tested;
@@ -121,7 +122,7 @@ export function flowIndex(flow, grounding = {}) {
     const when = conditionsOf(p.step?.when);
     const steps = Array.isArray(p.procedure) && p.procedure.length ? ` · steps ${p.procedure.join(', ')}` : '';
     const mark = markText(flow, routeMark(flow, p, grounding));
-    lines.push(`- ${p.id} · ${ROLES[p.role] || p.role}: ${quote(p.name)}${steps} · ${templateState(p)}${p.drafted ? '' : ' · changed by the person'}${when.length ? ` · only when ${when.map((w) => conditionText(flow, w)).join(' and ')}` : ''}${mark ? ` · ${mark}` : ''}`);
+    lines.push(`- ${p.id} · ${roleName(p) || p.role}: ${quote(p.name)}${steps} · ${templateState(p)}${p.drafted ? '' : ' · changed by the person'}${when.length ? ` · only when ${when.map((w) => conditionText(flow, w)).join(' and ')}` : ''}${mark ? ` · ${mark}` : ''}`);
   }
   lines.push('', '## Fields: each is /flow/fields/<key>.md', '');
   for (const [key, f] of Object.entries(flow.fields)) lines.push(`- ${key}: ${quote(f.label)} · ${boundText(f)}`);
@@ -152,7 +153,7 @@ export function pageFile(flow, p, { snapshot = false, grounding = {} } = {}) {
   const steps = stepsOf(flow);
   const lines = [
     front([['name', p.name], ['when', when.length ? p.step.when : null], ['steps', Array.isArray(p.procedure) ? p.procedure : []], ['values', pageValues(flow, p)], ...(emailWritable(flow, p) ? [['email', { subject: p.email?.subject || '', body: p.email?.body || '' }]] : [])]),
-    `# Page ${p.id} · ${ROLES[p.role] || p.role}`,
+    `# Page ${p.id} · ${roleName(p) || p.role}`,
     '',
   ];
   if (system) lines.push(`- System: ${system.name} (${system.id})${p.url ? `, at ${addressShape(p.url)}` : ', no address yet'}`);

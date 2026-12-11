@@ -91,9 +91,9 @@ test('the Procedures tab lists the library’s procedures, says which were skipp
   (await until(() => tabNamed('Northshire Handbook'), 'Build tabs')).click();
   assert.deepEqual(all('[role=tab]').map((t) => t.textContent), ['Flows', 'Templates', 'Northshire Handbook']);
   await until(() => byKey('proc-library'), 'the library’s procedures');
-  assert.deepEqual(all('[data-key="proc-library"] .fcard').map((r) => r.dataset.key), ['proc-library-arrears-recovery', 'proc-library-change-of-circumstances', 'proc-library-rent-support-review']);
+  assert.deepEqual(all('[data-key="proc-library"] .fcard').map((r) => r.dataset.key), ['proc-library-arrears-chase', 'proc-library-arrears-recovery', 'proc-library-change-of-circumstances', 'proc-library-rent-support-review']);
   assert.match(text('proc-library-rent-support-review'), new RegExp(`version 2026-12-09 · ${stepCount} steps`));
-  assert.match(doc.querySelector('main').textContent, /Northshire Handbook · 3Rent arrears recovery/);
+  assert.match(doc.querySelector('main').textContent, /Northshire Handbook · 4Arrears chase/);
   // Named after the one source the library's procedures come from, with nothing imported.
   assert.equal(text('proc-title'), 'Northshire Handbook');
   assert.match(doc.querySelector('main').textContent, /Start with a procedure from Northshire Handbook\./);
@@ -163,7 +163,7 @@ test('import: several files, one bad and one too big; each says why, and the bad
   // With imported ones too, the tab is Procedures, and the library's are under their source's name.
   assert.deepEqual(all('[role=tab]').map((t) => t.textContent), ['Flows', 'Templates', 'Procedures']);
   assert.equal(text('proc-title'), 'Procedures');
-  assert.match(text('proc-group-northshire-handbook'), /^Northshire Handbook · 3Rent arrears recovery/);
+  assert.match(text('proc-group-northshire-handbook'), /^Northshire Handbook · 4Arrears chase/);
   assert.match(text('proc-file-claim-review'), /<img src=x onerror/);
   assert.equal(doc.querySelector('#app img, #app b b'), null, 'no element made from a procedure’s text');
   assert.equal(globalThis.pwned, undefined);
@@ -589,15 +589,16 @@ function librarySet(commit, moves, sources) {
 const RSR_PATH = 'procedures/northshire-handbook/rent-support-review.json';
 const COC_PATH = 'procedures/northshire-handbook/change-of-circumstances.json';
 const ARR_PATH = 'procedures/northshire-handbook/arrears-recovery.json';
+const CHASE_PATH = 'procedures/northshire-handbook/arrears-chase.json';
 
 test('a flat library: one From your library list, and the tab is Procedures', async () => {
   const was = structuredClone(local.library);
-  const flat = librarySet('f1a7000', { [RSR_PATH]: 'procedures/rent-support-review.json', [COC_PATH]: 'procedures/change-of-circumstances.json', [ARR_PATH]: 'procedures/arrears-recovery.json' }, undefined);
+  const flat = librarySet('f1a7000', { [RSR_PATH]: 'procedures/rent-support-review.json', [COC_PATH]: 'procedures/change-of-circumstances.json', [ARR_PATH]: 'procedures/arrears-recovery.json', [CHASE_PATH]: 'procedures/arrears-chase.json' }, undefined);
   const imported = local.procedures;
   await browser.storage.local.set({ library: { current: flat.commit, sets: { [flat.commit]: flat } }, procedures: [] });
   (await until(() => tabNamed('Procedures'), 'the tab with no source')).click();
-  await until(() => byKey('proc-library') && /From your library · 3/.test(doc.querySelector('main').textContent), 'one list');
-  assert.deepEqual(all('[data-key="proc-library"] > .fcard').map((r) => r.dataset.key), ['proc-library-arrears-recovery', 'proc-library-change-of-circumstances', 'proc-library-rent-support-review']);
+  await until(() => byKey('proc-library') && /From your library · 4/.test(doc.querySelector('main').textContent), 'one list');
+  assert.deepEqual(all('[data-key="proc-library"] > .fcard').map((r) => r.dataset.key), ['proc-library-arrears-chase', 'proc-library-arrears-recovery', 'proc-library-change-of-circumstances', 'proc-library-rent-support-review']);
   assert.equal(byKey('proc-ungrouped'), null);
   assert.equal(text('proc-title'), 'Procedures');
   assert.match(doc.querySelector('main').textContent, /Start with a procedure\./);
@@ -612,7 +613,7 @@ test('a mixed library: a named source’s group, then those with no source under
   await browser.storage.local.set({ library: { current: mixed.commit, sets: { [mixed.commit]: mixed } }, procedures: [] });
   (await until(() => tabNamed('Procedures'), 'Procedures: some have no source')).click();
   await until(() => byKey('proc-ungrouped') && byKey('proc-group-northshire-handbook'), 'two groups');
-  assert.match(text('proc-group-northshire-handbook'), /^Northshire Handbook · 2.*Rent support review/);
+  assert.match(text('proc-group-northshire-handbook'), /^Northshire Handbook · 3.*Rent support review/);
   assert.match(text('proc-ungrouped'), /^Procedures · 1.*Change of circumstances/);
   assert.ok(byKey('proc-group-northshire-handbook').compareDocumentPosition(byKey('proc-ungrouped')) & window.Node.DOCUMENT_POSITION_FOLLOWING, 'those with no source last');
   await browser.storage.local.set({ library: was, procedures: imported });
@@ -631,7 +632,7 @@ test('a group of procedures is a row that opens to them, groups first; while sea
   assert.equal(toggle.getAttribute('aria-expanded'), 'false');
   assert.match(toggle.textContent, /Rent1 procedure/);
   // The group first, then Rent arrears recovery and Change of circumstances, which have none, as they are; Rent support review is in the group, shut.
-  assert.deepEqual(all('[data-key="proc-library"] .fcard').map((r) => r.dataset.key), ['proc-grp-lib-northshire-handbook-rent-toggle', 'proc-library-arrears-recovery', 'proc-library-change-of-circumstances']);
+  assert.deepEqual(all('[data-key="proc-library"] .fcard').map((r) => r.dataset.key), ['proc-grp-lib-northshire-handbook-rent-toggle', 'proc-library-arrears-chase', 'proc-library-arrears-recovery', 'proc-library-change-of-circumstances']);
   toggle.click();
   await until(() => byKey('proc-library-rent-support-review'), 'opened');
   assert.equal(byKey('proc-grp-lib-northshire-handbook-rent-toggle').getAttribute('aria-expanded'), 'true');

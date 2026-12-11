@@ -43,7 +43,7 @@ Copied from `KINDS` in `extension/lib/procedures.js` (`tests/js/procedure-skill.
 | `read` | Read | `system`, `reads` | take the values in `reads` from what is on screen, on a system |
 | `note` | Write down | `notes` | the caseworker writes something down or makes a judgement, the value in `notes` |
 | `check` | Check | `check` | confirm something holds; `check` gives a value and a constant it must be below, above or equal to |
-| `decide` | Decide | `answers` | a question with two or more answers, and the steps for each answer |
+| `decide` | Decide | `answers` | a question with two or more answers, and the steps for each answer; an answer may end by going back (`back`) to an earlier step at its level or above, not a decision, to do the steps from there again |
 | `fill` | Fill in | `system`, `fills` | put the values in `fills` into a form, on a system |
 | `email` | Email | `email` | send an email; `to` and `cc` are who the procedure says, in words |
 | `other` | Other | none | a step the conversion did not place; the person decides what it becomes |
@@ -55,7 +55,8 @@ Their keys:
 - `check`: `{ "value": id, "below": n }`, `"above": n` (a number, for a value of type `money` or `number`) or
   `"equals": "text"`. Exactly one of the three. A check with no constant has no `check` key: its text is for the
   caseworker to confirm.
-- `answers`: 2 to 40 of `{ "answer": "text", "steps": [ … ] }`; an answer may have no steps.
+- `answers`: 2 to 40 of `{ "answer": "text", "steps": [ … ] }`; an answer may have no steps. An answer may end with
+  `"back": "s3"`: after its steps, the caseworker goes back to step `s3` and does the steps from there again.
 - `email`: any of `to`, `cc`, `subject`, `body`, each text. `to` and `cc` are the procedure's words ("the income
   team"); an email address the procedure gives is kept as it is.
 
@@ -100,9 +101,13 @@ Do these in order, for each procedure.
 5. **Find decisions and their branches, and nest them.** A question or an "if … otherwise …" with different steps
    for each case is a `decide` with an answer for each case and that case's steps under it ("Yes" and "No" for a
    yes/no question; an answer with nothing to do has no steps). After the decision the procedure carries on with
-   the next step at the outer level. There is no goto: a jump back ("start again from step 3") or to a later step
-   that skips others is written as `other`, with the procedure's words, for the person to decide. A loop ("repeat
-   for each payslip") is `other` too. Decisions nest at most 10 deep.
+   the next step at the outer level. A decision's answer that sends the caseworker back ("No: send another
+   reminder and go back to step 3", "if it is incomplete, ask again and repeat from step 4") ends with `back`, the
+   id of the step to go back to: one before the decision, at the decision's level or one it is nested in, and not
+   a decision itself (go back to the step before the question). Anything else that jumps (back with no decision to
+   say when, into another answer's steps, or forward past steps) is written as `other`, with the procedure's words,
+   for the person to decide. A loop for each of a list ("repeat for each payslip") is `other` too. Decisions nest at
+   most 10 deep.
 6. **Make the value list**: every thing a step reads, notes, checks or fills, matched across steps ("the claim
    amount" in step 3 and "the amount claimed" in step 9 are one value), named as the procedure most often names
    it, at most 120 characters. Reuse a key from the library's `fields.json` when it is clearly the same thing

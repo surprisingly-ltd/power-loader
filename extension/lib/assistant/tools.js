@@ -5,7 +5,7 @@
 // under the operation's name. Never through the assistant: a page's role being `scan` or `fetch`, removing
 // anything the person made, selectors, addresses, and sending email: no operation takes any of them.
 import { DESCRIBED, coverage, draftFromProcedure, flattenSteps, kindOf, makeStep, pageNameFrom, procedureFromAnswer } from '../procedures.js';
-import { EMAIL_PARTS, ROLES, cleanDef, journeyOf, keysOf, pageOf, setEmail } from '../flows.js';
+import { EMAIL_PARTS, ROLES, cleanDef, isBackPage, journeyOf, keysOf, pageOf, setEmail } from '../flows.js';
 import { MAX_CONDITIONS, conditionsOf, whenErrors } from '../journey.js';
 import { typeOf } from '../fields.js';
 import { placeholdersIn } from './ledger.js';
@@ -42,6 +42,7 @@ const pageName = (text) => pageNameFrom(text);
 function pageNamed(flow, id) {
   const p = pageOf(flow, String(id));
   if (!p) refuse('There is no page with that id in the flow: the pages are in /flow/flow.md');
+  if (isBackPage(p)) refuse(`${tag(p.id)} goes back to an earlier step: the person makes and changes it in the flow builder`);
   return p;
 }
 const valueOf = (flow, id) => {

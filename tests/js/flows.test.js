@@ -587,33 +587,3 @@ test('✦ Write the steps from the guidance may propose equals conditions and li
   applyStepsAnswer(flow2, res.steps);
   assert.equal(e2.step.when, undefined);
 });
-
-test('✦ the procedure from a description: the name and description are previewed and sent, the answer checked as a file is', async () => {
-  registerPresenter(async () => true);
-  const ctx = { known: [], patterns: [], settings: effectiveSettings(), identifierTypes: {}, model: { ready: true, required: false } };
-  const description = 'Look up the arrears on Harbour Homes, check they are under £2,000, then fill the DHP form.';
-  let payload;
-  const reply = {
-    summary: 'Help with arrears',
-    systems: [{ id: 'hh', name: 'Harbour Homes' }],
-    values: [{ id: 'rentArrears', name: 'Rent arrears', type: 'money' }],
-    steps: [
-      { id: 's1', kind: 'read', text: 'Read the arrears.', system: 'hh', reads: ['rentArrears'] },
-      { id: 's2', kind: 'check', text: 'Under £2,000.', check: { value: 'rentArrears', below: 2000 } },
-      { id: 's3', kind: 'fill', text: 'Fill the DHP form.', fills: ['rentArrears'] },
-    ],
-    notes: 'The form’s system isn’t named.',
-  };
-  const request = buildRequest('procedure', { name: 'Rent arrears help', description }, { lib: { fields: {} }, system: 'sys' });
-  assert.deepEqual(request.parts.map((p) => [p.id, p.label]), [['name', 'The flow’s name'], ['description', 'Your description of the work']]);
-  const res = await runTask('procedure', { name: 'Rent arrears help', description }, { lib: { fields: {} }, context: () => ctx, config: {}, completeFn: async (p) => { payload = p; return JSON.stringify(reply); } });
-  const sent = payload.messages[1].content;
-  assert.match(sent, /^Flow name: Rent arrears help/);
-  assert.match(sent, /under £2,000/);
-  assert.match(sent, /- read: take the values in `reads`/, 'the kinds, from KINDS');
-  assert.match(payload.messages[0].content, /Write it as a procedure/);
-  assert.deepEqual(res.errors, []);
-  assert.equal(res.doc.id, 'described-rent-arrears-help');
-  assert.equal(res.notes, 'The form’s system isn’t named.');
-  assert.deepEqual(res.doc.steps.map((s) => s.kind), ['read', 'check', 'fill']);
-});

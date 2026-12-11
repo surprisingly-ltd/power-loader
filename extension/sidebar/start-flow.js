@@ -5,21 +5,21 @@
 //      procedure, drafted by rule with the assistant then starting on it, or a form, copied with its templates;
 //      or Continue without one. Each list is folded, and shown five at a time.
 //   2. Name the flow, then ✦ Describe it to the assistant or Build it manually (an empty flow, as before).
-//   3. ✦ The description: the AI turns it into steps for the person to check, then the flow is drafted from them
-//      and the assistant starts, as for a procedure. Steps 2 and 3 don't say "procedure": the person asked for a
+//   3. ✦ The description: the flow is made with it as its guidance, and the assistant starts on it, asking what it
+//      needs, writing the steps and grounding them. Steps 2 and 3 don't say "procedure": the person asked for a
 //      flow, not for one.
 // Everything from a procedure, a library or the AI reaches the page only as text nodes.
 import { openSection } from './settings.js';
 import { h, plural, announce, draftInput, clearDraft } from '../ui/dom.js';
 import { openDialog } from '../ui/dialog.js';
-import { DESCRIBED, bySource, flattenSteps, procedureMatches, startLabel } from '../lib/procedures.js';
-import { DESCRIPTION_CHARS } from '../lib/ai/tasks.js';
-import { runAi } from './privacy.js';
-import { assistantWhyNot } from './assistant.js';
-import { makeFlowFrom, proceduresHere, stepsList } from './procedures.js';
-import { asText, procedureVisual, viewSwitch } from './visualise.js';
+import { bySource, flattenSteps, procedureMatches, startLabel } from '../lib/procedures.js';
+import { assistantWhyNot, startAssistant } from './assistant.js';
+import { makeFlowFrom, proceduresHere } from './procedures.js';
 import { makeFlowFromForm, startNewFlow } from './flows.js';
 import { Button, Paragraph, Section, Tag } from '../ui/components.js';
+
+// The most of a description kept: the flow's guidance holds it.
+const DESCRIPTION_CHARS = 5000;
 
 // step: 'library' | 'name' | 'describe'; null when New flow hasn't been pressed. skipped: step 1 was skipped.
 // open: the folded lists open in step 1 ('procedures', 'forms'); page: each list's page, from 0.
@@ -217,7 +217,7 @@ function nameStep(context) {
       Button({ variant: 'magic', 'data-key': 'fl-start-describe-go', style: 'align-self:flex-start', disabled: !!whyNot || !named, 'aria-describedby': 'fl-start-ai-what', onclick: () => go(context, 'describe') }, '✦ Describe it to the assistant'),
       Paragraph({ muted: true, id: 'fl-start-ai-what', style: 'margin:0' }, whyNot
         ? [`${whyNot.why}. `, whyNot.settings ? Button({ variant: 'link', size: 's', 'data-key': 'fl-start-settings', onclick: toSettings }, 'Open Settings') : null]
-        : named ? 'Tell it how the work is done, in your own words. It drafts the flow’s steps for you to check, then helps you find each one on your systems.'
+        : named ? 'Tell it how the work is done, in your own words, as briefly as you like. It asks what it needs to know, writes the flow’s steps, then helps you find them on your systems with one case of yours. Cases that go another way are added when you meet them.'
           : 'Name the flow first.')),
     h('div', { class: 'card stack', style: 'gap:6px', 'data-key': 'fl-start-manual-box' },
       Button({ 'data-key': 'fl-start-manual', style: 'align-self:flex-start', 'aria-describedby': 'fl-start-manual-what', onclick: () => manually(context) }, 'Build it manually'),
@@ -234,63 +234,24 @@ async function manually(context) {
 // ------------------------------------------------------------------ 3. ✦ described to the assistant
 
 function describeStep(context) {
-  const ready = !!startUi.description.trim() && !context.aiBusy;
+  const ready = !!startUi.description.trim();
   return [
     h('label', { class: 'field', for: 'fl-start-describe' }, 'How is the work done?',
-      h('span', { class: 'hint' }, 'In your own words, in order: the systems you use, what you look up on each, the checks and decisions you make, and the form or email at the end.')),
+      h('span', { class: 'hint' }, 'In your own words: a few points will do. The systems you use, what you look up on each, the checks and decisions you make, and the form or email at the end. The assistant asks about the rest.')),
     draftInput('fl-start-describe', { id: 'fl-start-describe', rows: 10, maxlength: DESCRIPTION_CHARS, value: startUi.description, oninput: (e) => { const was = !!startUi.description.trim(); startUi.description = e.target.value; if (was !== !!e.target.value.trim()) context.act.render(); } }, 'textarea'),
-    Button({ variant: 'magic', 'data-key': 'fl-start-send', style: 'align-self:flex-start', disabled: !ready, 'aria-describedby': 'fl-start-send-what', onclick: () => describe(context) },
-      context.aiBusy ? [h('span', { class: 'spinner' }), ' Waiting for the assistant…'] : '✦ Send to the assistant'),
-    Paragraph({ muted: true, id: 'fl-start-send-what', style: 'margin:0' }, 'Sends the name and your description. You see exactly what will be sent first, and check the steps it drafts before anything is made.'),
+    Button({ variant: 'magic', 'data-key': 'fl-start-send', style: 'align-self:flex-start', disabled: !ready, 'aria-describedby': 'fl-start-send-what', onclick: () => describe(context) }, '✦ Start the assistant'),
+    Paragraph({ muted: true, id: 'fl-start-send-what', style: 'margin:0' }, 'Makes the flow and starts the assistant with its name and your description, redacted as your privacy settings say.'),
   ];
 }
 
+// The flow is made with the name, and the description as its guidance, and the assistant starts on it: it asks
+// what it needs to know, writes the steps and grounds them with the person (lib/assistant/tools.js writeSteps()).
 async function describe(context) {
   const name = startUi.name.trim();
   const description = startUi.description.trim();
   if (!name || !description) return;
-  const ai = { ...context, lib: context.data.lib || { fields: {} } };
-  await runAi(ai, 'procedure', { name, description }, async (out) => { review(context, out, { description }); });
+  reset();
+  const flow = await startNewFlow(context, { name, guidance: description.slice(0, DESCRIPTION_CHARS) });
+  if (flow) await startAssistant(context, flow);
 }
 
-// The drafted steps in the dialog: visualised, or as text, as the person chooses everywhere. The dialog draws
-// itself, so a choice made here (the switch, a step on the graph) redraws the dialog.
-function reviewSteps(context, dlg, doc) {
-  const here = { ...context, act: { ...context.act, render: () => dlg.refresh() } };
-  return [viewSwitch(here, 'review'), asText(here) ? stepsList(doc) : procedureVisual(here, doc, 'review')];
-}
-
-// The steps the AI drafted, for the person to check. Used, the flow is drafted from them by rule and the assistant
-// starts; the flow's guidance is their own description. An answer that can't be used never is.
-function review(context, out, { description }) {
-  const { doc, errors, warnings, notes } = out;
-  const count = errors.length ? 0 : flattenSteps(doc).length;
-  announce(errors.length ? 'The assistant’s steps couldn’t be used' : `The assistant drafted ${plural(count, 'step')}. Check them before you use them.`);
-  openDialog({
-    title: errors.length ? '✦ The assistant couldn’t draft usable steps' : `✦ Check the steps for ${doc.name}`,
-    wide: true,
-    body: (dlg) => (errors.length ? [
-      Paragraph({}, 'What came back can’t be made into a flow, so nothing was made:'),
-      h('ul', { 'data-key': 'fl-start-errors' }, errors.slice(0, 5).map((e) => h('li', {}, e))),
-      Paragraph({ muted: true }, 'Try again, perhaps with one step a line, or build the flow manually.'),
-      h('div', { class: 'actions' },
-        Button({ 'data-key': 'fl-start-review-manual', onclick: () => { dlg.close(); manually(context); } }, 'Build it manually'),
-        Button({ variant: 'primary', 'data-key': 'fl-start-review-edit', onclick: () => { dlg.close(); focusKey('fl-start-describe'); } }, 'Change the description')),
-    ] : [
-      Paragraph({}, `The assistant drafted ${plural(count, 'step')} from your description${doc.systems?.length ? `, on ${doc.systems.map((s) => s.name).join(', ')}` : ''}. Check they’re right: the flow’s pages are drafted from them.`),
-      notes ? Paragraph({ muted: true, 'data-key': 'fl-start-notes' }, `The assistant noted: ${notes}`) : null,
-      warnings.length ? h('details', { 'data-key': 'fl-start-warnings' }, h('summary', {}, plural(warnings.length, 'warning')), h('ul', {}, warnings.slice(0, 20).map((w) => h('li', {}, w)))) : null,
-      h('div', { class: 'stack', 'data-key': 'fl-start-steps' }, reviewSteps(context, dlg, doc)),
-      h('div', { class: 'actions' },
-        Button({ 'data-key': 'fl-start-review-edit', onclick: () => { dlg.close(); announce('Nothing was made. Change the description and send it again.'); focusKey('fl-start-describe'); } }, 'Change the description'),
-        Button({
-          variant: 'magic', 'data-key': 'fl-start-review-use',
-          onclick: async () => {
-            dlg.close();
-            const whyNot = assistantWhyNot(context);
-            if (await makeFlowFrom(context, { from: DESCRIBED, id: doc.id, doc }, { assistant: !whyNot, guidance: description })) reset();
-          },
-        }, '✦ Use these steps')),
-    ]),
-  });
-}

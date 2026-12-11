@@ -1287,8 +1287,8 @@ function pageExtras(p) {
   if (p.role === 'email') {
     const e = isObj(p.email) ? p.email : {};
     out.email = Object.fromEntries(Object.entries(EMAIL_PARTS).map(([k, max]) => [k, typeof e[k] === 'string' ? e[k].slice(0, max) : '']));
-    // The parts set from the person's answer to the assistant, for them to check.
-    const by = isObj(p.emailBy) ? Object.keys(p.emailBy).filter((k) => ['to', 'cc'].includes(k) && p.emailBy[k] === 'ai') : [];
+    // The parts set from the person's answer to the assistant, or written by it, for them to check.
+    const by = isObj(p.emailBy) ? Object.keys(p.emailBy).filter((k) => Object.hasOwn(EMAIL_PARTS, k) && p.emailBy[k] === 'ai') : [];
     if (by.length) out.emailBy = Object.fromEntries(by.map((k) => [k, 'ai']));
   }
   if (p.role === 'scan') {

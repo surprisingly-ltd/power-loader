@@ -381,13 +381,17 @@ async function runTest(context) {
 export function pageToMakeHere(context, flowId, pageId) {
   const flow = (context.data.flows || []).find((f) => f.id === flowId);
   const page = flow && pageId && pageOf(flow, pageId);
-  if (!page || page.draft || !['input', 'output'].includes(page.role)) return null;
+  if (!page || !['input', 'output'].includes(page.role)) return null;
   if (!isWeb(context.ui.page?.url) || context.ui.info?.blocked?.[page.role === 'output' ? 'fill' : 'read']) return null;
+  // A page made but never tested, opened again on another page (its values are on the notice, not the tenancy it
+  // was first made from): made again from this tab. A page tested OK stays as it is.
+  if (page.draft && (page.draft.tested?.ok || pageMatches(page, context.ui.page.url, E.matchUrl))) return null;
   return page;
 }
 
 /**
- * The person's "It's open" on the assistant's open_page, for a page not made yet: the tab is made into that page,
+ * The person's "It's open" on the assistant's open_page, for a page not made yet (or made, never tested, and now
+ * opened on another page): the tab is made into that page,
  * as Use the current page does (Firefox asks for the site first, in the click). true when it was.
  */
 export async function makePageHere(context, flowId, pageId) {
@@ -580,8 +584,8 @@ export async function startFromFlow(context, flow, { libraryPath = null } = {}) 
 }
 
 /** An empty flow, built by hand (Build it by hand, on the start card): name, the name typed there. */
-export async function startNewFlow(context, { name = '' } = {}) {
-  const flow = newFlow({ name: name.slice(0, 80) });
+export async function startNewFlow(context, { name = '', guidance = '' } = {}) {
+  const flow = newFlow({ name: name.slice(0, 80), guidance });
   await updateFlows((list) => { list.push(flow); });
   await context.act.reload();
   await openAt(flow.id);
@@ -589,6 +593,7 @@ export async function startNewFlow(context, { name = '' } = {}) {
   announce(name ? `New flow ${flow.name}. Add guidance if you like, then open the form to fill.` : 'New flow. Name it, add guidance if you like, then open the form to fill.');
   await context.act.refresh();
   document.querySelector('[data-key="fl-name"]')?.focus();
+  return flow;
 }
 
 /**
@@ -1633,7 +1638,7 @@ function emailCard(context, flow, page) {
     return h('div', { class: 'field' },
       h('label', { for: id }, label),
       page.emailBy?.[k] === 'ai' ? h('div', { class: 'row', style: 'gap:6px' },
-        h('span', { class: 'pill warn', 'data-key': `fl-em-by-ai-${k}` }, 'From your answer to the assistant · check this'),
+        h('span', { class: 'pill warn', 'data-key': `fl-em-by-ai-${k}` }, 'Set by the assistant · check this'),
         Button({ variant: 'link', size: 's', 'data-key': `fl-em-keep-${k}`, onclick: () => changePage(context, (f, p) => keepEmailPart(p, k), 'Kept as it is').then(() => document.getElementById(id)?.focus()) }, 'Keep it')) : null,
       hint ? h('span', { class: 'hint', id: `${id}-hint` }, hint) : null,
       draftInput(id, { id, 'aria-describedby': hint ? `${id}-hint` : undefined, value: e[k] || '', ...attrs, onchange: (ev) => changePage(context, (f, p) => setEmail(p, { [k]: ev.target.value }), 'Email saved') }, tag));

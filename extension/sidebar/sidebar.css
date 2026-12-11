@@ -297,7 +297,6 @@ div.fcard.proc-grp-head { cursor: default; }
 .as-compose textarea { flex: 1; min-width: 0; resize: vertical; border-radius: 10px; padding: 7px 10px; }
 
 /* New flow, the steps the assistant drafted: the list starts at the dialog's edge (answers still indent). */
-[data-key="fl-start-steps"] > ol { padding-left: 0; list-style: none; }
 
 /* Numbered steps (New flow): a number in a circle for each step, a line down from it to the next. The step in
    hand is blue and open, those done green with what was chosen, those to come grey. */

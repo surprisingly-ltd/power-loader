@@ -152,3 +152,43 @@ test('the route eval’s harness, against a scripted model: a decision asked and
   assert.deepEqual([r.lockedChanged, r.otherRouteChanged], [[], []]);
   assert.match(r.refused.join('\n'), /p-r2` is made and tested for an earlier route, so it is locked/);
 });
+
+test('a flow with no procedure: its first conversation writes every route’s steps and grounds the route the person’s case takes, asked at each decision with no case open', async () => {
+  const { newFlow } = await import('../../extension/lib/flows.js');
+  const flow = newFlow({ name: 'Arrears help' });
+  const steps = {
+    summary: 'Help with rent arrears',
+    systems: [{ id: 'cm', name: 'Case Manager' }],
+    values: [{ id: 'arrears', name: 'Arrears', type: 'money' }, { id: 'ucRef', name: 'Claim reference', type: 'text' }, { id: 'dhpRef', name: 'DHP reference', type: 'text' }],
+    steps: [
+      { id: 's1', kind: 'read', text: 'Read the arrears on the case.', system: 'cm', reads: ['arrears'] },
+      { id: 's2', kind: 'decide', text: 'Does the client get Universal Credit?', answers: [
+        { answer: 'Yes', steps: [{ id: 's3', kind: 'read', text: 'Read the claim reference on the award.', system: 'cm', reads: ['ucRef'] }] },
+        { answer: 'No', steps: [{ id: 's4', kind: 'read', text: 'Read the DHP reference.', system: 'cm', reads: ['dhpRef'] }] },
+      ] },
+    ],
+  };
+  let host = null;
+  const now = () => host.flowNow;
+  const decision = () => Object.keys(now().fields).find((x) => now().fields[x].procedure === 's2');
+  const pageFor = (step) => now().pages.find((p) => p.procedure?.includes(step)).id;
+  const gw = scriptedGateway([
+    { calls: [call('write_steps', steps)] },
+    () => ({ calls: [call('ask_user', { question: 'Does the client get Universal Credit?', decision: decision() })] }),
+    () => ({ calls: [call('open_page', { page: pageFor('s4'), request: 'Open the DHP.' })] }),
+    { calls: [call('read_file', { file_path: '/flow/flow.md' })] },
+    { text: 'Where is Case Manager?' },
+  ]);
+  host = makeHost({ gateway: gw.fetch, flow, systems: { cm: CM }, answers: [{ chosen: ['Yes'] }] });
+  const caseValues = [];
+  host.setCaseValue = async (k, v) => { caseValues.push([k, v]); };
+  assert.equal((await createSession({ bundle, host, flowId: flow.id, systemPrompt: PROMPT }).start()).ok, true);
+  assert.match(JSON.stringify(gw.requests[0].body), /ground them with me along the route a case of mine takes: the others are grounded later/);
+  assert.match(JSON.stringify(gw.requests[0].body.tools), /decision/, 'ask_user can ask a decision from the first turn: the tools stay pinned');
+  // The decision: kept on the route (no case is open to put it in); the other route's page refused, and marked.
+  assert.deepEqual(host.asked.at(-1).options, ['Yes', 'No']);
+  assert.match(told(gw, 2), new RegExp(`The case answers “Yes” for \`${decision()}\`\\. Pages on this route not locked now: [^"]*\`${pageFor('s3')}\``));
+  assert.match(told(gw, 3), new RegExp(`\`${pageFor('s4')}\` is on another route`));
+  assert.match(told(gw, 4), new RegExp(`${pageFor('s4')} [^\\\\]* · another route, not grounded`));
+  assert.deepEqual(caseValues, []);
+});

@@ -15,13 +15,13 @@ import { leaksIn } from '../drafts.js';
 import { ROLES, keysOf, pageOf, renamePage, testCurrent, validateFlow } from '../flows.js';
 import { canonical } from '../hash.js';
 import { CHARS_PER_TOKEN, donePages, meteredFetch, trimReads } from './context.js';
-import { addressFromSystem, confirmVisits, flattenSteps, groupOf, useSystemAddress } from '../procedures.js';
+import { DESCRIBED, addressFromSystem, confirmVisits, flattenSteps, groupOf, useSystemAddress } from '../procedures.js';
 import { createLedger, checkRequest, placeholdersIn, Refused } from './ledger.js';
 import { LEVEL_WORD, addressShape, procedureText, libraryFiles } from './view.js';
 import { INDEX, changesOf, flowFiles, flowIndex, flowPathOf, pagePath, pageValues, routeMark, twinOf } from './flowfiles.js';
 import { closedBackend, filesBackend, norm, notesBackend } from './fs.js';
 import { noteProblem, otherNotes, systemNotePath } from './notes.js';
-import { OPERATIONS, Refusal, systemOf, tag } from './tools.js';
+import { OPERATIONS, Refusal, systemOf, tag, writeSteps } from './tools.js';
 
 export { Refusal };
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -262,6 +262,8 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   const change = (name, args) => apply(name, (f) => OPERATIONS[name](f, args, { lookedAt, systems: host.systems() }));
 
   const tools = () => [
+    tool('write_steps', `Write the flow's steps, when it has no procedure: what the person told you, structured as a procedure, each step of a kind. The steps are checked as a procedure is, and refused with each problem to fix. While no page is made, the flow is drafted from them again (its pages and fields), as a procedure's draft is; once a page is made, keep every step written before and add new ones, which you then place. Then /procedure/procedure.md is the steps. summary: one line on what the work is for. intro: what applies throughout, or leave it out. systems: each system the person names, { id, name }. values: each thing the steps read, write down, check or fill, { id (camelCase), name, type (text, longtext, money, number, date, boolean, email, phone, postcode or nino; leave it out when unsure), note? }. steps: in the caseworker's order, ids s1, s2… across all of them, nested ones included, each { id, kind, text } plus its kind's keys: visit, read and fill: system (a system's id); read: reads (value ids); fill: fills (value ids); note: notes (one value id: a note of several values is a read); check: check, only with a constant ({ value, below | above: a number, for money or number; or equals: text }), else no check key; decide: answers, 2 to 12 of { answer, steps }; email: email { to, cc, subject, body } (who, in words; {valueId} puts a value in). Never a person's details, an address or a page you haven't been told.`,
+      Type.Object({ summary: Type.Optional(Type.String()), intro: Type.Optional(Type.String()), systems: Type.Optional(Type.Array(Type.Any())), values: Type.Optional(Type.Array(Type.Any())), steps: Type.Array(Type.Any()) }, { additionalProperties: false }), writeStepsTool),
     tool('open_page', 'Ask the person to open a page in their tab, and wait until they say it is open; then you see it. Use it for every page you need, rather than asking in a message: you never open, click or type into a page yourself. page: the drafted page it is (its id). request: what to open and how to reach it, in a sentence or two. On the first page of a system, the person’s tab also tells you where the system is (its address’s shape). A page not made yet is made from their tab. What you see is kept as /tab/<page>.txt.',
       Type.Object({ page: Type.String({ description: 'The drafted page’s id' }), request: Type.String() }, { additionalProperties: false }), openPage),
     tool('make_template', 'Make a page that is open in the tab, in one call: give it a name, bind its values, and make its template (the person checks the request, and the page is tested). name: a short, plain name in your own words. values: each value the procedure names that the page shows, by its key, with the page’s words next to it, exactly as you saw them (a value refused is said, and the others are still bound). You are told what was done, how many fields the template found and whether the test passed.',
@@ -270,6 +272,20 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
 
       Type.Object({ question: Type.String(), options: Type.Optional(Type.Array(Type.String())), multiple: Type.Optional(Type.Boolean()), answerTo: Type.Optional(Type.Object({ page: Type.String(), part: Type.String() }, { additionalProperties: false })), ...(grounding.route ? { decision: Type.Optional(Type.String()) } : {}) }, { additionalProperties: false }), askUser),
   ];
+
+  // The steps the assistant writes, for a flow with no procedure (tools.js writeSteps()): the flow drafted from them,
+  // or, once a page is made, steps added; then /procedure/procedure.md is them.
+  async function writeStepsTool(args) {
+    const said = await apply('write_steps', (f) => writeSteps(f, args, { systems: host.systems(), fields: host.library()?.lib?.fields || {} }));
+    return `${said}\n${checksLeft(await host.flow())}`;
+  }
+  // /procedure/procedure.md: the procedure as the person let it in at the start, or the steps the assistant wrote,
+  // as the flow has them now (so Undo takes them back too).
+  const procedureFile = async () => {
+    const f = await host.flow().catch(() => null);
+    if (f?.procedure?.from === DESCRIBED && doc(f)) return scrub(procedureText(doc(f)));
+    return procedureSent || 'No steps yet: the flow has no procedure. Ask the person what you need to know, then write the steps with write_steps.';
+  };
 
   // Where a system is, from the person's tab as they opened its first page: kept on this computer (the sidebar
   // did), given to the flow's pages for it, and its shape told to the model as the settings redact it.
@@ -596,7 +612,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const value = [...(Array.isArray(reply?.chosen) ? reply.chosen : []), own].find((x) => f.options.includes(x));
     if (!value) throw new Refusal(reply ? 'The person’s answer isn’t one of the decision’s answers' : 'The person didn’t answer');
     grounding.route.answers.push({ field: key, value });
-    await host.setCaseValue?.(key, value);
+    if (grounding.route.caseId) await host.setCaseValue?.(key, value);
     await host.updateFlow((fl) => { confirmRoute(fl); });
     const now = await host.flow();
     const on = now.pages.filter((p) => ['on', 'if'].includes(routeMark(now, p, grounding)?.mark) && !grounding.locked.has(p.id)).map((p) => tag(p.id));
@@ -661,7 +677,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     async delete() { throw new Error('A page goes only by merging it into another (its steps added to that page’s file); the person removes anything else'); },
   });
   const mounts = () => [
-    { path: '/procedure', backend: filesBackend('/procedure', async () => ({ '/procedure/procedure.md': procedureSent })) },
+    { path: '/procedure', backend: filesBackend('/procedure', async () => ({ '/procedure/procedure.md': await procedureFile() })) },
     { path: '/flow', backend: flowBackend() },
     { path: '/tab', backend: filesBackend('/tab', async () => Object.fromEntries([...lookedAt].map(([id, t]) => [`/tab/${id}.txt`, t]))) },
     { path: '/library', backend: filesBackend('/library', libFiles, (p) => previewed.has(p)) },
@@ -935,7 +951,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     if (!calling.ok) return { ok: false, why: `No tool calling with this connection: ${calling.why}. The assistant isn’t offered.`, noTools: true };
     const flow = await host.flow();
     const proc = doc(flow);
-    if (!proc) return { ok: false, why: 'This flow keeps no copy of its procedure, so the assistant can’t work on it' };
+    if (!proc) return beginWithout(flow);
     for (const p of flow.pages) if (lockable(p)) grounding.locked.add(p.id);
     const notes = await host.notes.all();
     const l = host.library();
@@ -981,6 +997,49 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     flowLines.set('', '');
     letInLines(scrub(flowIndex(flow, grounding)), sent.draft);
     systemNotes.forEach((n, i) => (n.library ? previewed : notesSeen).set(n.path, sent[`note${i}`]));
+    const first = ledger.admit(payload, 'start', 'What the assistant starts from');
+    started = true;
+    return turn(first);
+  }
+
+  // A flow with no procedure (New flow, built manually or described to the assistant, or a flow made another way):
+  // the start is its name, the person's words for the work if they gave any, and the flow as it is; the assistant
+  // asks what it needs, writes the steps (write_steps), then grounds them as it would a procedure's.
+  async function beginWithout(flow) {
+    if (grounding.route) return { ok: false, why: 'This flow has no procedure, so it has no routes to ground with a case' };
+    // Its steps are grounded one case at a time, as a procedure's are: this conversation grounds the route a case of
+    // the person's takes, asked at each decision as it is met (ask_user with decision). No case is open while it
+    // builds, so the answers are kept on the route only. Set before the first turn: the tools are pinned from it.
+    grounding.route = { answers: [], caseId: null };
+    const notes = await host.notes.all();
+    const l = host.library();
+    const more = [...Object.keys(notes), ...Object.keys(l ? libraryFiles(l.lib, l.flows) : {})].sort();
+    const words = String(flow.guidance || '').trim();
+    const parts = [
+      { id: 'about', label: 'The flow’s name, and how the work is done in your words', text: `The flow is called “${flow.name || 'New flow'}”.${words ? `\n\nHow the work is done, in my words:\n${words}` : ''}` },
+      { id: 'draft', label: 'The flow as it is', text: flowIndex(flow, grounding) },
+      { id: 'files', label: 'Other files the assistant can read', text: [...(Object.keys(notes).length ? [] : ['- /memory/: no notes yet']), ...more.map((x) => `- ${x}`)].join('\n') || '- none' },
+    ];
+    let sent = null;
+    const payload = await host.preview({
+      purpose: 'assistant-start', title: 'What the assistant starts from', parts,
+      compose: (s) => {
+        sent = s;
+        return [{ role: 'user', content: [
+          resumed
+            ? 'Help me carry on building this flow. An earlier conversation with you about it ended before we finished (the sidebar closed), and you don’t have it: the flow below is as it is now, with what you changed then. Carry on from there, without redoing what is done. Here is what I let you see.'
+            : `Help me build this flow. It has no procedure${flow.pages.some((p) => p.draft) ? '' : ' and no steps yet'}: ${words ? 'I’ve said how the work is done, in my own words' : 'I haven’t said how the work is done yet'}. Ask me what you need to know, then write its steps with write_steps and ground them with me along the route a case of mine takes: the others are grounded later, with cases that take them. Here is what I let you see.`,
+          `## About the flow\n\n${s.about}`,
+          `## /flow/flow.md\n\n${s.draft}`,
+          `## Other files you can read\n\n${s.files}`,
+        ].join('\n\n') }];
+      },
+    });
+    if (!payload) return { ok: false, why: 'Cancelled. Nothing was sent.' };
+    for (const p of parts) learn(p.text, sent[p.id]);
+    flowSent = { [INDEX]: sent.draft };
+    flowLines.set('', '');
+    letInLines(scrub(flowIndex(flow, grounding)), sent.draft);
     const first = ledger.admit(payload, 'start', 'What the assistant starts from');
     started = true;
     return turn(first);

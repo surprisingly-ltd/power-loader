@@ -66,7 +66,11 @@
       "properties": {
         "id": { "$ref": "#/$defs/id" },
         "kind": { "type": "string", "pattern": "\\S" },
-        "text": { "type": "string", "pattern": "\\S", "maxLength": 2000 }
+        "text": { "type": "string", "pattern": "\\S", "maxLength": 2000 },
+        "url": {
+          "description": "Optional: the step's own address in the procedure's source, for people to refer back to: http:// or https://, no spaces.",
+          "type": "string", "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^\\s/?#]+\\S*$", "maxLength": 2000
+        }
       },
       "allOf": [
         {

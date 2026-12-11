@@ -112,12 +112,14 @@
       "id": "s1",
       "kind": "visit",
       "system": "cm",
-      "text": "open case in Case Manager (work queue)."
+      "text": "open case in Case Manager (work queue).",
+      "url": "http://localhost:8787/demo/handbook/change-of-circumstances/s1.html"
     },
     {
       "id": "s2",
       "kind": "check",
       "text": "check case type says Change of circumstances",
+      "url": "http://localhost:8787/demo/handbook/change-of-circumstances/s2.html",
       "check": {
         "value": "caseType",
         "equals": "Change of circumstances"
@@ -128,6 +130,7 @@
       "kind": "read",
       "system": "cm",
       "text": "client details - first name, surname, DOB, NI no, address + postcode, phone no",
+      "url": "http://localhost:8787/demo/handbook/change-of-circumstances/s3.html",
       "reads": [
         "firstName",
         "lastName",
@@ -142,18 +145,21 @@
       "id": "s4",
       "kind": "visit",
       "system": "harbourHomes",
-      "text": "go to the landlord portal (Harbour Homes) and look up the tenancy using the HH- ref on the case"
+      "text": "go to the landlord portal (Harbour Homes) and look up the tenancy using the HH- ref on the case",
+      "url": "http://localhost:8787/demo/handbook/change-of-circumstances/s4.html"
     },
     {
       "id": "s5",
       "kind": "check",
-      "text": "check tenancy is still live."
+      "text": "check tenancy is still live.",
+      "url": "http://localhost:8787/demo/handbook/change-of-circumstances/s5.html"
     },
     {
       "id": "s6",
       "kind": "read",
       "system": "harbourHomes",
       "text": "get the arrears",
+      "url": "http://localhost:8787/demo/handbook/change-of-circumstances/s6.html",
       "reads": [
         "arrears"
       ]
@@ -162,6 +168,7 @@
       "id": "s7",
       "kind": "decide",
       "text": "what has changed?",
+      "url": "http://localhost:8787/demo/handbook/change-of-circumstances/s7.html",
       "answers": [
         {
           "answer": "income",
@@ -170,12 +177,14 @@
               "id": "s8",
               "kind": "visit",
               "system": "biv",
-              "text": "go to BIV, find them by surname"
+              "text": "go to BIV, find them by surname",
+              "url": "http://localhost:8787/demo/handbook/change-of-circumstances/s8.html"
             },
             {
               "id": "s18",
               "kind": "decide",
               "text": "has it caught up yet? (last updated after the change)",
+              "url": "http://localhost:8787/demo/handbook/change-of-circumstances/s18.html",
               "answers": [
                 {
                   "answer": "Yes",
@@ -185,6 +194,7 @@
                       "kind": "read",
                       "system": "biv",
                       "text": "get current employer and weekly pay",
+                      "url": "http://localhost:8787/demo/handbook/change-of-circumstances/s9.html",
                       "reads": [
                         "currentEmployer",
                         "weeklyIncome"
@@ -198,7 +208,8 @@
                     {
                       "id": "s10",
                       "kind": "other",
-                      "text": "ask the client for their new employer and weekly pay and type them into the form yourself"
+                      "text": "ask the client for their new employer and weekly pay and type them into the form yourself",
+                      "url": "http://localhost:8787/demo/handbook/change-of-circumstances/s10.html"
                     }
                   ]
                 }
@@ -213,18 +224,21 @@
               "id": "s11",
               "kind": "note",
               "text": "ask them the date their tenancy ends",
+              "url": "http://localhost:8787/demo/handbook/change-of-circumstances/s11.html",
               "notes": "tenancyEndDate"
             },
             {
               "id": "s19",
               "kind": "note",
               "text": "ask how many bedrooms the new place has (for the size criteria)",
+              "url": "http://localhost:8787/demo/handbook/change-of-circumstances/s19.html",
               "notes": "bedrooms"
             },
             {
               "id": "s20",
               "kind": "note",
               "text": "ask if they've told HH they're moving yet (y/n)",
+              "url": "http://localhost:8787/demo/handbook/change-of-circumstances/s20.html",
               "notes": "toldLandlord"
             }
           ]
@@ -235,7 +249,8 @@
             {
               "id": "s12",
               "kind": "other",
-              "text": "speak to me"
+              "text": "speak to me",
+              "url": "http://localhost:8787/demo/handbook/change-of-circumstances/s12.html"
             }
           ]
         }
@@ -244,12 +259,14 @@
     {
       "id": "s13",
       "kind": "other",
-      "text": "employer / weekly pay not on any screen?? - the client will need to tell us"
+      "text": "employer / weekly pay not on any screen?? - the client will need to tell us",
+      "url": "http://localhost:8787/demo/handbook/change-of-circumstances/s13.html"
     },
     {
       "id": "s21",
       "kind": "check",
       "text": "weekly pay has to be more than £0 - no income at all is a new claim not a CoC",
+      "url": "http://localhost:8787/demo/handbook/change-of-circumstances/s21.html",
       "check": {
         "value": "weeklyIncome",
         "above": 0
@@ -258,18 +275,21 @@
     {
       "id": "s22",
       "kind": "other",
-      "text": "so if it's £0 speak to me"
+      "text": "so if it's £0 speak to me",
+      "url": "http://localhost:8787/demo/handbook/change-of-circumstances/s22.html"
     },
     {
       "id": "s14",
       "kind": "note",
       "text": "jot down a line on what changed + when (goes in the reason box)",
+      "url": "http://localhost:8787/demo/handbook/change-of-circumstances/s14.html",
       "notes": "reason"
     },
     {
       "id": "s15",
       "kind": "fill",
       "text": "fill in the Change of circumstances form - name, DOB, NI no, address, postcode, phone, employer, weekly pay, reason",
+      "url": "http://localhost:8787/demo/handbook/change-of-circumstances/s15.html",
       "fills": [
         "firstName",
         "lastName",
@@ -286,12 +306,14 @@
     {
       "id": "s23",
       "kind": "other",
-      "text": "check it over, then submit it"
+      "text": "check it over, then submit it",
+      "url": "http://localhost:8787/demo/handbook/change-of-circumstances/s23.html"
     },
     {
       "id": "s24",
       "kind": "read",
       "text": "copy the reference (COC-…) off the screen you get once it's submitted - it goes in the email",
+      "url": "http://localhost:8787/demo/handbook/change-of-circumstances/s24.html",
       "reads": [
         "cocRef"
       ]
@@ -300,6 +322,7 @@
       "id": "s16",
       "kind": "decide",
       "text": "are arrears more than £1000?",
+      "url": "http://localhost:8787/demo/handbook/change-of-circumstances/s16.html",
       "answers": [
         {
           "answer": "Yes",
@@ -308,6 +331,7 @@
               "id": "s17",
               "kind": "email",
               "text": "email the income team (income.team@example.org), cc me (the email templates fill in the bits in {} from the case)",
+              "url": "http://localhost:8787/demo/handbook/change-of-circumstances/s17.html",
               "email": {
                 "to": "income.team@example.org",
                 "cc": "the team leader",

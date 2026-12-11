@@ -18,6 +18,8 @@ import { planRun, runFetchStep, runSummary } from '../../extension/lib/fetch-ste
 import { exportFlow, importFlow, pagesOf, requestsOf, validateFlow } from '../../extension/lib/flows.js';
 import { CASE_COUNT, FIRST_CASE, MESSAGES_PER_CLIENT, PAGE_SIZE, QUIRKS, REFERRALS, RENT_LIMIT, SEED, buildData, buildReferrals, trainingExamples, buildFiles, demoRoot, digest, ensureSystems, fictionProblems, inboxRows, buildRecovery, recoveryCases, recoveryRoute, RECOVERY_ROUTES, RECOVERY_EMAILS, COURT } from '../../tools/build-demo-systems.mjs';
 import { buildMailbox } from '../../tools/build-demo-mail.mjs';
+import { handbookFiles, handbookProcedures, stepAddress } from '../../tools/build-demo-handbook.mjs';
+import { flattenSteps } from '../../extension/lib/procedures.js';
 import { casesDigest, readSample } from '../../tools/record-demo-values.mjs';
 import { DEMO_FLOWS, makeDemoFlow } from '../../tools/build-demo-flows.mjs';
 import { serveDemo } from '../../tools/serve-demo.mjs';
@@ -65,7 +67,9 @@ test('the generator is deterministic: the same seed gives the same files, anothe
   // The webmail: six shells (its home, inbox, sent items, search, compose and the compose link), and per message
   // a shell at its address and its data; and the list's data.
   const mail = 6 + 2 * buildMailbox(cases, buildReferrals(cases)).length + 1;
-  assert.equal(Object.keys(files).length, 4 + 1 + 3 + 3 * lists + inboxPages + CASE_COUNT * (6 + MESSAGES_PER_CLIENT) + REFERRALS.count + REFERRALS.enquiries + recoveryPages + mail);
+  // The handbook: its home, and per procedure its contents and a page per step.
+  const handbook = 1 + handbookProcedures().reduce((n, d) => n + 1 + flattenSteps(d).length, 0);
+  assert.equal(Object.keys(files).length, 4 + 1 + 3 + 3 * lists + inboxPages + CASE_COUNT * (6 + MESSAGES_PER_CLIENT) + REFERRALS.count + REFERRALS.enquiries + recoveryPages + mail + handbook);
   assert.equal(new Set(cases.map((c) => c.clientId)).size, CASE_COUNT);
   assert.ok(withChange('income').length > 20 && withChange('moving').length > 3 && cases.some((c) => !c.change), 'changes vary');
 });
@@ -92,7 +96,7 @@ test('the existing cases, records, tenancies and messages are as they were: the 
 const hrefs = (text) => [...text.matchAll(/<a\b[^>]*\bhref="([^"]*)"/g)].map((m) => m[1].replaceAll('&amp;', '&'));
 
 test('each system has a homepage, and every link on every generated page goes to a page that exists', () => {
-  for (const sys of ['cm', 'biv', 'harbour', 'messages', 'intranet']) {
+  for (const sys of ['cm', 'biv', 'harbour', 'messages', 'intranet', 'handbook']) {
     assert.ok(`${sys}/index.html` in files, `${sys} has a homepage`);
     for (const [rel, text] of Object.entries(files)) {
       if (!rel.startsWith(`${sys}/`) || !rel.endsWith('.html')) continue;
@@ -630,4 +634,36 @@ test('hosted: the library moved to the site keeps its fetch rule, and the manife
   assert.equal(allowed(L, `${SITE}/demo/messages/message/NC-5347-1.html`, 'fetch-get').ok, true);
   assert.equal(allowed(L, `${SITE}/demo/biv/income-NC-5347.html`, 'fetch-get').ok, false);
   assert.equal(allowed(L, `${SITE}/demo/biv/income-NC-5347.html`, 'read').ok, true);
+});
+
+test('the Northshire Handbook: a page for every step of every demo procedure, at the address the step’s url gives', () => {
+  const docs = handbookProcedures();
+  assert.deepEqual(docs.map((d) => d.id).sort(), ['arrears-recovery', 'change-of-circumstances', 'rent-support-review']);
+  for (const d of docs) {
+    assert.ok(`handbook/${d.id}/index.html` in files, `${d.id} has its contents page`);
+    assert.match(files['handbook/index.html'], new RegExp(`href="${d.id}/index\\.html">${d.name}<`));
+    for (const { step } of flattenSteps(d)) {
+      assert.equal(step.url, stepAddress(d.id, step.id), `${d.id} ${step.id}: its url is its page`);
+      assert.equal(`${B}handbook/${d.id}/${step.id}.html`, step.url);
+      const html = files[`handbook/${d.id}/${step.id}.html`];
+      assert.ok(html, `${d.id} ${step.id} has a page`);
+      assert.match(html, new RegExp(`data-step="${step.id}"`));
+    }
+  }
+  // A decision's page says where each answer leads, and a step under one says which answer it is for.
+  const rr = files['handbook/arrears-recovery/r5.html'];
+  assert.match(rr, /<b>No<\/b>: go to <a href="r6\.html">Step 6<\/a>/);
+  assert.match(rr, /<b>Yes<\/b>: go to <a href="r7\.html">Step 7<\/a>/);
+  assert.match(files['handbook/arrears-recovery/r6.html'], /Only when: <a href="r5\.html">Are the arrears more than two months’ rent\?<\/a> <b>No<\/b>/);
+  // The last step of a branch goes on after its decision; the last step of all, to the end.
+  const rsr = docs.find((d) => d.id === 'rent-support-review');
+  assert.match(files['handbook/rent-support-review/s5.html'], /Then go to <a href="s6\.html">/);
+  const last = flattenSteps(rsr).at(-1).step.id;
+  assert.match(files[`handbook/rent-support-review/${last}.html`], /Then go to <a href="index\.html">the end of the procedure<\/a>/);
+  // The intranet points at it.
+  assert.match(files['intranet/index.html'], /href="\.\.\/handbook\/index\.html"/);
+  // A step whose url isn't its page stops the build, so the two can't drift apart.
+  const moved = structuredClone(docs);
+  moved[0].steps[0].url = 'http://localhost:8787/demo/handbook/elsewhere.html';
+  assert.throws(() => handbookFiles(moved), /url is "http:\/\/localhost:8787\/demo\/handbook\/elsewhere\.html", not its handbook page/);
 });

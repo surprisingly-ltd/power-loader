@@ -387,6 +387,18 @@ export const act = {
     ui.focusMain = 'page';
     return browser.tabs.update(ui.page.id, { url }).then(() => true, (e) => { announce(describeError(e), { error: true }); return false; });
   },
+  // Open a reference (where a procedure's step is written) in a new tab beside this one, so the page the caseworker
+  // is working on stays where it is. The site rules are asked as for openUrl().
+  openReference: (url) => {
+    const v = allowed(data.access, url, 'navigate');
+    if (!v.ok) {
+      announce('Power Loader doesn’t open this address: the site rules block it. You can copy it and open it yourself.', { error: true });
+      return act.blocked('navigate', v.rule).then(() => false);
+    }
+    return browser.tabs.query({ active: true, windowId: ui.windowId })
+      .then(([tab]) => browser.tabs.create({ url, windowId: ui.windowId, ...(Number.isInteger(tab?.index) ? { index: tab.index + 1 } : {}) }))
+      .then(() => true, (e) => { announce(describeError(e), { error: true }); return false; });
+  },
   describeForm: () => describeForm(ui.page.id),
   extractWithAI: () => extractWithAI(ctx()),
   openToolFull: (tool) => act.openPage('case', { view: tool }),

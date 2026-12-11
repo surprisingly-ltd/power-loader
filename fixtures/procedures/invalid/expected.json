@@ -234,6 +234,19 @@
       "Step s6 has text over 2000 characters"
     ]
   },
+  "step-url-not-text.json": {
+    "errors": [
+      "Step s1's url must be a web address (it is a number)",
+      "Step s3's url \"https://procedures.example/xxxxxxxxxxxxx…\" isn't a web address: it must start http:// or https://, have no spaces and be at most 2000 characters"
+    ]
+  },
+  "step-url-not-web.json": {
+    "errors": [
+      "Step s1's url \"javascript:alert(1)\" isn't a web address: it must start http:// or https://, have no spaces and be at most 2000 characters",
+      "Step s2's url \"https://procedures.example/a step\" isn't a web address: it must start http:// or https://, have no spaces and be at most 2000 characters",
+      "Step s5's url \"procedures.example/rent-check/s5\" isn't a web address: it must start http:// or https://, have no spaces and be at most 2000 characters"
+    ]
+  },
   "summary-not-text.json": {
     "errors": [
       "The procedure's summary must be text"

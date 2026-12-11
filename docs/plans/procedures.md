@@ -150,6 +150,15 @@ Needed: `schema`, `id`, `name`, `steps`, and on each step `id`, `kind` and `text
 helps drafting when it is there: a procedure whose steps are all plain text, with no `values`, is valid and still
 useful.
 
+A step may have a `url` (added 2026-12-11): its own address in the source, http or https, at most 2000 characters.
+Nothing is copied: a flow works out each page's addresses from the procedure it keeps (`pageSources()`: the page's
+steps, the checks that are its form's rules, and the decision it is under), and steps.json carries them as
+`sources: [{ text, url }]`. The Case tab offers them under the step's words as *Open in the procedure*, in a new
+tab beside the one in use. So do the Flow builder's page, Visualise (a procedure's step, or a flow's page) and a
+procedure's steps as text. Versions before 1.6 ignore `sources`. They list `url` as a warning on each step and
+still use the procedure. The demo's procedures point at the Northshire Handbook (`demo/handbook/`,
+`tools/build-demo-handbook.mjs`), a page for every step, made from them.
+
 ### Groups
 
 Procedures in a library often come in sets (the steps of one service, say). A procedure's `group` (optional) is

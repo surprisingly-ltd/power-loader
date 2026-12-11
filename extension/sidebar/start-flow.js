@@ -257,7 +257,7 @@ async function describe(context) {
 // itself, so a choice made here (the switch, a step on the graph) redraws the dialog.
 function reviewSteps(context, dlg, doc) {
   const here = { ...context, act: { ...context.act, render: () => dlg.refresh() } };
-  return [viewSwitch(here, 'review'), asText(here) ? stepsList(doc) : procedureVisual(here, doc, 'review')];
+  return [viewSwitch(here, 'review'), asText(here) ? stepsList(doc, here) : procedureVisual(here, doc, 'review')];
 }
 
 // The steps the AI drafted, for the person to check. Used, the flow is drafted from them by rule and the assistant

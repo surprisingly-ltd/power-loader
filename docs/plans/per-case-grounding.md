@@ -224,6 +224,29 @@ The owner's answers, 2026-12-11:
   and its conversation runs, while that case is open (never another); its answers at decisions go into the case.
   *← Back to the case* takes the changed flow (`useChangedFlow()`) and opens the step it came from. Test: the
   end of `by-hand-sidebar.test.js`.
+- **Step 5, built** (2026-12-11): `pnpm drive:assistant arrears-recovery` (`runRoutes()` in
+  `tests/tools/assistant-drive.mjs`, scenario `arrears-recovery.json`) passes as written. Its first passing run
+  (claude-sonnet-5-5, 9.8 minutes):
+  - Case 1035 was by hand from step 1, since no route was grounded yet. The assistant asked each of its eight
+    decisions as the case's, and its route was grounded (6 of 9 routes then, since routes share pages).
+  - Case 1011 followed that route to step 26, answered it the other way, and was by hand from p-r27. Its
+    conversation made one template and grounded the route (7 of 9). It rewrote a system note the first
+    conversation kept, which asks before it is kept.
+  - Case 1001 (no Universal Credit) carried on alone, which was logged.
+  - Run again with no AI, 1035 and 1011 met no step by hand and every page clipped all its values; 1001 is
+    still by hand where its route isn't grounded.
+
+  The drive found three gaps, fixed with it:
+  - A decision not on a form had nowhere to be answered on the Case tab. A step waiting on one now asks it
+    there, with its answers as buttons.
+  - On a page two steps clip (a notice's date and its hearing date), the Case tab opened the first step for good
+    (`stepForPage()` now takes, with a case, the first not done).
+  - It also clipped with the first step's template (the page now takes the open step's).
+
+  Open: a system's address, once given, is set on every page drafted for that system with none
+  (`useSystemAddress()`, from before routes). So pages to visit on routes no case took count as made, and a route
+  made only of such visits is recorded as grounded (in this run `r5=No`, `r5=Yes>r8=No`,
+  `r5=Yes>r8=Yes>r12=No`). In a run, such a step opens the system's start page with the procedure's words.
 
 ## Order of work
 

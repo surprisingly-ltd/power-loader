@@ -142,6 +142,24 @@ test('the steps compile to steps.json, a case follows them page by page, and lin
   assert.equal(currentStep(c, lib, 'https://elsewhere.example/'), null, 'every step is done');
 });
 
+test('a page two steps clip: on it, the step is the first of them the case hasn’t done', () => {
+  // A procedure's notice date and hearing date, both read from the notice page, each with its own template.
+  const match = [`${base}notice-*.html`];
+  const lib = {
+    steps: [{ id: 'date', role: 'input', profileId: 'p-date' }, { id: 'hearing', role: 'input', profileId: 'p-hearing' }, { id: 'last', role: 'guide' }],
+    profiles: [{ id: 'p-date', match }, { id: 'p-hearing', match }], forms: {}, fill: [], fields: {},
+  };
+  const c = { clips: [], steps: {}, manual: {}, resolved: {}, filled: {}, submitted: {} };
+  const url = `${base}notice-1.html`;
+  assert.equal(stepForPage(lib, url).id, 'date', 'with no case, the first');
+  assert.equal(currentStep(c, lib, url).step.id, 'date');
+  c.clips.push({ profile: { id: 'p-date' }, values: {} });
+  assert.equal(currentStep(c, lib, url).step.id, 'hearing', 'the notice date clipped: the hearing date is next on this page');
+  assert.equal(currentStep(c, lib, url).here, true);
+  c.clips.push({ profile: { id: 'p-hearing' }, values: {} });
+  assert.equal(currentStep(c, lib, url).step.id, 'date', 'both done: the first, as before');
+});
+
 test('a library’s steps.json and timelines.json are untrusted: bad ones are reported and not used', () => {
   const { flow } = guidedFlow();
   testAll(flow);

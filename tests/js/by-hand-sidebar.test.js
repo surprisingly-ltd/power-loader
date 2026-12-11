@@ -101,13 +101,15 @@ const go = async (file) => {
 };
 const flow = local.flows[0];
 const text = (k) => byKey(k)?.textContent || '';
+let fresh = null; // the case as it started, for the next one
 
 test('a case that goes a way the flow hasn’t been shown: no automation from here, ground it first or carry on alone', async () => {
   // A flow made from a procedure starts with no form made: its form is on a route no case has taken yet.
   (await until(() => byKey(`start-flow-${flow.id}`), 'start card')).click();
   await until(() => local.case, 'case');
+  fresh = structuredClone(local.case);
   // The case answers its way onto the route with no Universal Credit, and every step before it is done.
-  const answer = { r5: 'Yes', r8: 'Yes', r12: 'Yes', r17: 'No' };
+  const answer = { r5: 'Yes', r8: 'Yes', r12: 'Yes' };
   const fieldOf = (step) => Object.keys(flow.fields).find((k) => flow.fields[k].procedure === step);
   const c = structuredClone(local.case);
   for (const [step, value] of Object.entries(answer)) setManual(c, fieldOf(step), value);
@@ -118,6 +120,13 @@ test('a case that goes a way the flow hasn’t been shown: no automation from he
     if (stepNeeded(c, caseLib, s) !== false) markStep(c, s.id, true);
   }
   await browser.storage.local.set({ case: c });
+  // The first step of the stretch waits on a decision the case hasn't answered: the question is asked there.
+  const k17 = fieldOf('r17');
+  const decide = await until(() => byKey('step-decide'), 'the decision asked');
+  assert.match(decide.textContent, /^Does the client get Universal Credit\?/);
+  assert.equal(byKey('step-by-hand-start'), null, 'no By hand before the step is known to be needed');
+  byKey(`step-answer-${k17}-No`).click();
+  await until(() => local.case.manual?.[k17] === 'No', 'the answer in the case');
   const start = await until(() => byKey('step-by-hand-start'), 'no automation from here');
   assert.match(start.textContent, /^No automation for this case from here yet\. This case has gone a way the flow hasn’t been shown/);
   assert.equal(byKey('step-go-p-r18a').getAttribute('aria-current'), 'step', 'the first step of the route is open');
@@ -160,4 +169,53 @@ test('a case that goes a way the flow hasn’t been shown: no automation from he
   // Back to the case, at the step it came from.
   byKey('as-back-to-case').click();
   await until(() => local.settings.mode === 'casework' && byKey('step-go-p-r18e')?.getAttribute('aria-current') === 'step', 'back to the case');
+});
+
+test('a case that leaves the grounded route later: no automation from its first page off it', async () => {
+  // Case 1011 follows the grounded route to its last decision but one, then answers it the other way, past the
+  // pages not visited yet of a route it doesn't take: its first page off the route is where the notice is.
+  const fieldOf = (step) => Object.keys(flow.fields).find((k) => flow.fields[k].procedure === step);
+  const c = structuredClone(fresh);
+  for (const [step, value] of Object.entries({ r5: 'Yes', r8: 'Yes', r12: 'Yes', r17: 'Yes', r21: 'The claimant', r23: 'No', r26: 'Yes' })) setManual(c, fieldOf(step), value);
+  const steps = (await import('../../extension/lib/flows.js')).compileFlow(flow).files['steps.json'].steps;
+  const caseLib = { ...lib, steps, fields: { ...lib.fields, ...flow.fields } };
+  // Every step it needs done, in order, up to its first page not visited yet.
+  let first = null;
+  const passed = [];
+  for (const s of steps) {
+    const need = stepNeeded(c, caseLib, s);
+    if (need === false) { if (s.notVisited) passed.push(s.id); continue; }
+    if (s.notVisited) { first = s; break; }
+    markStep(c, s.id, true);
+  }
+  assert.ok(first, 'a page off the grounded route');
+  assert.ok(passed.length, 'pages not visited before it, on another route');
+  await browser.storage.local.set({ case: c });
+  (await until(() => byKey(`step-go-${first.id}`), 'its first page off the route')).click();
+  await until(() => byKey(`step-go-${first.id}`)?.getAttribute('aria-current') === 'step', 'its first page off the route open');
+  await until(() => byKey('step-by-hand-start'), 'no automation from here');
+  assert.ok(byKey('step-by-hand-go'));
+});
+
+test('a page that two steps clip, each with its own template: on it, the step not done yet, clipped with its template', async () => {
+  // Every page made on this route matches the case page, as a notice's date and its hearing date are both read
+  // from the notice. With the steps before the second page to clip done, the case page is that page's.
+  const c = structuredClone(fresh);
+  const steps = (await import('../../extension/lib/flows.js')).compileFlow(flow).files['steps.json'].steps;
+  const inputs = steps.filter((s) => s.role === 'input' && !s.notVisited);
+  const [one, two] = inputs;
+  assert.ok(one && two && one.profileId !== two.profileId, 'two pages to clip, two templates');
+  for (const s of steps.slice(0, steps.indexOf(two))) {
+    if (s.role === 'input') c.clips.push({ id: `clip-${s.id}`, source: `${s.profileId}|${B}cm/case-1035.html`, kind: 'extract', profile: { id: s.profileId, version: '' }, url: `${B}cm/case-1035.html`, capturedAt: '2026-12-11T09:00:00.000Z', values: {}, quotes: {}, records: [], extra: {} });
+    else markStep(c, s.id, true);
+  }
+  // No step chosen from the list (the last test chose one): the Case tab follows the page.
+  (await import('../../extension/sidebar/sidebar.js')).ui.view.step = null;
+  await browser.storage.local.set({ case: c });
+  await go('cm/case-1035.html');
+  await until(() => byKey(`step-go-${two.id}`)?.getAttribute('aria-current') === 'step', `${two.id} open on its page`);
+  const clip = await until(() => byKey('step-body')?.querySelector('[data-key="clip"]'), 'its Clip this page');
+  clip.click();
+  await until(() => local.case.clips.some((x) => x.profile?.id === two.profileId), `a clip with ${two.id}’s template`);
+  assert.equal(local.case.clips.filter((x) => x.profile?.id === one.profileId).length, 1, 'the first page’s clip isn’t clipped again');
 });

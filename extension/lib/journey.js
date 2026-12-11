@@ -506,22 +506,28 @@ export function validateTimelines(doc, fields = {}) {
 
 const matchUrl = (m, url) => !!globalThis.PowerLoaderExtract?.matchUrl(m, url);
 
-/** The step this page is, if any: a page to visit by its address, a page to clip or a form by its profile. */
-export function stepForPage(lib, url) {
+/**
+ * The step this page is, if any: a page to visit by its address, a page to clip or a form by its profile. With a
+ * case, of the steps this page is (two steps of a procedure can read one page), the first the case hasn't done
+ * or skipped, else the first.
+ */
+export function stepForPage(lib, url, c = null) {
   if (!url) return null;
-  for (const s of lib.steps || []) {
-    if ((s.role === 'guide' || s.role === 'fetch') && s.match?.length && matchUrl(s.match, url)) return s;
+  const isPage = (s) => {
+    if ((s.role === 'guide' || s.role === 'fetch') && s.match?.length && matchUrl(s.match, url)) return true;
     if (s.role === 'input') {
       const p = lib.profiles.find((x) => x.id === s.profileId);
-      if (p && matchUrl(p.match, url)) return s;
+      if (p && matchUrl(p.match, url)) return true;
     }
     if (s.role === 'output') {
       const form = lib.forms[s.formId];
       const fill = lib.fill.find((p) => p.id === form?.fill) || lib.fill.find((p) => p.form?.id === s.formId);
-      if ((fill && matchUrl(fill.match, url)) || (form?.url && url.startsWith(form.url))) return s;
+      if ((fill && matchUrl(fill.match, url)) || (form?.url && url.startsWith(form.url))) return true;
     }
-  }
-  return null;
+    return false;
+  };
+  const all = (lib.steps || []).filter(isPage);
+  return (c && all.find((s) => !['done', 'skipped'].includes(stepStatus(c, s, lib)))) || all[0] || null;
 }
 
 /**
@@ -604,7 +610,7 @@ function stepStatusOwn(c, step) {
 /** The step to show: the one this page is, else the first not done. { step, index, here } or null. */
 export function currentStep(c, lib, url) {
   const steps = lib.steps || [];
-  const here = stepForPage(lib, url);
+  const here = stepForPage(lib, url, c);
   if (here) return { step: here, index: steps.indexOf(here), here: true };
   const i = steps.findIndex((s) => !['done', 'skipped'].includes(stepStatus(c, s, lib)));
   return i < 0 ? null : { step: steps[i], index: i, here: false };

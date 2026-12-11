@@ -25,6 +25,7 @@ Every plan here starts with a status line in the same form. Reviewed 2026-11-26.
 - [A list of cases in, and text out](lists-and-text-output.md). The owner has confirmed it is attended and paste-only. Three smaller choices have a planned answer each.
 - [Reading a screenshot as well as a page: review, then improve](reading-screenshots.md). Part 1 (the review) can start now. Part 2 follows from its results; four decisions are open.
 - [Getting through a search page: can Power Loader submit a lookup form?](search-steps.md). Decided: Power Loader will not submit forms. Levels 0 to 2 are the plan and are not built.
+- [Grounding a procedure one route at a time, a case at a time](per-case-grounding.md). Agreed 2026-12-11; the demo's *Rent arrears recovery* procedure (8 decisions deep, 9 routes) is built for it (#37).
 
 ## Needs decisions
 

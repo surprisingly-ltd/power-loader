@@ -4,7 +4,7 @@
 // with the file as the assistant was given it: each key that changed is one of the operations in tools.js, run as
 // the tools ran them, with their refusals. Like the flow's view (view.js), the files hold the flow's structure
 // only, never an address's ids, an email's words or a template's selectors. Pure functions.
-import { coverage, flattenSteps } from '../procedures.js';
+import { coverage, flattenSteps, routesOf } from '../procedures.js';
 import { ROLES, journeyOf, keysOf, pageOf, testCurrent } from '../flows.js';
 import { conditionsOf } from '../journey.js';
 import { addressShape, checksView } from './view.js';
@@ -30,6 +30,47 @@ const conditionText = (flow, w) => {
   const label = w.field === 'ref' ? 'the case reference' : flow.fields[w.field]?.label || w.field;
   return w.is === 'equals' ? `${label} (${w.field}) is ${quote(w.value)}` : `${label} (${w.field}) is ${w.is}`;
 };
+// The fields of the procedure's decisions: a condition on one puts a page on some routes only.
+const decisionFieldsOf = (flow) => new Set(docOf(flow) ? routesOf(docOf(flow), flow).flat().map((x) => x.field).filter(Boolean) : []);
+
+/**
+ * Where a page stands for a conversation grounding one route with a case (docs/plans/per-case-grounding.md):
+ * { mark: 'locked' } made and tested (or a visit with its address) before the conversation, so grounded for an
+ * earlier route; with a route ({ answers: [{ field, value }] }, the case's answers so far): 'on' this route,
+ * 'if' it is on it once the case answers the decisions in `open`, or 'other': another route, not grounded. null
+ * otherwise. Only answer words: nothing of the case.
+ */
+export function routeMark(flow, p, { route = null, locked = new Set() } = {}) {
+  if (locked.has(p.id)) return { mark: 'locked' };
+  if (!route) return null;
+  const decisions = decisionFieldsOf(flow);
+  const open = [];
+  for (const w of conditionsOf(p.step?.when)) {
+    if (!decisions.has(w.field)) continue;
+    const a = route.answers.find((x) => x.field === w.field);
+    if (!a) open.push(w);
+    else if (!(w.is === 'equals' && w.value === a.value)) return { mark: 'other' };
+  }
+  return open.length ? { mark: 'if', open } : { mark: 'on' };
+}
+const markText = (flow, m) => (!m ? '' : m.mark === 'locked' ? 'grounded for an earlier route: locked'
+  : m.mark === 'on' ? 'on this route' : m.mark === 'other' ? 'another route, not grounded'
+    : `on this route if the case answers ${m.open.map((w) => conditionText(flow, w)).join(' and ')}`);
+
+/**
+ * A page made and tested on another route that is the same page as p (decision B): the same role and system, and
+ * steps of the same words (drafting makes the DHP form once under each decision that reaches it). The made one, or
+ * null. p starts from it: the same values, made and tested again on this case's page.
+ */
+export function twinOf(flow, p) {
+  if (!['input', 'output'].includes(p.role) || (p.draft && testCurrent(p.draft) && p.draft.tested.ok)) return null;
+  const steps = stepsOf(flow);
+  const words = (q) => (q.procedure || []).map((id) => String(steps.get(id)?.step.text || '').replace(/\s+/g, ' ').trim()).join('\n');
+  const mine = words(p);
+  if (!mine) return null;
+  return flow.pages.find((q) => q.id !== p.id && q.role === p.role && q.draft && testCurrent(q.draft) && q.draft.tested.ok && words(q) === mine && systemOf(flow, q) === systemOf(flow, p)) || null;
+}
+
 // A page's template, in words.
 function templateState(p) {
   if (!['input', 'output'].includes(p.role)) return p.role === 'guide' ? (p.url ? 'its address is set' : 'no address') : 'nothing to make';
@@ -50,7 +91,7 @@ function pageFields(flow, p) {
 // A page's values in its front matter: each procedure value it reads or fills, with the label it is bound to on this
 // page, "typed", or null (not bound here).
 const FOUND = 'found by its template';
-function pageValues(flow, p) {
+export function pageValues(flow, p) {
   const ids = new Set((docOf(flow)?.values || []).map((v) => v.id));
   const out = {};
   const finds = new Set(p.draft ? keysOf(p) : []);
@@ -68,13 +109,19 @@ const boundText = (f) => (f.bound === 'typed' || (!f.bound && f.manual) ? 'typed
 const rulesOn = (flow, key) => [...new Set(flow.pages.flatMap((p) => (p.form?.rules || []).filter((r) => r.field === key && r.procedure).map((r) => r.procedure)))];
 
 /** /flow/flow.md: the pages in order, the fields, the steps not on a page of their own, and the checks. */
-export function flowIndex(flow) {
+export function flowIndex(flow, grounding = {}) {
   const doc = docOf(flow);
-  const lines = [`# The draft flow ${quote(flow.name)} (flow ${flow.id})`, '', '## Pages, in the caseworker’s order: each is /flow/pages/<id>.md', ''];
+  const lines = [`# The draft flow ${quote(flow.name)} (flow ${flow.id})`, ''];
+  if (grounding.route) {
+    const answered = grounding.route.answers.map((a) => `${flow.fields[a.field]?.label || a.field} (${a.field}): ${quote(a.value)}`);
+    lines.push('## The route you are grounding, with a case', '', answered.length ? `The case answered: ${answered.join('; ')}.` : 'The case hasn’t answered any decision yet.', 'Each page says whether it is on this route. Work only on pages on this route that aren’t grounded; ask the person which answer the case takes at each decision you reach (ask_user with decision).', '');
+  }
+  lines.push('## Pages, in the caseworker’s order: each is /flow/pages/<id>.md', '');
   for (const p of journeyOf(flow)) {
     const when = conditionsOf(p.step?.when);
     const steps = Array.isArray(p.procedure) && p.procedure.length ? ` · steps ${p.procedure.join(', ')}` : '';
-    lines.push(`- ${p.id} · ${ROLES[p.role] || p.role}: ${quote(p.name)}${steps} · ${templateState(p)}${p.drafted ? '' : ' · changed by the person'}${when.length ? ` · only when ${when.map((w) => conditionText(flow, w)).join(' and ')}` : ''}`);
+    const mark = markText(flow, routeMark(flow, p, grounding));
+    lines.push(`- ${p.id} · ${ROLES[p.role] || p.role}: ${quote(p.name)}${steps} · ${templateState(p)}${p.drafted ? '' : ' · changed by the person'}${when.length ? ` · only when ${when.map((w) => conditionText(flow, w)).join(' and ')}` : ''}${mark ? ` · ${mark}` : ''}`);
   }
   lines.push('', '## Fields: each is /flow/fields/<key>.md', '');
   for (const [key, f] of Object.entries(flow.fields)) lines.push(`- ${key}: ${quote(f.label)} · ${boundText(f)}`);
@@ -95,7 +142,7 @@ export function flowIndex(flow) {
 const front = (pairs) => ['---', ...pairs.map(([k, v]) => `${k}: ${JSON.stringify(v ?? null)}`), '---'].join('\n');
 
 /** /flow/pages/<id>.md: its name, condition and steps to change; then what it is, read-only. */
-export function pageFile(flow, p, { snapshot = false } = {}) {
+export function pageFile(flow, p, { snapshot = false, grounding = {} } = {}) {
   const doc = docOf(flow);
   const when = conditionsOf(p.step?.when);
   const sys = doc ? systemOf(flow, p) : null;
@@ -112,6 +159,8 @@ export function pageFile(flow, p, { snapshot = false } = {}) {
   if (when.length) lines.push(`- Needed only when ${when.map((w) => conditionText(flow, w)).join(' and ')} (${p.step?.whenBy === 'ai' ? 'proposed by you' : 'chosen by the person or drafted'})`);
   for (const sid of p.procedure || []) { const s = steps.get(sid); if (s) lines.push(`- Step ${s.number} (${sid}) is on it`); }
   lines.push(`- ${templateState(p)[0].toUpperCase()}${templateState(p).slice(1)}`);
+  const mark = markText(flow, routeMark(flow, p, grounding));
+  if (mark) lines.push(`- ${mark[0].toUpperCase()}${mark.slice(1)}`);
   const t = p.draft?.tested;
   if (t && testCurrent(p.draft)) for (const [k, v] of Object.entries(t.fields || {})) if (!v.ok) lines.push(`  - the test didn’t find ${k}`);
   const fields = pageFields(flow, p);
@@ -146,10 +195,10 @@ export function fieldFile(flow, key) {
   return `${lines.join('\n')}\n`;
 }
 
-/** Every file below /flow/. snapshots: the pages with a snapshot in /tab/. */
-export function flowFiles(flow, { snapshots = new Set() } = {}) {
-  const out = { [INDEX]: flowIndex(flow) };
-  for (const p of journeyOf(flow)) out[pagePath(p.id)] = pageFile(flow, p, { snapshot: snapshots.has(p.id) });
+/** Every file below /flow/. snapshots: the pages with a snapshot in /tab/. grounding: { route, locked }, as routeMark() takes them. */
+export function flowFiles(flow, { snapshots = new Set(), grounding = {} } = {}) {
+  const out = { [INDEX]: flowIndex(flow, grounding) };
+  for (const p of journeyOf(flow)) out[pagePath(p.id)] = pageFile(flow, p, { snapshot: snapshots.has(p.id), grounding });
   for (const key of Object.keys(flow.fields)) out[fieldPath(key)] = fieldFile(flow, key);
   return out;
 }

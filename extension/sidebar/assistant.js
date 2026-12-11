@@ -18,7 +18,8 @@ import { getPolicy } from '../lib/policy.js';
 import { approveUnseen, previewBeforeSend } from '../lib/ai/boundary.js';
 import { ASSISTANT_OFF_TEXT, aiReady, assistantAllowed, assistantConfig, assistantOffered, getSettings, saveSettings, toolCallingCheck } from '../lib/ai/settings.js';
 import { DESCRIBED, coverage, flattenSteps, setSystemAddress, systemAddressFromTab } from '../lib/procedures.js';
-import { pageLabelledValues, pageTextOf, setProcedureSystem, updateFlow } from '../lib/core.js';
+import { changedFlowFor, pageLabelledValues, pageTextOf, setProcedureSystem, updateCase, updateFlow } from '../lib/core.js';
+import { setManual } from '../lib/case.js';
 import { validateFlow } from '../lib/flows.js';
 import { modelReady, scanText } from '../lib/privacy-client.js';
 import { createSession } from '../lib/assistant/session.js';
@@ -42,6 +43,9 @@ export const asUi = {
   noteEdit: null, // the note being edited on the Procedures tab: { path, text }
   view: null, // the flow's tab: { flowId, tab: 'assistant' | 'manual' }, or null for the default
   interrupted: null, // a conversation that ended when the sidebar closed: { flowId }
+  // Grounding a route with the open case, from the Case tab's ✦ Ground this route with this case
+  // (docs/plans/per-case-grounding.md): { caseId, stepId, flowId, answers: [{ field, value }] }.
+  grounding: null,
 };
 // The flow a conversation is open on, for the browser session: a sidebar that closes can't say it ended.
 const OPEN_KEY = 'assistantOpen';
@@ -77,8 +81,34 @@ const isWeb = (url) => /^https?:/.test(url || '');
 /** A message from a page showing what the assistant would read of it (look.js). */
 export const onPreviewMessage = (msg, sender) => onLookMessage(msg, sender, () => current?.()?.act.render());
 
-/** Is the assistant offered here: the remote AI on, the organisation allowing it, tool calling not found missing, no case open? */
-export const assistantHere = (context) => assistantOffered(context.data.settings, context.data.policy) && !context.data.case;
+// Grounding a route with the case that is open: the assistant works while that case is open, on that flow.
+const groundingHere = (context, flow = null) => !!asUi.grounding && context.data.case?.id === asUi.grounding.caseId && (!flow || flow.id === asUi.grounding.flowId);
+
+/** Is the assistant offered here: the remote AI on, the organisation allowing it, tool calling not found missing, no case open but the one it grounds a route with? */
+export const assistantHere = (context) => assistantOffered(context.data.settings, context.data.policy) && (!context.data.case || groundingHere(context));
+
+/**
+ * ✦ Ground this route with this case (the Case tab): the flow (the caseworker's own, or the copy made of a library
+ * flow) opens in Build on the assistant's tab, which offers to start with the case's answers so far. Nothing is
+ * sent until the person starts it.
+ */
+export function groundWith(g) {
+  if (asUi.flowId && asUi.flowId !== g.flowId) closeAssistant();
+  asUi.grounding = g;
+  showTab(g.flowId, 'assistant');
+}
+
+/** Back to the case at the step it was grounded from, on the changed flow. */
+async function backToCase(context) {
+  const g = asUi.grounding;
+  closeAssistant();
+  asUi.grounding = null;
+  const { data, act, ui } = current?.() || context;
+  const changed = data.case ? changedFlowFor(data.case, data.flows || [], data.library?.sets?.[data.case.library?.commit]) : null;
+  if (changed) await act.useChangedFlow(changed.id);
+  if (g?.stepId) ui.view.step = g.stepId;
+  await act.setMode('casework');
+}
 
 /** Why the assistant isn't offered here, or null when it is: { why, settings } (settings: it is fixed in Settings). */
 export function assistantWhyNot({ data }) {
@@ -86,7 +116,7 @@ export function assistantWhyNot({ data }) {
   if (!assistantAllowed(data.policy)) return { why: ASSISTANT_OFF_TEXT };
   const check = toolCallingCheck(data.settings, data.policy);
   if (check?.ok === false) return { why: `Your model didn’t use tools when its connection was tested${check.why ? ` (${check.why.replace(/\.$/, '')})` : ''}`, settings: true };
-  if (data.case) return { why: 'A case is open: finish or discard it first' };
+  if (data.case && !groundingHere({ data })) return { why: 'A case is open: finish or discard it first' };
   return null;
 }
 
@@ -136,7 +166,10 @@ function hostFor(start, flowId) {
       text: `${replaces ? 'It replaces the note kept there now, which the assistant didn’t write in this conversation.' : 'The on-device privacy model isn’t ready, so check it holds no one’s details.'}\n\n${text}`,
       confirm: 'Keep the note', cancel: 'Don’t keep it',
     }),
-    caseOpen: async () => !!(await browser.storage.local.get('case')).case,
+    // The open case's id: the conversation runs while it is the one it grounds a route with, never another.
+    caseOpen: async () => (await browser.storage.local.get('case')).case?.id || false,
+    // The case's answer at a decision, as the person gave it to the assistant: put into the case as typed.
+    setCaseValue: async (key, value) => { const g = asUi.grounding; if (g?.caseId) await updateCase(g.caseId, (c) => { setManual(c, key, value); }); },
     // Only what comes from the browser (a page in the tab) is shown first; anything else is
     // redacted as the settings say and sent without asking, so a turn doesn't stop for its own procedure and notes.
     async preview(request, { tab, browser: fromBrowser = false, page } = {}) {
@@ -226,7 +259,8 @@ async function openAssistant(context, flow, { resumed = false } = {}) {
       fetch(browser.runtime.getURL('prompts/assistant.md')).then((r) => { if (!r.ok) throw new Error('Could not load the assistant’s instructions'); return r.text(); }),
     ]);
     if (asUi.flowId !== flow.id) return;
-    const session = createSession({ bundle, host: hostFor(context, flow.id), flowId: flow.id, systemPrompt: prompt, resumed });
+    const g = groundingHere(context, flow) ? asUi.grounding : null;
+    const session = createSession({ bundle, host: hostFor(context, flow.id), flowId: flow.id, systemPrompt: prompt, resumed, route: g ? { caseId: g.caseId, answers: g.answers } : null });
     asUi.session = session;
     say('you', resumed ? 'Carried on with the assistant on this flow.' : 'Started the assistant on this flow.');
     const r = await quietly(() => session.start());
@@ -498,7 +532,7 @@ function seenList() {
 
 /** A case opened (here or elsewhere): the assistant does nothing while one runs, so it is closed. */
 export function caseOpened() {
-  if (!asUi.flowId) return;
+  if (!asUi.flowId || asUi.grounding) return;
   closeAssistant();
   announce('The assistant was closed: it does nothing while a case is open');
 }
@@ -509,7 +543,7 @@ export function caseOpened() {
  */
 export function assistantPane(context, flow) {
   if (asUi.flowId !== flow.id) return null;
-  if (context.data.case) { caseOpened(); return null; }
+  if (context.data.case && !groundingHere(context, flow)) { closeAssistant(); announce('The assistant was closed: it does nothing while a case is open'); return null; }
   const s = asUi.session;
   const busy = asUi.starting || !!s?.busy;
   const undoWhy = s?.changes.length ? s.undoBlocked(flow) : null;
@@ -519,7 +553,7 @@ export function assistantPane(context, flow) {
       h('h3', { id: 'as-title', 'data-key': 'as-title', tabindex: '-1', class: 'sr' }, '✦ Assistant'),
       Button({ icon: 'close', 'aria-label': 'Close the assistant', variant: 'link', size: 's', 'data-key': 'as-close', onclick: () => { closeAssistant(); announce('The assistant is closed. Nothing of the conversation is kept; its notes are.'); context.act.render(); focusKey('proc-assistant') || focusKey('fl-back') || focusKey('fv-tab-manual'); } }, 'Close'),
       s?.started ? sizeRing(s.usage) : null),
-    Paragraph({ muted: true, 'data-key': 'as-about' }, `Work with the assistant to build a flow from ${fromWhat(flow)}. This conversation is lost when the sidebar closes.`),
+    groundingHere(context, flow) ? groundingLine(context, flow) : Paragraph({ muted: true, 'data-key': 'as-about' }, `Work with the assistant to build a flow from ${fromWhat(flow)}. This conversation is lost when the sidebar closes.`),
     h('h4', { id: 'as-log-title', class: 'sr' }, 'Conversation with the assistant'),
     h('div', { class: 'as-chat', 'data-key': 'as-chat' },
       h('ol', { class: 'plain as-log', 'aria-labelledby': 'as-log-title', 'data-key': 'as-log' }, logEntries(context, busy)),
@@ -551,8 +585,8 @@ export function assistantPane(context, flow) {
 
 const showTab = (flowId, tab) => { asUi.view = { flowId, tab }; };
 // Whether the flow is built with the assistant's tab beside the manual one: a flow drafted from a procedure, while
-// the assistant is offered, or while it is open on it.
-const tabbed = (context, flow) => asUi.flowId === flow.id || asUi.interrupted?.flowId === flow.id || (assistantHere(context) && isObj(flow.procedure));
+// the assistant is offered, or while it is open on it, or a route is to be grounded on it with the open case.
+const tabbed = (context, flow) => asUi.flowId === flow.id || asUi.interrupted?.flowId === flow.id || groundingHere(context, flow) || (assistantHere(context) && isObj(flow.procedure));
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 // A flow drafted from steps the ✦ request wrote from the person's description, not from a written procedure.
 const described = (flow) => flow.procedure?.from === DESCRIBED;
@@ -602,10 +636,28 @@ export function assistantTabShown(context, flow) {
   return selected === 'assistant';
 }
 
+// Grounding with the open case: the case's answers so far, in the procedure's words, and the way back to it.
+function groundingLine(context, flow) {
+  const g = asUi.grounding;
+  const answered = g.answers.map((a) => [flow.fields[a.field]?.label || a.field, a.value]);
+  return h('div', { class: 'stack', style: 'gap:4px', 'data-key': 'as-grounding' },
+    Paragraph({ muted: true }, answered.length ? 'This case so far:' : 'This case hasn’t met a decision yet.'),
+    answered.length ? h('ul', { class: 'plain stack', style: 'gap:2px', 'data-key': 'as-grounding-answers' }, answered.map(([q, v]) => h('li', {}, `${q} `, h('b', {}, v)))) : null,
+    Button({ variant: 'link', size: 's', 'data-key': 'as-back-to-case', style: 'align-self:flex-start', onclick: () => backToCase(context) }, '← Back to the case'));
+}
+
 // The assistant's tab: the conversation while it is open, otherwise what it does and how to start it.
 function assistantTab(context, flow) {
   if (asUi.flowId === flow.id) return assistantPane(context, flow);
   const why = assistantWhyNot(context);
+  if (groundingHere(context, flow)) {
+    return h('section', { class: 'card stack', 'aria-labelledby': 'as-intro-title', 'data-key': 'as-intro' },
+      h('h3', { id: 'as-intro-title', style: 'margin:0' }, '✦ Ground this route with this case'),
+      groundingLine(context, flow),
+      Paragraph({}, 'It grounds the pages on this route, and asks you which way the case goes at each decision. ',
+        Info({ label: 'About grounding with a case' }, 'Pages grounded for earlier routes stay as they are. You see what it starts from before anything is sent: the procedure, this draft, the case’s answers and its notes on these systems. The case’s values are never sent.')),
+      why ? Paragraph({ muted: true, 'data-key': 'as-intro-why' }, `${why.why}.`) : Button({ variant: 'magic', 'data-key': 'as-start', style: 'align-self:flex-start', onclick: () => openAssistant(context, flow) }, '✦ Start the assistant'));
+  }
   if (asUi.interrupted?.flowId === flow.id) return interruptedCard(context, flow, why);
   return h('section', { class: 'card stack', 'aria-labelledby': 'as-intro-title', 'data-key': 'as-intro' },
     h('h3', { id: 'as-intro-title', style: 'margin:0' }, '✦ Build it with the assistant'),

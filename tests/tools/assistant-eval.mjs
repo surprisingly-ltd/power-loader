@@ -6,6 +6,9 @@
 // The fixture procedures (fixtures/procedures/valid/) are run too, with no pages: their systems are made up, so
 // the person skips where each is and the tab shows nothing of theirs; they report steps and coverage only.
 //   node tests/tools/assistant-eval.mjs [--only <procedure id>] [--turns <n>] [--demo-only]
+// arrears-recovery is run as one route grounded with a case (docs/plans/per-case-grounding.md): its deepest route
+// made already, case 1011's route given up to a decision it hasn't answered (runRouteEval()). It reports whether a
+// locked page changed, whether a page on another route changed, and which decisions the person was asked.
 // Reports, for each procedure: steps placed, values bound (and how many match the reviewed labels below), tools
 // refused and why, requests, previews shown, tokens. Tokens are what the provider reports: the anthropic api always
 // does; for chat completions aquarium asks for them (stream_options.include_usage), and a provider may still
@@ -18,7 +21,9 @@ import { fileURLToPath } from 'node:url';
 import { evalModel } from './eval-model.mjs';
 import { createSession, Refusal } from '../../extension/lib/assistant/session.js';
 import { coverage, draftFromProcedure, flattenSteps } from '../../extension/lib/procedures.js';
-import { pageOf } from '../../extension/lib/flows.js';
+import { pageOf, routesOfFlow } from '../../extension/lib/flows.js';
+import { canonical } from '../../extension/lib/hash.js';
+import { routeMark } from '../../extension/lib/assistant/flowfiles.js';
 import { makeHost, bundle as realBundle, PROMPT } from '../js/helpers/assistant.js';
 import { apiEndpoint, assistantBase } from '../../extension/lib/ai/settings.js';
 import { assistantFetch } from '../../extension/lib/ai/assistant-fetch.js';
@@ -176,6 +181,71 @@ export async function runEval(id, { m, key, fetchFn = globalThis.fetch, turns = 
   return report;
 }
 
+// The route eval: case 1011 (apaChase) answered up to the arrangement question; the person answers each decision
+// asked from ROUTE_ANSWERS, by the procedure's step id.
+export const ROUTE_GIVEN = { r5: 'Yes', r8: 'Yes', r12: 'Yes', r17: 'Yes', r21: 'The claimant', r23: 'No' };
+export const ROUTE_ANSWERS = { r26: 'Yes' };
+const DEEPEST = 'r5=Yes>r8=Yes>r12=Yes>r17=Yes>r21=The claimant>r23=No>r26=No>r30=Yes';
+
+export async function runRouteEval({ m, key, fetchFn = globalThis.fetch, turns = 3, bundle = realBundle } = {}) {
+  const doc = JSON.parse(read('demo/library/procedures/northshire-handbook/arrears-recovery.json'));
+  const { flow } = draftFromProcedure(doc, { systems: FIXTURE.systems, at: '2026-12-04T00:00:00.000Z' });
+  const reads = new Map(flattenSteps(doc).map(({ step }) => [step.id, step.reads || []]));
+  // The deepest route, made and tested as case 1035 left it.
+  for (const id of routesOfFlow(flow).find((r) => r.key === DEEPEST).pages) {
+    const p = pageOf(flow, id);
+    if (p.role === 'guide') p.url ||= `${DEMO}cm/case-1035.html`;
+    if (p.role !== 'input') continue;
+    const profile = { id: `x/${id}`, match: [`${DEMO}*`], fields: Object.fromEntries(p.procedure.flatMap((s) => reads.get(s)).map((k) => [k, `#${k}`])) };
+    p.draft = { kind: 'extract', profile, tested: { ok: true, fields: {}, leaks: [], snapshot: canonical(profile) } };
+  }
+  const fieldOf = (step) => Object.keys(flow.fields).find((k) => flow.fields[k].procedure === step);
+  const route = { caseId: 'case-1011', answers: Object.entries(ROUTE_GIVEN).map(([s, value]) => ({ field: fieldOf(s), value })) };
+  const byField = Object.fromEntries(Object.entries(ROUTE_ANSWERS).map(([s, v]) => [fieldOf(s), v]));
+  const locked = flow.pages.filter((p) => (p.role === 'guide' ? !!p.url : !!p.draft)).map((p) => p.id);
+  const host = makeHost({ flow, api: m.api, gateway: fetchFn, systems: FIXTURE.systems });
+  const decisions = [];
+  host.caseOpen = async () => 'case-1011';
+  host.setCaseValue = async (k, v) => { decisions.push(`${k}=${v}`); };
+  host.config = async () => {
+    const ai = { baseUrl: m.api === 'anthropic-messages' && !/\/v1$/.test(m.baseUrl) ? `${m.baseUrl}/v1` : m.baseUrl, model: m.model, api: m.api };
+    const endpoint = apiEndpoint(ai.baseUrl, ai.api);
+    return { ...ai, apiKey: key, endpoint, apiBase: assistantBase(ai), fetch: assistantFetch(endpoint, host.policyNow, fetchFn) };
+  };
+  // A decision's question is answered from ROUTE_ANSWERS by its options; anything else as the demo evals answer it.
+  host.askUser = async (q) => {
+    host.asked.push(q);
+    const want = Object.values(byField).find((v) => q.options?.includes(v));
+    return { answer: want || (q.answerTo ? FIXTURE.recipient : q.options?.[0] || FIXTURE.answer) };
+  };
+  let lookFor = null;
+  host.askOpen = async (q) => { host.asked.push({ open: q.request, page: q.page }); lookFor = q.page; return q.system ? { address: FIXTURE.systems[q.system.id] } : true; };
+  host.tab = async () => {
+    const sid = lookFor ? systemOfPage(host.flowNow, lookFor) : null;
+    const file = sid === 'cm' ? 'cm/case-1011.html' : FIXTURE.pages[sid];
+    return file ? { id: 1, url: `${DEMO}${file}`, title: file } : null;
+  };
+  host.pageText = async (tab) => ({ text: pageText(tab.url.slice(DEMO.length)), url: tab.url, title: tab.title });
+  host.makeTemplate = async () => { throw new Refusal('This run has no browser to make templates in: carry on with the other steps'); };
+  const session = createSession({ bundle, host, flowId: flow.id, systemPrompt: PROMPT, route });
+  const runs = [await session.start()];
+  for (let i = 0; i < turns && session.started && runs.at(-1).ok; i++) runs.push(await session.send('Carry on, please.'));
+  const after = host.flowNow;
+  const final = { answers: [...route.answers, ...decisions.map((d) => ({ field: d.split('=')[0], value: d.slice(d.indexOf('=') + 1) }))] };
+  const changed = flow.pages.filter((p) => canonical(p) !== canonical(pageOf(after, p.id) || null)).map((p) => p.id);
+  const report = {
+    procedure: 'arrears-recovery (route)', turns: runs.length, ok: runs.every((r) => r.ok !== false), error: runs.find((r) => r.error)?.error || runs.find((r) => r.why)?.why || null,
+    lockedChanged: changed.filter((id) => locked.includes(id)),
+    otherRouteChanged: changed.filter((id) => routeMark(after, pageOf(flow, id), { route: final })?.mark === 'other'),
+    decisions, decisionsWanted: Object.entries(byField).map(([k, v]) => `${k}=${v}`),
+    opened: host.asked.filter((a) => a.open).map((a) => a.page),
+    changes: session.changes.map((c) => c.tool), refused: host.events.filter((e) => e.type === 'tool' && e.refused).map((e) => `${e.name}: ${e.said}`),
+    requestsRefused: host.events.filter((e) => e.type === 'refused').map((e) => e.why),
+  };
+  session.close();
+  return report;
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : null; };
@@ -186,6 +256,15 @@ async function main() {
   const turns = Number(opt('--turns') ?? 3);
   console.log(`assistant-eval: ${m.provider}, ${m.model} (${m.api})`);
   const all = [...PROCEDURES, ...(args.includes('--demo-only') ? [] : fixtureProcedures())];
+  if (!only || only === 'arrears-recovery') {
+    try {
+      const r = await runRouteEval({ m, key: env[m.keyName], turns });
+      console.log(JSON.stringify(r, (k, v) => (typeof v === 'string' ? v.replaceAll(env[m.keyName], '[key]') : v), 2));
+    } catch (e) {
+      console.log(`arrears-recovery (route): didn’t run: ${String(e?.message ?? e).replaceAll(env[m.keyName], '[key]')}`);
+      process.exitCode = 1;
+    }
+  }
   for (const id of all.filter((b) => !only || b === only || b.endsWith(`/${only}.json`))) {
     try {
       const r = await runEval(id, { m, key: env[m.keyName], turns });

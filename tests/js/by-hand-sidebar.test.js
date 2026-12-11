@@ -148,4 +148,16 @@ test('a case that goes a way the flow hasn’t been shown: no automation from he
   byKey('step-ground').click();
   await until(() => local.settings.mode === 'build', 'Build');
   assert.equal(stepStatus(local.case, steps.find((s) => s.id === 'p-r18a'), caseLib), 'done');
+  // Build, on the assistant's tab: the case's answers at the decisions so far, in the procedure's words, and nothing
+  // sent until the person starts it. The case stays open.
+  const intro = await until(() => byKey('as-intro'), 'the assistant’s tab');
+  assert.match(intro.textContent, /^✦ Ground this route with this case/);
+  assert.deepEqual([...byKey('as-grounding-answers').children].map((li) => li.querySelector('b').textContent), ['Yes', 'Yes', 'Yes', 'No']);
+  assert.match(byKey('as-grounding-answers').lastElementChild.textContent, /^Does the client get Universal Credit\? No$/);
+  assert.ok(local.case, 'the case is still open');
+  // Here the remote AI is off, and that is the one reason given: its own case being open isn't one.
+  assert.match(text('as-intro-why'), /Remote AI is off/);
+  // Back to the case, at the step it came from.
+  byKey('as-back-to-case').click();
+  await until(() => local.settings.mode === 'casework' && byKey('step-go-p-r18e')?.getAttribute('aria-current') === 'step', 'back to the case');
 });

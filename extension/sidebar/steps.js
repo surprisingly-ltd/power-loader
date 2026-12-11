@@ -374,13 +374,13 @@ function byHandBlock(context, s, steps, status) {
       Paragraph({}, h('b', {}, 'No automation for this case from here yet. '), 'This case has gone a way the flow hasn’t been shown, so Power Loader can’t open, clip or fill these pages. Ground this route with this case, and the next case like it is automated. Or carry on alone, from the procedure’s words.'),
       fromLibrary ? Paragraph({ muted: true, 'data-key': 'step-by-hand-copy' }, 'This flow is from your library: grounding makes a copy on this computer for you to change.') : null,
       h('div', { class: 'row', style: 'gap:6px' },
-        Button({ variant: 'primary', size: 's', 'data-key': 'step-ground', onclick: () => act.fixInBuild(s.id) }, '✦ Ground this route with this case'),
+        Button({ variant: 'primary', size: 's', 'data-key': 'step-ground', onclick: () => act.fixInBuild(s.id, { ground: true }) }, '✦ Ground this route with this case'),
         Button({
           size: 's', 'data-key': 'step-by-hand-go',
           onclick: () => act.update((cs) => { cs.byHand = [...new Set([...(Array.isArray(cs.byHand) ? cs.byHand : []), s.id])]; logEvent(cs, 'by_hand', { detail: s.name }); }, 'Carrying on alone: each step has the procedure’s words. Mark each as done when it’s done').then(() => { ui.focusMain = true; act.render(); }),
         }, 'Carry on alone'))) : null,
     !starts || chosen ? Paragraph({ muted: true, 'data-key': 'step-by-hand-chosen' }, 'By hand for this case: no automation from here yet. ',
-      Button({ variant: 'link', size: 's', 'data-key': 'step-ground', onclick: () => act.fixInBuild(s.id) }, '✦ Ground this route with this case')) : null,
+      Button({ variant: 'link', size: 's', 'data-key': 'step-ground', onclick: () => act.fixInBuild(s.id, { ground: true }) }, '✦ Ground this route with this case')) : null,
     missing.length ? h('div', { class: 'stack needs', style: 'gap:4px', 'data-key': 'step-by-hand-types' },
       h('span', {}, `Type what this step would clip: the ${missing.map((k) => varLabel(lib, k)).join(' and ')}.`),
       missing.map((k) => missingInput(context, k))) : null);

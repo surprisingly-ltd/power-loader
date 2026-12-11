@@ -13,11 +13,12 @@ import { isAddress } from '../journey.js';
 import { escapeRe } from '../pii.js';
 import { leaksIn } from '../drafts.js';
 import { ROLES, keysOf, pageOf, renamePage, testCurrent, validateFlow } from '../flows.js';
+import { canonical } from '../hash.js';
 import { CHARS_PER_TOKEN, donePages, meteredFetch, trimReads } from './context.js';
 import { flattenSteps, groupOf, useSystemAddress } from '../procedures.js';
 import { createLedger, checkRequest, placeholdersIn, Refused } from './ledger.js';
 import { LEVEL_WORD, addressShape, procedureText, libraryFiles } from './view.js';
-import { INDEX, changesOf, flowFiles, flowIndex, flowPathOf, pagePath } from './flowfiles.js';
+import { INDEX, changesOf, flowFiles, flowIndex, flowPathOf, pagePath, pageValues, routeMark, twinOf } from './flowfiles.js';
 import { closedBackend, filesBackend, norm, notesBackend } from './fs.js';
 import { noteProblem, otherNotes, systemNotePath } from './notes.js';
 import { OPERATIONS, Refusal, systemOf, tag } from './tools.js';
@@ -107,12 +108,15 @@ export async function ensureToolCalling(host, config) {
  *   makeTemplate(pageId)  the page's ✦ template request (its own preview) and test: { found, test: { ok, failed } }
  *   modelReady()          whether the on-device privacy model is ready; confirmNote(path, text): without it, the
  *                         person sees a note before it is kept (true to keep it)
- *   caseOpen()            whether a case is open: the assistant does nothing while one runs
+ *   caseOpen()            whether a case is open: the assistant does nothing while one runs, unless it is
+ *                         grounding a route with that case (route.caseId, as caseOpen() returns its id)
+ *   setCaseValue(k, v)    grounding with a case: the answer the person gave at a decision, put into the case
  *   onEvent(event)        what to show: { type: 'message' | 'tool' | 'change' | 'call' | 'usage' | 'refused' | 'failure' | 'error' | 'done', … }
  * systemPrompt: prompts/assistant.md. resumed: an earlier conversation on the flow ended unfinished (the
- * sidebar closed); the start says so, and that the draft holds what it changed.
+ * sidebar closed); the start says so, and that the draft holds what it changed. route: grounding one route with a
+ * case (docs/plans/per-case-grounding.md), { answers: [{ field, value }], the case's answers so far, caseId }.
  */
-export function createSession({ bundle, host, flowId, systemPrompt, resumed = false }) {
+export function createSession({ bundle, host, flowId, systemPrompt, resumed = false, route = null }) {
   const { Type, defineTool, text, configureAgent, resetAgent, runTurn } = bundle;
   const ledger = createLedger();
   const history = [];
@@ -126,6 +130,17 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   const flowLines = new Map(); // a line of /flow/flow.md as it is now (scrubbed) → the line as the person let it in
   const redactions = []; // what the person redacted in any preview let in: kept out of everything registered later
   const pinned = {};
+  // The route being grounded: the case's answers so far, and those the person gives as the assistant asks. Pages
+  // made and tested (and visits with their address) when the conversation starts are locked: grounded for an
+  // earlier route, they aren't changed by this one (decision 4).
+  const grounding = {
+    route: route ? { answers: (Array.isArray(route.answers) ? route.answers : []).filter((a) => isObj(a) && typeof a.field === 'string' && typeof a.value === 'string').map((a) => ({ field: a.field, value: a.value })), caseId: route.caseId || null } : null,
+    locked: new Set(),
+  };
+  const lockable = (p) => (p.role === 'guide' ? !!p.url : ['input', 'output'].includes(p.role) && !!(p.draft && testCurrent(p.draft) && p.draft.tested?.ok));
+  // A case open that isn't the one this conversation grounds a route with (caseOpen() gives its id, or true).
+  const otherCaseOpen = async () => { const open = await host.caseOpen?.(); return !!open && !(grounding.route?.caseId && open === grounding.route.caseId); };
+  const lockedWhy = (id) => `${tag(id)} is made and tested for an earlier route, so it is locked: leave it as it is`;
   let scrub = (t) => t;
   let procedureSent = '';
   let flowSent = {}; // the files of /flow/ as the person has let them in
@@ -170,7 +185,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     name, label: name, description, parameters,
     execute: async (_id, args, signal) => {
       try {
-        if (await host.caseOpen?.()) throw new Refusal('A case is open: the assistant does nothing while a case runs');
+        if (await otherCaseOpen()) throw new Refusal('A case is open: the assistant does nothing while a case runs');
         const out = await run(args, signal);
         emit({ type: 'tool', name, said: out, plain: plainWords(out, await host.flow().catch(() => ({}))) });
         return text(ledger.add('tool', name, out));
@@ -213,6 +228,11 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     await host.updateFlow((f) => {
       before = structuredClone(f);
       said = fn(f);
+      // A locked page, and the fields bound to it, stay as they were: the change is refused whole.
+      for (const id of grounding.locked) {
+        if (canonical(pageOf(before, id) || null) !== canonical(pageOf(f, id) || null)) throw new Refusal(lockedWhy(id));
+        for (const [k, fd] of Object.entries(before.fields || {})) if (isObj(fd.bound) && fd.bound.page === id && canonical(fd) !== canonical(f.fields?.[k] || null)) throw new Refusal(`${tag(k)} is bound on ${tag(id)}, which is made and tested for an earlier route, so it is locked: leave it as it is`);
+      }
       after = structuredClone(f);
     });
     const plain = named === 'before' ? plainWords(said, before, after) : plainWords(said, after, before);
@@ -228,8 +248,9 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
       Type.Object({ page: Type.String({ description: 'The drafted page’s id' }), request: Type.String() }, { additionalProperties: false }), openPage),
     tool('make_template', 'Make a page that is open in the tab, in one call: give it a name, bind its values, and make its template (the person checks the request, and the page is tested). name: a short, plain name in your own words. values: each value the procedure names that the page shows, by its key, with the page’s words next to it, exactly as you saw them (a value refused is said, and the others are still bound). You are told what was done, how many fields the template found and whether the test passed.',
       Type.Object({ page: Type.String(), name: Type.Optional(Type.String()), values: Type.Optional(Type.Record(Type.String(), Type.String())) }, { additionalProperties: false }), makePage),
-    tool('ask_user', 'Ask the person something the procedure leaves out. options: answers to choose from (the person can always answer in their own words too). multiple: true when they may choose more than one. answerTo: where an email’s recipient goes, { page: an email page’s id, part: "to" or "cc" }, for a part the draft left empty: the person types the address, it stays on this computer and you are told only that it was set (no options with answerTo).',
-      Type.Object({ question: Type.String(), options: Type.Optional(Type.Array(Type.String())), multiple: Type.Optional(Type.Boolean()), answerTo: Type.Optional(Type.Object({ page: Type.String(), part: Type.String() }, { additionalProperties: false })) }, { additionalProperties: false }), askUser),
+    tool('ask_user', `Ask the person something the procedure leaves out. options: answers to choose from (the person can always answer in their own words too). multiple: true when they may choose more than one. answerTo: where an email’s recipient goes, { page: an email page’s id, part: "to" or "cc" }, for a part the draft left empty: the person types the address, it stays on this computer and you are told only that it was set (no options with answerTo).${grounding.route ? ' decision: when grounding a route with a case, the key of a decision’s field, to ask which answer this case takes there: the person chooses one of its answers (give no options), it goes into the case, and the pages on the route follow from it.' : ''}`,
+
+      Type.Object({ question: Type.String(), options: Type.Optional(Type.Array(Type.String())), multiple: Type.Optional(Type.Boolean()), answerTo: Type.Optional(Type.Object({ page: Type.String(), part: Type.String() }, { additionalProperties: false })), ...(grounding.route ? { decision: Type.Optional(Type.String()) } : {}) }, { additionalProperties: false }), askUser),
   ];
 
   // Where a system is, from the person's tab as they opened its first page: kept on this computer (the sidebar
@@ -254,6 +275,8 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const flow = await host.flow();
     const p = pageOf(flow, page);
     if (!p) throw new Refusal('There is no page with that id in the flow: the pages are in /flow/flow.md');
+    if (grounding.locked.has(p.id) && p.role !== 'guide') throw new Refusal(lockedWhy(p.id));
+    if (routeMark(flow, p, grounding)?.mark === 'other') throw new Refusal(`${tag(p.id)} is on another route, not the one this case takes: leave it for a case that takes it`);
     // A visit with its address: nothing to see or make there, and the person needn't open it.
     if (p.role === 'guide' && p.url) throw new Refusal(`${tag(p.id)} is a page to visit and its address is set: it needs no opening. Open the page to clip or the form it leads to`);
     // The first page of a system, while no address for it is known here: the person's tab says where it is.
@@ -276,7 +299,11 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     for (let size = 0; shown < lines.length && size + lines[shown].length + 1 <= max; shown++) size += lines[shown].length + 1;
     shown = Math.max(shown, 1);
     const more = shown < lines.length ? `; lines 1 to ${shown} here: read the rest with read_file, offset ${shown + 1}` : '';
-    return `${where}The page in the tab, for ${tag(page)}, as the person let you see it, kept as /tab/${page}.txt (${lines.length} lines${more}):\n\n${lines.slice(0, shown).join('\n')}`;
+    // The same page made and tested on another route: this one starts from it (decision B).
+    const twin = twinOf(await host.flow(), p);
+    const labels = twin ? Object.entries(pageValues(await host.flow(), twin)).filter(([, v]) => typeof v === 'string' && v !== 'typed' && !/^found by/.test(v)) : [];
+    const from = twin ? `\n\n${tag(p.id)} is the same page as ${tag(twin.id)}, made and tested on another route: start from it. Make ${tag(p.id)} with make_template with the same values, if this page shows them: ${JSON.stringify(Object.fromEntries(labels))}. ${tag(twin.id)} stays as it is.` : '';
+    return `${where}The page in the tab, for ${tag(page)}, as the person let you see it, kept as /tab/${page}.txt (${lines.length} lines${more}):\n\n${lines.slice(0, shown).join('\n')}${from}`;
   }
 
   // The page in the tab, for a drafted page: read on this computer, shown to the person whole, and kept as
@@ -398,6 +425,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     if (name !== undefined && p.draft && testCurrent(p.draft) && p.draft.tested?.ok && Object.entries(values || {}).every(has)) {
       throw new Refusal(`${tag(p.id)} is made and tested, and its values are as they were: only its name would change. Leave the name as it is: the person can change it in the flow builder`);
     }
+    if (grounding.locked.has(p.id)) throw new Refusal(lockedWhy(p.id));
     const said = [];
     const notDone = [];
     const refused = async (name, e) => {
@@ -487,9 +515,10 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     return [...named.map(tag), ...(others ? [`${others} other field${others === 1 ? '' : 's'}`] : [])].join(', ');
   }
 
-  async function askUser({ question, options, multiple = false, answerTo }) {
+  async function askUser({ question, options, multiple = false, answerTo, decision }) {
     const q = ledger.restore(question);
     if (!q.ok) throw new Refusal('The question holds a placeholder this conversation didn’t issue');
+    if (decision !== undefined) return askDecision(q.value, decision);
     let target = null;
     if (answerTo !== undefined) {
       if (options?.length) throw new Refusal('An email’s recipient is typed by the person: ask with answerTo and no options');
@@ -532,6 +561,27 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const payload = await host.preview({ purpose: 'assistant-answer', title: 'Your answer, as the assistant will see it', parts: [{ id: 'answer', label: 'Your answer', kind: 'text', text: words }], compose: (s) => [{ role: 'user', content: s.answer }] });
     if (!payload) throw new Refusal('The person didn’t send their answer');
     return `${chose ? `${chose}, and answered` : 'The person answered'}: ${admitOne(payload, words, 'answer', 'Your answer')}`;
+  }
+
+  // Which answer the case takes at a decision on the route: the decision's own answers to choose from, never the
+  // person's own words, and never worked out from a page. The answer goes into the case and onto the route.
+  async function askDecision(question, key) {
+    if (!grounding.route) throw new Refusal('decision is for grounding a route with a case: there is no case to answer it');
+    const flow = await host.flow();
+    const f = flow.fields[key];
+    const decides = flow.pages.some((p) => (p.step?.when ? [p.step.when].flat() : []).some((w) => w?.field === key && w.is === 'equals'));
+    if (!f || !f.options?.length || !decides) throw new Refusal(`${tag(key)} isn’t a decision’s field: decision is the key of the field a decision sets`);
+    if (grounding.route.answers.some((a) => a.field === key)) throw new Refusal(`The case has answered ${tag(key)} already: ${JSON.stringify(grounding.route.answers.find((a) => a.field === key).value)}`);
+    const shown = plainWords(question, flow, { pages: true });
+    const reply = await host.askUser({ question: shown, options: [...f.options], multiple: false });
+    const own = typeof reply?.answer === 'string' ? reply.answer.trim() : '';
+    const value = [...(Array.isArray(reply?.chosen) ? reply.chosen : []), own].find((x) => f.options.includes(x));
+    if (!value) throw new Refusal(reply ? 'The person’s answer isn’t one of the decision’s answers' : 'The person didn’t answer');
+    grounding.route.answers.push({ field: key, value });
+    await host.setCaseValue?.(key, value);
+    const now = await host.flow();
+    const on = now.pages.filter((p) => ['on', 'if'].includes(routeMark(now, p, grounding)?.mark) && !grounding.locked.has(p.id)).map((p) => tag(p.id));
+    return `The case answers “${value}” for ${tag(key)}${grounding.route.caseId ? ', put into the case' : ''}. Pages on this route not locked now: ${on.join(', ') || 'none'}.`;
   }
 
   // ---------------------------------------------------------------- the filesystem
@@ -612,7 +662,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   // they typed, words moved about). Nothing the model wrote and no tool's answer counts as let in. False when they
   // refuse.
   async function refreshFlow(signal) {
-    const files = Object.entries(flowFiles(await host.flow(), { snapshots: new Set(lookedAt.keys()) })).map(([path, t]) => [path, scrub(t).split('\n')]);
+    const files = Object.entries(flowFiles(await host.flow(), { snapshots: new Set(lookedAt.keys()), grounding })).map(([path, t]) => [path, scrub(t).split('\n')]);
     const fresh = [...new Set(files.flatMap(([, lines]) => lines).filter((l) => !flowLines.has(l)))];
     if (fresh.length) {
       const original = fresh.join('\n');
@@ -663,7 +713,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const block = (reason) => blockCall(toolCallId, reason);
     if (strings.some((x) => placeholdersIn(x).length && !ledger.restore(x).ok)) return block('That holds a placeholder this conversation didn’t issue');
     if (!FILE_TOOLS.includes(toolName)) return undefined;
-    if (await host.caseOpen?.()) return block('A case is open: the assistant does nothing while a case runs');
+    if (await otherCaseOpen()) return block('A case is open: the assistant does nothing while a case runs');
     const path = call.path;
     if (WRITES.includes(toolName) && !within('/memory', path) && !within('/flow/pages', path) && !within('/flow/fields', path)) {
       return block(path === INDEX ? '/flow/flow.md is read-only: change a page in /flow/pages/ or a field in /flow/fields/' : 'Only notes in /memory/, and the pages and fields in /flow/, can be written');
@@ -857,6 +907,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const flow = await host.flow();
     const proc = doc(flow);
     if (!proc) return { ok: false, why: 'This flow keeps no copy of its procedure, so the assistant can’t work on it' };
+    for (const p of flow.pages) if (lockable(p)) grounding.locked.add(p.id);
     const notes = await host.notes.all();
     const l = host.library();
     const systemNotes = (proc.systems || []).flatMap((s) => {
@@ -874,7 +925,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const more = [...Object.keys(notes), ...Object.keys(l ? libraryFiles(l.lib, l.flows) : {})].filter((x) => !given.has(x)).sort();
     const parts = [
       { id: 'procedure', label: 'The procedure', kind: 'text', text: procedureText(proc, { source, group, others }) },
-      { id: 'draft', label: 'The draft flow', kind: 'text', text: flowIndex(flow) },
+      { id: 'draft', label: 'The draft flow', kind: 'text', text: flowIndex(flow, grounding) },
       ...systemNotes.map((n, i) => ({ id: `note${i}`, label: `Notes: ${n.path}`, kind: 'text', text: n.text })),
       { id: 'files', label: 'Other files the assistant can read', kind: 'text', text: [...(Object.keys(notes).length ? [] : ['- /memory/: no notes yet']), ...more.map((x) => `- ${x}`)].join('\n') || '- none' },
     ];
@@ -886,7 +937,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
         return [{ role: 'user', content: [
           resumed
             ? 'Help me carry on grounding this draft flow. An earlier conversation with you about it ended before we finished (the sidebar closed), and you don’t have it: the draft below is the flow as it is now, with what you changed then. Carry on from there, without redoing what is done. Here is what I let you see.'
-            : 'Help me ground this draft flow. Here is what I let you see.',
+            : grounding.route ? 'Help me ground this draft flow along the route a case of mine takes: the pages on it that aren’t grounded yet. Pages grounded for earlier routes are locked. Here is what I let you see.' : 'Help me ground this draft flow. Here is what I let you see.',
           `## /procedure/procedure.md\n\n${s.procedure}`,
           `## /flow/flow.md\n\n${s.draft}`,
           ...systemNotes.map((n, i) => `## ${n.path}\n\n${s[`note${i}`]}`),
@@ -899,7 +950,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     procedureSent = sent.procedure;
     flowSent = { [INDEX]: sent.draft };
     flowLines.set('', '');
-    letInLines(scrub(flowIndex(flow)), sent.draft);
+    letInLines(scrub(flowIndex(flow, grounding)), sent.draft);
     systemNotes.forEach((n, i) => (n.library ? previewed : notesSeen).set(n.path, sent[`note${i}`]));
     const first = ledger.admit(payload, 'start', 'What the assistant starts from');
     started = true;

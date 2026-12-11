@@ -29,7 +29,7 @@ import { FETCH_LIMITS, FORMATS, failureText, formatOf, judgeDocument, judgeFetch
 import { jsonTree } from './json-tree.js';
 import { hostsLayer } from '../lib/access.js';
 import { flattenSteps, procedureGuidance } from '../lib/procedures.js';
-import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_REQUESTS, SHAPES, WHEN_IS, colourOf, conditionsOf, REF_LABEL, templateVars } from '../lib/journey.js';
+import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_REQUESTS, SHAPES, WHEN_IS, caseVars, colourOf, conditionsOf, REF_LABEL, templateVars } from '../lib/journey.js';
 import { ANNOTATION_TYPES, STYLE_PRESETS } from '../lib/annotations.js';
 import { noteState } from './annotate.js';
 import { parseSnapshot } from '../lib/ai/snapshot.js';
@@ -41,7 +41,7 @@ import { runAi } from './privacy.js';
 import { blockedCard } from './caseview.js';
 import { openTemplate } from './templates.js';
 import { procedurePanel, emailNotes, showMissingSteps } from './procedures.js';
-import { assistantTabShown, flowTabs } from './assistant.js';
+import { assistantTabShown, flowTabs, groundWith } from './assistant.js';
 import { openStart, startView } from './start-flow.js';
 import { Refusal } from '../lib/assistant/tools.js';
 import { Button, Paragraph } from '../ui/components.js';
@@ -2216,7 +2216,7 @@ export async function arriveInBuild(context) {
  * library is never changed in place (D18): it is copied to this computer first (or the copy made before is
  * used), and the sidebar says so. The open case stays open; Build never clips into it.
  */
-export async function fixInBuild(context, stepId, { after = null, sometimes = false } = {}) {
+export async function fixInBuild(context, stepId, { after = null, sometimes = false, ground = false } = {}) {
   const { data, act } = context;
   const from = data.case?.library?.flow;
   if (!from) return null;
@@ -2236,6 +2236,17 @@ export async function fixInBuild(context, stepId, { after = null, sometimes = fa
   const flows = (await browser.storage.local.get('flows')).flows || [];
   const flow = flows.find((f) => f.id === id);
   Object.assign(flowUi, { addAfter: after, addSometimes: sometimes });
+  // ✦ Ground this route with this case: the assistant's tab, with the case's answers at the procedure's decisions so
+  // far (answer words only), on the flow's overview.
+  if (ground && flow && data.case) {
+    const decisions = [...new Set((routesOfFlow(flow) || []).flatMap((r) => r.path.map((x) => x.field)).filter(Boolean))];
+    const vars = caseVars(data.case, data.caseLib || data.lib);
+    const answers = decisions.filter((k) => flow.fields[k]?.options?.includes(String(vars[k] ?? ''))).map((k) => ({ field: k, value: String(vars[k]) }));
+    groundWith({ caseId: data.case.id, stepId, flowId: id, answers });
+    await openAt(id, null);
+    await act.setMode('build', { tab: 'flows' });
+    return id;
+  }
   await openAt(id, stepId && flow && pageOf(flow, stepId) ? stepId : null);
   await act.setMode('build', { tab: 'flows' });
   return id;

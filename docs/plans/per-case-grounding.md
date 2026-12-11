@@ -1,7 +1,7 @@
 # Grounding a procedure one route at a time, a case at a time
 
 **Status: In progress.** Agreed with the owner 2026-12-11: four decisions were settled first, and the five open
-ones were answered (*Decided*, below). Steps 1 and 2 of the work are built (*Progress*). Written 2026-12-10.
+ones were answered (*Decided*, below). Steps 1 to 4 of the work are built (*Progress*). Written 2026-12-10.
 
 Builds on `procedures.md` (procedures, drafting a flow from one, the ✦ Assistant grounding it),
 `decision-steps.md` (a decision in a flow) and `assistant-file-tools.md` (the flow as files for the assistant).
@@ -204,6 +204,26 @@ The owner's answers, 2026-12-11:
   version only (`withProcedure()`); with another version, or in 1.5.1, steps not made are left out as before, and
   a library flow with no form made can't start in 1.5.1. Tests: `by-hand-sidebar.test.js` and the last test of
   `procedure-routes.test.js`.
+- **Step 3, built** (2026-12-11): `createSession({ route })` (`lib/assistant/session.js`) takes the case's
+  answers so far and its id. The start and `/flow/flow.md` say the route, and each page is marked *on this
+  route*, *on this route if the case answers …*, *another route, not grounded*, or *grounded for an earlier route:
+  locked* (`routeMark()` in `lib/assistant/flowfiles.js`). Pages made and tested (and visits with their address)
+  when the conversation starts are locked: `open_page` and `make_template` refuse them, and any change to one, or
+  to a field bound on one, is refused whole. `open_page` refuses a page on another route. `ask_user` with
+  `decision` asks which answer the case takes, from the decision's own answers, puts it into the case
+  (`host.setCaseValue`) and onto the route. A page the same as one made on another route (`twinOf()`) is opened
+  with the made one's values to start from. The assistant runs while its own case is open, never another.
+  Tests: `assistant-route.test.js`; the route eval is `runRouteEval()` in `tests/tools/assistant-eval.mjs`. Its
+  first run (claude-sonnet-5-5, 4 turns): no locked page and no page on another route changed, the one decision
+  missing was asked and put into the case. It opened the same page 7 times, as the demo evals do, since the eval
+  has no browser to make templates in.
+- **Step 4, built** (2026-12-11): **✦ Ground this route with this case** calls `fixInBuild(stepId, { ground: true
+  })` (`sidebar/flows.js`), which makes the copy of a library flow or opens the local one, as before, and then
+  `groundWith()` (`sidebar/assistant.js`): Build opens on the assistant's tab, which lists the case's answers at
+  the decisions so far and offers *✦ Start the assistant*. Nothing is sent until then. The assistant is offered,
+  and its conversation runs, while that case is open (never another); its answers at decisions go into the case.
+  *← Back to the case* takes the changed flow (`useChangedFlow()`) and opens the step it came from. Test: the
+  end of `by-hand-sidebar.test.js`.
 
 ## Order of work
 

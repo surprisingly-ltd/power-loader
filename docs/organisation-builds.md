@@ -33,7 +33,8 @@ key is listed, with its default, on [How it works](https://powerloader.surprisin
   Surprisingly's id. Both are required.
 - **`build.hosts`** is optional: the sites the build may ever touch, as match patterns. Firefox grants them when
   the extension is installed, so it never asks site by site, and nothing outside them can be granted. The
-  extension's own pages can't connect outside them either (`connect-src`). Leave it out and the build works as
+  extension's own pages can't send anything outside them either: requests (`connect-src`), fonts, form posts and
+  anything else (`default-src 'none'`). Leave it out and the build works as
   the public one does: any site, each granted only when the caseworker allows it.
 - **`policy`** has the same keys as managed storage (Firefox `policies.json`), so what you already have there
   can be pasted in. A key set here is locked.
@@ -136,7 +137,8 @@ pnpm bundle:source --policy my-policy.json      # dist/power-loader-<version>-<s
 
 The build checks the file first, then builds from a copy of `extension/` with your file as `policy.json` and the
 manifest rewritten: your id and update address, and, with `build.hosts`, `host_permissions`, no optional host
-permissions and `connect-src`. `extension/` itself is never changed. The source archive holds your file as
+permissions and a CSP for the extension's pages that sends only to those hosts (`default-src 'none'`, `connect-src`
+from the hosts, `font-src 'self'`, `form-action 'none'`, `base-uri 'none'`). `extension/` itself is never changed. The source archive holds your file as
 `organisation-policy.json` and rebuilds to the same package with `pnpm build:ext --policy organisation-policy.json`.
 
 Then sign the package with Mozilla as an unlisted add-on under your own id, and host it with your own
@@ -146,7 +148,10 @@ Then sign the package with Mozilla as an unlisted add-on under your own id, and 
 
 - The site rules are checked by Power Loader's own code. They guard against mistaken and poisoned flows.
 - `build.hosts` is enforced by Firefox: the extension can't be granted a host outside it, and its pages can't
-  connect outside it.
+  send a request, a font or a form post outside it.
+- The CSP doesn't cover navigation: Firefox lets an extension send a tab to any address, with data in it. Power
+  Loader's own code opens only addresses the site rules allow, but code that isn't Power Loader's (a compromised
+  dependency) would not ask. Only the browser (`WebsiteFilter` in policies.json) or the network can stop that.
 - Fetch steps run in the page's own tab and only fetch from that page's site, so `connect-src` doesn't cover
   them. The site rules and the host permission do.
 - A signed package can't be edited without breaking its signature. Someone allowed to install other add-ons
@@ -166,7 +171,8 @@ Then sign the package with Mozilla as an unlisted add-on under your own id, and 
 
 Checked in Firefox 140.17 ESR and 153.8 ESR, with the `locked-down` sample installed as a normal add-on
 (`pnpm test:firefox:org`): hosts granted at install with no prompt, nothing else grantable, `connect-src` on the
-background, pages and workers, Transformers.js, tesseract.js and pdf.js under it, managed storage ignored, the
+background, pages and workers, a font and a form post from an extension page to a host outside never sent, every
+extension page drawn under the build's CSP with nothing it needs refused, Transformers.js, tesseract.js and pdf.js under it, managed storage ignored, the
 library synced at install and at start and read with the browser's cookies, a case open at close gone at the next
 start, a case left without use past its time deleted at once, capture absent and refused with `tools.capture: false`,
 and, on a second build with capture on, the page's right-click menu clicked as a person would (through Marionette),

@@ -1,0 +1,49 @@
+{
+  "procedure": "arrears-recovery",
+  "about": "Several cases, one route at a time (docs/plans/per-case-grounding.md): the flow is made from the procedure, then grounded from the Case tab with case A along its route; case B goes another way and grounds its own route; case C goes a way nobody has grounded and is carried on alone; then A, B and C are run again with no AI.",
+  "facts": [
+    "You work in the Housing Support Team at Northshire Council and recover rent arrears for Harbour Homes tenants.",
+    "Case Manager's case page has a Case summary with the Case reference (HSG/2026/…), a Client section with Client ID, First name, Last name, Date of birth, NI number, Email, Address, Landlord and Landlord reference (HH-…), and links to Employment and income (BIV), the Rent account (Harbour Homes) and the Case notes, and a Forms section with Apply for a discretionary housing payment.",
+    "The Harbour Homes tenancy page shows Monthly rent, Tenancy start, Tenancy type, a closed Rent account balance section holding the arrears, and a Legal action section linking to any notice of seeking possession. The notice page shows the date it was served and any hearing date.",
+    "The BIV income record shows Employment status, Current employer and Weekly income, and a Benefits section linking to a Universal Credit award when the client has one. The award shows the claim reference, the housing element's monthly amount, who it is paid to, and the date an alternative payment arrangement was asked for, if one was.",
+    "The case notes list notes by date; a consent note says the client agreed to the housing element being paid to Harbour Homes.",
+    "Submitting the discretionary housing payment application (its Submit application button) opens a confirmation screen with its reference, DHP- and five digits.",
+    "When the assistant asks which way your case goes at a decision, answer from your case's answers below, in the procedure's words.",
+    "When the assistant asks you to open a page for a step your case doesn't take, skip it.",
+    "When the assistant asks you to fix one of the flow's checks yourself, say you will do it in the flow builder after it has finished."
+  ],
+  "cases": [
+    {
+      "as": "A", "no": 1035, "do": "ground",
+      "answers": { "r5": "Yes", "r8": "Yes", "r12": "Yes", "r17": "Yes", "r21": "The claimant", "r23": "No", "r26": "No", "r30": "Yes" },
+      "pages": [
+        { "url": "cm/case-1035.html", "about": "Case Manager: your case, HSG/2026/1035" },
+        { "url": "harbour/tenancy-HH-43414.html", "about": "Harbour Homes: the case's tenancy and rent account" },
+        { "url": "harbour/notice-HH-43414.html", "about": "Harbour Homes: the notice of seeking possession" },
+        { "url": "biv/income-NC-4715.html", "about": "BIV: the client's income record" },
+        { "url": "biv/uc-NC-4715.html", "about": "BIV: the client's Universal Credit award" },
+        { "url": "cm/notes-1035.html", "about": "Case Manager: the case notes" }
+      ]
+    },
+    {
+      "as": "B", "no": 1011, "do": "ground",
+      "answers": { "r5": "Yes", "r8": "Yes", "r12": "Yes", "r17": "Yes", "r21": "The claimant", "r23": "No", "r26": "Yes" },
+      "pages": [
+        { "url": "cm/case-1011.html", "about": "Case Manager: your case, HSG/2026/1011" },
+        { "url": "harbour/tenancy-HH-38442.html", "about": "Harbour Homes: the case's tenancy and rent account" },
+        { "url": "harbour/notice-HH-38442.html", "about": "Harbour Homes: the notice of seeking possession" },
+        { "url": "biv/income-NC-7038.html", "about": "BIV: the client's income record" },
+        { "url": "biv/uc-NC-7038.html", "about": "BIV: the client's Universal Credit award, with the date an alternative payment arrangement was asked for" },
+        { "url": "cm/notes-1011.html", "about": "Case Manager: the case notes" }
+      ]
+    },
+    {
+      "as": "C", "no": 1001, "do": "alone",
+      "answers": { "r5": "Yes", "r8": "Yes", "r12": "Yes", "r17": "No" },
+      "types": { "dhpRef": "DHP-10001" },
+      "pages": [
+        { "url": "cm/case-1001.html", "about": "Case Manager: your case, HSG/2026/1001" }
+      ]
+    }
+  ]
+}

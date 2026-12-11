@@ -1,6 +1,6 @@
 ---
 name: drive-assistant
-description: Run the ✦ Assistant end to end in a real Firefox on a demo procedure (Rent support review, Change of circumstances) with real AI, a model playing the caseworker, then check every page it made was tested and run a case through the flow. Use when asked to re-run, replay or watch the assistant build a flow, to check a change to the assistant, its prompt, the privacy boundary or drafting still gives a working flow, or to show it working hands off in Firefox's sidebar. Not a CI test, and not the offline evals (pnpm eval:assistant).
+description: Run the ✦ Assistant end to end in a real Firefox on a demo procedure (Rent support review, Change of circumstances, or Rent arrears recovery grounded one route at a time over several cases) with real AI, a model playing the caseworker, then check every page it made was tested and run a case through the flow. Use when asked to re-run, replay or watch the assistant build a flow, to check a change to the assistant, its prompt, the privacy boundary or drafting still gives a working flow, or to show it working hands off in Firefox's sidebar. Not a CI test, and not the offline evals (pnpm eval:assistant).
 ---
 
 # Driving the assistant end to end
@@ -53,6 +53,7 @@ pnpm drive:assistant                                   # both procedures, report
 pnpm drive:assistant rent-support-review --no-case     # one procedure, the flow only
 pnpm drive:assistant change-of-circumstances --watch   # see it: Firefox's own sidebar, paced
 pnpm drive:assistant change-of-circumstances --runs 3 --out /tmp/before   # three runs: run-1/, run-2/, run-3/
+pnpm drive:assistant arrears-recovery                  # several cases, one route at a time (about 10 minutes)
 node tests/tools/assistant-drive-compare.mjs /tmp/before /tmp/after       # two sets of runs compared
 ```
 
@@ -107,5 +108,17 @@ ready to open in an email app; with more than one email in the flow, it is the o
 Build on one case and run the case on another, so a template that only fits the first fails. A new procedure
 needs a scenario; the demo's pages are made by `tools/build-demo-systems.mjs` (`demo/cm`, `biv`, `harbour`,
 `messages`), so look at them for addresses and words.
+
+A scenario with `cases` (`arrears-recovery.json`) grounds a deep procedure one route at a time
+(`docs/plans/per-case-grounding.md`): it makes the flow and closes the assistant, then, case by case, starts the
+case (`no`) and works its steps on the Case tab, answering each decision where the step asks it from the case's
+`answers` (keyed by the procedure's step ids). At *No automation for this case from here yet* a case with `do:
+"ground"` presses *✦ Ground this route with this case*, converses with the assistant from that case's own `pages`
+and the `facts`, goes back to the case and checks its route is grounded; one with `do: "alone"` carries on alone,
+typing its `types` where a step asks for them. Then every case runs again with no AI: clipping each page made on
+its own page, a grounded case meets no step by hand, and the one carried on alone still does. A step clipped
+three times without being done stops the run, saying which template clipped and which the step wants. The report
+lists each case (with its conversation's cost), the reruns' clips, and any note rewritten from an earlier case and
+kept; `<procedure>.json` holds the flow as it was at the end.
 
 When a procedure's systems or demo pages change, update its scenario in the same change.

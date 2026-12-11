@@ -126,6 +126,9 @@ const CHECK_ABOUT = {
   library: 'the flow’s files don’t pass the library’s checks', 'background-off': 'reading pages in the background is turned off',
 };
 
+// What each level of check is called to the model. A page on a route no case has taken yet is neither.
+export const LEVEL_WORD = { error: 'problem', warn: 'warning', todo: 'not visited yet' };
+
 /**
  * The flow's checks as the flow builder lists them (validateFlow()): each with its level, its code and where it is,
  * so the assistant can fix what its tools can and tell the person how to fix the rest.
@@ -137,7 +140,7 @@ export function checksView(flow) {
   return issues.slice(0, 40).map((i) => {
     const where = [i.pageId ? `page ${i.pageId}` : '', i.key ? `field ${i.key}` : ''].filter(Boolean).join(', ');
     const words = Object.hasOwn(CHECK_ABOUT, i.code) ? CHECK_ABOUT[i.code] : String(i.text).replace(/\s+/g, ' ').trim();
-    return `- ${i.level === 'error' ? 'problem' : 'warning'} ${i.code}${where ? ` (${where})` : ''}: ${words}`;
+    return `- ${LEVEL_WORD[i.level] ?? 'warning'} ${i.code}${where ? ` (${where})` : ''}: ${words}`;
   }).concat(issues.length > 40 ? [`- and ${issues.length - 40} more`] : []);
 }
 

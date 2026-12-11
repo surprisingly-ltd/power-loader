@@ -646,3 +646,47 @@ test('a group of procedures is a row that opens to them, groups first; while sea
   await browser.storage.local.set({ library: was, procedures: imported });
   await until(() => tabNamed('Procedures') && byKey('proc-group-northshire-handbook'), 'as it was');
 });
+
+test('a flow from a deep procedure, partly grounded: its routes, and pages not visited yet flagged, never a problem', async () => {
+  const { canonical } = await import('../../extension/lib/hash.js');
+  tabNamed('Northshire Handbook')?.click();
+  (await until(() => byKey('proc-open-library-arrears-recovery'), 'the procedure')).click();
+  (await until(() => byKey('proc-make-by-rule'), 'Make it by rule')).click();
+  const ofArrears = () => local.flows.find((f) => f.procedure?.id === 'arrears-recovery');
+  await until(() => ofArrears() && byKey('fl-routes'), 'the flow, with its routes');
+  // Nothing grounded: every route not visited yet, and no problem for any page not made.
+  assert.equal(doc.querySelector('[data-key="fl-routes"] > summary').textContent, 'Routes: 0 of 9 grounded');
+  assert.equal(all('[data-key^="fl-route-"]').length, 9);
+  assert.match(text('fl-route-0'), /^Are the arrears more than two months’ rent\? No Not visited yet$/);
+  assert.match(text('fl-route-8'), /^Does a note say the client agreed to the housing element being paid to Harbour Homes\? No Not visited yet$/);
+  assert.match(text('fl-not-visited'), /^Not visited yet: \d+ pages, on routes no case has taken\./);
+  assert.ok(!all('.notice.bad').some((n) => /isn’t made yet/.test(n.textContent)), 'no page not made is shouted');
+  // Ground the deepest route (case 1035's), as grounding with that case would: six routes are grounded with it,
+  // as the others only add emails, and the date is kept.
+  const flow = ofArrears();
+  const deepest = 'r5=Yes>r8=Yes>r12=Yes>r17=Yes>r21=The claimant>r23=No>r26=No>r30=Yes';
+  const { routesOfFlow } = await import('../../extension/lib/flows.js');
+  const ids = routesOfFlow(flow).find((r) => r.key === deepest).pages;
+  const reads = new Map(flattenSteps(flow.procedure.doc).map(({ step }) => [step.id, step.reads || []]));
+  await updateFlow(flow.id, (f) => {
+    for (const p of f.pages.filter((x) => ids.includes(x.id))) {
+      if (p.role === 'guide') p.url = `http://localhost:8787/demo/${p.id}.html`;
+      if (p.role !== 'input') continue;
+      const profile = { id: `x-${p.id}`, match: ['http://localhost:8787/demo/*'], fields: Object.fromEntries(p.procedure.flatMap((s) => reads.get(s)).map((k) => [k, `#${k}`])) };
+      p.draft = { kind: 'extract', profile, tested: { ok: true, fields: {}, leaks: [], snapshot: canonical(profile) } };
+    }
+  });
+  await until(() => /Routes: 6 of 9 grounded/.test(doc.querySelector('[data-key="fl-routes"] > summary')?.textContent), 'six routes grounded');
+  const today = new Date().toISOString().slice(0, 10);
+  assert.deepEqual(ofArrears().procedure.grounded.map((g) => g.on), Array(6).fill(today));
+  assert.match(text('fl-route-4'), /✓ Grounded \d+ [A-Z][a-z]+$/);
+  assert.match(text('fl-route-3'), /Not visited yet$/, 'no Universal Credit: its form not made yet');
+  const pill = () => doc.querySelector('[data-key="fl-not-visited"]').parentElement.querySelector('.sec-title .pill');
+  // The procedure reads two values nothing uses: real warnings, still said.
+  assert.equal(pill().textContent, '2 warnings');
+  assert.deepEqual(all('.notice.warn').map((n) => n.textContent.split(/(?<=it)\b/)[0]).filter((t) => /gathered, but no form uses it/.test(t)).length, 2);
+  await updateFlow(flow.id, (f) => { f.fields.clientId.manual = true; f.fields.employmentStatus.manual = true; });
+  await until(() => pill().textContent === '✓ Ready for 6 of 9 routes', 'ready for the routes grounded');
+  assert.equal(pill().className, 'pill', 'neither green nor a warning: three routes are still to ground');
+  await browser.storage.local.set({ flows: local.flows.filter((f) => f.procedure?.id !== 'arrears-recovery') });
+});

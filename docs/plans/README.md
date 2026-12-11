@@ -12,6 +12,7 @@ Every plan here starts with a status line in the same form. Reviewed 2026-11-26.
 
 ## In progress
 
+- [Grounding a procedure one route at a time, a case at a time](per-case-grounding.md). Agreed 2026-12-11, step 1 of 5 built (routes, and pages not visited yet); the demo's *Rent arrears recovery* procedure (8 decisions deep, 9 routes) is built for it (#37).
 - [The site in four parts: home, set up, try it, customise](site-sections.md). Planned 2026-12-03 and being built; the films are re-recorded after it.
 - [Accessibility: WCAG 2.2 AA as the floor, and better where it counts](accessibility.md). Phase 1 (focus, wrapping, errors, targets, forced colours, the sidebar shortcut, the demo pages and the site) is built and merged, not yet published. Phases 2 and 3 need five decisions.
 - [Fetch steps: pages read in the background, nested under a step](fetch-steps.md). Phase 1, the background-reading switch and list requests are released (1.1.0). Phase 2 and background tabs are not started. Posting is turned down (see `search-steps.md`).
@@ -25,7 +26,6 @@ Every plan here starts with a status line in the same form. Reviewed 2026-11-26.
 - [A list of cases in, and text out](lists-and-text-output.md). The owner has confirmed it is attended and paste-only. Three smaller choices have a planned answer each.
 - [Reading a screenshot as well as a page: review, then improve](reading-screenshots.md). Part 1 (the review) can start now. Part 2 follows from its results; four decisions are open.
 - [Getting through a search page: can Power Loader submit a lookup form?](search-steps.md). Decided: Power Loader will not submit forms. Levels 0 to 2 are the plan and are not built.
-- [Grounding a procedure one route at a time, a case at a time](per-case-grounding.md). Agreed 2026-12-11; the demo's *Rent arrears recovery* procedure (8 decisions deep, 9 routes) is built for it (#37).
 
 ## Needs decisions
 

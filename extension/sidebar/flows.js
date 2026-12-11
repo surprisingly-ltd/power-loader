@@ -21,7 +21,7 @@ import {
   choosesFrom, setChoose, copyLibraryFlow, libraryFlow, flowFromLibrary, flowReady, flowSnapshot, guessType, importFlow, journeyOf, startable, keysOf, linkUrl, linkVars, mapPick, moveStep, newFlow, pageAddress, pageMatches, pageOf, pagesOf,
   boundChecked, failedKeys, keepEmailPart, removeCondition, removeField, removeLink, removePage, removeSeries, removeTimeline, renamePage, ROLES, SERIES_KINDS, seriesSpec, setField, setLink, setRequired, setSeries, setStepText, setStepWhen,
   addRead, readsOf, removeRead, setEmail, setRead, addNote, notable, notesOf, removeNote, setNote, setAutoClipDelay,
-  splitRowSelector, testCurrent, timelineOf, unmapKey, validateFlow,
+  splitRowSelector, testCurrent, timelineOf, unmapKey, validateFlow, routesOfFlow,
   addRequest, addListRequest, isListRequest, linkLists, setShow, fetchedNow, recordFetchedTest, removeRequest, requestPreview, requestUrl, requestsOf, setRequest, setThen, stepPagesOf, thenUrl,
   bindJsonPage, readsJson,
 } from '../lib/flows.js';
@@ -501,14 +501,48 @@ function fixButtons(context, flow, i) {
   return out.length ? h('div', { class: 'row', style: 'gap:10px' }, out) : null;
 }
 
-function problemsList(context, flow, issues, { title = 'Checks', page = false } = {}) {
+function problemsList(context, flow, all, { title = 'Checks', page = false } = {}) {
+  // Pages on a route no case has taken yet are flagged, never shouted: a quiet line, not a problem or a warning.
+  const todo = all.filter((i) => i.level === 'todo');
+  const issues = all.filter((i) => i.level !== 'todo');
   const errors = issues.filter((i) => i.level === 'error');
+  const quiet = todo.length ? Paragraph({ muted: true, 'data-key': page ? 'fx-not-visited' : 'fl-not-visited' }, page
+    ? 'Not visited yet: no case has taken this route. Ground it with a case that does.'
+    : `Not visited yet: ${plural(todo.length, 'page')}, on routes no case has taken. Each is grounded with a case that takes its route.`) : null;
+  const pill = errors.length ? ['bad', plural(errors.length, 'problem')] : issues.length ? ['warn', plural(issues.length, 'warning')]
+    : todo.length ? ['', page ? 'Not visited yet' : `✓ Ready for ${routesGrounded(flow)}`] : ['ok', page ? '✓ No problems' : '✓ Ready to export'];
   return h('div', { class: 'stack', style: 'gap:6px' },
-    h('div', { class: 'sec-title' }, h('span', {}, title),
-      h('span', { class: `pill ${errors.length ? 'bad' : issues.length ? 'warn' : 'ok'}` }, errors.length ? plural(errors.length, 'problem') : issues.length ? plural(issues.length, 'warning') : page ? '✓ No problems' : '✓ Ready to export')),
+    h('div', { class: 'sec-title' }, h('span', {}, title), h('span', { class: `pill ${pill[0]}`.trim() }, pill[1])),
     issues.length ? h('ul', { class: 'plain stack', style: 'gap:8px' }, issues.map((i) => h('li', { class: `notice ${i.level === 'error' ? 'bad' : 'warn'} stack`, style: 'gap:4px' },
       h('span', {}, i.text), fixButtons(context, flow, i))))
-      : Paragraph({ muted: true }, page ? 'This page is made and tested.' : 'Every page is made and tested, and every field a form needs is gathered.'));
+      : todo.length ? null : Paragraph({ muted: true }, page ? 'This page is made and tested.' : 'Every page is made and tested, and every field a form needs is gathered.'),
+    quiet);
+}
+
+// "the routes grounded" for the pill of a flow partly grounded: "1 of 9 routes", or "no route yet".
+const routesGrounded = (flow) => {
+  const routes = routesOfFlow(flow) || [];
+  const n = routes.filter((r) => r.grounded).length;
+  return n ? `${n} of ${plural(routes.length, 'route')}` : 'no route yet';
+};
+
+/**
+ * A flow made from a procedure with more than one route: its routes, folded, each by its last question and answer
+ * in the procedure's words, grounded (with the date) or not visited yet.
+ */
+function routesSection(flow) {
+  const routes = routesOfFlow(flow);
+  if (!routes || routes.length < 2) return null;
+  const doc = flow.procedure.doc;
+  const question = new Map(flattenSteps(doc).map(({ step }) => [step.id, step.text]));
+  const day = (on) => { const d = new Date(`${on}T00:00:00Z`); return Number.isNaN(d.getTime()) ? on : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }); };
+  const n = routes.filter((r) => r.grounded).length;
+  return h('details', { 'data-key': 'fl-routes' },
+    h('summary', {}, `Routes: ${n} of ${routes.length} grounded`),
+    h('ol', { class: 'stack', style: 'gap:6px;margin-top:6px' }, routes.map((r, i) => h('li', { 'data-key': `fl-route-${i}` },
+      // The question that sets the route apart, and its answer: the ones before it are left out, to keep it short.
+      r.path.length ? [h('span', {}, `${question.get(r.path.at(-1).step) || r.path.at(-1).step} `), h('b', {}, r.path.at(-1).answer)] : h('span', {}, 'Every case'), ' ',
+      h('span', { class: `pill ${r.grounded ? 'ok' : ''}`.trim() }, r.grounded ? (r.on ? `✓ Grounded ${day(r.on)}` : '✓ Grounded') : 'Not visited yet')))));
 }
 
 // ------------------------------------------------------------------ the list
@@ -643,6 +677,7 @@ function listView(context) {
 // ------------------------------------------------------------------ the overview
 
 function pageStatus(flow, page, issues) {
+  if (issues.some((i) => i.pageId === page.id && i.level === 'todo')) return h('span', { class: 'pill' }, 'Not visited yet');
   const mine = issues.filter((i) => i.pageId === page.id && i.level === 'error');
   if (page.role === 'fetch') return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : requestsOf(page).length ? h('span', { class: 'pill ok' }, `✓ Fetches ${plural(requestsOf(page).length, 'page')}`) : h('span', { class: 'pill warn' }, 'Fetches nothing yet');
   if (page.role === 'email') return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : h('span', { class: 'pill ok' }, '✓ Written');
@@ -795,6 +830,7 @@ function overview(context, flow, issues, { back = true, add = null } = {}) {
     contractTable(context, flow),
     stepsSection(context, flow, issues),
     timelinesSection(context, flow, issues),
+    routesSection(flow),
     problemsList(context, flow, issues),
     h('div', { class: 'row' },
       Button({ icon: 'download', class: flowReady(issues) ? 'primary' : '', 'data-key': 'fl-export', onclick: () => exportNow(context, flow, issues) }, 'Export'),

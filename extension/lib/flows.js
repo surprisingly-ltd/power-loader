@@ -28,7 +28,7 @@
 import { canonical } from './hash.js';
 import { TYPES, ruleErrors, validateFieldDefs } from './fields.js';
 import { indexLibrary } from './library.js';
-import { coverage, flattenSteps, KINDS, kindOf } from './procedures.js';
+import { coverage, flattenSteps, flowRoutes, KINDS, kindOf } from './procedures.js';
 import { allowed, globVerdict, isBackgroundRule } from './access.js';
 import { LIMITS as NOTE_LIMITS, annotationErrors, noteVars } from './annotations.js';
 import { newerMessage, unreadableSchemas } from './schemas.js';
@@ -836,6 +836,47 @@ export function applyStepsAnswer(flow, steps) {
 // ------------------------------------------------------------------ validation
 
 const issue = (level, code, text, extra = {}) => ({ level, code, text, ...extra });
+// A page on a route no case has taken yet: flagged, never shouted. Its code says what it still needs.
+const notVisited = (p) => issue('todo', p.role === 'guide' ? 'guide-unbound' : 'unbound', `${p.name}: not visited yet`, { pageId: p.id, ai: true, notVisited: true });
+
+/**
+ * Is a page grounded: nothing more to find on the systems? A page to clip or fill made and tested as it is now; a
+ * page to go through with its address, or with words only; an email, a scan or a fetch as they are.
+ */
+export function pageGrounded(flow, p) {
+  if (p.role === 'guide') return !!p.url || instructionsOnly(flow, p);
+  if (p.role !== 'input' && p.role !== 'output') return true;
+  return !!(p.draft && testCurrent(p.draft) && p.draft.tested.ok);
+}
+
+/** The routes of a flow made from a procedure (lib/procedures.js flowRoutes()), or null for any other flow. */
+export const routesOfFlow = (flow) => flowRoutes(flow, (p) => pageGrounded(flow, p));
+
+/**
+ * Pages on no route grounded now or before, for a flow made from a procedure: drafted and not made, they aren't
+ * problems but "not visited yet", a route no case has taken (docs/plans/per-case-grounding.md). An empty set for
+ * other flows.
+ */
+/** The fields the procedure's steps on pages not visited yet read, fill or note. */
+function todoKeys(flow, todo) {
+  if (!todo.size) return new Set();
+  const steps = new Map(flattenSteps(flow.procedure.doc).map(({ step }) => [step.id, step]));
+  const keys = new Set();
+  for (const p of flow.pages) {
+    if (!todo.has(p.id) || !Array.isArray(p.procedure)) continue;
+    for (const id of p.procedure) {
+      const st = steps.get(id);
+      for (const k of [...(Array.isArray(st?.reads) ? st.reads : []), ...(Array.isArray(st?.fills) ? st.fills : []), ...(typeof st?.notes === 'string' ? [st.notes] : [])]) keys.add(k);
+    }
+  }
+  return keys;
+}
+
+function unvisited(flow, routes) {
+  if (!routes) return new Set();
+  const onGrounded = new Set(routes.filter((r) => r.visited).flatMap((r) => r.pages));
+  return new Set(flow.pages.filter((p) => !onGrounded.has(p.id) && !pageGrounded(flow, p)).map((p) => p.id));
+}
 
 /**
  * Everything wrong with the flow now. Each issue: { level: 'error' | 'warn', code, text, pageId?, key?,
@@ -848,12 +889,14 @@ export function validateFlow(flow, { access = null } = {}) {
   for (const p of flow.pages) for (const e of annotationErrors(notesOf(p), flow.fields)) out.push(issue('error', 'note-bad', `${p.name}: ${e}`, { pageId: p.id }));
   const lib = flowLib(flow);
   const defErrors = validateFieldDefs(flow.fields);
+  const todo = unvisited(flow, routesOfFlow(flow));
+  const later = todoKeys(flow, todo);
   for (const e of defErrors) out.push(issue('error', 'field-def', e));
   for (const p of flow.pages) {
     const what = `${p.name}`;
     stepIssues(flow, p, out);
     if (p.role === 'guide') {
-      if (!p.url && !instructionsOnly(flow, p)) out.push(issue('warn', 'guide-unbound', `${what} has no address yet: open it on its page`, { pageId: p.id }));
+      if (!p.url && !instructionsOnly(flow, p)) out.push(todo.has(p.id) ? notVisited(p) : issue('warn', 'guide-unbound', `${what} has no address yet: open it on its page`, { pageId: p.id }));
       if (p.choose) {
         const next = choosesFrom(flow, p);
         if (!next) out.push(issue('error', 'choose-bad', `${CHOOSE_LABEL}: ${what} needs the page whose address gives the case reference`, { pageId: p.id }));
@@ -871,7 +914,7 @@ export function validateFlow(flow, { access = null } = {}) {
       continue;
     }
     if (p.role === 'fetch') { fetchIssues(flow, p, out, access); continue; }
-    if (!p.draft) { out.push(issue('error', 'unbound', `${what} isn’t made yet: open it on its page`, { pageId: p.id, ai: true })); continue; }
+    if (!p.draft) { out.push(todo.has(p.id) ? notVisited(p) : issue('error', 'unbound', `${what} isn’t made yet: open it on its page`, { pageId: p.id, ai: true })); continue; }
     const picks = picksOf(p.draft).filter((x) => x.key);
     // A page that reads rows only (a fetched message's row, an inbox's links) maps no fields, and needs none.
     if (!picks.length && !(p.role === 'input' && rowPicksOf(p.draft).length)) { out.push(issue('error', 'empty', `${what} maps no fields yet`, { pageId: p.id, ai: true })); continue; }
@@ -898,6 +941,8 @@ export function validateFlow(flow, { access = null } = {}) {
       const req = row.required.length > 0;
       out.push(issue(req ? 'error' : 'warn', 'not-gathered', `No page gathers ${row.label}${req ? ', which a form requires' : ''}`, { key: row.key, keys: [row.key], ai: inputs.some((p) => p.draft) }));
     }
+    // A field a page not visited yet will gather or fill isn't unused: its route is still to ground.
+    if (later.has(row.key)) continue;
     if (row.gathered.length && !row.needed.length && !elsewhere.has(row.key)) out.push(issue('warn', 'not-used', `${row.label} is gathered, but no form uses it`, { key: row.key }));
     if (!row.gathered.length && !row.needed.length && !elsewhere.has(row.key)) out.push(issue('warn', 'unused', `${row.label} isn’t used by any page`, { key: row.key }));
   }

@@ -16,7 +16,7 @@ import { ROLES, keysOf, pageOf, renamePage, testCurrent, validateFlow } from '..
 import { CHARS_PER_TOKEN, donePages, meteredFetch, trimReads } from './context.js';
 import { flattenSteps, groupOf, useSystemAddress } from '../procedures.js';
 import { createLedger, checkRequest, placeholdersIn, Refused } from './ledger.js';
-import { addressShape, procedureText, libraryFiles } from './view.js';
+import { LEVEL_WORD, addressShape, procedureText, libraryFiles } from './view.js';
 import { INDEX, changesOf, flowFiles, flowIndex, flowPathOf, pagePath } from './flowfiles.js';
 import { closedBackend, filesBackend, norm, notesBackend } from './fs.js';
 import { noteProblem, otherNotes, systemNotePath } from './notes.js';
@@ -447,7 +447,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     if (!issues.length) return 'Checks left in the flow: none.';
     const said = issues.map((i) => {
       const key = i.key ? keysSaid(flow, [i.key]) : '';
-      return `${i.level === 'error' ? 'problem' : 'warning'} ${i.code}${i.pageId || key ? ` (${[i.pageId ? tag(i.pageId) : '', key].filter(Boolean).join(', ')})` : ''}`;
+      return `${LEVEL_WORD[i.level] ?? 'warning'} ${i.code}${i.pageId || key ? ` (${[i.pageId ? tag(i.pageId) : '', key].filter(Boolean).join(', ')})` : ''}`;
     });
     return `Checks left in the flow (${issues.length}; /flow/flow.md says what each is): ${said.slice(0, 12).join('; ')}${issues.length > 12 ? '; …' : ''}.`;
   }

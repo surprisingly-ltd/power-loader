@@ -442,7 +442,7 @@ test('make_template names a page, binds its values and makes its template in one
   const later = conversation('openai-completions', [{ calls: [pageWrite('p-s15', { name: 'Tenancy page' })] }, { text: 'ok' }], { flow: madeFlow });
   await later.session.start();
   assert.match(told(later.gw, 1), /`p-s15`’s template is made, and carries its name: leave the name as it is/);
-  assert.match(told(gw, 3), /Checks left in the flow \(\d+; \/flow\/flow\.md says what each is\): (problem|warning) [a-z-]+ \(/, 'the checks after it, by code and id');
+  assert.match(told(gw, 3), /Checks left in the flow \(\d+; \/flow\/flow\.md says what each is\): (problem|warning|not visited yet) [a-z-]+ \(/, 'the checks after it, by code and id');
   const second = told(gw, 3);
   assert.match(second, /`p-s15` is now called “Tenancy details”\.\\nBound: `arrears`, `tenancyType`\.\\nTemplate made for `p-s15`: 2 fields found/);
   assert.equal(host.flowNow.fields.monthlyRent.bound.label, 'Monthly rent (£)');
@@ -540,7 +540,8 @@ test('the flow’s index lists its checks, as the flow builder does, without wor
   const checks = () => flowView(flow).split('## Checks (as the flow builder lists them)\n\n')[1].trim().split('\n');
   const issues = validateFlow(flow);
   assert.equal(checks().length, issues.length, 'a line for each');
-  assert.ok(checks().includes('- problem unbound (page p-s3): client details - first name, surname, DOB, NI no, address + postcode, phone no isn’t made yet: open it on its page'));
+  // Nothing is grounded yet, so no route is: each page not made is not visited yet, not a problem.
+  assert.ok(checks().includes('- not visited yet unbound (page p-s3): client details - first name, surname, DOB, NI no, address + postcode, phone no: not visited yet'));
   assert.ok(!checks().some((l) => /p-s10|p-s11|p-s12/.test(l)), 'pages of words only need no address');
   // A template that holds a person's details: the check is named, never its words.
   const page = pageOf(flow, 'p-s3');

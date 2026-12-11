@@ -6,7 +6,8 @@ import { mutateStorage } from './storage.js';
 import { indexLibrary, pageProfiles, fillProfileFor, confirmationFor } from './library.js';
 import { addClip, caseVars, clipFromExtract, newCase } from './case.js';
 import { logEvent } from './activity.js';
-import { flowSet, isFlowCommit, libraryFlow, startable } from './flows.js';
+import { flowSet, isFlowCommit, libraryFlow, routesOfFlow, startable } from './flows.js';
+import { markGrounded } from './procedures.js';
 import { contentHash } from './hash.js';
 import { Blocked, PAGE_ACTIONS, accessLayers, allowed, originVerdict } from './access.js';
 import { getPolicy } from './policy.js';
@@ -403,6 +404,8 @@ export const updateFlow = (id, fn) => updateFlows((list) => {
   if (!f) throw new Error('That flow is no longer on this computer');
   const out = fn(f);
   f.updated = new Date().toISOString();
+  // A flow made from a procedure keeps the date each of its routes was first grounded.
+  markGrounded(f, routesOfFlow(f), f.updated.slice(0, 10));
   return out;
 });
 

@@ -28,7 +28,7 @@ import {
 import { FETCH_LIMITS, FORMATS, failureText, formatOf, judgeDocument, judgeFetched, keyIsPersonal, listAddresses, planRequest } from '../lib/fetch-steps.js';
 import { jsonTree } from './json-tree.js';
 import { hostsLayer } from '../lib/access.js';
-import { addressFromSystem, confirmVisits, flattenSteps, procedureGuidance } from '../lib/procedures.js';
+import { addressFromSystem, confirmVisits, flattenSteps, pageSources, procedureGuidance } from '../lib/procedures.js';
 import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_REQUESTS, SHAPES, WHEN_IS, caseVars, colourOf, conditionsOf, REF_LABEL, templateVars } from '../lib/journey.js';
 import { ANNOTATION_TYPES, STYLE_PRESETS } from '../lib/annotations.js';
 import { noteState } from './annotate.js';
@@ -43,6 +43,7 @@ import { openTemplate } from './templates.js';
 import { procedurePanel, emailNotes, showMissingSteps } from './procedures.js';
 import { assistantTabShown, flowTabs, groundWith, showFlowTab } from './assistant.js';
 import { asText, flowVisual, procedureVisual, viewSwitch } from './visualise.js';
+import { sourceLinks } from './sources.js';
 import { pressNewFlow, startView } from './start-flow.js';
 import { Refusal } from '../lib/assistant/tools.js';
 import { Button, Paragraph } from '../ui/components.js';
@@ -1827,6 +1828,9 @@ function stepEditor(context, flow, page) {
     h('label', { class: 'sr', for: `fl-step-${page.id}` }, `Instructions for ${page.name}`),
     whenEditor(context, flow, page),
     draftInput(`fl-step-${page.id}`, { id: `fl-step-${page.id}`, rows: 4, value: st.text || '', placeholder: page.role === 'guide' ? 'e.g. Pick the oldest case marked “New”, note its case number, and open the client.' : page.role === 'email' ? 'e.g. Attach the signed form before you send it.' : page.role === 'scan' ? 'e.g. Open the case in CaseWorks, then snip the header with the case reference.' : page.role === 'input' ? 'e.g. Check the address matches the referral, then clip the page.' : 'e.g. Fill the form, check every box, then submit it.', onchange: (e) => changePage(context, (f, p) => setStepText(p, e.target.value), 'Instructions saved') }, 'textarea'),
+    pageSources(flow, page).length ? h('div', { class: 'stack', style: 'gap:4px', 'data-key': 'fl-sources' },
+      h('span', { class: 'muted' }, 'Where its procedure steps are written. The Case tab offers it too.'),
+      sourceLinks(context, pageSources(flow, page), 'fl-sources-open')) : null,
     h('h4', {}, 'Links to the next step'),
     (st.links || []).length ? (st.links || []).map(linkRow) : Paragraph({ muted: true }, 'No links yet. A link can open another page of the flow, or any address with values from the case in it.'),
     Button({ icon: 'plus', variant: 'link', size: 's', 'data-key': 'fl-ln-add', style: 'align-self:flex-start', onclick: () => changePage(context, (f, p) => { const next = journeyOf(f)[journeyOf(f).findIndex((x) => x.id === p.id) + 1]; addLink(p, next ? { to: next.id, url: '' } : {}); }, 'Link added') }, 'Add a link'),

@@ -91,7 +91,10 @@ Do these in order, for each procedure.
    the instruction it explains, and a sentence that leads into a decision's question ("Assess the risk. Which
    risk level is it?") stays with the decision. Leave out what isn't an instruction (worked examples, training cases, "why we do this", a
    summary table that repeats the steps) and list it in the report. Ids `s1`, `s2`, … in reading order, unique at
-   every depth.
+   every depth. When the source gives a step an address of its own (a page for each step, or an anchor such as
+   `…/claim-review#step-4`), give the step that `url` (http or https, at most 2000 characters): Power Loader offers
+   it to the caseworker on the step the flow made from it, and in Visualise. Steps split from one numbered item
+   share its address. Never make an address up; with none, leave `url` out.
 4. **Give each step a kind** from the table above. When unsure, `other`: a rough procedure is fine, and a wrong
    kind is worse than `other`.
 5. **Find decisions and their branches, and nest them.** A question or an "if … otherwise …" with different steps
@@ -214,7 +217,7 @@ A short procedure, "Claim review", converted. Every `json` example in this skill
     { "id": "claimBasis", "name": "Basis of the claim", "type": "longtext" }
   ],
   "steps": [
-    { "id": "s1", "kind": "visit", "system": "cms", "text": "Open the case from your work queue" },
+    { "id": "s1", "kind": "visit", "system": "cms", "text": "Open the case from your work queue", "url": "https://intranet.example/procedures/claim-review#step-1" },
     { "id": "s2", "kind": "read", "system": "cms", "text": "Read the claim amount and the claimant's name", "reads": ["claimAmount", "claimantName"] },
     { "id": "s3", "kind": "note", "text": "Make a note of the basis of this claim", "notes": "claimBasis" },
     { "id": "s4", "kind": "check", "text": "Check and confirm the claim is for less than £100,000", "check": { "value": "claimAmount", "below": 100000 } },

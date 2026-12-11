@@ -148,17 +148,20 @@
       "id": "s1",
       "kind": "visit",
       "system": "messages",
-      "text": "Open the team inbox first. Urgent referrals from partner organisations must be answered within 2 working days."
+      "text": "Open the team inbox first. Urgent referrals from partner organisations must be answered within 2 working days.",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s1.html"
     },
     {
       "id": "s2",
       "kind": "other",
-      "text": "Open each message from an organisation. A referral has a Referral section giving its urgency, its status (Open, Accepted or Closed) and the date to respond by."
+      "text": "Open each message from an organisation. A referral has a Referral section giving its urgency, its status (Open, Accepted or Closed) and the date to respond by.",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s2.html"
     },
     {
       "id": "s3",
       "kind": "decide",
       "text": "Does the inbox have a referral that is urgent and still open?",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s3.html",
       "answers": [
         {
           "answer": "Yes",
@@ -166,12 +169,14 @@
             {
               "id": "s4",
               "kind": "other",
-              "text": "Deal with it before the queue, then come back to the queue."
+              "text": "Deal with it before the queue, then come back to the queue.",
+              "url": "http://localhost:8787/demo/handbook/rent-support-review/s4.html"
             },
             {
               "id": "s5",
               "kind": "other",
-              "text": "For an urgent open referral: call the referrer on the number given, accept the referral in your own system, and start a review for the client if they have a case in the queue."
+              "text": "For an urgent open referral: call the referrer on the number given, accept the referral in your own system, and start a review for the client if they have a case in the queue.",
+              "url": "http://localhost:8787/demo/handbook/rent-support-review/s5.html"
             }
           ]
         },
@@ -185,25 +190,29 @@
       "id": "s6",
       "kind": "visit",
       "system": "cm",
-      "text": "Then open the work queue."
+      "text": "Then open the work queue.",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s6.html"
     },
     {
       "id": "s7",
       "kind": "visit",
       "system": "cm",
-      "text": "Pick up the oldest case that isn’t done (the queue offers it first with Pick up the next case), unless your team leader has given you a particular case."
+      "text": "Pick up the oldest case that isn’t done (the queue offers it first with Pick up the next case), unless your team leader has given you a particular case.",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s7.html"
     },
     {
       "id": "s8",
       "kind": "visit",
       "system": "cm",
-      "text": "Open the case from the queue."
+      "text": "Open the case from the queue.",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s8.html"
     },
     {
       "id": "s9",
       "kind": "read",
       "system": "cm",
       "text": "On the case page, note the case reference from Case summary, and from Client: the client ID, the name, the date of birth, the NI number, the address and postcode, the email address, and the Landlord reference (the Harbour Homes tenancy reference, which starts HH-).",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s9.html",
       "reads": [
         "caseRef",
         "clientId",
@@ -221,6 +230,7 @@
       "id": "s10",
       "kind": "decide",
       "text": "Is there a landlord reference on the case?",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s10.html",
       "answers": [
         {
           "answer": "No",
@@ -229,6 +239,7 @@
               "id": "s11",
               "kind": "email",
               "text": "Without the tenancy reference you can’t open the right rent account. Email the client at the address on the case, using these words.",
+              "url": "http://localhost:8787/demo/handbook/rent-support-review/s11.html",
               "email": {
                 "to": "{email}",
                 "subject": "Your rent support review: case {caseRef}",
@@ -238,12 +249,14 @@
             {
               "id": "s12",
               "kind": "other",
-              "text": "Add a case note saying you have asked, and leave the case until they reply."
+              "text": "Add a case note saying you have asked, and leave the case until they reply.",
+              "url": "http://localhost:8787/demo/handbook/rent-support-review/s12.html"
             },
             {
               "id": "s13",
               "kind": "other",
-              "text": "When they do, add the reference to the case and continue from step 4."
+              "text": "When they do, add the reference to the case and continue from step 4.",
+              "url": "http://localhost:8787/demo/handbook/rent-support-review/s13.html"
             }
           ]
         },
@@ -257,13 +270,15 @@
       "id": "s14",
       "kind": "visit",
       "system": "harbourHomes",
-      "text": "Open the Rent account link on the case, or find the tenancy in the Harbour Homes list of tenancies."
+      "text": "Open the Rent account link on the case, or find the tenancy in the Harbour Homes list of tenancies.",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s14.html"
     },
     {
       "id": "s15",
       "kind": "read",
       "system": "harbourHomes",
       "text": "Note the monthly rent, the arrears, the tenancy start date and the tenancy type (Assured, Assured shorthold or Starter).",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s15.html",
       "reads": [
         "monthlyRent",
         "arrears",
@@ -274,12 +289,14 @@
     {
       "id": "s16",
       "kind": "check",
-      "text": "Compare the tenant’s name and address with the case."
+      "text": "Compare the tenant’s name and address with the case.",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s16.html"
     },
     {
       "id": "s45",
       "kind": "check",
       "text": "Check the monthly rent is less than £885.",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s45.html",
       "check": {
         "value": "monthlyRent",
         "below": 885
@@ -288,12 +305,14 @@
     {
       "id": "s46",
       "kind": "other",
-      "text": "A higher rent is for your team leader to review, not you: give them the case, then go back to the work queue and pick up the next case."
+      "text": "A higher rent is for your team leader to review, not you: give them the case, then go back to the work queue and pick up the next case.",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s46.html"
     },
     {
       "id": "s17",
       "kind": "decide",
       "text": "Does the address differ from the case?",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s17.html",
       "answers": [
         {
           "answer": "Yes",
@@ -301,12 +320,14 @@
             {
               "id": "s18",
               "kind": "other",
-              "text": "Harbour Homes sometimes still holds a tenant’s previous address. Check the client’s messages and the case notes for a move."
+              "text": "Harbour Homes sometimes still holds a tenant’s previous address. Check the client’s messages and the case notes for a move.",
+              "url": "http://localhost:8787/demo/handbook/rent-support-review/s18.html"
             },
             {
               "id": "s19",
               "kind": "other",
-              "text": "Use the address the client most recently gave us, and say in your recommendation that Harbour Homes holds a different one so they can update it."
+              "text": "Use the address the client most recently gave us, and say in your recommendation that Harbour Homes holds a different one so they can update it.",
+              "url": "http://localhost:8787/demo/handbook/rent-support-review/s19.html"
             }
           ]
         },
@@ -320,17 +341,20 @@
       "id": "s20",
       "kind": "visit",
       "system": "biv",
-      "text": "Open the Employment and income link on the case, or find the person by surname."
+      "text": "Open the Employment and income link on the case, or find the person by surname.",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s20.html"
     },
     {
       "id": "s21",
       "kind": "check",
-      "text": "Before you use anything, compare the name, date of birth and NI number with the case."
+      "text": "Before you use anything, compare the name, date of birth and NI number with the case.",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s21.html"
     },
     {
       "id": "s22",
       "kind": "decide",
       "text": "Does the income record match the case?",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s22.html",
       "answers": [
         {
           "answer": "The date of birth or the NI number differs",
@@ -338,17 +362,20 @@
             {
               "id": "s23",
               "kind": "other",
-              "text": "The record is someone else’s. Don’t use the record, and don’t submit a review."
+              "text": "The record is someone else’s. Don’t use the record, and don’t submit a review.",
+              "url": "http://localhost:8787/demo/handbook/rent-support-review/s23.html"
             },
             {
               "id": "s24",
               "kind": "other",
-              "text": "Add a case note saying the income record under the client’s reference belongs to someone else, set the case to Awaiting evidence, and tell your team leader so the reference can be fixed."
+              "text": "Add a case note saying the income record under the client’s reference belongs to someone else, set the case to Awaiting evidence, and tell your team leader so the reference can be fixed.",
+              "url": "http://localhost:8787/demo/handbook/rent-support-review/s24.html"
             },
             {
               "id": "s25",
               "kind": "other",
-              "text": "Then go back to the work queue and pick up the next case."
+              "text": "Then go back to the work queue and pick up the next case.",
+              "url": "http://localhost:8787/demo/handbook/rent-support-review/s25.html"
             }
           ]
         },
@@ -358,7 +385,8 @@
             {
               "id": "s26",
               "kind": "other",
-              "text": "If the date of birth and NI number match, it is the same person. Use the record, and mention the spelling in your recommendation so it can be corrected."
+              "text": "If the date of birth and NI number match, it is the same person. Use the record, and mention the spelling in your recommendation so it can be corrected.",
+              "url": "http://localhost:8787/demo/handbook/rent-support-review/s26.html"
             }
           ]
         },
@@ -370,6 +398,7 @@
               "kind": "read",
               "system": "biv",
               "text": "Note the employment status, the current employer and the weekly income.",
+              "url": "http://localhost:8787/demo/handbook/rent-support-review/s27.html",
               "reads": [
                 "employmentStatus",
                 "currentEmployer",
@@ -384,17 +413,20 @@
       "id": "s28",
       "kind": "visit",
       "system": "messages",
-      "text": "Open the client’s messages from the case. The list shows six messages, newest first, but not which of them reports a change."
+      "text": "Open the client’s messages from the case. The list shows six messages, newest first, but not which of them reports a change.",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s28.html"
     },
     {
       "id": "s29",
       "kind": "other",
-      "text": "Open every message and read any form answers."
+      "text": "Open every message and read any form answers.",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s29.html"
     },
     {
       "id": "s30",
       "kind": "decide",
       "text": "What does a Tell us about a change form say?",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s30.html",
       "answers": [
         {
           "answer": "My income",
@@ -404,6 +436,7 @@
               "kind": "read",
               "system": "messages",
               "text": "Note the effective date and the new weekly income.",
+              "url": "http://localhost:8787/demo/handbook/rent-support-review/s31.html",
               "reads": [
                 "changeEffectiveDate",
                 "newWeeklyIncome"
@@ -419,6 +452,7 @@
               "kind": "read",
               "system": "messages",
               "text": "Note the effective date and the tenancy end date.",
+              "url": "http://localhost:8787/demo/handbook/rent-support-review/s32.html",
               "reads": [
                 "changeEffectiveDate",
                 "tenancyEndDate"
@@ -432,7 +466,8 @@
             {
               "id": "s33",
               "kind": "other",
-              "text": "Note that none was reported."
+              "text": "Note that none was reported.",
+              "url": "http://localhost:8787/demo/handbook/rent-support-review/s33.html"
             }
           ]
         }
@@ -442,12 +477,14 @@
       "id": "s34",
       "kind": "visit",
       "system": "cm",
-      "text": "Open Start a rent support review from the case’s Forms."
+      "text": "Open Start a rent support review from the case’s Forms.",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s34.html"
     },
     {
       "id": "s35",
       "kind": "note",
       "text": "Your recommendation: write it yourself. Say what you recommend and why, and anything another system needs to correct.",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s35.html",
       "notes": "recommendation"
     },
     {
@@ -455,6 +492,7 @@
       "kind": "fill",
       "system": "cm",
       "text": "Fill in each part from your notes. Client: from the case (step 2). Tenancy: the landlord reference, monthly rent, arrears, tenancy start date and tenancy type from Harbour Homes (step 4), and the tenancy end date if the client is moving (step 7). Income: the employment status, current employer and weekly income on record (step 5), and any change with its effective date and new weekly income (step 7).",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s36.html",
       "fills": [
         "clientId",
         "firstName",
@@ -481,6 +519,7 @@
       "id": "s37",
       "kind": "decide",
       "text": "Does the client have arrears, or a change that will put them behind?",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s37.html",
       "answers": [
         {
           "answer": "No",
@@ -488,7 +527,8 @@
             {
               "id": "s38",
               "kind": "other",
-              "text": "If the client has no arrears and no change that will put them behind, recommend no payment."
+              "text": "If the client has no arrears and no change that will put them behind, recommend no payment.",
+              "url": "http://localhost:8787/demo/handbook/rent-support-review/s38.html"
             }
           ]
         },
@@ -498,7 +538,8 @@
             {
               "id": "s39",
               "kind": "other",
-              "text": "Otherwise recommend the support the arrears and income show they need."
+              "text": "Otherwise recommend the support the arrears and income show they need.",
+              "url": "http://localhost:8787/demo/handbook/rent-support-review/s39.html"
             }
           ]
         }
@@ -507,12 +548,14 @@
     {
       "id": "s40",
       "kind": "other",
-      "text": "Check every box, then submit."
+      "text": "Check every box, then submit.",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s40.html"
     },
     {
       "id": "s47",
       "kind": "read",
       "text": "The screen that follows gives the review’s reference (RSR- and five digits): note it for the email.",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s47.html",
       "reads": [
         "reviewRef"
       ]
@@ -521,6 +564,7 @@
       "id": "s41",
       "kind": "email",
       "text": "Email the income team at income.team@example.org so they can act on the review.",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s41.html",
       "email": {
         "to": "income.team@example.org",
         "subject": "Rent support review for {clientId}",
@@ -531,17 +575,20 @@
       "id": "s42",
       "kind": "visit",
       "system": "cm",
-      "text": "Back on the case page, press Mark as done. The page offers the next case."
+      "text": "Back on the case page, press Mark as done. The page offers the next case.",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s42.html"
     },
     {
       "id": "s43",
       "kind": "other",
-      "text": "Note your finish time if you are timing yourself."
+      "text": "Note your finish time if you are timing yourself.",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s43.html"
     },
     {
       "id": "s44",
       "kind": "check",
-      "text": "Checklist: a finished review has the client’s ID, name, date of birth, NI number, address and postcode, as on the case; the landlord reference, monthly rent (less than £885) and arrears, as in Harbour Homes; the weekly income on record, from an income record whose date of birth and NI number match the case; any change the client reported, with its effective date, and the new weekly income or the tenancy end date; a recommendation in your own words, mentioning any address or spelling another system should correct; an email to the income team with the review’s reference, and the case marked done."
+      "text": "Checklist: a finished review has the client’s ID, name, date of birth, NI number, address and postcode, as on the case; the landlord reference, monthly rent (less than £885) and arrears, as in Harbour Homes; the weekly income on record, from an income record whose date of birth and NI number match the case; any change the client reported, with its effective date, and the new weekly income or the tenancy end date; a recommendation in your own words, mentioning any address or spelling another system should correct; an email to the income team with the review’s reference, and the case marked done.",
+      "url": "http://localhost:8787/demo/handbook/rent-support-review/s44.html"
     }
   ]
 }

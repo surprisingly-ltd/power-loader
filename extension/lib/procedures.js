@@ -4,13 +4,13 @@
 
 import { TYPES, ruleErrors, typeOf } from './fields.js';
 import { EMAIL_PARTS as EMAIL_LIMITS, FLOW_SCHEMA, ROLES, cleanDef, fieldKey, guessType, journeyOf, libraryDef } from './flows.js';
-import { conditionsOf, isAddress, templateVars } from './journey.js';
+import { MAX_SOURCES, conditionsOf, isAddress, templateVars } from './journey.js';
 
 export const SCHEMA = 'powerloader-procedure/1';
 
 // Lengths are in characters (code points), as JSON Schema counts them; bytes is the file's size in UTF-8.
 export const LIMITS = {
-  steps: 200, depth: 10, answers: [2, 12], text: 2000, name: 80, values: 200, uses: 20, intro: 20000, systems: 20, bytes: 100_000,
+  url: 2000, steps: 200, depth: 10, answers: [2, 12], text: 2000, name: 80, values: 200, uses: 20, intro: 20000, systems: 20, bytes: 100_000,
 };
 
 const ID = /^[A-Za-z0-9_-]{1,40}$/; // the procedure's, its steps' and its systems'
@@ -33,6 +33,10 @@ const typeName = (v) => (Array.isArray(v) ? 'a list' : v === null ? 'null' : { o
 // "<at> has an id that isn't allowed, "x": rule", or "(it is a list)" for an id that isn't text.
 const badId = (at, v, rule) => `${at} has an id that isn't allowed${typeof v === 'string' ? `, ${show(v)}` : ` (it is ${typeName(v)})`}: ${rule}`;
 const squash = (s) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+// A step's own address in its source (optional): an http or https address with a host, and no spaces.
+const WEB = /^https?:\/\/[^\s/?#]+[^\s]*$/i;
+/** Is it an address a step's `url` may have? */
+export const isStepUrl = (v) => typeof v === 'string' && chars(v) <= LIMITS.url && WEB.test(v);
 
 // ------------------------------------------------------------------ the kinds
 
@@ -207,7 +211,7 @@ export const KINDS = {
 // A step on a system: of a kind with a system, naming one.
 const onSystem = (step) => Object.hasOwn(KINDS[kindOf(step)].keys, 'system') && isText(step.system);
 
-const STEP_KEYS = ['id', 'kind', 'text'];
+const STEP_KEYS = ['id', 'kind', 'text', 'url'];
 const TOP_KEYS = ['schema', 'id', 'name', 'version', 'summary', 'tags', 'source', 'group', 'systems', 'intro', 'values', 'steps'];
 
 /** The kind a step is treated as: its own when this version knows it, otherwise `other`. */
@@ -333,6 +337,7 @@ export function validateProcedure(doc) {
         if (!isText(step.kind)) errors.push(`${at} has no kind`);
         if (!isText(step.text)) errors.push(`${at} has no text`);
         else if (chars(step.text) > LIMITS.text) errors.push(`${at} has text over ${LIMITS.text} characters`);
+        if (step.url !== undefined && !isStepUrl(step.url)) errors.push(typeof step.url === 'string' ? `${at}'s url ${show(step.url)} isn't a web address: it must start http:// or https://, have no spaces and be at most ${LIMITS.url} characters` : `${at}'s url must be a web address (it is ${typeName(step.url)})`);
         if (!isText(step.kind)) return;
         if (!Object.hasOwn(KINDS, step.kind)) {
           // Kept, and treated as other. Its keys may mean something to a newer version, so none is checked.
@@ -1041,6 +1046,32 @@ export function procedureGuidance(flow, page) {
   }
   const cut = (t) => (t.length <= cap ? t : cap > 1 ? `${cutTo(t, cap - 1)}…` : '…');
   return cutTo([...head, ...items.map(([num, t]) => num + cut(t))].join('\n'), GUIDANCE_CHARS);
+}
+
+// ------------------------------------------------------------------ where each step is in its source
+
+/**
+ * Where a page's procedure steps are in their source: each step it came from (its own, the checks that are its
+ * form's rules, and the decision whose answer it is under, which the Case tab asks on it) that has a `url`, in the
+ * procedure's order, each address once. Worked out from the procedure the flow keeps, never stored on the page, so
+ * a newer copy of the procedure brings its addresses with it. [{ step, text, url }]; [] for a page from no
+ * procedure or whose steps have no address.
+ */
+export function pageSources(flow, page) {
+  const doc = flow?.procedure?.doc;
+  if (!isObj(doc) || !Array.isArray(doc.steps) || !isObj(page)) return [];
+  const flat = flattenSteps(doc);
+  const own = Array.isArray(page.procedure) ? page.procedure : [];
+  const under = flat.find(({ step }) => own.includes(step.id))?.path.at(-1)?.step;
+  const ids = new Set([...own, ...(under ? [under] : []), ...(Array.isArray(page.form?.rules) ? page.form.rules.map((r) => r?.procedure) : [])]);
+  const seen = new Set();
+  const out = [];
+  for (const { step } of flat) {
+    if (!ids.has(step.id) || !isStepUrl(step.url) || seen.has(step.url)) continue;
+    seen.add(step.url);
+    out.push({ step: step.id, text: step.text, url: step.url });
+  }
+  return out.slice(0, MAX_SOURCES);
 }
 
 // ------------------------------------------------------------------ search

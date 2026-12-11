@@ -8,7 +8,8 @@ import { graphView } from '../ui/visualise.js';
 import { saveSettings } from '../lib/ai/settings.js';
 import { flowGraph, flowItems, pathCounts, pathOf, pathOfFlow, procedureGraph, stepItems } from '../lib/visualise.js';
 import { ROLES, pageGrounded, routesOfFlow } from '../lib/flows.js';
-import { flattenSteps } from '../lib/procedures.js';
+import { flattenSteps, isStepUrl, pageSources } from '../lib/procedures.js';
+import { sourceButton, sourceLinks } from './sources.js';
 
 // What is chosen on each graph, the route shown on a flow and which cases' paths: by flow id.
 export const visUi = { selected: {}, route: {}, cases: {} };
@@ -130,6 +131,7 @@ function flowNodeCard(context, flow, graph, id, states, { openPage }) {
   return h('section', { class: 'card stack', style: 'gap:6px', 'data-key': 'vis-detail' },
     h('div', { class: 'ctx-head' }, h('span', { class: 'pill' }, ROLES[p.role]), h('strong', {}, p.name), !states[id] ? null : h('span', { class: `pill ${states[id] === 'grounded' ? 'ok' : states[id] === 'problem' ? 'bad' : states[id] === 'warn' ? 'warn' : ''}`.trim() }, (flow.procedure && STATE_WORDS[states[id]]) || (states[id] === 'grounded' ? 'Made' : STATE_WORDS[states[id]]))),
     p.step?.text ? Paragraph({ style: 'white-space:pre-wrap' }, p.step.text) : null,
+    sourceLinks(context, pageSources(flow, p), 'vis-sources'),
     openPage ? Button({ size: 's', 'data-key': 'vis-open-page', style: 'align-self:flex-start', onclick: () => openPage(id) }, 'Open in the Flow builder') : null);
 }
 
@@ -180,11 +182,16 @@ function caseLegend(nodes) {
 
 // ------------------------------------------------------------------ a procedure
 
-/** A procedure's steps as a graph; a step chosen shows its whole words under it. key names it in the page. */
+/**
+ * A procedure's steps as a graph, whose nodes show their whole words. A step chosen that has an address in the
+ * procedure's source offers it. key names it in the page.
+ */
 export function procedureVisual(context, doc, key) {
   const graph = procedureGraph(doc);
   const id = visUi.selected[`proc-${key}`];
-  const step = id ? flattenSteps(doc).find(({ step: st }) => st.id === id) : null;
+  const step = id ? flattenSteps(doc).find(({ step: st }) => st.id === id)?.step || null : null;
+  const n = step ? graph.nodes.find((x) => x.id === id)?.n : null;
   return h('div', { class: 'stack', style: 'gap:8px', 'data-key': `vis-proc-${key}` },
-    graphView({ key: `proc-${key}`, graph, selected: step ? id : null, label: `${doc.name || 'The procedure'} as a graph`, onSelect: (x) => { visUi.selected[`proc-${key}`] = x; context.act.render(); } }));
+    graphView({ key: `proc-${key}`, graph, selected: step ? id : null, label: `${doc.name || 'The procedure'} as a graph`, onSelect: (x) => { visUi.selected[`proc-${key}`] = x; context.act.render(); } }),
+    step && isStepUrl(step.url) ? h('div', { class: 'row', 'data-key': `vis-proc-source-${key}` }, h('b', {}, `Step ${n}`), sourceButton(context, step.url, 'vis-proc-source')) : null);
 }

@@ -257,6 +257,24 @@ export function markTyped(flow, { value }) {
 }
 
 /**
+ * mark_sometimes(value, sometimes): whether only some cases have this value, as the person said. Its page's test
+ * then passes on a case without it, where the page shows something else in its place ("None requested"), and a
+ * clip keeps nothing for it there. Refused for an unknown value, one with no field, or one the caseworker types.
+ */
+export function markSometimes(flow, { value, sometimes }) {
+  const v = valueOf(flow, value);
+  const key = fieldOfValue(flow, v.id);
+  if (!key) refuse(`The flow has no field for ${tag(v.id)}`);
+  if (typeof sometimes !== 'boolean') refuse('sometimes is true (only some cases have it) or false');
+  if (sometimes && flow.fields[key].bound === 'typed') refuse(`${tag(v.id)} is typed by the caseworker: only a value read on a page can be one some cases don’t have`);
+  // A yes or no, or one of a list, is on every case (no is an answer): read as anything else, its type is wrong.
+  if (sometimes && ['boolean', 'choice'].includes(flow.fields[key].type)) refuse(`${tag(v.id)} is a ${flow.fields[key].type === 'boolean' ? 'yes or no' : 'choice of answers'}: every case has one, so it can’t be one only some cases have. If the page shows something else, it is another type (a date, say) or a decision the person answers`);
+  flow.fields[key] = cleanDef({ ...flow.fields[key], sometimes });
+  return sometimes ? `${tag(v.id)} is on only some cases: a page without it passes its test where it shows something else in its place. Make the page’s template again (make_template) to test it`
+    : `${tag(v.id)} is on every case`;
+}
+
+/**
  * set_rule(step): make a check step a rule on the forms that fill its value, from the procedure's check. Refused
  * when the step has no check; the value's field isn't money or number (for below and above); the value isn't
  * gathered by the flow (read on a page); no form fills it; the step is already a rule, or its yes or no field was
@@ -402,4 +420,4 @@ export function writeEmail(flow, { page, to, cc, subject, body }) {
 }
 
 /** The operations the tools run on a copy of the flow, by tool name. */
-export const OPERATIONS = { write_steps: writeSteps, write_email: writeEmail, place_step: placeStep, merge_pages: mergePages, split_page: splitPage, bind_value: bindValue, mark_typed: markTyped, set_rule: setRule, set_condition: setCondition };
+export const OPERATIONS = { write_steps: writeSteps, write_email: writeEmail, place_step: placeStep, merge_pages: mergePages, split_page: splitPage, bind_value: bindValue, mark_typed: markTyped, mark_sometimes: markSometimes, set_rule: setRule, set_condition: setCondition };

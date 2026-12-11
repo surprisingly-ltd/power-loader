@@ -456,7 +456,10 @@ export async function templateForAssistant(given, flowId, pageId, { presentFor =
   const leaked = !!test.leaks?.length;
   const values = leaked ? await pageValues(context.ui.page.id).catch(() => []) : [];
   const inName = leaked && leaksIn(JSON.stringify(String(pageOf(now, pageId)?.draft?.profile?.name || '')), values).length > 0;
-  return { found, test: { ok: !!test.ok, failed: failedKeys(now, pageOf(now, pageId), test), leaks: leaked, inName } };
+  // Found where the template looks, but not a value of its type ("None requested" for a date): perhaps a value
+  // this case hasn't.
+  const misread = page.role === 'input' ? Object.entries(test.fields || {}).filter(([, f]) => !f.ok && f.count === 1).map(([k]) => k) : [];
+  return { found, test: { ok: !!test.ok, failed: failedKeys(now, pageOf(now, pageId), test), misread, leaks: leaked, inName } };
 }
 
 // ------------------------------------------------------------------ problems and their fixes
@@ -741,6 +744,11 @@ function contractTable(context, flow) {
           h('label', { class: 'row', style: 'flex-wrap:nowrap;gap:4px' },
             h('input', { type: 'checkbox', 'data-key': `${id}-manual`, checked: !!r.manual, onchange: (e) => change(context, (f) => setField(f, r.key, { manual: e.target.checked })) }),
             'The caseworker types it'),
+          // Read from a page, but only some cases have it (the assistant marks it, when the person says so): a page
+          // without it passes its test. Shown only while marked, to see and undo.
+          r.manual || !flow.fields[r.key]?.sometimes ? null : h('label', { class: 'row', style: 'flex-wrap:nowrap;gap:4px' },
+            h('input', { type: 'checkbox', 'data-key': `${id}-sometimes`, checked: !!flow.fields[r.key]?.sometimes, onchange: (e) => change(context, (f) => setField(f, r.key, { sometimes: e.target.checked })) }),
+            'Only on some cases'),
           Button({
             icon: 'trash', variant: 'link-warning', size: 's', 'data-key': `${id}-rm`,
             onclick: async () => { if (await confirmDialog({ title: `Remove ${r.label}?`, text: 'It’s removed from the flow and from every page that maps it.', confirm: 'Remove it', danger: true })) change(context, (f) => removeField(f, r.key), 'Field removed'); },

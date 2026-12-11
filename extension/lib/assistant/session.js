@@ -537,7 +537,10 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const leak = !out.test?.leaks ? '' : out.test.inName
       ? ` Words on the page are in ${tag(p.id)}’s name, which its template carries and must not: make_template again with a name of other words (not the page’s heading or anything it shows).`
       : ' Words on the page are in its template: make_template again.';
-    return `Template made for ${tag(p.id)}: ${out.found} field${out.found === 1 ? '' : 's'} found${finds.length ? ` (it finds ${keysSaid(flow, finds)})` : ''}. ${out.test?.ok ? 'The test passed.' : `The test failed${failed.size ? ` for ${keysSaid(flow, [...failed])}` : ''}.`}${unbound.length ? ` Unbound: ${keysSaid(flow, unbound)}.` : ''}${leak}`;
+    // Found, but not a value of its type: what to do when this case simply hasn't it.
+    const misread = (out.test?.misread || []).filter((k) => failed.has(k) && !flow.fields[k]?.sometimes);
+    const absent = misread.length ? ` Where ${keysSaid(flow, misread)} ${misread.length === 1 ? 'is' : 'are'} looked for, the page shows something that isn’t one: if the person said only some cases have ${misread.length === 1 ? 'it' : 'them'} and this case hasn’t, write ${misread.length === 1 ? 'its field file' : 'their field files'} with bound again and "sometimes": true, then make_template again; otherwise the label is wrong.` : '';
+    return `Template made for ${tag(p.id)}: ${out.found} field${out.found === 1 ? '' : 's'} found${finds.length ? ` (it finds ${keysSaid(flow, finds)})` : ''}. ${out.test?.ok ? 'The test passed.' : `The test failed${failed.size ? ` for ${keysSaid(flow, [...failed])}` : ''}.`}${unbound.length ? ` Unbound: ${keysSaid(flow, unbound)}.` : ''}${absent}${leak}`;
   }
   // Field keys the model may be told: a procedure value's, or one in a line of /flow/flow.md the person let in. Any
   // other (a field the person added since, whose key may be their words) is only counted.

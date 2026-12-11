@@ -182,7 +182,7 @@ export function fieldFile(flow, key) {
   const f = flow.fields[key];
   const bound = f.bound === 'typed' ? 'typed' : isObj(f.bound) ? { page: f.bound.page, label: f.bound.label } : null;
   const lines = [
-    front([['bound', bound], ['rules', rulesOn(flow, key)]]),
+    front([['bound', bound], ['sometimes', !!f.sometimes], ['rules', rulesOn(flow, key)]]),
     `# Field ${key}: ${quote(f.label)}${f.type ? ` (${f.type})` : ''}`,
     '',
     `- ${f.procedure ? `From the procedure’s ${f.procedure}` : 'Not from the procedure: the person’s, read-only'}`,
@@ -195,7 +195,7 @@ export function fieldFile(flow, key) {
   if (filled.length) lines.push(`- Filled on ${filled.join(', ')}`);
   const conditions = flow.pages.filter((p) => conditionsOf(p.step?.when).some((w) => w.field === key)).map((p) => p.id);
   if (conditions.length) lines.push(`- In the conditions of ${conditions.join(', ')}`);
-  for (const p of flow.pages.filter((q) => q.draft && testCurrent(q.draft) && q.draft.tested?.fields?.[key])) lines.push(`- Tested on ${p.id}: ${p.draft.tested.fields[key].ok ? 'found' : 'not found'}`);
+  for (const p of flow.pages.filter((q) => q.draft && testCurrent(q.draft) && q.draft.tested?.fields?.[key])) lines.push(`- Tested on ${p.id}: ${p.draft.tested.fields[key].absent ? 'found its place, with none on that case' : p.draft.tested.fields[key].ok ? 'found' : 'not found'}`);
   return `${lines.join('\n')}\n`;
 }
 
@@ -242,7 +242,7 @@ export function changesOf(flow, path, text, given) {
   const next = parseFile(text);
   const was = given === null ? null : parseFile(given);
   if (was && squash(next.body) && squash(next.body) !== squash(was.body)) refuse('Only the front matter can be changed: the rest of the file is read-only');
-  const allowed = at.kind === 'page' ? ['name', 'when', 'steps', 'values', 'email'] : ['bound', 'rules'];
+  const allowed = at.kind === 'page' ? ['name', 'when', 'steps', 'values', 'email'] : ['bound', 'sometimes', 'rules'];
   for (const k of next.keys) if (!allowed.includes(k)) refuse(`${k} isn’t a key you can set: a ${at.kind}’s are ${allowed.join(', ')}`);
   const changed = (k) => next.keys.includes(k) && (!was || !same(next.front[k], was.front[k]));
   return at.kind === 'page' ? (was ? pageChanges(flow, at.id, next.front, was.front, changed) : newPage(flow, next.front)) : fieldChanges(flow, at.id, next.front, was, changed);
@@ -320,7 +320,7 @@ function fieldChanges(flow, key, now, was, changed) {
   if (!f || !was) refuse('There is no field with that key in the flow: the fields are in /flow/flow.md');
   const values = new Set((docOf(flow)?.values || []).map((v) => v.id));
   if (!(values.has(key) && f.procedure === key)) {
-    if (changed('bound') || changed('rules')) refuse(`${tag(key)} isn’t a procedure value’s field: only those can be changed`);
+    if (changed('bound') || changed('sometimes') || changed('rules')) refuse(`${tag(key)} isn’t a procedure value’s field: only those can be changed`);
     return [];
   }
   const ops = [];
@@ -331,6 +331,9 @@ function fieldChanges(flow, key, now, was, changed) {
     else if (b === null) refuse('The assistant never unbinds a value: bind it to another label, or mark it typed');
     else refuse('bound is { "page": a page id, "label": the page’s words next to the value }, or "typed"');
   }
+  // sometimes: true when only some cases have the value (the person said so); after bound, so a value bound in the
+  // same write can be marked.
+  if (changed('sometimes')) ops.push({ name: 'mark_sometimes', args: { value: key, sometimes: now.sometimes } });
   if (changed('rules')) {
     if (!Array.isArray(now.rules) || !now.rules.every((x) => typeof x === 'string')) refuse('rules is a list of check step ids, such as ["s20"]');
     const before = Array.isArray(was.front.rules) ? was.front.rules : [];

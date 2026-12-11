@@ -555,6 +555,8 @@ export const cleanDef = (d) => {
   if (Array.isArray(d.options) && d.options.length) out.options = d.options.map(String).slice(0, 40);
   if (d.long) out.long = true;
   if (d.manual) out.manual = true;
+  // Only some cases have it: where the value would be, a case without it shows something else ("None requested").
+  if (d.sometimes && !['boolean', 'choice'].includes(out.type)) out.sometimes = true;
   if (d.identity === true || d.identity === 'strong') out.identity = d.identity;
   if (Array.isArray(d.accepts) && d.accepts.every((a) => typeof a === 'string')) out.accepts = [...d.accepts];
   if (typeof d.privacy === 'string') out.privacy = d.privacy;
@@ -566,7 +568,7 @@ export const cleanDef = (d) => {
   return out;
 };
 // A field definition as a library file has it: without what a flow keeps about its procedure.
-export const libraryDef = (d) => { const { procedure, bound, drafted, ...out } = cleanDef(d); return out; }; // eslint-disable-line no-unused-vars
+export const libraryDef = (d) => { const { procedure, bound, drafted, sometimes, ...out } = cleanDef(d); return out; }; // eslint-disable-line no-unused-vars
 
 /**
  * Add a field to the contract, or find the one with the same key or label. Returns its key.

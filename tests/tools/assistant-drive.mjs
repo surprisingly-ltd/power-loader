@@ -868,7 +868,7 @@ async function groundCases(s, report, cases) {
     say(`  ${row.said.at(-1)}; the case has ${JSON.stringify((await openNow(flow)).c?.manual || {})}`);
     // Without the procedure the first conversation may ground more than its own route (pages shared, routes that
     // end in emails): a case finding its route grounded already is good, not a problem.
-    if (!w.byHand) { if (s.without) row.said.push('its route was grounded already'); else report.problems.push(`Case ${c.as}: no step on a route not grounded`); await endCase(); continue; }
+    if (!w.byHand) { if (s.without) { row.said.push('its route was grounded already'); row.already = true; } else report.problems.push(`Case ${c.as}: no step on a route not grounded`); await endCase(); continue; }
     if (c.do === 'ground') {
       if (!/No automation for this case from here yet/.test(await appText())) report.problems.push(`Case ${c.as}: no “No automation for this case from here yet” at ${w.byHand}`);
       await cmd({ op: 'click', key: 'step-ground' }); await sleep(1500);
@@ -1029,7 +1029,7 @@ function write(report, dir) {
   const lines = [`# ${report.procedure}: ${report.problems.length ? 'PROBLEMS' : 'OK'}`, '', `${report.started} · ${report.minutes} minutes · assistant: ${report.ai} · caseworker: ${m.model}`, ''];
   if (report.problems.length) lines.push('## Problems', ...report.problems.map((p) => `- ${p}`), '');
   if (report.routes) {
-    lines.push('## Cases, one route at a time', ...report.routes.map((r) => `- ${r.case} (${r.no}), ${r.do}: ${r.said.join('; ')}${r.do === 'ground' ? `; route ${r.grounded ? 'grounded' : 'NOT grounded'} (${r.routes} routes grounded, ${r.minutes} minutes${r.cost ? `; ${r.cost.requests} requests, ${r.cost.input.toLocaleString('en-GB')} input tokens, ${r.cost.calls} tool calls` : ''})` : ''}`), '');
+    lines.push('## Cases, one route at a time', ...report.routes.map((r) => `- ${r.case} (${r.no}), ${r.do}: ${r.said.join('; ')}${r.do === 'ground' && !r.already ? `; route ${r.grounded ? 'grounded' : 'NOT grounded'} (${r.routes} routes grounded, ${r.minutes} minutes${r.cost ? `; ${r.cost.requests} requests, ${r.cost.input.toLocaleString('en-GB')} input tokens, ${r.cost.calls} tool calls` : ''})` : ''}`), '');
     lines.push('## Again, with no AI', ...(report.reruns || []).map((r) => `- ${r.case} (${r.no}): ${r.byHand.length ? `${r.byHand.length} steps by hand` : 'no step by hand'}${r.clips.map((x) => `\n  ${x.ok ? '✓' : '✗'} ${x.step}${x.url ? ` on ${x.url}` : ''}: ${x.said}${x.revision > 1 ? ` (template ${x.template}, clipped again)` : ''}`).join('')}`), '');
     if (report.keptNotes?.length) lines.push('## Notes from an earlier case, rewritten and kept', ...report.keptNotes.map((n) => `- ${n}`), '');
   }

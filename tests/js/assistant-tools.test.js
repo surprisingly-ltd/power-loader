@@ -3,7 +3,7 @@
 // that no tool sets a `scan` or `fetch` role, a selector or an address, changes an email, or removes the person's work.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bindValue, markTyped, mergePages, placeStep, Refusal, setCondition, setRule, splitPage, writeEmail, writeSteps, OPERATIONS } from '../../extension/lib/assistant/tools.js';
+import { bindValue, markSometimes, markTyped, mergePages, placeStep, Refusal, setCondition, setRule, splitPage, writeEmail, writeSteps, OPERATIONS } from '../../extension/lib/assistant/tools.js';
 import { DESCRIBED, coverage } from '../../extension/lib/procedures.js';
 import { JSDOM } from 'jsdom';
 import { buildRequest } from '../../extension/lib/ai/tasks.js';
@@ -137,6 +137,20 @@ test('mark_typed: the caseworker types it; refused for an unknown value', () => 
   assert.equal(flow.fields.tenancyType.bound, 'typed');
   assert.equal(flow.fields.tenancyType.manual, true);
   refused(() => markTyped(flow, { value: 'nope' }), /no value/);
+});
+
+test('mark_sometimes: only some cases have the value, and back; refused for a typed value or not a yes or no', () => {
+  const flow = draftOf();
+  assert.match(markSometimes(flow, { value: 'arrears', sometimes: true }), /only some cases/);
+  assert.equal(flow.fields.arrears.sometimes, true);
+  assert.match(markSometimes(flow, { value: 'arrears', sometimes: false }), /every case/);
+  assert.equal(flow.fields.arrears.sometimes, undefined);
+  markTyped(flow, { value: 'tenancyType' });
+  refused(() => markSometimes(flow, { value: 'tenancyType', sometimes: true }), /typed by the caseworker/);
+  refused(() => markSometimes(flow, { value: 'arrears', sometimes: 'yes' }), /true \(only some cases have it\) or false/);
+  refused(() => markSometimes(flow, { value: 'nope', sometimes: true }), /no value/);
+  flow.fields.arrears.type = 'boolean';
+  refused(() => markSometimes(flow, { value: 'arrears', sometimes: true }), /yes or no: every case has one/);
 });
 
 test('set_rule: a check becomes its rule; refused with no check, a text field, a value not gathered, already a rule', () => {
@@ -453,6 +467,10 @@ test('a write to a field’s file: bound to a label or typed, a rule added; unbo
   refused(() => write('monthlyRent', { rules: [] }), /never takes a rule away/);
   assert.deepEqual(write('monthlyRent', { rules: ['s45'] }, files[fieldPath('monthlyRent')].replace('rules: ["s45"]', 'rules: []')), [{ name: 'set_rule', args: { step: 's45' } }]);
   refused(() => write('nope', { bound: 'typed' }, null), /no field with that key/);
+  // sometimes: in the file as false; true marks it, after a binding in the same write.
+  assert.match(files[fieldPath('monthlyRent')], /sometimes: false/);
+  assert.deepEqual(write('monthlyRent', { bound: { page: 'p-s15', label: 'Monthly rent (£)' }, sometimes: true }), [
+    { name: 'bind_value', args: { value: 'monthlyRent', page: 'p-s15', label: 'Monthly rent (£)' } }, { name: 'mark_sometimes', args: { value: 'monthlyRent', sometimes: true } }]);
 });
 
 test('a write to a page’s values: each value’s label on it bound, or "typed"; unbound refused; a key not a procedure value’s refused', async () => {

@@ -1,7 +1,7 @@
 # Grounding a procedure one route at a time, a case at a time
 
-**Status: Ready for development.** Agreed with the owner 2026-12-11: four decisions were settled first, and the
-five open ones were answered (*Decided*, below). Written 2026-12-10.
+**Status: In progress.** Agreed with the owner 2026-12-11: four decisions were settled first, and the five open
+ones were answered (*Decided*, below). Step 1 of the work is built (*Progress*). Written 2026-12-10.
 
 Builds on `procedures.md` (procedures, drafting a flow from one, the ✦ Assistant grounding it),
 `decision-steps.md` (a decision in a flow) and `assistant-file-tools.md` (the flow as files for the assistant).
@@ -75,9 +75,16 @@ grounded on one route shows a problem for every page of the other eight. With th
   **Not visited yet**: flagged quietly, never shouted. It isn't counted in the problems or the warnings, and it
   doesn't turn the pill red (decision A).
 - A page that has been made and is now wrong (`changed`, `broken`, `leaks`) is still a problem, wherever it is.
-- The flow builder's procedure panel gains **Routes: 3 of 9 grounded**. Each route is listed by its answers in
-  the procedure's words ("More than two months' rent: Yes › Notice served: Yes › …"), and opens to its pages
-  that are not visited yet. A grounded route shows the date it was grounded ("grounded 11 Dec").
+- The flow builder gains **Routes: 3 of 9 grounded**, folded. Each route is listed by the question that sets
+  it apart and its answer, in the procedure's words ("Has the court listed a hearing date? **No**"), with
+  *✓ Grounded 11 Dec* or *Not visited yet*. Each page not visited yet has that pill in the page lists, and the
+  checks end with one quiet line counting them. With nothing else to fix, the checks' pill reads *✓ Ready for 6
+  of 9 routes*, in grey.
+- A route whose own pages are only emails is grounded once the pages before it are, because an email needs
+  nothing from the systems. In the demo, grounding the deepest route grounds 6 of the 9 routes.
+- A route stays **visited** once grounded, through its date. A page on it that breaks later (a template removed,
+  a page changed) is a problem, never quietly not visited yet.
+- A field that only pages not visited yet read or fill isn't warned about as unused.
 - Export works as it does now. A library flow that is partly grounded must still open in 1.5.1 and older,
   which don't know about routes. Not checked yet: how they run a page with no template. Step 1 of the work
   checks it.
@@ -179,6 +186,15 @@ The owner's answers, 2026-12-11:
   should be offered. If the flow has ungrounded steps then it should be obvious to the caseworker that they are
   now going to have to work with the assistant to continue this case (or do it manually) but either way there is
   no automation yet for this case. … we want them to continue to make future cases like this one easier."
+
+## Progress
+
+- **Step 1, built** (2026-12-11): `routesOf()`, `flowRoutes()`, `onRoute()` and `markGrounded()` in
+  `lib/procedures.js`; `pageGrounded()` and `routesOfFlow()` in `lib/flows.js`, where `validateFlow()` gives a
+  page not visited yet the level `todo`. `updateFlow()` (`lib/core.js`) keeps the dates, and the assistant is
+  told *not visited yet* for that level. Tests: `procedure-routes.test.js` and the last test of
+  `procedures-sidebar.test.js`. Still to check, with step 2: how 1.5.1 runs a library flow with steps not made.
+  The library accepts the compiled files.
 
 ## Order of work
 

@@ -4,7 +4,7 @@
 
 import { TYPES, ruleErrors, typeOf } from './fields.js';
 import { EMAIL_PARTS as EMAIL_LIMITS, FLOW_SCHEMA, ROLES, cleanDef, fieldKey, guessType, journeyOf, libraryDef } from './flows.js';
-import { isAddress, templateVars } from './journey.js';
+import { conditionsOf, isAddress, templateVars } from './journey.js';
 
 export const SCHEMA = 'powerloader-procedure/1';
 
@@ -653,6 +653,82 @@ export function coverage(flow, procedure) {
     return { id: v.id, name: v.name, key, bound: !!(key && flow.fields[key].bound) };
   });
   return { steps, values, missing: steps.filter((s) => !s.place).length };
+}
+
+// ------------------------------------------------------------------ routes: grounded a case at a time
+
+/**
+ * The routes through a flow made from a procedure: one for each answer that has no further decision under it, as
+ * the decisions and answers that lead there, outermost first: [{ step, answer, field }], field being the
+ * decision's choice field (null if the flow no longer has it). A procedure with no decision has one route, [].
+ * Decisions one after another are separate routes, each with the trunk; nested ones lead to one route each.
+ */
+export function routesOf(procedure, flow) {
+  const out = [];
+  const hasDecision = (steps) => steps.some((st) => kindOf(st) === 'decide');
+  const walk = (steps, path) => {
+    for (const st of steps) {
+      if (kindOf(st) !== 'decide') continue;
+      for (const a of st.answers) {
+        const next = [...path, { step: st.id, answer: a.answer, field: stepFieldFor(flow, procedure, st.id) }];
+        if (hasDecision(a.steps || [])) walk(a.steps, next);
+        else out.push(next);
+      }
+    }
+  };
+  walk(procedure.steps, []);
+  return out.length ? out : [[]];
+}
+
+/** A route's key, as flow.procedure.grounded keeps it: "r5=Yes>r8=No", or "" for a procedure with no decision. */
+export const routeKey = (route) => route.map((x) => `${x.step}=${x.answer}`).join('>');
+
+/**
+ * Is a page on a route? Each of its conditions on a decision's field must be that decision's answer on the route;
+ * a condition on a decision the route doesn't go through puts the page on another route. Conditions on other
+ * fields (a value missing or present) don't decide it.
+ */
+export function onRoute(page, route, decisionFields) {
+  return conditionsOf(page.step?.when).every((w) => {
+    if (!decisionFields.has(w?.field)) return true;
+    const at = route.find((x) => x.field === w.field);
+    return !!at && w.is === 'equals' && w.value === at.answer;
+  });
+}
+
+/**
+ * The routes of a flow made from a procedure, each with its pages and whether it is grounded: every page on it
+ * grounded, as grounded(page) says (lib/flows.js pageGrounded()). [{ key, path, pages: [id], grounded, visited,
+ * on }]: visited when it is grounded now or was once (flow.procedure.grounded keeps the date it first was, `on`),
+ * so a page on it that is broken later is a problem, not a page not visited yet. null for a flow with no procedure.
+ */
+export function flowRoutes(flow, grounded) {
+  const doc = flow.procedure?.doc;
+  if (!isObj(doc)) return null;
+  const routes = routesOf(doc, flow);
+  const decisionFields = new Set(routes.flat().map((x) => x.field).filter(Boolean));
+  const dates = new Map((Array.isArray(flow.procedure.grounded) ? flow.procedure.grounded : []).filter((g) => isObj(g) && typeof g.route === 'string').map((g) => [g.route, g.on]));
+  return routes.map((path) => {
+    const pages = flow.pages.filter((p) => onRoute(p, path, decisionFields));
+    const key = routeKey(path);
+    const ok = pages.every(grounded);
+    return { key, path, pages: pages.map((p) => p.id), grounded: ok, visited: ok || dates.has(key), on: dates.get(key) ?? null };
+  });
+}
+
+/**
+ * Keep the date each route was first grounded (flow.procedure.grounded: [{ route, on }]): a route grounded now and
+ * not yet dated gets today's. A dated route keeps its date while the procedure still has it, grounded now or not:
+ * it has been visited. Nothing about the case that grounded it. Returns whether anything changed.
+ */
+export function markGrounded(flow, routes, today) {
+  if (!routes || !isObj(flow.procedure)) return false;
+  const before = JSON.stringify(flow.procedure.grounded ?? []);
+  const kept = new Map((Array.isArray(flow.procedure.grounded) ? flow.procedure.grounded : []).filter((g) => isObj(g) && typeof g.route === 'string' && typeof g.on === 'string').map((g) => [g.route, g.on]));
+  const out = routes.filter((r) => r.grounded || kept.has(r.key)).map((r) => ({ route: r.key, on: kept.get(r.key) ?? today }));
+  if (out.length) flow.procedure.grounded = out;
+  else delete flow.procedure.grounded;
+  return JSON.stringify(flow.procedure.grounded ?? []) !== before;
 }
 
 // ------------------------------------------------------------------ the panel: changing where steps are

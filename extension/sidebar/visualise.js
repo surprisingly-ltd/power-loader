@@ -75,7 +75,9 @@ const STATE_WORDS = { grounded: 'Grounded', made: 'Made and tested', notVisited:
  * A flow in Build as a graph: each page's state (grounded, not visited yet, needing fixing), a route of a flow made
  * from a procedure, and the paths cases took. openPage(id) opens a page in the Flow builder.
  */
-export function flowVisual(context, flow, issues, { openPage }) {
+// status: false draws the steps plain, for a flow only looked at (a library's): whether its pages are made and tested
+// is about a copy on this computer, so it isn't shown.
+export function flowVisual(context, flow, issues, { openPage, status = true }) {
   const { act } = context;
   const graph = flowGraph(flowItems(flow), flow.fields);
   const routes = routesOfFlow(flow);
@@ -84,7 +86,7 @@ export function flowVisual(context, flow, issues, { openPage }) {
   const [todo, errors, warns] = [of('todo'), of('error'), of('warn')];
   const stateOf = (p) => (todo.has(p.id) ? 'notVisited' : errors.has(p.id) ? 'problem' : warns.has(p.id) ? 'warn' : pageGrounded(flow, p) ? 'grounded' : 'todo');
   const states = Object.fromEntries(flow.pages.map((p) => [p.id, stateOf(p)]));
-  let look = { nodes: Object.fromEntries(Object.entries(states).map(([id, state]) => [id, { state }])), edges: {} };
+  let look = { nodes: status ? Object.fromEntries(Object.entries(states).map(([id, state]) => [id, { state }])) : {}, edges: {} };
   // A route chosen: its pages, and the way through the questions it answers.
   const route = proc && routes.length > 1 ? routes.find((r) => r.key === visUi.route[flow.id]) : null;
   if (route) look = merge(look, pathsLook(graph, [{ answers: route.path.map((x) => ({ field: x.field, value: x.answer })), steps: route.pages.map((id) => ({ id, how: 'done' })) }]));
@@ -108,10 +110,12 @@ export function flowVisual(context, flow, issues, { openPage }) {
         [...kept].reverse().map((l) => h('option', { value: l.case_id }, `${day(l.ended)} · ${l.outcome}${l.path.grounding ? ' · grounded a route' : ''}${l.path.steps.some((s) => s.how === 'byHand') ? ' · by hand' : ''}`)))) : null,
     graphView({
       key: `flow-${flow.id}`, graph, look, selected, onSelect: select, label: `${flow.name || 'The flow'} as a graph`,
-      describe: (x) => (x.type === 'page' ? STATE_WORDS[states[x.id]] || '' : ''),
-      legend: proc ? [['s-grounded', 'Grounded'], ['s-notVisited', 'Not visited yet'], ['s-problem', 'Needs fixing']] : [['s-grounded', 'Made'], ['s-todo', 'Not made yet'], ['s-problem', 'Needs fixing']],
+      describe: (x) => (status && x.type === 'page' ? STATE_WORDS[states[x.id]] || '' : ''),
+      // What the colours mean: those the flow shows.
+      legend: !status ? [] : [['grounded', proc ? 'Grounded' : 'Made'], ['notVisited', 'Not visited yet'], ['todo', 'Not made yet'], ['warn', 'Has a warning'], ['problem', 'Needs fixing']]
+        .filter(([st]) => Object.values(states).includes(st)).map(([st, words]) => [`s-${st}`, words]),
     }),
-    selected ? flowNodeCard(context, flow, graph, selected, states, { openPage }) : Paragraph({ muted: true }, 'Choose a step to see it whole.'));
+    selected ? flowNodeCard(context, flow, graph, selected, status ? states : {}, { openPage }) : Paragraph({ muted: true }, 'Choose a step to see it whole.'));
 }
 
 function flowNodeCard(context, flow, graph, id, states, { openPage }) {
@@ -124,7 +128,7 @@ function flowNodeCard(context, flow, graph, id, states, { openPage }) {
   }
   const p = flow.pages.find((q) => q.id === id);
   return h('section', { class: 'card stack', style: 'gap:6px', 'data-key': 'vis-detail' },
-    h('div', { class: 'ctx-head' }, h('span', { class: 'pill' }, ROLES[p.role]), h('strong', {}, p.name), h('span', { class: `pill ${states[id] === 'grounded' ? 'ok' : states[id] === 'problem' ? 'bad' : states[id] === 'warn' ? 'warn' : ''}`.trim() }, (flow.procedure && STATE_WORDS[states[id]]) || (states[id] === 'grounded' ? 'Made' : STATE_WORDS[states[id]]))),
+    h('div', { class: 'ctx-head' }, h('span', { class: 'pill' }, ROLES[p.role]), h('strong', {}, p.name), !states[id] ? null : h('span', { class: `pill ${states[id] === 'grounded' ? 'ok' : states[id] === 'problem' ? 'bad' : states[id] === 'warn' ? 'warn' : ''}`.trim() }, (flow.procedure && STATE_WORDS[states[id]]) || (states[id] === 'grounded' ? 'Made' : STATE_WORDS[states[id]]))),
     p.step?.text ? Paragraph({ style: 'white-space:pre-wrap' }, p.step.text) : null,
     openPage ? Button({ size: 's', 'data-key': 'vis-open-page', style: 'align-self:flex-start', onclick: () => openPage(id) }, 'Open in the Flow builder') : null);
 }
@@ -160,11 +164,18 @@ export function caseVisual(context, { steps, status, cur, body }) {
       key: `case-${c.id}`, graph, look, centre: cur?.step.id || null, label: 'This case’s steps as a graph',
       describe: (x) => ({ done: 'done', byHand: 'done by hand', notNeeded: 'not needed', notVisited: 'no automation yet' }[nodes[x.id]?.state] || (nodes[x.id] ? 'to do' : '')),
       onSelect: (id) => { if (!steps.some((s) => s.id === id)) return; ui.view.step = id; act.render(); if (steps.find((s) => s.id === id)?.role === 'input') void act.refresh?.(); },
-      legend: [['s-done', 'Done'], ['current', 'Open'], ['s-notVisited', 'No automation yet']],
+      legend: caseLegend(nodes),
     }),
-    cur ? h('section', { class: 'step open stack', style: 'gap:6px', 'aria-labelledby': 'vis-step-title', 'data-key': 'vis-step' },
+    cur ? h('section', { class: 'vis-step stack', style: 'gap:6px', 'aria-labelledby': 'vis-step-title', 'data-key': 'vis-step' },
       h('h4', { id: 'vis-step-title', style: 'margin:0' }, `${i + 1}. ${cur.step.name}`),
       body) : null);
+}
+
+// What the colours mean on the Case tab: only those the case's graph shows.
+const CASE_KEYS = [['done', 's-done', 'Done'], ['current', 'current', 'Open'], ['byHand', 's-byHand', 'By hand'], ['notNeeded', 's-notNeeded', 'Not needed'], ['notVisited', 's-notVisited', 'No automation yet']];
+function caseLegend(nodes) {
+  const shown = new Set(Object.values(nodes).flatMap((n) => [n.state, n.current ? 'current' : null]));
+  return CASE_KEYS.filter(([k]) => shown.has(k)).map(([, cls, words]) => [cls, words]);
 }
 
 // ------------------------------------------------------------------ a procedure

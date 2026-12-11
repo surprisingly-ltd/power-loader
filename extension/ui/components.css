@@ -156,4 +156,7 @@ details.section > .section-body h3 { font-size: 19px; margin: 4px 0 0; }
 .vis-key.s-notVisited::before, .vis-key.s-todo::before { border-style: dashed; background: var(--surface); }
 .vis-key.s-problem::before { border-color: var(--danger); border-width: 2px; }
 .vis-key.current::before { border-color: var(--accent); border-width: 3px; }
+.vis-key.s-byHand::before { border-color: var(--amber); border-style: dashed; border-width: 2px; }
+.vis-key.s-notNeeded::before { opacity: 0.4; }
+.vis-key.s-warn::before { border-color: var(--amber); border-width: 2px; }
 .vis-switch { margin: 2px 0; }

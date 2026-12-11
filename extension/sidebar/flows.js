@@ -642,7 +642,7 @@ function libraryFlowCard(context, { path, flow }) {
       viewSwitch(context, `lib-${flow.id}`),
       asText(context)
         ? h('ol', { class: 'stack', style: 'gap:2px' }, steps.map((p) => h('li', {}, h('b', {}, p.name), ` · ${ROLES[p.role]}${p.step?.text ? `: ${p.step.text}` : ''}`)))
-        : flowVisual(context, flow, validateFlow(flow), { openPage: null })) : null);
+        : flowVisual(context, flow, [], { openPage: null, status: false })) : null);
 }
 
 function listView(context) {

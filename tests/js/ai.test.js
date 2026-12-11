@@ -106,6 +106,24 @@ test('Suggest a profile: locators holding a placeholder, or that don’t read, a
   assert.equal(out.sample.firstName, 'Maria');
 });
 
+test('Suggest a profile: a locator by a generated name (a hashed class, a counter id) is dropped, and the page sent has none', async () => {
+  const html = `<html><body><div class="css-1x2y3z app" id="id__12"><main id="ReadingPaneContainerId" class="x7Kq2">
+    <div role="region" aria-labelledby="id__7"><div id="id__7" role="heading" aria-level="2">Housing referral</div>
+    <table class="QWHGLe"><tr><td><b>Urgency</b></td><td>Urgent</td></tr></table></div></main></div></body></html>`;
+  let sent = '';
+  const fn = async (payload) => {
+    sent = payload.messages[1].content;
+    return JSON.stringify({ name: 'Referral', fields: { firstName: "page.locator('.QWHGLe td').nth(1)", lastName: "page.locator('#ReadingPaneContainerId').valueFor('Urgency')", nino: "page.locator('#id__12 td').last()" } });
+  };
+  const out = await runTask('profile', { html, url: 'http://localhost:8787/demo/mail/inbox/id/AAQkADk', title: 'Mail', document }, { lib, context: () => context, config: {}, completeFn: fn });
+  assert.deepEqual(Object.keys(out.fields), ['lastName']);
+  assert.deepEqual(out.dropped.sort(), ['firstName', 'nino']);
+  for (const name of ['css-1x2y3z', 'id__12', 'x7Kq2', 'QWHGLe', 'id__7']) assert.ok(!sent.includes(name), `${name} isn’t sent`);
+  assert.match(sent, /class="app"/, 'a class a person wrote is kept');
+  assert.match(sent, /id="ReadingPaneContainerId"/, 'an id a person chose is kept');
+  assert.match(sent, /role="region" aria-label="Housing referral"/, 'a name given by reference is written out');
+});
+
 const tokenIn = (payload, cat) => `${new RegExp(`<redacted:${cat}\\|ref:[a-z0-9]+\\.\\d+`).exec(JSON.stringify(payload.messages).replace(/\\"/g, '"'))[0]}>`;
 const notes = [
   { clipId: 'c1', date: '2026-09-12', text: 'Maria Kowalska called. She was off sick from Royal Mail from mid-January to the end of March 2025.' },

@@ -21,7 +21,9 @@ const now = () => new Date().toISOString();
 export const randomDraftId = () => `d-${Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('')}`;
 
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'page';
-const idLike = (seg) => /\d/.test(seg) && /^[\w.~%-]+$/.test(seg);
+// A path part that names one record: it has a digit, or is a long opaque id (a web email's message ids, which may
+// have none), as pathShape() in lib/ai/snapshot.js reads it.
+const idLike = (seg) => (/\d/.test(seg) || seg.length > 24) && /^[\w.~%=-]+$/.test(seg);
 
 // A match pattern and an anonymised link pattern from a page address: identifier-like path parts become wildcards.
 export function suggestPatterns(url) {
@@ -255,7 +257,11 @@ export function judgeTest(d, probes, { url, lib, pageValues = [], at = now() }) 
     let ok = true;
     let error = null;
     if (p.error) { ok = false; error = p.error; }
-    else if (p.rows) { ok = p.count > 0; if (!ok) error = 'Finds no rows'; }
+    else if (p.rows) {
+      ok = p.count > 0 && !p.partial;
+      if (!p.count) error = 'Finds no rows';
+      else if (p.partial) error = `Finds ${p.count} of the list’s ${p.partial} rows: the page draws only those in view, so the rest would be missed`;
+    }
     else if (p.count !== 1) { ok = false; error = p.count ? `Matches ${p.count} elements, not one` : 'Matches nothing on this page'; }
     else if (p.value == null || p.value === '') { ok = false; error = 'Reads nothing'; }
     else if (lib?.fields[key]) {

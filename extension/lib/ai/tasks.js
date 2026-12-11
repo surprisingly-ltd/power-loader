@@ -329,7 +329,10 @@ export function parseAnswer(purpose, payload, text, { lib, request, input }) {
     for (const [key, spec] of Object.entries(reply.fields || {})) {
       // A locator that doesn't read (lib/locators.js) is left out alone: the others are still used.
       const reads = typeof spec === 'string' && !E.validateProfile({ schema: SCHEMA_2, name: 'x', match: ['https://example.invalid/*'], fields: { [key]: spec } }).length;
-      if (lib.fields[key] && (!input.keys?.length || input.keys.includes(key)) && reads && !placeholder.test(spec)) fields[key] = spec;
+      // Nor is one that finds things by a generated name (a hashed class, a counter id): it breaks when the site
+      // is next updated. The page it was given has none, so one here was made up or copied from the wrong place.
+      const made = reads && globalThis.PowerLoaderLocators.generatedIn(spec).length > 0;
+      if (lib.fields[key] && (!input.keys?.length || input.keys.includes(key)) && reads && !made && !placeholder.test(spec)) fields[key] = spec;
       else dropped.push(key);
     }
     const profile = validate({ schema: SCHEMA_2, name: String(reply.name || input.title || 'Suggested profile').slice(0, 60), match: ['https://example.invalid/*'], fields });

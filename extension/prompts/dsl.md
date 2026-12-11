@@ -65,7 +65,7 @@ An expression starting with `=` is a literal: `"addressCountry": "=GB"`.
 
 All parts are optional and are applied left to right, relative to the current context:
 
-1. **css-selector**: the first descendant matching a standard CSS selector (`querySelector` semantics). Use only selectors that both browsers and soupsieve support: ids, classes, attributes (`[name=dob]`, `[href^=mailto]`), combinators, `:nth-child()`, `:nth-of-type()`, `:first-child`, `:not()`. Don't use `:contains()`, `:has()` or jQuery extensions.
+1. **css-selector**: the first descendant matching a standard CSS selector (`querySelector` semantics). Use only selectors that both browsers and soupsieve support: ids, classes, attributes (`[name=dob]`, `[href^=mailto]`), combinators, `:nth-child()`, `:nth-of-type()`, `:first-child`, `:not()`. Don't use `:contains()`, `:has()` or jQuery extensions. Never use a class or id the site's software made (`css-1x2y3z`, `x7Kq2`, `id__12`, an id with a record's number): it changes when the site is updated.
 2. **`label(Text)`**: find the element whose own text is `Text` and return the value that sits *next to* it. Matching ignores case, surrounding whitespace, and trailing `:` or `*`. The value is:
    - `<label for=x>` → element `#x` (or the control nested in the label)
    - text directly after the label, up to the next element (`<b>Name:</b> Jane Doe <span>…`) → `Jane Doe`

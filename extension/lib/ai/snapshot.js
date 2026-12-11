@@ -23,16 +23,34 @@ export function pathShape(value) {
   return path.split('/').map((seg) => (/\d/.test(seg) || seg.length > 24 ? '{id}' : seg)).join('/');
 }
 
+// A name the site's software made (lib/locators.js generatedName): a hashed class, a counter id, a record's number.
+const made = (name, kind) => !!globalThis.PowerLoaderLocators?.generatedName(name, kind, { strict: true });
+
 export function cleanHtml(doc, maxChars) {
   const clone = doc.cloneNode(true);
   clone.querySelectorAll('style,noscript,svg,iframe,link,meta,template,canvas,object,embed,video,audio,source,picture,base,script:not([type="application/ld+json"])').forEach((n) => n.remove());
   clone.querySelectorAll('input[type=password],input[type=hidden],input[type=file]').forEach((n) => { n.removeAttribute('value'); });
-  const keep = new Set('id class name for href src type value checked selected role aria-label title alt headers colspan scope itemprop itemtype rel lang'.split(' '));
+  // A name given by reference (aria-labelledby) is written out as the element's aria-label: the ids it refers
+  // to are often generated, and are taken out below, but getByRole and getByLabel find it by the name itself.
+  for (const el of clone.querySelectorAll('[aria-labelledby]')) {
+    if (el.hasAttribute('aria-label')) continue;
+    const name = el.getAttribute('aria-labelledby').split(/\s+/).map((id) => clone.getElementById(id)?.textContent || '').join(' ').replace(/\s+/g, ' ').trim();
+    if (name) el.setAttribute('aria-label', name);
+  }
+  const keep = new Set('id class name for href src type value checked selected role aria-label aria-level aria-multiline contenteditable title alt headers colspan scope itemprop itemtype rel lang'.split(' '));
   for (const el of clone.querySelectorAll('*')) {
     for (const attr of [...el.attributes]) {
       if (/token|secret|password|csrf|nonce/i.test(attr.name) || (!keep.has(attr.name) && !attr.name.startsWith('data-'))) el.removeAttribute(attr.name);
-      // Links and sources keep only their path shape; data-* keep their names, not their values.
+      // Generated names are left out, so a template is never made from them: they change when the site does.
+      else if ((attr.name === 'id' || attr.name === 'for') && made(attr.value, 'id')) el.removeAttribute(attr.name);
+      else if (attr.name === 'class') {
+        const kept = attr.value.split(/\s+/).filter((c) => c && !made(c, 'class'));
+        if (kept.length) el.setAttribute('class', kept.join(' ')); else el.removeAttribute('class');
+      } else if (attr.name === 'name' && made(attr.value, 'value')) el.removeAttribute('name');
+      // Links and sources keep only their path shape; data-* keep their names, not their values, but a test id
+      // a person chose (data-testid="subject") is kept for getByTestId.
       else if (attr.name === 'href' || attr.name === 'src') el.setAttribute(attr.name, pathShape(attr.value));
+      else if (attr.name === 'data-testid' && attr.value.length <= 60 && !made(attr.value, 'value')) continue;
       else if (attr.name.startsWith('data-')) el.setAttribute(attr.name, '');
       else if (attr.value.length > 120) el.setAttribute(attr.name, attr.value.slice(0, 120) + '…');
     }

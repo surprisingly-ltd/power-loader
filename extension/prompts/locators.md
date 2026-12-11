@@ -84,8 +84,15 @@ After the locator, `| filter` changes the value, left to right:
 - Find a value by what the page calls it, never by the value: `page.valueFor('Date of birth')`, not the text
   `12/03/1980`. A value from the page (a name, a number, a date) must never be in a locator.
 - Prefer, in order: `valueFor('Label')` for label–value layouts; `getByLabel('Label')` for form boxes;
-  `getByRole('heading', …)` and other roles; stable ids, `name` attributes and `cell({ column })` in tables. Avoid
-  generated class names and `:nth-of-type()` unless nothing better exists.
+  `getByRole('heading', …)` and other roles; ids and `name` attributes a person chose, and `cell({ column })` in
+  tables. Use `:nth-of-type()` only when nothing better exists.
+- Never find anything by a name the site's software made: a hashed class (`css-1x2y3z`, `x7Kq2`, `sc-bdVaJa`,
+  `Button_root__a1B2c`), a counter id (`id__12`, `:r4:`) or an id with a record's number (`case-1001`). They change
+  when the site is updated or on the next record. Power Loader warns about a template that uses one, and leaves out
+  a field an AI suggests with one.
+- In a web app (web email, say), name the part of the page by its role and accessible name, then find the value in
+  it: `page.getByRole('main', { name: 'Reading pane' }).getByRole('heading', { level: 2 })`,
+  `page.getByRole('document', { name: 'Message body' }).valueFor('Urgency')`.
 - When a label appears more than once, narrow to the part of the page first:
   `page.locator('#tenancy').valueFor('Start date')`, or
   `page.locator('section').filter({ has: page.getByRole('heading', { name: 'Tenancy' }) }).valueFor('Start date')`.

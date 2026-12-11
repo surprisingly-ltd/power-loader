@@ -41,7 +41,9 @@ async function logVisit(tab, reason) {
 }
 
 browser.tabs.onUpdated.addListener((tabId, change, tab) => {
-  if (change.status === 'complete' && tab.active) void logVisit(tab, 'load');
+  // A page load, or a web app moving to another address with no load (pushState: a message opened in a web
+  // email's reading pane), which Firefox reports as a new address on a tab that has finished loading.
+  if (tab.active && (change.status === 'complete' || (change.url && !change.status && tab.status === 'complete'))) void logVisit(tab, 'load');
 });
 browser.tabs.onActivated.addListener(({ tabId }) => {
   browser.tabs.get(tabId).then((tab) => logVisit(tab, 'switch'), () => {});

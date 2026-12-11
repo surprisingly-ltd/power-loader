@@ -25,6 +25,7 @@
 //   request's page is an ordinary page to clip with parent set, so its profile, tests and the contract are reused.
 // Timeline: { id, name, series: [{ id, label, kind: 'bar' | 'point', colour, shape, gaps,
 //             source: { type: 'page', pageId, rows, label, start, end, at } | { type: 'fields', start, end, at } }] }
+import './locators.js';
 import { canonical } from './hash.js';
 import { TYPES, ruleErrors, validateFieldDefs } from './fields.js';
 import { indexLibrary } from './library.js';
@@ -878,6 +879,25 @@ function unvisited(flow, routes) {
   return new Set(flow.pages.filter((p) => !onGrounded.has(p.id) && !pageGrounded(flow, p)).map((p) => p.id));
 }
 
+/** The keys of a page's fields whose locators find things by generated names (lib/locators.js generatedIn). */
+export function fragileKeys(p) {
+  const L = globalThis.PowerLoaderLocators;
+  if (!L?.generatedIn || !p?.draft || p.draft.profile?.schema !== PROFILE_SCHEMA) return [];
+  const strings = (v, out = []) => {
+    if (typeof v === 'string') out.push(v);
+    else if (Array.isArray(v)) v.forEach((x) => strings(x, out));
+    else if (isObj(v)) Object.values(v).forEach((x) => strings(x, out));
+    return out;
+  };
+  const keys = new Set();
+  if (p.role === 'output') {
+    for (const x of picksOf(p.draft)) if (x.key && L.generatedIn(x.box).length) keys.add(x.key);
+  } else {
+    for (const [k, spec] of Object.entries(p.draft.profile.fields || {})) if (!k.startsWith('@') && strings(spec).some((x) => L.generatedIn(x).length)) keys.add(k);
+  }
+  return [...keys];
+}
+
 /**
  * Everything wrong with the flow now. Each issue: { level: 'error' | 'warn', code, text, pageId?, key?,
  * keys?, ai?: true } where ai says an ✦ request for that page (and keys) can help.
@@ -918,6 +938,10 @@ export function validateFlow(flow, { access = null } = {}) {
     const picks = picksOf(p.draft).filter((x) => x.key);
     // A page that reads rows only (a fetched message's row, an inbox's links) maps no fields, and needs none.
     if (!picks.length && !(p.role === 'input' && rowPicksOf(p.draft).length)) { out.push(issue('error', 'empty', `${what} maps no fields yet`, { pageId: p.id, ai: true })); continue; }
+    // Found by a name the site's software made (a hashed class, a counter id): it works today, and breaks when the
+    // site is next updated. A warning, with the fields it is in, so the template can be made again.
+    const fragile = fragileKeys(p);
+    if (fragile.length) out.push(issue('warn', 'fragile', `${what}: ${fragile.map((k) => flow.fields[k]?.label || k).join(', ')} ${fragile.length === 1 ? 'is' : 'are'} found by names the site’s software made, which can change when it is updated: make the template again, or pick ${fragile.length === 1 ? 'it' : 'them'} by ${fragile.length === 1 ? 'its' : 'their'} label`, { pageId: p.id, keys: fragile, ai: true }));
     const unknown = picks.filter((x) => !flow.fields[x.key]).map((x) => x.key);
     if (unknown.length) out.push(issue('error', 'unknown-field', `${what} maps ${unknown.join(', ')}, which ${unknown.length === 1 ? 'isn’t a field' : 'aren’t fields'} of this flow`, { pageId: p.id, keys: unknown }));
     const t = p.draft.tested;

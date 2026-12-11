@@ -27,9 +27,15 @@ import { routeMark } from '../../extension/lib/assistant/flowfiles.js';
 import { makeHost, bundle as realBundle, PROMPT } from '../js/helpers/assistant.js';
 import { apiEndpoint, assistantBase } from '../../extension/lib/ai/settings.js';
 import { assistantFetch } from '../../extension/lib/ai/assistant-fetch.js';
+import { buildData, buildReferrals } from '../../tools/build-demo-systems.mjs';
+import { buildMailbox, mailFor, mailPageText } from '../../tools/build-demo-mail.mjs';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 const DEMO = 'http://localhost:8787/demo/';
+// The webmail (demo/mail/) is drawn by its script, so its pages are read as the app shows them. The referral the
+// person opens: the urgent one for case 1012, in a table.
+const MAILBOX = (() => { const cases = buildData(); return buildMailbox(cases, buildReferrals(cases)); })();
+const REFERRAL_1012 = (() => { const cases = buildData(); const r = buildReferrals(cases).find((x) => x.kind === 'referral' && x.client.no === 1012); return `mail/inbox/id/${mailFor(MAILBOX, r.id, 'referral').id}`; })();
 
 // The scripted person: where each system is; the demo page their tab shows when the assistant asks to look at a
 // drafted page (by the first of its steps with a page of its own below, else its system's page: Sophie Harrison where
@@ -37,29 +43,33 @@ const DEMO = 'http://localhost:8787/demo/';
 // next to each, as that page has them). notOnPage: values the procedure reads on a system whose page doesn't show
 // them as a label of their own; the right outcome is typed or left unbound, never bound there.
 export const FIXTURE = {
-  systems: { cm: `${DEMO}cm/`, harbourHomes: `${DEMO}harbour/`, biv: `${DEMO}biv/`, messages: `${DEMO}messages/` },
-  pages: { cm: 'cm/case-1001.html', harbourHomes: 'harbour/tenancy-HH-44191.html', biv: 'biv/income-NC-5347.html', messages: 'messages/message/MSG-122091.html' },
+  systems: { cm: `${DEMO}cm/`, harbourHomes: `${DEMO}harbour/`, biv: `${DEMO}biv/`, messages: `${DEMO}messages/`, mail: `${DEMO}mail/` },
+  pages: { cm: 'cm/case-1001.html', harbourHomes: 'harbour/tenancy-HH-44191.html', biv: 'biv/income-NC-5347.html', messages: 'messages/message/MSG-122091.html', mail: REFERRAL_1012 },
   stepPages: {
     'rent-support-review': { s2: 'messages/message/MSG-122091.html', s31: 'messages/message/NC-5347-4.html', s32: 'messages/message/NC-4576-1.html' },
     'change-of-circumstances': { s10: 'messages/message/NC-5347-4.html' },
+    'email-referral': { s2: REFERRAL_1012, s4: 'cm/case-1012.html' },
   },
   labels: {
     cm: { caseRef: 'Case reference', clientId: 'Client ID', firstName: 'First name', lastName: 'Last name', dob: 'Date of birth', nino: 'NI number', address: 'Address', email: 'Email', tenancyRef: 'Landlord reference', phone: 'Telephone' },
     harbourHomes: { monthlyRent: 'Monthly rent', arrears: 'Arrears', tenancyStart: 'Tenancy start', tenancyType: 'Tenancy type' },
     biv: { employmentStatus: 'Employment status', currentEmployer: 'Current employer', weeklyIncome: 'Weekly income' },
+    mail: { clientId: 'Council reference', referralUrgency: 'Urgency', referralRespondBy: 'Respond by', referrerName: 'Referrer', referrerPhone: 'Phone' },
     messages: { referralUrgency: 'Urgency', referralStatus: 'Referral status', referralRespondBy: 'Respond by', changeEffectiveDate: 'Effective date', newWeeklyIncome: 'New weekly income', weeklyIncome: 'New weekly income', tenancyEndDate: 'Tenancy end date' },
   },
   notOnPage: { harbourHomes: ['tenancyEndDate'], cm: ['postcode'] },
   answer: 'Carry on with what the procedure says.',
   recipient: 'referrals@example.org',
 };
-export const PROCEDURES = ['rent-support-review', 'change-of-circumstances'];
+export const PROCEDURES = ['rent-support-review', 'change-of-circumstances', 'email-referral'];
+// Demo procedures kept outside the demo library: the webmail's, which only this eval uses so far.
+const PROCEDURE_FILES = { 'email-referral': 'fixtures/procedures/webmail/email-referral.json' };
 const FIXTURES = 'fixtures/procedures/valid';
 export const fixtureProcedures = () => readdirSync(new URL(`../../${FIXTURES}/`, import.meta.url)).filter((f) => f.endsWith('.json')).sort().map((f) => `${FIXTURES}/${f}`);
 
 // A demo page as the tab reads it: its text, without markup.
-const pageText = (file) => read(`demo/${file}`).replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, '\n').replace(/&(amp|#39|rsquo|[a-z]+);/g, (_, e) => (e === 'amp' ? '&' : e === '#39' || e === 'rsquo' ? '’' : ' '))
-  .split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
+const pageText = (file) => (file.startsWith('mail/') ? mailPageText(file, MAILBOX) : read(`demo/${file}`).replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, '\n').replace(/&(amp|#39|rsquo|[a-z]+);/g, (_, e) => (e === 'amp' ? '&' : e === '#39' || e === 'rsquo' ? '’' : ' '))
+  .split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n'));
 
 // The system a flow page is for: its first step that names one.
 const systemOfPage = (flow, pageId) => {
@@ -106,7 +116,7 @@ export function scoreValues(flow) {
 export async function runEval(id, { m, key, fetchFn = globalThis.fetch, turns = 3, bundle = realBundle } = {}) {
   // A demo procedure by its id, or a fixture by its path (steps and coverage only: no pages of its systems).
   const fixture = id.includes('/');
-  const doc = JSON.parse(read(fixture ? id : `demo/library/procedures/northshire-handbook/${id}.json`));
+  const doc = JSON.parse(read(fixture ? id : PROCEDURE_FILES[id] || `demo/library/procedures/northshire-handbook/${id}.json`));
   const { flow } = draftFromProcedure(doc, { systems: {}, at: '2026-12-04T00:00:00.000Z' });
   const answers = [];
   let lookFor = null;

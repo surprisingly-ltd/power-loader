@@ -289,6 +289,39 @@ export function emailFor(email, vars) {
   return { to, cc, subject, body, missing, bad: [...new Set(bad)], mailto };
 }
 
+// ------------------------------------------------------------------ web email
+
+// The parts of an email a web email's compose address takes, each where its {name} is.
+export const COMPOSE_PARTS = ['to', 'cc', 'subject', 'body'];
+/** Why a compose address can't be used, or null: it must be a web address with at least {to} or {subject}. */
+export function composeError(template) {
+  const t = String(template || '').trim();
+  if (!t) return null;
+  let u;
+  try { u = new URL(t.replace(/\{(\w+)\}/g, 'x')); } catch { return 'Give the full address, starting https://'; }
+  if (!/^https?:$/.test(u.protocol)) return 'Give a web address, starting https://';
+  const names = [...t.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
+  const unknown = names.filter((n) => !COMPOSE_PARTS.includes(n));
+  if (unknown.length) return `{${unknown[0]}} isn’t a part of an email: use {to}, {cc}, {subject} and {body}`;
+  if (!names.includes('to') && !names.includes('subject')) return 'Put {to} or {subject} where the address takes them';
+  return null;
+}
+/**
+ * An email's link in web email: the compose address with each part encoded in its place (addresses joined by
+ * commas), or null when the email can't be opened (emailFor() gave no mailto) or the address isn't usable.
+ */
+export function composeLink(template, e) {
+  if (!e?.mailto || !template || composeError(template)) return null;
+  const parts = { to: e.to.join(','), cc: e.cc.join(','), subject: e.subject, body: e.body };
+  return String(template).trim().replace(/\{(\w+)\}/g, (all, n) => encodeURIComponent(parts[n] ?? ''));
+}
+/** Where an email step opens: { composeUrl, locked }: the organisation's web email (locked), or the caseworker's. */
+export function emailApp(policy, settings) {
+  const locked = policy?.locked instanceof Set && policy.locked.has('email.composeUrl');
+  const url = locked ? policy.values.email.composeUrl : settings?.emailCompose;
+  return { composeUrl: typeof url === 'string' && url.trim() && !composeError(url) ? url.trim() : null, locked };
+}
+
 /** Problems with an email's templates: unknown names, an address that isn't one, too long. */
 export function emailErrors(email, fields) {
   const out = [];

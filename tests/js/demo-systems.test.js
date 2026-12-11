@@ -17,6 +17,7 @@ import { accessLayers, allowed } from '../../extension/lib/access.js';
 import { planRun, runFetchStep, runSummary } from '../../extension/lib/fetch-steps.js';
 import { exportFlow, importFlow, pagesOf, requestsOf, validateFlow } from '../../extension/lib/flows.js';
 import { CASE_COUNT, FIRST_CASE, MESSAGES_PER_CLIENT, PAGE_SIZE, QUIRKS, REFERRALS, RENT_LIMIT, SEED, buildData, buildReferrals, trainingExamples, buildFiles, demoRoot, digest, ensureSystems, fictionProblems, inboxRows, buildRecovery, recoveryCases, recoveryRoute, RECOVERY_ROUTES, RECOVERY_EMAILS, COURT } from '../../tools/build-demo-systems.mjs';
+import { buildMailbox } from '../../tools/build-demo-mail.mjs';
 import { casesDigest, readSample } from '../../tools/record-demo-values.mjs';
 import { DEMO_FLOWS, makeDemoFlow } from '../../tools/build-demo-flows.mjs';
 import { serveDemo } from '../../tools/serve-demo.mjs';
@@ -61,7 +62,10 @@ test('the generator is deterministic: the same seed gives the same files, anothe
   const lists = Math.ceil(CASE_COUNT / PAGE_SIZE);
   const inboxPages = Math.ceil(inboxRows(cases).length / PAGE_SIZE);
   const recoveryPages = [...recovery.values()].reduce((n, r) => n + !!r.notice + !!r.uc, 0);
-  assert.equal(Object.keys(files).length, 4 + 1 + 3 + 3 * lists + inboxPages + CASE_COUNT * (6 + MESSAGES_PER_CLIENT) + REFERRALS.count + REFERRALS.enquiries + recoveryPages);
+  // The webmail: six shells (its home, inbox, sent items, search, compose and the compose link), and per message
+  // a shell at its address and its data; and the list's data.
+  const mail = 6 + 2 * buildMailbox(cases, buildReferrals(cases)).length + 1;
+  assert.equal(Object.keys(files).length, 4 + 1 + 3 + 3 * lists + inboxPages + CASE_COUNT * (6 + MESSAGES_PER_CLIENT) + REFERRALS.count + REFERRALS.enquiries + recoveryPages + mail);
   assert.equal(new Set(cases.map((c) => c.clientId)).size, CASE_COUNT);
   assert.ok(withChange('income').length > 20 && withChange('moving').length > 3 && cases.some((c) => !c.change), 'changes vary');
 });
@@ -450,7 +454,7 @@ test('done-marking is client-side only: the pages are static, the script keeps i
   assert.doesNotMatch(script, /fetch\(|XMLHttpRequest|sendBeacon|document\.cookie|WebSocket|\.submit\(/);
   for (const [rel, text] of Object.entries(files)) {
     assert.doesNotMatch(text, /tag done|<form[^>]*method="post"/i, `${rel} carries no done state and posts nothing`);
-    if (/<script/.test(text)) assert.ok(rel.startsWith('cm/queue') || rel.startsWith('cm/case-') || rel === 'cm/index.html' || rel.startsWith('harbour/tenancy-'), `${rel} has a script`);
+    if (/<script/.test(text)) assert.ok(rel.startsWith('cm/queue') || rel.startsWith('cm/case-') || rel === 'cm/index.html' || rel.startsWith('harbour/tenancy-') || rel.startsWith('mail/'), `${rel} has a script`);
   }
   const open = (rel, storage = {}) => {
     const dom = new JSDOM(files[rel], { url: `${B}${rel}`, runScripts: 'outside-only' });

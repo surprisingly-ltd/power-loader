@@ -525,6 +525,22 @@ test('a folder with the model’s files is saved, and Test connection says what 
   await until(() => local.settings.privacy.modelFilesUrl === null && /Hugging Face, the default/.test(doc.body.textContent), 'back to default');
 });
 
+test('Settings: email steps open in web email by its address for a new email, checked as typed, and back in the email app', async () => {
+  doc.querySelector('[data-key="sb-tab-settings"]').click();
+  const box = await until(() => doc.querySelector('[data-key=email-compose]'), 'email card');
+  const type = (v) => { box.value = v; box.dispatchEvent(new window.Event('input', { bubbles: true })); };
+  type('mail.example.org/compose');
+  doc.querySelector('[data-key=email-compose-save]').click();
+  await until(() => /Give the full address/.test(doc.querySelector('[data-key=email-compose-status]')?.textContent), 'error shown');
+  assert.ok(!local.settings?.emailCompose, 'nothing saved');
+  type('https://mail.example.org/compose?to={to}&subject={subject}');
+  doc.querySelector('[data-key=email-compose-save]').click();
+  await until(() => local.settings?.emailCompose === 'https://mail.example.org/compose?to={to}&subject={subject}', 'saved');
+  await until(() => /Emails open in your web email/.test(doc.body.textContent) && doc.querySelector('[data-key=email-compose-status]').textContent === '', 'shown, error cleared');
+  (await until(() => doc.querySelector('[data-key=email-compose-clear]'), 'email app button')).click();
+  await until(() => local.settings.emailCompose === null && /Emails open in your email app/.test(doc.body.textContent), 'back to the email app');
+});
+
 test('settings set by policy are listed and shown locked', async () => {
   const { getPolicy } = await import('../../extension/lib/policy.js');
   const p = await getPolicy();

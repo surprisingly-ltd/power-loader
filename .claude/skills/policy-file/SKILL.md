@@ -23,6 +23,9 @@ Ask, in plain words, what the organisation wants to **fix**, **constrain** or **
 - which sites Power Loader may touch at all (`build.hosts`, granted at install, enforced by Firefox), and which it
   works on (site rules, checked by Power Loader);
 - background requests (fetch steps): no POSTs, or only to their own domain;
+- where an email step opens: the caseworker's email app (`mailto:`, the default), or their web email's compose
+  page (`email.composeUrl`, an https address with `{to}`, `{cc}`, `{subject}` or `{body}` where each goes, such
+  as `https://mail.example.gov.uk/mail/deeplink/compose?to={to}&subject={subject}&body={body}`; set, it is locked);
 - whether caseworkers may keep a case when Firefox closes, and after how long without use an open case is
   deleted (`workstation.clearCaseAfterHours`, fixed, or a maximum with `workstation.clearCaseMaxHours`). Say, as
   guidance, not a rule: most organisations will want no more than 9 hours, and many will want less;

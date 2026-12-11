@@ -22,10 +22,13 @@
 //                    enquiries about them, as message/MSG-xxxxxx.html: the inbox shows neither which is which nor
 //                    how urgent, so only opening each one tells. They come from their own seeded stream (SEED + 1),
 //                    so every existing case, record, tenancy and message keeps its values.
+//   demo/mail/       The team's shared mailbox in a fictional web email client: a one page app (assets/mail.js)
+//                    with generated class names, opaque message ids, a virtualised list, late content and an
+//                    editable compose window. Made by tools/build-demo-mail.mjs, which says what it copies and why.
 //
 // The pages are generated, not committed (see .gitignore): `pnpm demo`, `pnpm test`, `pnpm build:site` and
-// tools/build-site.mjs write them first. Every value a profile reads is in the HTML as delivered; the only
-// script is demo/assets/casework.js, which marks cases done in localStorage, opens and closes the tenancy page's
+// tools/build-site.mjs write them first. Every value a profile reads is in the HTML as delivered, except in the
+// webmail (demo/mail/), which is drawn by assets/mail.js from its JSON; the only other script is demo/assets/casework.js, which marks cases done in localStorage, opens and closes the tenancy page's
 // accordion, and never changes the records.
 //
 // Usage: node tools/build-demo-systems.mjs            write the pages into demo/
@@ -35,6 +38,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { mailFiles } from './build-demo-mail.mjs';
 
 export const demoRoot = fileURLToPath(new URL('../demo/', import.meta.url));
 export const SEED = 20261125;
@@ -43,8 +47,8 @@ export const FIRST_CASE = 1001;
 export const PAGE_SIZE = 25;
 export const MESSAGES_PER_CLIENT = 6;
 /** The folders the generator owns, under demo/. Everything in them is rewritten. */
-export const SYSTEM_DIRS = ['cm', 'biv', 'harbour', 'messages', 'intranet'];
-const TODAY = '2026-11-25';
+export const SYSTEM_DIRS = ['cm', 'biv', 'harbour', 'messages', 'intranet', 'mail'];
+export const TODAY = '2026-11-25';
 
 // Cases with a planned quirk, so the demo can point at them. Every other case is consistent across systems.
 export const QUIRKS = {
@@ -71,7 +75,7 @@ function mulberry32(seed) {
   };
 }
 
-function makeRng(seed) {
+export function makeRng(seed) {
   const next = mulberry32(seed);
   const int = (lo, hi) => lo + Math.floor(next() * (hi - lo + 1));
   const pick = (list) => list[Math.floor(next() * list.length)];
@@ -96,14 +100,14 @@ const ALPHA = 'ABCDEFGHJLNPQRSTUWXYZ';
 
 // ------------------------------------------------------------------ dates and money
 
-const pad = (n, w = 2) => String(n).padStart(w, '0');
+export const pad = (n, w = 2) => String(n).padStart(w, '0');
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const iso = (d) => d.toISOString().slice(0, 10);
 const day = (s) => new Date(`${s}T00:00:00Z`);
-const addDays = (s, n) => iso(new Date(day(s).getTime() + n * 86400000));
-const uk = (s) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
-const ukLong = (s) => `${Number(s.slice(8, 10))} ${MONTHS[Number(s.slice(5, 7)) - 1]} ${s.slice(0, 4)}`;
-const money = (n) => `£${n.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export const addDays = (s, n) => iso(new Date(day(s).getTime() + n * 86400000));
+export const uk = (s) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}`;
+export const ukLong = (s) => `${Number(s.slice(8, 10))} ${MONTHS[Number(s.slice(5, 7)) - 1]} ${s.slice(0, 4)}`;
+export const money = (n) => `£${n.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const plain = (n) => n.toFixed(2);
 const round2 = (n) => Math.round(n * 100) / 100;
 
@@ -124,7 +128,7 @@ function makeAddress(rng) {
   const flat = rng.chance(0.55) ? `Flat ${rng.int(1, 24)}, ` : '';
   return { line: `${flat}${rng.int(1, 140)} ${rng.pick(STREETS)}`, town, postcode };
 }
-const oneLine = (a) => `${a.line}, ${a.town}, ${a.postcode}`;
+export const oneLine = (a) => `${a.line}, ${a.town}, ${a.postcode}`;
 
 function makePerson(rng, used) {
   const female = rng.chance(0.55);
@@ -485,7 +489,7 @@ export function recoveryCases(cases, recovery = buildRecovery(cases)) {
 
 // ------------------------------------------------------------------ pages
 
-const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+export const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 // Each system's nav, as paths from the system's own folder. The first item is its homepage (index.html), and the
 // system's name in the header links there too. There's no search page: a search would need a script or a
 // server, and the demo has neither on purpose.
@@ -545,7 +549,7 @@ const byName = (a, b) => a.lastName.localeCompare(b.lastName, 'en-GB') || a.firs
 const row = (label, value, attrs = '') => `<tr><th scope="row">${esc(label)}</th><td${attrs}>${esc(value)}</td></tr>`;
 const dl = (pairs) => `<dl>\n${pairs.map(([k, v]) => `  <dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('\n')}\n</dl>`;
 const statusTag = (s) => `<span class="tag ${s.toLowerCase().replace(/\s+/g, '-')}">${esc(s)}</span>`;
-const fullName = (p) => `${p.firstName} ${p.lastName}`;
+export const fullName = (p) => `${p.firstName} ${p.lastName}`;
 
 function queuePage(cases, n, pages) {
   const start = (n - 1) * PAGE_SIZE;
@@ -1329,6 +1333,7 @@ export function buildFiles(cases = buildData(), referrals = buildReferrals(cases
     files[`messages/api/${c.clientId}.json`] = messagesJson(c, othersOf.get(c.clientId));
   }
   for (const r of referrals) files[`messages/message/${r.id}.html`] = orgMessagePage(r);
+  Object.assign(files, mailFiles(cases, referrals));
   return files;
 }
 
@@ -1379,7 +1384,10 @@ export function fictionProblems(cases = buildData(), files = buildFiles(cases)) 
   for (const m of text.matchAll(/\b0\d{3,4} ?\d{6}\b/g)) if (!/^07700 ?900\d{3}$/.test(m[0])) out.push(`phone ${m[0]} isn’t in 07700 900xxx`);
   for (const m of text.matchAll(/[\w.+-]+@([\w-]+(?:\.[\w-]+)+)/g)) if (!['example.org', 'example.com'].includes(m[1])) out.push(`email at ${m[1]}`);
   for (const m of text.matchAll(/\b([A-Z]{1,2})\d[A-Z\d]? \d[A-Z]{2}\b/g)) if (m[1] !== 'NS') out.push(`postcode ${m[0]} isn’t in the NS area`);
-  if (/<script(?![^>]*src="(?:\.\.\/)+assets\/casework\.js")/i.test(text)) out.push('a page has a script other than assets/casework.js');
+  for (const [k, v] of Object.entries(files)) {
+    const bad = k.startsWith('mail/') ? /<script(?![^>]*src="\/demo\/assets\/mail\.js")/i : /<script(?![^>]*src="(?:\.\.\/)+assets\/casework\.js")/i;
+    if (bad.test(v)) out.push(`${k} has a script other than ${k.startsWith('mail/') ? 'assets/mail.js' : 'assets/casework.js'}`);
+  }
   if (/https?:\/\//.test(Object.entries(files).filter(([k]) => k.endsWith('.html')).map(([, v]) => v).join(''))) out.push('a page links to another site');
   const ninos = cases.map((c) => c.person.nino);
   if (new Set(ninos).size !== ninos.length) out.push('two people share an NI number');

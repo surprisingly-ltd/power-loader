@@ -25,6 +25,26 @@
     return tag === 'input' && !SKIP_TYPES.has((el.getAttribute('type') || 'text').toLowerCase());
   }
 
+  // An editable region that is a box of its own (a web email's To and message body): the element that turns
+  // editing on, not a part of one. Filled with its text; never a control's value.
+  const editableAttr = (el) => { const v = el && el.getAttribute && el.getAttribute('contenteditable'); return v != null && !/^false$/i.test(v); };
+  function isEditable(el) {
+    if (!editableAttr(el)) return false;
+    const host = el.parentElement && el.parentElement.closest('[contenteditable]');
+    return !editableAttr(host);
+  }
+  // A box a fill can set: a form control, or an editable region.
+  const isBox = (el) => isControl(el) || isEditable(el);
+  const boxValue = (el) => (isEditable(el) ? clean(el.textContent) : el.value);
+
+  // A name the site's software made (a hashed class, a counter id, a record's number), which changes when the site
+  // is updated or on the next record: never what a selector finds things by (lib/locators.js generatedName).
+  const madeName = (name, kind) => !!(root.PowerLoaderLocators && root.PowerLoaderLocators.generatedName(name, kind));
+  const stableId = (el, scope = document) => (el.id && !madeName(el.id, 'id') && unique(`#${esc(el.id)}`, scope) ? el.id : null);
+  // A short aria-label a selector can name the element by: the page's words, never long or with digits (a row's
+  // summary, a person's details).
+  const ariaName = (el) => { const a = clean(el.getAttribute && el.getAttribute('aria-label')); return a && a.length <= 40 && !/\d/.test(a) ? a : null; };
+
   function ownText(labelEl) {
     const copy = labelEl.cloneNode(true);
     copy.querySelectorAll('input, select, textarea, button').forEach((n) => n.remove());
@@ -64,12 +84,15 @@
     }
   }
 
-  // A short selector that finds exactly this element within scope.
+  // A short selector that finds exactly this element within scope, by what the page's authors named it: an id,
+  // a name, an aria-label, then its place under the nearest of those. Never a generated name.
   function selectorFor(el, scope) {
     const tag = el.localName;
-    if (el.id && unique(`#${esc(el.id)}`, scope)) return `#${esc(el.id)}`;
+    if (stableId(el, scope)) return `#${esc(el.id)}`;
+    const named = (e) => { const a = ariaName(e); const s = a && `${e.localName}[aria-label=${quoted(a)}]`; return s && unique(s, scope) ? s : null; };
+    if (named(el)) return named(el);
     const name = el.getAttribute('name');
-    if (name) {
+    if (name && !madeName(name, 'value')) {
       let s = `${tag}[name=${quoted(name)}]`;
       if (unique(s, scope)) return s;
       if (el.getAttribute('type') === 'radio' && el.value) {
@@ -80,8 +103,12 @@
     const parts = [];
     let cur = el;
     while (cur && cur !== scope && cur.nodeType === 1) {
-      if (cur.id && cur !== el) {
+      if (cur !== el && stableId(cur, scope)) {
         parts.unshift(`#${esc(cur.id)}`);
+        break;
+      }
+      if (cur !== el && named(cur)) {
+        parts.unshift(named(cur));
         break;
       }
       const same = cur.parentElement ? Array.from(cur.parentElement.children).filter((c) => c.localName === cur.localName) : [];
@@ -115,6 +142,11 @@
     if (label && label !== el.getAttribute('name') && label !== el.id && label !== el.localName) {
       const t = `${r}.getByLabel(${L().str(label)}, { exact: true })`;
       if (findsOnly(t, el, scope)) return t;
+      const role = L().roleOf(el);
+      if (role) {
+        const byRole = `${r}.getByRole(${L().str(role)}, { name: ${L().str(label)}, exact: true })`;
+        if (findsOnly(byRole, el, scope)) return byRole;
+      }
     }
     return `${r}.locator(${L().str(selectorFor(el, scope))})`;
   }
@@ -141,14 +173,15 @@
       selector: isV2(schema) ? controlTarget(el, scope) : selectorFor(el, scope),
       label: labelFor(el),
       tag: el.localName,
-      type: el.localName === 'input' ? (el.getAttribute('type') || 'text').toLowerCase() : el.localName,
+      type: isEditable(el) ? (el.getAttribute('aria-multiline') === 'true' ? 'textarea' : 'text') : el.localName === 'input' ? (el.getAttribute('type') || 'text').toLowerCase() : el.localName,
     };
+    if (isEditable(el)) d.editable = true;
     if (el.localName === 'select') d.options = Array.from(el.options).map((o) => clean(o.text)).filter(Boolean).slice(0, 40);
     if (el.required) d.required = true;
     if (d.type === 'radio' && el.name) d.name = el.name;
     const section = scope === document ? nearestHeading(el) : null;
     if (section) d.section = section;
-    const v = el.type === 'checkbox' || el.type === 'radio' ? (el.checked ? 'checked' : '') : el.value;
+    const v = el.type === 'checkbox' || el.type === 'radio' ? (el.checked ? 'checked' : '') : boxValue(el);
     if (v) d.current = String(v).slice(0, 80);
     return d;
   }
@@ -161,8 +194,8 @@
     const controls = [];
     const groups = new Map();
     const byEl = new Map();
-    for (const el of document.querySelectorAll('input, select, textarea')) {
-      if (!isControl(el)) continue;
+    for (const el of document.querySelectorAll('input, select, textarea, [contenteditable]')) {
+      if (!isBox(el) || el.closest('[data-powerloader-ui]')) continue;
       const tr = el.closest('tbody tr, table > tr');
       if (tr && tr.parentElement) {
         const body = tr.parentElement;
@@ -212,7 +245,29 @@
   }
 
   // Returns true if the value was put into the control.
+  // An editable region takes text as typing would put it there, so the site's editor sees it (insertText), then
+  // loses focus: a recipient box turns what was typed into addresses then.
+  function setEditable(el, text) {
+    el.focus();
+    const sel = document.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    let typed = false;
+    try { typed = document.execCommand('insertText', false, text); } catch { typed = false; }
+    if (!typed || clean(el.innerText || el.textContent) !== clean(text)) {
+      el.textContent = text;
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+    }
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    highlight(el);
+    el.blur();
+    return true;
+  }
+
   function setControl(el, value) {
+    if (isEditable(el)) return setEditable(el, typeof value === 'string' ? value : String(value));
     const tag = el.localName;
     const type = tag === 'input' ? (el.getAttribute('type') || 'text').toLowerCase() : tag;
     const text = typeof value === 'string' ? value : String(value);
@@ -263,7 +318,7 @@
       if (els.length !== 1) { report.failed.push({ target, label: target, reason: els.length ? `${els.length} boxes match` : 'Not on this page' }); continue; }
       const el = els[0];
       const label = labelFor(el);
-      if (!isControl(el) || el.disabled || el.readOnly) { report.failed.push({ target, label, reason: 'Not a box Power Loader can fill' }); continue; }
+      if (!isBox(el) || el.disabled || el.readOnly) { report.failed.push({ target, label, reason: 'Not a box Power Loader can fill' }); continue; }
       if (setControl(el, value)) report.filled.push({ target, label });
       else report.failed.push({ target, label, reason: 'The box doesn’t accept this value' });
     }
@@ -899,9 +954,27 @@
 
   function scopeOf(el) {
     for (let cur = el.parentElement; cur && cur !== document.body; cur = cur.parentElement) {
-      if (cur.id && unique(`#${esc(cur.id)}`, document)) return `#${esc(cur.id)}`;
+      if (stableId(cur)) return `#${esc(cur.id)}`;
     }
     return '';
+  }
+
+  // The part of the page a value is in, as a /2 locator: the nearest part with an id a person gave it, or a
+  // landmark or region the page names (the reading pane, a message body, a dialog), found by its role and name.
+  // Only a name the page's authors wrote (aria-label): one taken from the content (aria-labelledby pointing at a
+  // message's subject) is a value, and would find this one message only.
+  const NAMED_PARTS = new Set(['main', 'region', 'document', 'dialog', 'alertdialog', 'form', 'complementary', 'navigation', 'article', 'tabpanel', 'group', 'search', 'listbox', 'list', 'tree', 'grid', 'table', 'toolbar']);
+  function scopeLocator(el) {
+    for (let cur = el.parentElement; cur && cur !== document.body; cur = cur.parentElement) {
+      if (stableId(cur)) return { css: `#${esc(cur.id)}`, loc: `page.locator(${L().str(`#${esc(cur.id)}`)})` };
+      const role = cur.getAttribute('role');
+      const name = role && NAMED_PARTS.has(role) && !cur.hasAttribute('aria-labelledby') ? ariaName(cur) : null;
+      if (name) {
+        const loc = `page.getByRole(${L().str(role)}, { name: ${L().str(name)}, exact: true })`;
+        if (findsOnly(loc, cur)) return { css: null, loc, el: cur };
+      }
+    }
+    return null;
   }
 
   // The label a value is read by: a dt, a row's th, or "Client ID: NC-1042" (a bold or span label followed by the
@@ -925,12 +998,41 @@
     if (isControl(el)) return v2 ? controlTarget(el) : selectorFor(el, document);
     const label = valueLabel(el);
     if (label && !v2) return within(`label(${label})`);
-    if (label) {
-      const t = `${scope ? `page.locator(${L().str(scope)})` : 'page'}.valueFor(${L().str(label)})`;
-      if (findsOnly(t, el)) return t;
+    if (v2) {
+      // By its label, in the page or the part of it the value is in; then by its role (a heading) in that part.
+      const part = scopeLocator(el);
+      const base = part ? part.loc : 'page';
+      // The label: as valueLabel() reads it, or the words just before the value (a two-column table whose label
+      // cell is a td, a span before a span), if valueFor() finds this value by them.
+      const before = el.closest('td')?.previousElementSibling || el.previousElementSibling;
+      const near = before ? quoteLabel(before.textContent) : '';
+      for (const l of [...new Set([label, near && near.length <= 40 && !/\d|:\s*\S/.test(near) ? near : null].filter(Boolean))]) {
+        for (const b of [...new Set(['page', base])]) {
+          const t = `${b}.valueFor(${L().str(l)})`;
+          if (findsOnly(t, el)) return t;
+        }
+      }
+      const role = L().roleOf(el);
+      if (role === 'heading') {
+        const level = Number(el.getAttribute('aria-level')) || Number((/^h([1-6])$/.exec(el.localName) || [])[1]) || null;
+        const t = `${base}.getByRole('heading'${level ? `, { level: ${level} }` : ''})`;
+        if (findsOnly(t, el)) return t;
+      }
+      const testId = el.getAttribute('data-testid');
+      if (testId && !madeName(testId, 'value') && findsOnly(`page.getByTestId(${L().str(testId)})`, el)) return `page.getByTestId(${L().str(testId)})`;
+      if (part && !part.css) {
+        // Its place within that part, by tags alone: the part's own name holds it, never a generated one.
+        const path = [];
+        for (let cur = el; cur && cur !== part.el; cur = cur.parentElement) {
+          const same = Array.from(cur.parentElement.children).filter((c) => c.localName === cur.localName);
+          path.unshift(same.length > 1 ? `${cur.localName}:nth-of-type(${same.indexOf(cur) + 1})` : cur.localName);
+        }
+        const t = `${part.loc}.locator(${L().str(path.join(' > '))})`;
+        if (findsOnly(t, el)) return t;
+      }
     }
     const css = (s) => (v2 ? `page.locator(${L().str(s)})` : s);
-    if (el.id && unique(`#${esc(el.id)}`, document)) return css(`#${esc(el.id)}`);
+    if (stableId(el)) return css(`#${esc(el.id)}`);
     const parts = [];
     let cur = el;
     const stop = scope ? document.querySelector(scope) : document.body;
@@ -973,9 +1075,11 @@
     const out = [];
     for (let cur = el, n = 0; cur && cur !== document.body && n < 4; cur = cur.parentElement, n++) {
       const same = cur.parentElement ? Array.from(cur.parentElement.children).filter((c) => c.localName === cur.localName) : [];
-      const cls = cur.classList && cur.classList[0] && !/^css-/.test(cur.classList[0]) ? `.${cur.classList[0]}` : '';
-      out.unshift(cur.id ? `${cur.localName}#${cur.id}` : `${cur.localName}${cls}${same.length > 1 ? `[${same.indexOf(cur) + 1}]` : ''}`);
-      if (cur.id) break;
+      const first = cur.classList && Array.from(cur.classList).find((c) => !madeName(c, 'class'));
+      const cls = first ? `.${first}` : '';
+      const id = cur.id && !madeName(cur.id, 'id') ? cur.id : '';
+      out.unshift(id ? `${cur.localName}#${id}` : `${cur.localName}${cls}${same.length > 1 ? `[${same.indexOf(cur) + 1}]` : ''}`);
+      if (id) break;
     }
     return out.join('/');
   }
@@ -983,8 +1087,8 @@
   // Boxes a form fill can set: every visible control, empty or not, except buttons, files and hidden ones.
   const FILLABLE = /^(hidden|submit|button|reset|image|file)$/;
   function controlCandidates() {
-    return Array.from(document.querySelectorAll('input, select, textarea'))
-      .filter((el) => isControl(el) && !el.closest('[data-powerloader-ui]') && el.getClientRects().length && !FILLABLE.test((el.getAttribute('type') || '').toLowerCase()));
+    return Array.from(document.querySelectorAll('input, select, textarea, [contenteditable]'))
+      .filter((el) => isBox(el) && !el.closest('[data-powerloader-ui]') && el.getClientRects().length && !FILLABLE.test((el.getAttribute('type') || '').toLowerCase()));
   }
 
   // The page's own words, never what it says about someone: its section headings, labels, a table's headings, a
@@ -1437,10 +1541,32 @@
   // With the real-time privacy filter on (lib/filter-page.js) the page shows placeholders or made-up values.
   // Everything here reads the page as its site wrote it, so a case is never given one of those.
   const QUIET = new Set(['powerloader:ping', 'powerloader:scroll', 'powerloader:scrollTo', 'powerloader:filterWake']);
+  // ---------------------------------------------------------------- waiting for the page to settle
+  // A web app draws a page after it has loaded, and again with no page load (a message opened in the reading
+  // pane): its content arrives late, with aria-busy or a progress bar while it does. Reading, testing and filling
+  // wait, as Playwright does, until the page says it's no longer busy and nothing has changed for a moment, for
+  // at most SETTLE_MAX: a page that never stops changing is read as it is then.
+  const SETTLE_QUIET = 250;
+  const SETTLE_MAX = 4000;
+  let lastChange = 0;
+  if (root.MutationObserver) {
+    new MutationObserver((records) => {
+      if (records.some((r) => !(r.target.closest ? r.target : r.target.parentElement)?.closest?.('[data-powerloader-ui], [data-powerloader-filter-ui]'))) lastChange = Date.now();
+    }).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['aria-busy', 'hidden'] });
+  }
+  const busy = () => document.readyState === 'loading'
+    || Array.from(document.querySelectorAll('[aria-busy="true"], [role="progressbar"]')).some((el) => !el.closest('[data-powerloader-ui]') && el.getClientRects().length);
+  async function settled() {
+    const start = Date.now();
+    while (Date.now() - start < SETTLE_MAX && (busy() || Date.now() - lastChange < SETTLE_QUIET)) await new Promise((r) => setTimeout(r, 50));
+  }
+  const SETTLES = new Set(['applies', 'extract', 'capture', 'describeForm', 'probe', 'values', 'labelledValues', 'labels', 'pageText', 'fill'].map((t) => `powerloader:${t}`));
+
   browser.runtime.onMessage.addListener((msg) => {
     if (!msg || typeof msg.type !== 'string' || !msg.type.startsWith('powerloader:')) return undefined;
     const filter = root.PowerLoaderFilter;
-    return filter && !QUIET.has(msg.type) ? filter.withOriginals(() => handle(msg)) : handle(msg);
+    const run = () => (filter && !QUIET.has(msg.type) ? filter.withOriginals(() => handle(msg)) : handle(msg));
+    return SETTLES.has(msg.type) ? settled().then(run) : run();
   });
 
   function handle(msg) {

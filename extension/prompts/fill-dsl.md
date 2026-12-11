@@ -74,6 +74,8 @@ All extraction filters work (`date`, `upper`, `regex:…`, `before:…`, `after:
 ## How controls are set
 
 - Text inputs and textareas: the value as text.
+- Editable regions (`contenteditable`, such as a web email's To box and message body): the value as text,
+  typed in as a person would, then the region loses focus, so a recipient box turns it into addresses.
 - `type=date`: needs `YYYY-MM-DD`. Other date formats are converted where possible.
 - `<select>`: the option whose value or visible text matches (ignoring case). Failing that, an
   option whose text starts with the value.

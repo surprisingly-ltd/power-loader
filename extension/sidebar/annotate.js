@@ -34,7 +34,7 @@ function notesWanted(context, preview) {
   }
   const c = data.case;
   if (!c || !lib?.steps?.length) return null;
-  const step = stepForPage(lib, url);
+  const step = stepForPage(lib, url, c);
   // A fetch step's markers: on the rows its last run picked, from the rows the case holds, so they come back
   // when the caseworker returns to the page and go when the case ends.
   const marks = step?.role === 'fetch' && step.fetch?.show?.mark ? markersForPage(step.fetch.show.mark, shownRows(c, step)?.matches) : [];

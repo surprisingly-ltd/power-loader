@@ -101,11 +101,13 @@ const go = async (file) => {
 };
 const flow = local.flows[0];
 const text = (k) => byKey(k)?.textContent || '';
+let fresh = null; // the case as it started, for the next one
 
 test('a case that goes a way the flow hasn’t been shown: no automation from here, ground it first or carry on alone', async () => {
   // A flow made from a procedure starts with no form made: its form is on a route no case has taken yet.
   (await until(() => byKey(`start-flow-${flow.id}`), 'start card')).click();
   await until(() => local.case, 'case');
+  fresh = structuredClone(local.case);
   // The case answers its way onto the route with no Universal Credit, and every step before it is done.
   const answer = { r5: 'Yes', r8: 'Yes', r12: 'Yes' };
   const fieldOf = (step) => Object.keys(flow.fields).find((k) => flow.fields[k].procedure === step);
@@ -167,4 +169,30 @@ test('a case that goes a way the flow hasn’t been shown: no automation from he
   // Back to the case, at the step it came from.
   byKey('as-back-to-case').click();
   await until(() => local.settings.mode === 'casework' && byKey('step-go-p-r18e')?.getAttribute('aria-current') === 'step', 'back to the case');
+});
+
+test('a case that leaves the grounded route later: no automation from its first page off it', async () => {
+  // Case 1011 follows the grounded route to its last decision but one, then answers it the other way, past the
+  // pages not visited yet of a route it doesn't take: its first page off the route is where the notice is.
+  const fieldOf = (step) => Object.keys(flow.fields).find((k) => flow.fields[k].procedure === step);
+  const c = structuredClone(fresh);
+  for (const [step, value] of Object.entries({ r5: 'Yes', r8: 'Yes', r12: 'Yes', r17: 'Yes', r21: 'The claimant', r23: 'No', r26: 'Yes' })) setManual(c, fieldOf(step), value);
+  const steps = (await import('../../extension/lib/flows.js')).compileFlow(flow).files['steps.json'].steps;
+  const caseLib = { ...lib, steps, fields: { ...lib.fields, ...flow.fields } };
+  // Every step it needs done, in order, up to its first page not visited yet.
+  let first = null;
+  const passed = [];
+  for (const s of steps) {
+    const need = stepNeeded(c, caseLib, s);
+    if (need === false) { if (s.notVisited) passed.push(s.id); continue; }
+    if (s.notVisited) { first = s; break; }
+    markStep(c, s.id, true);
+  }
+  assert.ok(first, 'a page off the grounded route');
+  assert.ok(passed.length, 'pages not visited before it, on another route');
+  await browser.storage.local.set({ case: c });
+  (await until(() => byKey(`step-go-${first.id}`), 'its first page off the route')).click();
+  await until(() => byKey(`step-go-${first.id}`)?.getAttribute('aria-current') === 'step', 'its first page off the route open');
+  await until(() => byKey('step-by-hand-start'), 'no automation from here');
+  assert.ok(byKey('step-by-hand-go'));
 });

@@ -13,6 +13,9 @@ const { orgBase: base } = await browser.storage.session.get('orgBase');
 const other = base.replace('localhost', '127.0.0.1'); // the same server, under a host outside build.hosts
 const { phase, timeScale = 1 } = await (await fetch(`${base}/config`)).json(); // tests/tools/test-time.mjs
 const results = [];
+// CSP refusals on this page, except the ones the checks provoke on purpose (the host outside build.hosts).
+const violations = [];
+document.addEventListener('securitypolicyviolation', (e) => { if (!String(e.blockedURI).startsWith(other)) violations.push(`${e.effectiveDirective} ${e.blockedURI}`); });
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, label, timeout = 20000) {
   const end = Date.now() + timeout * timeScale;
@@ -20,7 +23,7 @@ async function until(fn, label, timeout = 20000) {
   throw new Error(`Timed out: ${label}`);
 }
 async function check(name, fn) {
-  try { const detail = await fn(); results.push({ name, ok: true, ...(detail ? { detail: String(detail) } : {}) }); } catch (e) { results.push({ name, ok: false, error: e.message }); }
+  try { const detail = await fn(); results.push({ name, ok: true, ...(detail ? { detail: String(detail) } : {}) }); } catch (e) { results.push({ name, ok: false, error: e?.message || String(e) }); }
 }
 const assert = (ok, message) => { if (!ok) throw new Error(message); };
 const journal = () => fetch(`${base}/journal`).then((r) => r.json());
@@ -61,6 +64,37 @@ if (phase === 'install') {
     w.terminate();
     assert(out[`${base}/cors`] === 200 && String(out[`${other}/cors`]).startsWith('blocked'), `worker ${JSON.stringify(out)}`);
     return `page ${JSON.stringify(page)}; worker ${JSON.stringify(out)}`;
+  });
+  await check('an extension page can’t send by a font or a form post either (font-src, form-action)', async () => {
+    const style = document.createElement('style');
+    style.textContent = `@font-face { font-family: probe; src: url("${other}/probe/font?case=1"); }`;
+    document.head.append(style);
+    await document.fonts.load('16px probe').catch(() => {});
+    await pause(500 * timeScale);
+    style.remove();
+    // The form posts in place from a page of its own, as soon as it loads: without form-action it navigates there.
+    const tab = await browser.tabs.create({ url: browser.runtime.getURL(`tests/org-form.html?to=${encodeURIComponent(`${other}/probe/form`)}`), active: false });
+    await pause(2000 * timeScale);
+    const title = (await browser.tabs.get(tab.id).catch(() => null))?.title;
+    await browser.tabs.remove(tab.id).catch(() => {});
+    const sent = (await journal()).filter((r) => r.path.startsWith('/probe/'));
+    assert(!sent.length, `reached the server: ${sent.map((r) => r.path).join(', ')}`);
+    return `font and form post to a host outside build.hosts: never sent (form page: ${title})`;
+  });
+  await check('every extension page loads and draws under the build’s CSP', async () => {
+    const drawn = {};
+    for (const p of ['sidebar/sidebar.html', 'case/case.html', 'library/library.html', 'log/log.html', 'ready/ready.html']) {
+      const url = browser.runtime.getURL(p);
+      const tab = await browser.tabs.create({ url, active: false });
+      try {
+        drawn[p] = await until(() => {
+          const w = browser.extension.getViews({ type: 'tab' }).find((v) => v.location.href.startsWith(url));
+          const n = w?.document.readyState === 'complete' ? (w.document.body?.innerText || '').trim().length : 0;
+          return n > 20 ? n : null;
+        }, `${p} drawn`);
+      } finally { await browser.tabs.remove(tab.id).catch(() => {}); }
+    }
+    return Object.entries(drawn).map(([p, n]) => `${p}: ${n} characters`).join('; ');
   });
   // Tabs on a site in build.hosts and on one outside it (the same server under 127.0.0.1), for the checks below.
   const openTab = async (url) => {
@@ -194,6 +228,9 @@ if (phase === 'install') {
     assert(s.case?.id === c.id, 'case stored');
     await browser.storage.local.set({ orgCloseTest: { caseId: c.id, libraryRequests: (await journal()).filter((r) => r.path.endsWith('/library.json')).length } });
     return `case ${c.id}`;
+  });
+  await check('nothing the extension needs was refused by its CSP (Transformers.js, tesseract.js, pdf.js, sync)', async () => {
+    assert(!violations.length, violations.join('; '));
   });
 } else if (phase === 'capture') {
   await check('capture on, fixed hosts: activeTab, the page menu and the command, and the hosts unchanged', async () => {

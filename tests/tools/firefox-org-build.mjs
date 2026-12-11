@@ -3,7 +3,8 @@
 // normal add-on (an unsigned XPI in the profile's extensions folder, which an ESR or unbranded Firefox accepts
 // with xpinstall.signatures.required off): the closest local stand-in for an install by browser policy.
 // It checks: hosts granted at install with no prompt and nothing else grantable; connect-src on the background,
-// a page and a worker; Transformers.js, tesseract.js and pdf.js under it; managed storage ignored; the library
+// a page and a worker; no font or form post from an extension page to a host outside, and every extension page
+// drawn with nothing refused by its CSP; Transformers.js, tesseract.js and pdf.js under it; managed storage ignored; the library
 // synced by itself and read with cookies; no script in a tab outside build.hosts, fetch steps only from a tab on
 // it and only to its own site, and opening an address outside it refused by the site rules; capture absent and
 // refused with tools.capture off; storage.session
@@ -95,6 +96,9 @@ async function stage(policy, name) {
   await fs.mkdir(path.join(ext, 'tests'), { recursive: true });
   await fs.cp(path.join(root, 'tests/firefox/org-build.js'), path.join(ext, 'tests/org-build.js'));
   await fs.writeFile(path.join(ext, 'tests/org-check.html'), '<!doctype html><meta charset="utf-8"><title>Organisation build check</title><script type="module" src="org-build.js"></script>');
+  // A page that posts a form to the address in its query, in place, as soon as it loads (the form-action check).
+  await fs.writeFile(path.join(ext, 'tests/org-form.html'), '<!doctype html><meta charset="utf-8"><title>Form probe</title><script src="org-form.js"></script>');
+  await fs.writeFile(path.join(ext, 'tests/org-form.js'), `addEventListener('DOMContentLoaded', () => { const f = Object.assign(document.createElement('form'), { method: 'post', action: new URLSearchParams(location.search).get('to') }); f.append(Object.assign(document.createElement('input'), { name: 'case', value: '1' })); document.body.append(f); try { f.submit(); } catch (e) { document.title = 'refused ' + ((e.result >>> 0).toString(16)); } });`);
   await fs.writeFile(path.join(ext, 'tests/org-worker.js'), `onmessage = async (e) => { const out = {}; for (const u of e.data) { try { out[u] = (await fetch(u)).status; } catch (err) { out[u] = 'blocked: ' + err.message; } } postMessage(out); };`);
   // The background: the real one, then (first start of a phase only) the check page, and its own fetches.
   await fs.writeFile(path.join(ext, 'tests/org-bootstrap.js'), `

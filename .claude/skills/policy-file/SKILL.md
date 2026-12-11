@@ -97,8 +97,10 @@ addresses aren't reachable here. Say so. They sign the package with Mozilla as a
 Always tell them, in these words or close to them:
 
 - The site rules are checked by Power Loader's own code. They guard against mistaken and poisoned flows.
-- `build.hosts` is enforced by Firefox: nothing outside it can be granted, and the extension's pages can't connect
-  outside it.
+- `build.hosts` is enforced by Firefox: nothing outside it can be granted, and the extension's pages can't send a
+  request, a font or a form post outside it (`connect-src`, `default-src 'none'`, `font-src`, `form-action`).
+- The CSP doesn't cover navigation: Firefox lets an extension send a tab anywhere. Only `WebsiteFilter` in
+  policies.json or the network stops a compromised dependency doing that.
 - Fetch steps run in the page's own tab and only fetch from that page's site, so `connect-src` doesn't cover them;
   the site rules and the host permission do.
 - A signed package can't be edited, but someone allowed to install other add-ons could install the public build.

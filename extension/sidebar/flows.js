@@ -428,8 +428,13 @@ function pageKeys(flow, page) {
  * use, which only the person chooses); the assistant never sets an address. { found, test: { ok, failed: [field keys] } }:
  * a form's test is by box, so only the fields' keys are said, never a selector.
  */
-export async function templateForAssistant(context, flowId, pageId, { presentFor = null } = {}) {
-  const flow = (context.data.flows || []).find((f) => f.id === flowId);
+export async function templateForAssistant(given, flowId, pageId, { presentFor = null } = {}) {
+  // The flows as stored now: the assistant has just bound values on this page (its labels go in the request), and
+  // the sidebar's copy catches up only when the storage change reaches it. Without this, the request went without
+  // them, and the template keyed on the step's words, not the page's ("consent" for a note that says "agreed").
+  const { flows: stored = [] } = await browser.storage.local.get('flows');
+  const context = { ...given, data: { ...given.data, flows: stored } };
+  const flow = stored.find((f) => f.id === flowId);
   const page = flow && pageOf(flow, pageId);
   if (!page) throw new Refusal('That page isn’t in the flow');
   // The model is told ids only: a page's name may be words the person typed since the start.

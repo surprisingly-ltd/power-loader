@@ -19,6 +19,8 @@
 //   --pace ms   the pause between actions (0; 1500 with --watch)
 //   --no-case   make the flow only, without running a case through it
 //   --port n    the driver's own port, which the sidebar polls (8799): another for a second run at the same time
+//   --flow file without the procedure, case by case: start from the flow an earlier run built (its report's
+//               .json, which keeps it as "built"), skipping the first conversation: to iterate on the cases fast
 //   --headful   Firefox's window shown (without --watch it runs headless, as the Firefox suites do: headless
 //               Firefox still has WebGPU for the on-device privacy model)
 //   --keep      keep the Firefox profile and the copy of the extension (their folder is printed)
@@ -67,13 +69,16 @@ const opts = {
   runs: argv.includes('--runs') ? Number(value('--runs')) : 0,
   port: Number(value('--port', 8799)),
   start: value('--start', 'procedure'),
+  // A flow an earlier run built without the procedure (its report's .json, or the flow's own): its first
+  // conversation is skipped, and the run goes on from the cases after the first.
+  flow: value('--flow', null),
 };
 const STARTS = { procedure: ['procedure'], described: ['described'], empty: ['empty'], both: ['empty', 'described'] };
 if (!STARTS[opts.start]) { console.error('--start takes procedure, described, empty or both'); process.exit(2); }
 const CTL_PORT = opts.port; // the bridge's copy is given it (makeCopy)
 if (argv.includes('--runs') && !(Number.isInteger(opts.runs) && opts.runs >= 1)) { console.error('--runs takes a whole number, 1 or more'); process.exit(2); }
 if (opts.watch && opts.runs > 1) { console.error('--watch and --runs more than 1 don’t go together'); process.exit(2); }
-const named = argv.filter((a, i) => !a.startsWith('--') && !['--pace', '--out', '--runs', '--port', '--start'].includes(argv[i - 1]));
+const named = argv.filter((a, i) => !a.startsWith('--') && !['--pace', '--out', '--runs', '--port', '--start', '--flow'].includes(argv[i - 1]));
 const procedures = named.length ? named : ALL;
 for (const p of procedures) if (!fs.existsSync(path.join(here, 'scenarios', `${p}.json`))) { console.error(`No scenario for ${p}: tests/tools/assistant-drive/scenarios/${p}.json`); process.exit(2); }
 for (const p of procedures) {
@@ -506,13 +511,14 @@ function same(def, got, want) {
 }
 
 // Does an email's words hold a value, as a person would write it: money with or without £ and commas, a date as
-// 2026-11-06, 06/11/2026 or 6 November 2026.
+// 2026-11-06, 06/11/2026, 6 November 2026 or 6 Nov 2026.
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 function holds(words, want) {
   const plain = String(words).replace(/£|(?<=\d),(?=\d{3})/g, '');
   const v = String(want);
   const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
-  const forms = d ? [v, `${d[3]}/${d[2]}/${d[1]}`, `${Number(d[3])} ${MONTHS[Number(d[2]) - 1]} ${d[1]}`, `${d[3]} ${MONTHS[Number(d[2]) - 1]} ${d[1]}`]
+  const month = d ? MONTHS[Number(d[2]) - 1] : '';
+  const forms = d ? [v, `${d[3]}/${d[2]}/${d[1]}`, ...[month, month.slice(0, 3)].flatMap((mo) => [`${Number(d[3])} ${mo} ${d[1]}`, `${d[3]} ${mo} ${d[1]}`])]
     : /^\d+(\.\d+)?$/.test(v) ? [v, Number(v).toFixed(2)] : [v];
   return forms.some((f) => plain.includes(f));
 }
@@ -860,7 +866,9 @@ async function groundCases(s, report, cases) {
     const w = await walk(flow, c, { alone: c.do === 'alone', choose: chooserFor(s, c) });
     row.said.push(`by hand from ${w.byHand || 'nowhere'} after ${w.steps} steps; answered ${w.decided.join(', ') || 'nothing'}`);
     say(`  ${row.said.at(-1)}; the case has ${JSON.stringify((await openNow(flow)).c?.manual || {})}`);
-    if (!w.byHand) { report.problems.push(`Case ${c.as}: no step on a route not grounded`); await endCase(); continue; }
+    // Without the procedure the first conversation may ground more than its own route (pages shared, routes that
+    // end in emails): a case finding its route grounded already is good, not a problem.
+    if (!w.byHand) { if (s.without) row.said.push('its route was grounded already'); else report.problems.push(`Case ${c.as}: no step on a route not grounded`); await endCase(); continue; }
     if (c.do === 'ground') {
       if (!/No automation for this case from here yet/.test(await appText())) report.problems.push(`Case ${c.as}: no “No automation for this case from here yet” at ${w.byHand}`);
       await cmd({ op: 'click', key: 'step-ground' }); await sleep(1500);
@@ -931,23 +939,35 @@ async function runRoutesWithout(s, report) {
   const [first, ...rest] = s.cases;
   const row = { case: first.as, no: first.no, do: 'build', said: [] };
   report.routes.push(row);
-  say(`\n  case ${first.as} (${first.no}): the flow made with it`);
   const sc = caseScenario(s, first);
   const b0 = Date.now();
-  if (!(await startWithout(sc, report))) return;
-  await build(sc, report, { converse: true });
+  if (opts.flow) {
+    const saved = JSON.parse(fs.readFileSync(opts.flow, 'utf8'));
+    const given = saved.built || saved.flow || saved;
+    if (!given?.procedure?.doc) throw new Error(`${opts.flow} holds no flow with steps (a report's "built")`);
+    say(`\n  case ${first.as} (${first.no}): the flow from ${opts.flow}, its first conversation skipped`);
+    await welcomed();
+    await cmd({ op: 'store', values: { flows: [given] } });
+    await sleep(1500);
+  } else {
+    say(`\n  case ${first.as} (${first.no}): the flow made with it`);
+    if (!(await startWithout(sc, report))) return;
+    await build(sc, report, { converse: true });
+  }
   row.minutes = Math.round((Date.now() - b0) / 6000) / 10;
   const mt = await cmd({ op: 'metrics' }).catch(() => null);
   if (mt) row.cost = { requests: mt.requests.length, input: mt.requests.reduce((n, r) => n + (r.input || 0), 0), output: mt.requests.reduce((n, r) => n + (r.output || 0), 0), calls: mt.calls.length };
   const flow = await storedFlow(s);
   if (!flow?.procedure?.doc) { report.problems.push('The first conversation wrote no steps'); return; }
+  // The flow as the first conversation left it, for --flow next time.
+  report.built = structuredClone(flow);
   row.grounded = groundedCount(flow) > 0;
   row.routes = `${groundedCount(flow)} of ${routesOfFlow(flow).length}`;
   row.said.push(`the steps written, ${row.routes} routes grounded`);
   if (!row.grounded) report.problems.push(`Case ${first.as}: no route grounded by the first conversation`);
   say(`  ${row.said.at(-1)}`);
   // The first conversation's trace, kept before it is closed (the report's own trace is the last conversation's).
-  buildTrace = await cmd({ op: 'trace' }).catch(() => null);
+  if (!opts.flow) buildTrace = await cmd({ op: 'trace' }).catch(() => null);
   await cmd({ op: 'click', key: 'as-close' }).catch(() => {});
   await sleep(1000);
   await groundCases(s, report, rest);

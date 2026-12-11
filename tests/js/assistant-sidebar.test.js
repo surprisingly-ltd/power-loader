@@ -40,7 +40,9 @@ const area = (data, name) => ({
   set: async (patch) => {
     const changes = Object.fromEntries(Object.keys(patch).map((k) => [k, { oldValue: data[k], newValue: structuredClone(patch[k]) }]));
     Object.assign(data, structuredClone(patch));
-    queueMicrotask(() => changed.listeners.forEach((fn) => fn(changes, name)));
+    const tell = () => changed.listeners.forEach((fn) => fn(changes, name));
+    // Firefox tells the sidebar later, across processes: held back, a test sees what reads the sidebar's copy then.
+    if (held) held.push(tell); else queueMicrotask(tell);
   },
   // Reported as Firefox does, so the sidebar sees a case go.
   remove: async (keys) => {
@@ -51,6 +53,9 @@ const area = (data, name) => ({
   },
   clear: async () => { for (const k of Object.keys(data)) delete data[k]; },
 });
+let held = null; // storage changes not yet told to the sidebar, while a test holds them back
+const hold = () => { held = []; };
+const release = () => { const h = held || []; held = null; h.forEach((tell) => tell()); };
 const sentToPage = []; // the messages to the page, by type: pick mode on and off
 const toPage = []; // the same messages, whole
 let pageText = 'Tenancy\nMonthly rent (£) 850.00';
@@ -820,4 +825,31 @@ test('It’s open for a page made but never tested, now open on another page (th
   assert.equal(pageToMakeHere(at(notice), 'f1', 'p-s7'), page, 'open on another page: made again from it');
   page.draft.tested = { ok: true, fields: {}, leaks: [] };
   assert.equal(pageToMakeHere(at(notice), 'f1', 'p-s7'), null, 'tested OK: stays as it is');
+});
+
+test('make_template with a value to bind: the template request carries the label just bound, though the sidebar hasn’t caught up yet', async () => {
+  const { updateFlow } = await import('../../extension/lib/core.js');
+  await updateFlow(drafted.id, (f) => { f.pages.find((p) => p.id === 'p-s15').draft = newPageDraft({ url: page.url, title: 'Tenancy' }); delete f.fields.monthlyRent?.bound; });
+  await setSettings({ toolCalling: { baseUrl: AI.baseUrl, model: AI.model, api: AI.api, ok: true, at: '2026-12-04T09:00:00.000Z' } });
+  gateway = scriptedGateway([
+    { calls: [{ name: 'open_page', args: { request: 'Open the tenancy.', page: 'p-s15' } }] },
+    // From the binding on, the sidebar isn't told of the change until the template request has been sent.
+    () => { hold(); return { calls: [{ name: 'make_template', args: { page: 'p-s15', values: { monthlyRent: 'Monthly rent (£)' } } }] }; },
+    () => { release(); return { text: JSON.stringify({ name: 'Tenancy', fields: { monthlyRent: "page.valueFor('Monthly rent (£)') | number" } }) }; },
+    { text: 'Done.' },
+  ]);
+  await openFlow();
+  (await until(() => byKey('proc-assistant'), 'offered')).click();
+  await startSent();
+  byKey(await until(() => byKey('as-open-done') && 'as-open-done', 'the request')).click();
+  await letPageIn();
+  // The template request, on the page just let in: sent with the label the same call bound.
+  await until(() => gateway.requests.length >= 3 || doc.querySelector('[role=dialog]') || /make the template/.test(byKey('as-pending-title')?.textContent || ''), `the template request (${gateway.requests.length} requests; ${byKey('as-log')?.textContent.slice(-300)})`);
+  if (doc.querySelector('[role=dialog]')) byKey('px-send').click();
+  else if (byKey('as-look-send')) byKey('as-look-send').click();
+  const sent = await until(() => gateway.requests.find((r) => /Case fields:/.test(JSON.stringify(r.body))), 'the template request sent');
+  assert.match(JSON.stringify(sent.body), /next to “Monthly rent \(£\)”/);
+  await until(() => /Done\./.test(byKey('as-log').textContent), 'the conversation goes on');
+  byKey('as-close').click();
+  await until(() => !byKey('as-pane'), 'closed');
 });

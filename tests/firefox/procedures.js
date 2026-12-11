@@ -75,8 +75,9 @@ export async function procedures() {
     // A case of it: a question the caseworker answers decides which branch's steps are needed.
     await go('index.html');
     await click('fl-try');
-    button('Start case', await until(() => document.querySelector('[role=dialog]'), 'start confirmation')).click();
+    // No confirmation: the pages not made yet are on routes no case has taken, which a case does by hand.
     await until(async () => (await state()).case?.library?.flow?.id === made.id, 'a case of the flow');
+    if (document.querySelector('[role=dialog]')) throw new Error('A start confirmation, for pages not visited yet');
     const key = Object.keys(made.fields).find((k) => made.fields[k].procedure === 's3');
     const row = () => [...document.querySelectorAll('[data-key="steps-rail"] .step-row')].find((r) => r.querySelector('.step-name')?.textContent.includes('Deal with it before the queue'));
     await until(() => /If needed/.test(row()?.textContent || ''), 'If needed until the question is answered');

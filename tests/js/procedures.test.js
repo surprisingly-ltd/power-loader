@@ -116,7 +116,7 @@ test('the at-limits fixture is exactly at every limit, so one more of anything i
 });
 
 test('the limits are the plan’s', () => {
-  assert.deepEqual(LIMITS, { url: 2000, steps: 200, depth: 10, answers: [2, 12], text: 2000, name: 80, values: 200, uses: 20, intro: 20000, systems: 20, bytes: 100_000 });
+  assert.deepEqual(LIMITS, { url: 2000, steps: 1000, depth: 10, answers: [2, 40], text: 5000, name: 120, values: 500, uses: 100, intro: 20000, systems: 50, bytes: 500_000 });
   assert.equal(SCHEMA, 'powerloader-procedure/1');
 });
 
@@ -128,7 +128,7 @@ test('a file that isn’t JSON is an error, and isn’t parsed further', () => {
 });
 
 test('a file over the size limit in bytes but not in UTF-16 units is refused too', () => {
-  const doc = { schema: SCHEMA, id: 'euros', name: 'Euros', intro: '€'.repeat(40_000), steps: [{ id: 'a', kind: 'other', text: 'Pay' }] };
+  const doc = { schema: SCHEMA, id: 'euros', name: 'Euros', intro: '€'.repeat(200_000), steps: [{ id: 'a', kind: 'other', text: 'Pay' }] };
   const raw = JSON.stringify(doc);
   assert.ok(raw.length <= LIMITS.bytes && Buffer.byteLength(raw) > LIMITS.bytes);
   assert.deepEqual(readProcedure(raw).errors, [`The file is over ${LIMITS.bytes} bytes`]);

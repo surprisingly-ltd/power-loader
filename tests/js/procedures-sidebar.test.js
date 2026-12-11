@@ -156,7 +156,7 @@ test('import: several files, one bad and one too big; each says why, and the bad
   assert.match(lines[0], /^Imported .* \(\d+ warnings?: open it to read/);
   assert.match(lines[1], /^wrong\.json isn't kept: /);
   assert.match(lines[2], /^Imported <img src=x onerror="globalThis\.pwned=1">Claim review version 4$/);
-  assert.match(lines[3], /^huge\.json isn't kept: The file is over 100000 bytes$/);
+  assert.match(lines[3], /^huge\.json isn't kept: The file is over 500000 bytes$/);
   assert.match(text('error-notice'), /wrong\.json isn't kept/, 'a file that isn’t kept is an error, which stays on screen');
   assert.deepEqual(local.procedures.map((b) => b.id), ['evidence-wait', 'claim-review']);
   await until(() => byKey('proc-here'), 'listed on this computer');

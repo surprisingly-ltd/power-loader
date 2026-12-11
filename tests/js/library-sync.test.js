@@ -207,8 +207,8 @@ test('a manifest may name the groups its procedures are listed in, by the id a p
   for (const bad of [[], 'Claims', null, 3]) assert.deepEqual(groups(bad), ['library.json groups must map a group’s id to { name }'], JSON.stringify(bad));
   for (const id of ['', 'a/b', 'a.b', 'a b', 'x'.repeat(41)]) assert.match(groups({ [id]: { name: 'Claims' } })[0], /a group's id is 1 to 40 letters, digits, - or _/, id);
   for (const g of [{}, { name: '' }, { name: '  ' }, { name: 3 }, 'Claims', null, ['Claims']]) assert.deepEqual(groups({ claims: g }), ['library.json groups.claims must have a name'], JSON.stringify(g));
-  assert.deepEqual(groups({ claims: { name: 'x'.repeat(80) } }), []);
-  assert.deepEqual(groups({ claims: { name: 'x'.repeat(81) } }), ['library.json groups.claims\'s name is over 80 characters']);
+  assert.deepEqual(groups({ claims: { name: 'x'.repeat(120) } }), []);
+  assert.deepEqual(groups({ claims: { name: 'x'.repeat(121) } }), ['library.json groups.claims\'s name is over 120 characters']);
   // Two groups can't share a name, whatever its case and spaces: it names the group's row.
   assert.deepEqual(groups({ claims: { name: 'Claims' }, old: { name: ' claims ' } }), ['library.json groups.old has the same name as groups.claims, "claims": each group needs its own']);
 });

@@ -55,7 +55,7 @@ Their keys:
 - `check`: `{ "value": id, "below": n }`, `"above": n` (a number, for a value of type `money` or `number`) or
   `"equals": "text"`. Exactly one of the three. A check with no constant has no `check` key: its text is for the
   caseworker to confirm.
-- `answers`: 2 to 12 of `{ "answer": "text", "steps": [ … ] }`; an answer may have no steps.
+- `answers`: 2 to 40 of `{ "answer": "text", "steps": [ … ] }`; an answer may have no steps.
 - `email`: any of `to`, `cc`, `subject`, `body`, each text. `to` and `cc` are the procedure's words ("the income
   team"); an email address the procedure gives is kept as it is.
 
@@ -105,7 +105,7 @@ Do these in order, for each procedure.
    for each payslip") is `other` too. Decisions nest at most 10 deep.
 6. **Make the value list**: every thing a step reads, notes, checks or fills, matched across steps ("the claim
    amount" in step 3 and "the amount claimed" in step 9 are one value), named as the procedure most often names
-   it, at most 80 characters. Reuse a key from the library's `fields.json` when it is clearly the same thing
+   it, at most 120 characters. Reuse a key from the library's `fields.json` when it is clearly the same thing
    ("Monthly rent" is `monthlyRent`); otherwise make an id (`^[a-z][A-Za-z0-9]{0,39}$`, camel case from the name).
    When the library splits a person's name (`firstName` and `lastName`), a person's name is those two values,
    and the report says so. `type` is a hint from the words only (`money` for an amount of money, `date` for a date; one of `TYPES` in
@@ -147,7 +147,7 @@ to `sources` the first time they publish from it. Use the source's own name for 
 repository, say "the source" or a made-up name.
 
 Groups are named the same way, once, in `library.json`: `"groups": { "claims": { "name": "Claims" } }`, the key the
-id the procedures give as `group`, the name (at most 80 characters, each group its own) what the group's row on the
+id the procedures give as `group`, the name (at most 120 characters, each group its own) what the group's row on the
 tab is called. A group not named there is shown by its id. When a procedure you converted has a group that isn't
 in `groups` yet, tell the maintainer to add it, with its name as the source gives it, and say so in the report.
 

@@ -111,7 +111,7 @@ test('a bad procedure is skipped and reported, never a problem for the library: 
   const lib = indexLibrary(withFiles({
     'procedures/not-json.json': '{ "schema": ',
     'procedures/invalid.json': JSON.stringify({ schema: 'powerloader-procedure/1', id: 'x', name: 'No steps' }),
-    'procedures/too-big.json': `${demoProcedure('rent-support-review')}${' '.repeat(100_000)}`,
+    'procedures/too-big.json': `${demoProcedure('rent-support-review')}${' '.repeat(500_000)}`,
     'procedures/parsed.json': JSON.parse(demoProcedure('rent-support-review')),
     'procedures/not-utf8.json': null,
     'procedures/new-kind.json': JSON.stringify(unknownKind),
@@ -122,7 +122,7 @@ test('a bad procedure is skipped and reported, never a problem for the library: 
   assert.equal(by['procedures/not-utf8.json'], 'The file was left out by the sync', 'held as null with no reason kept');
   assert.match(by['procedures/not-json.json'], /isn't JSON/);
   assert.match(by['procedures/invalid.json'], /steps/);
-  assert.match(by['procedures/too-big.json'], /over 100000 bytes/);
+  assert.match(by['procedures/too-big.json'], /over 500000 bytes/);
   assert.match(by['procedures/parsed.json'], /kept as text/);
   // A kind this version doesn't know is a warning, not a problem: the procedure is used.
   const kept = lib.procedures.find((b) => b.id === 'with-a-new-kind');

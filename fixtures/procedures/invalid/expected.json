@@ -11,7 +11,7 @@
   },
   "answer-too-long.json": {
     "errors": [
-      "Step s4, answer 2, is over 80 characters"
+      "Step s4, answer 2, is over 120 characters"
     ]
   },
   "answers-on-read.json": {
@@ -64,11 +64,6 @@
       "Step s3's check needs exactly one of below, above or equals"
     ]
   },
-  "decide-13-answers.json": {
-    "errors": [
-      "Step s4 is a decision with 13 answers: it needs 2 to 12"
-    ]
-  },
   "decide-answer-no-text.json": {
     "errors": [
       "Step s4, answer 2, has no text"
@@ -76,12 +71,12 @@
   },
   "decide-no-answers.json": {
     "errors": [
-      "Step s4 is a decision with 0 answers: it needs 2 to 12"
+      "Step s4 is a decision with 0 answers: it needs 2 to 40"
     ]
   },
   "decide-one-answer.json": {
     "errors": [
-      "Step s4 is a decision with 1 answer: it needs 2 to 12"
+      "Step s4 is a decision with 1 answer: it needs 2 to 40"
     ]
   },
   "decide-same-answers.json": {
@@ -121,7 +116,7 @@
   },
   "file-too-big.json": {
     "errors": [
-      "The file is over 100000 bytes"
+      "The file is over 500000 bytes"
     ]
   },
   "fills-not-strings.json": {
@@ -161,7 +156,7 @@
   },
   "name-too-long.json": {
     "errors": [
-      "The procedure's name is over 80 characters"
+      "The procedure's name is over 120 characters"
     ]
   },
   "no-id.json": {
@@ -231,7 +226,7 @@
   },
   "step-text-too-long.json": {
     "errors": [
-      "Step s6 has text over 2000 characters"
+      "Step s6 has text over 5000 characters"
     ]
   },
   "step-url-not-text.json": {
@@ -269,7 +264,7 @@
   },
   "system-name-too-long.json": {
     "errors": [
-      "System cm has a name over 80 characters"
+      "System cm has a name over 120 characters"
     ]
   },
   "system-no-id.json": {
@@ -307,27 +302,27 @@
   },
   "too-many-fills.json": {
     "errors": [
-      "Step s5 fills 21 values: at most 20"
+      "Step s5 fills 101 values: at most 100"
     ]
   },
   "too-many-reads.json": {
     "errors": [
-      "Step s2 reads 21 values: at most 20"
+      "Step s2 reads 101 values: at most 100"
     ]
   },
   "too-many-steps.json": {
     "errors": [
-      "The procedure has 201 steps counting nested ones: at most 200"
+      "The procedure has 1001 steps counting nested ones: at most 1000"
     ]
   },
   "too-many-systems.json": {
     "errors": [
-      "The procedure has 21 systems: at most 20"
+      "The procedure has 51 systems: at most 50"
     ]
   },
   "too-many-values.json": {
     "errors": [
-      "The procedure has 201 values: at most 200"
+      "The procedure has 501 values: at most 500"
     ]
   },
   "unknown-check-value.json": {
@@ -373,7 +368,7 @@
   },
   "value-name-too-long.json": {
     "errors": [
-      "Value tenantName has a name over 80 characters"
+      "Value tenantName has a name over 120 characters"
     ]
   },
   "value-no-id.json": {
@@ -409,6 +404,11 @@
   "wrong-schema.json": {
     "errors": [
       "schema must be \"powerloader-procedure/1\""
+    ]
+  },
+  "decide-41-answers.json": {
+    "errors": [
+      "Step s4 is a decision with 41 answers: it needs 2 to 40"
     ]
   }
 }

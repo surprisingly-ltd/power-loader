@@ -10,7 +10,7 @@ export const SCHEMA = 'powerloader-procedure/1';
 
 // Lengths are in characters (code points), as JSON Schema counts them; bytes is the file's size in UTF-8.
 export const LIMITS = {
-  url: 2000, steps: 200, depth: 10, answers: [2, 12], text: 2000, name: 80, values: 200, uses: 20, intro: 20000, systems: 20, bytes: 100_000,
+  url: 2000, steps: 1000, depth: 10, answers: [2, 40], text: 5000, name: 120, values: 500, uses: 100, intro: 20000, systems: 50, bytes: 500_000,
 };
 
 const ID = /^[A-Za-z0-9_-]{1,40}$/; // the procedure's, its steps' and its systems'
@@ -1145,7 +1145,7 @@ export function bySource(list) {
 
 // A procedure names its group by id; the library names the groups once, in library.json's `groups`:
 // { [id]: { name } }, checked by the sync (lib/library-sync.js groupsErrors()).
-export const MAX_GROUP_NAME = 80;
+export const MAX_GROUP_NAME = 120;
 /** Is this an id a group may have? The same rule as a procedure's id. */
 export const isGroupId = (id) => typeof id === 'string' && ID.test(id);
 /** A group's name as library.json gives it, trimmed, or null when it has none it may use. */

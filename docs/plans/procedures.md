@@ -171,7 +171,7 @@ in `library.json`, as it names its sources:
 
 So a group is renamed in one place, and its procedures can't disagree about its name. `groups` is optional; the
 sync checks it as it checks `sources` (`groupsErrors()` in `lib/library-sync.js`): an object of objects, each
-key a group's id, each with a non-empty `name` of at most 80 characters, no two with the same name ignoring case
+key a group's id, each with a non-empty `name` of at most 120 characters, no two with the same name ignoring case
 and spaces. A group `library.json` doesn't name is shown by its id, as a source folder it doesn't name is by the
 folder's. `indexLibrary()` gives each library procedure its `group` (`{ id, name }` or `null`, `groupOf()` in
 `lib/procedures.js`) and keeps the names as `lib.groups`, which name an imported procedure's group too.
@@ -232,9 +232,10 @@ folder's. `indexLibrary()` gives each library procedure its `group` (`{ id, name
   or `number`) or `equals` (a string). A check with no `check` key is text for the caseworker to confirm.
 - **Text is text.** Every string is plain text and is shown as text (never as HTML). An address in `source.url`
   or a step's text is shown as an address and opened only by the person, through the site rules.
-- **Limits.** 200 steps counting nested ones; decisions nested at most 10 deep; 2 to 12 answers a decision; 2000
-  characters a step's text; 80 a name, an answer or a value's name; 200 values; 20 `reads` or `fills` a step;
-  20 000 characters `intro`; 20 systems; 100 KB a file. Ids: steps and systems `^[A-Za-z0-9_-]{1,40}$`, values
+- **Limits.** 1000 steps counting nested ones; decisions nested at most 10 deep (a flow's page has at most 10
+  conditions); 2 to 40 answers a decision (a field has at most 40 options); 5000 characters a step's text (a
+  page's instructions); 120 a name, an answer or a value's name; 500 values; 100 `reads` or `fills` a step;
+  20 000 characters `intro`; 50 systems; 500 KB a file. Ids: steps and systems `^[A-Za-z0-9_-]{1,40}$`, values
   as above; step ids unique in the procedure at every depth, value ids unique.
 
 ### Adding kinds later

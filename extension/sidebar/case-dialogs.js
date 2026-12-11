@@ -114,7 +114,8 @@ export function openFinish(context) {
   });
 }
 
-export function openDiscard(context) {
+/** Discard the open case, asking first. then(): run once it is discarded. */
+export function openDiscard(context, { then = null } = {}) {
   const { data, lib } = context;
   const c = data.case;
   const state = { busy: false };
@@ -125,12 +126,12 @@ export function openDiscard(context) {
       Paragraph({ muted: true }, 'The activity log is kept without case values or real links, marked as discarded.'),
       h('div', { class: 'actions' },
         Button({ onclick: () => dlg.close() }, 'Keep case'),
-        Button({ icon: 'trash', variant: 'warning', disabled: state.busy, onclick: () => runTeardown(context, dlg, 'discarded', state) }, 'Discard case')),
+        Button({ icon: 'trash', variant: 'warning', disabled: state.busy, onclick: () => runTeardown(context, dlg, 'discarded', state, then) }, 'Discard case')),
     ],
   });
 }
 
-async function runTeardown({ data, act }, dlg, outcome, state) {
+async function runTeardown({ data, act }, dlg, outcome, state, then = null) {
   state.busy = true;
   dlg.refresh();
   try {
@@ -141,6 +142,9 @@ async function runTeardown({ data, act }, dlg, outcome, state) {
     state.busy = false;
     dlg.refresh();
     announce(`Couldn’t finish deleting: ${describeError(e)}. Power Loader will finish it at the next start.`, { error: true });
+    await act.refresh();
+    return;
   }
   await act.refresh();
+  await then?.();
 }

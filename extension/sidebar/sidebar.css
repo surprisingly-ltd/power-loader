@@ -68,7 +68,21 @@ button.star { min-width: 24px; min-height: 24px; border: 0; background: none; pa
 button.star[aria-pressed=true] { color: var(--amber-text); }
 button.star:hover:not(:disabled) { background: none; }
 .tray { position: sticky; bottom: -12px; margin: 0 -12px -12px; display: flex; gap: 8px; align-items: center; padding: 10px 12px; background: var(--panel); border-top: 2px solid var(--text); z-index: 2; }
-.tray .grow { }
+.tray .grow { flex: 1 1 auto; }
+.tray button { margin-bottom: 0; }
+html:has(.tray) .toast { bottom: 60px; }
+/* More, at the end of a tray: a button-like summary that opens a short list of actions above it. */
+.more-menu { position: relative; }
+.more-menu > summary { list-style: none; display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px 2px; background: var(--btn); color: var(--text);
+  text-decoration: none; box-shadow: 0 2px 0 var(--btn-edge); }
+.more-menu > summary::-webkit-details-marker { display: none; }
+.more-menu > summary::after { content: '▴'; }
+.more-menu[open] > summary::after { content: '▾'; }
+.more-menu > summary:hover { background: var(--btn-hover); color: var(--text); text-decoration: none; }
+.more-menu-list { position: absolute; right: 0; bottom: calc(100% + 8px); width: max-content; max-width: min(300px, calc(100vw - 24px)); margin: 0; padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 10px; background: #fff; border: 2px solid var(--text); box-shadow: 0 4px 12px rgb(0 0 0 / .2); }
+.more-menu-list li { display: flex; flex-direction: column; gap: 2px; }
+.more-menu-hint { white-space: normal; }
 .done-card { background: var(--ok); color: #fff; border-color: var(--ok); text-align: center; padding: 18px 14px; }
 .done-card h2 { color: #fff; font-size: 21px; }
 .done-card .muted { color: #fff; opacity: .9; }

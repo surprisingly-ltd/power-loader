@@ -362,7 +362,7 @@ export const act = {
   openFetched: (clipId, field = null) => act.openPage('case', { view: 'fetched', clip: clipId, ...(field ? { field } : {}) }),
   removeClip: (clipId, preset) => openRemoveClip(ctx(), clipId, preset),
   finish: () => openFinish(ctx()),
-  discard: () => openDiscard(ctx()),
+  discard: (opts) => openDiscard(ctx(), opts),
   async requestAccess() {
     // permissions.request must run in the click handler itself (user gesture).
     const origin = (() => { try { const u = new URL(ui.page.url); return `${u.protocol}//${u.hostname}/*`; } catch { return null; } })();

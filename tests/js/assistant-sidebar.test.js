@@ -42,7 +42,13 @@ const area = (data, name) => ({
     Object.assign(data, structuredClone(patch));
     queueMicrotask(() => changed.listeners.forEach((fn) => fn(changes, name)));
   },
-  remove: async (keys) => { for (const k of [keys].flat()) delete data[k]; },
+  // Reported as Firefox does, so the sidebar sees a case go.
+  remove: async (keys) => {
+    const gone = [keys].flat().filter((k) => k in data);
+    const changes = Object.fromEntries(gone.map((k) => [k, { oldValue: data[k] }]));
+    for (const k of gone) delete data[k];
+    if (gone.length) queueMicrotask(() => changed.listeners.forEach((fn) => fn(changes, name)));
+  },
   clear: async () => { for (const k of Object.keys(data)) delete data[k]; },
 });
 const sentToPage = []; // the messages to the page, by type: pick mode on and off
@@ -633,7 +639,15 @@ test('New flow, step 1: the library’s procedures by source and its forms, to p
   assert.equal(doc.activeElement, byKey('fl-start-title'));
   assert.equal(byKey('fl-start-step-library').getAttribute('aria-current'), 'step');
   assert.match(byKey('fl-start-step-describe').textContent, /Step 3 of 3, to come/);
+  assert.equal(byKey('fl-start-skip').textContent, 'Continue without a procedure');
+  assert.equal(byKey('fl-start-procedures').open, false, 'folded until opened');
+  assert.equal(byKey('fl-start-forms').open, false);
+  assert.match(byKey('fl-start-procedures').querySelector('summary').textContent, /Written procedures3/);
   assert.match(byKey('fl-start-group-northshire-handbook').textContent, /^Northshire Handbook3 procedures/);
+  assert.equal(byKey('fl-start-pager-group-northshire-handbook'), null, 'one page');
+  const use = byKey('fl-start-use-library-change-of-circumstances');
+  assert.equal(use.textContent, '✦ Use this', 'it starts the assistant');
+  assert.ok(use.classList.contains('magic'));
   assert.ok(byKey('fl-start-form-dhp'), 'the library’s forms too');
   assert.ok(byKey('fl-start-proc-library-rent-support-review'), 'every procedure listed, with no search');
   assert.equal(byKey('fl-start-filter'), null, 'too few to need narrowing');
@@ -645,6 +659,55 @@ test('New flow, step 1: the library’s procedures by source and its forms, to p
   byKey('as-close').click();
   await until(() => !byKey('as-pane'), 'closed');
   await browser.storage.local.set({ flows: local.flows.filter((f) => f !== made) });
+});
+
+test('New flow, step 1: more than five procedures shown five at a time, Previous and Next', async () => {
+  const imported = Array.from({ length: 7 }, (_, i) => ({ id: `imp-${i}`, doc: { ...RSR, id: `imp-${i}`, name: `Imported ${i + 1}` }, file: `imp-${i}.json`, importedAt: '2026-12-04T09:00:00.000Z' }));
+  await browser.storage.local.set({ procedures: imported });
+  await newFlow();
+  const group = await until(() => byKey('fl-start-group-imported'), 'the imported ones');
+  const names = () => [...group.querySelectorAll('li > b')].map((b) => b.textContent);
+  assert.deepEqual(names(), ['Imported 1', 'Imported 2', 'Imported 3', 'Imported 4', 'Imported 5']);
+  assert.equal(byKey('fl-start-page-group-imported').textContent, '1–5 of 7');
+  assert.equal(byKey('fl-start-prev-group-imported').disabled, true);
+  byKey('fl-start-procedures').open = true;
+  byKey('fl-start-next-group-imported').click();
+  await until(() => names()[0] === 'Imported 6', 'the next page');
+  assert.deepEqual(names(), ['Imported 6', 'Imported 7']);
+  assert.equal(byKey('fl-start-next-group-imported').disabled, true);
+  assert.equal(doc.activeElement, byKey('fl-start-page-group-imported'), 'focus on where it is now');
+  assert.equal(byKey('fl-start-procedures').open, true, 'kept open');
+  byKey('fl-start-cancel').click();
+  await browser.storage.local.remove('procedures');
+  delete local.procedures;
+});
+
+test('New flow with a case open: the case is closed first, before any step', async () => {
+  (await until(() => tabNamed('Flows'), 'the sidebar')).click();
+  await browser.storage.local.set({ case: { id: 'c1', flowId: drafted.id, started: '2026-12-04T10:00:00.000Z', clips: [], forms: [], log: [] } });
+  await until(() => ctx().data.case, 'the case open');
+  (await until(() => byKey('fl-new'), 'the list')).click();
+  const dialog = await until(() => doc.querySelector('[role=dialog]'), 'asked first');
+  assert.match(dialog.textContent, /Close the open case first/);
+  assert.equal(byKey('fl-start'), null, 'no step yet');
+  byKey('fl-new-keep').click();
+  await until(() => !doc.querySelector('[role=dialog]'), 'kept');
+  assert.equal(byKey('fl-start'), null);
+  // Discard it…: the case's own Discard dialog, and once it is discarded, the first step.
+  const { act } = ctx();
+  const discard = act.discard;
+  const asked = [];
+  act.discard = (opts) => { asked.push(opts); };
+  byKey('fl-new').click();
+  (await until(() => byKey('fl-new-discard'), 'asked again')).click();
+  act.discard = discard;
+  assert.equal(asked.length, 1, 'Discard asks first, as it does in Casework');
+  await browser.storage.local.remove('case');
+  delete local.case;
+  await until(() => !ctx().data.case, 'the case gone');
+  await asked[0].then();
+  await until(() => byKey('fl-start'), 'then the first step');
+  byKey('fl-start-cancel').click();
 });
 
 test('New flow, skipped to the name, ✦ described: the steps drafted, previewed first and checked before use; the assistant starts on them', async () => {
@@ -665,7 +728,8 @@ test('New flow, skipped to the name, ✦ described: the steps drafted, previewed
   byKey('fl-start-skip').click();
   await until(() => byKey('fl-start-title')?.textContent === 'Step 2 of 3: Name the flow', 'the name');
   assert.equal(doc.activeElement, byKey('fl-start-name'));
-  assert.equal(byKey('fl-start-done-library').textContent, 'Skipped');
+  assert.equal(byKey('fl-start-skip'), null);
+  assert.equal(byKey('fl-start-done-library').textContent, 'None');
   assert.equal(byKey('fl-start-describe-go').disabled, true, 'named first');
   type(byKey('fl-start-name'), 'Arrears help');
   await until(() => !byKey('fl-start-describe-go').disabled, 'named');

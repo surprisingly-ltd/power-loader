@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { writeManifests } from '../../tools/build-demo-library.mjs';
 import { ensureSystems } from '../../tools/build-demo-systems.mjs';
 import { answerBody, answerFor, apiOf } from './fake-gateway.mjs';
+import { writePasswordPdf } from './make-document-fixtures.mjs';
 import { limit, phaseLimit, timeScale } from './test-time.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -152,6 +153,7 @@ try {
   base = `http://localhost:${server.address().port}`;
   await fs.cp(path.join(root, 'extension'), extension, { recursive: true });
   await fs.cp(path.join(root, 'tests/firefox'), path.join(extension, 'tests/firefox'), { recursive: true });
+  await writePasswordPdf(path.join(extension, 'tests/firefox/fixtures/password.pdf'));
   await fs.cp(path.join(root, 'demo'), demo, { recursive: true });
   // The generated demo systems (Case Manager, Harbour Homes, the messages service), which a fresh clone hasn't got.
   await ensureSystems(demo);

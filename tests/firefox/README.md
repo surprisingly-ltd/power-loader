@@ -57,9 +57,9 @@ origins and a test bootstrap; no production file or installed Firefox profile is
 - Packaged Transformers import, model hash/unknown-file rejection, unavailable mirrors and actionable
   worker failure when WebGPU or model files are unavailable.
 
-The encrypted PDF contains only synthetic text and the password `test-password`. Regenerate it with
-`node tests/tools/make-document-fixtures.mjs`; the output is deterministic. Its old PDF encryption is
-used solely as a compatibility fixture.
+The encrypted PDF contains only synthetic text and the password `test-password`. The suite builds it
+into its temporary extension with `tests/tools/make-document-fixtures.mjs` and it is never committed,
+because antivirus flags encrypted PDFs. Its old PDF encryption is used solely as a compatibility fixture.
 
 The ordinary `pnpm test` suite also covers concurrent storage writers, refused website senders,
 extension-tab access, deletion failure/retry, PDF range limits, and privacy-worker cancellation,

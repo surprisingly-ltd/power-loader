@@ -45,6 +45,7 @@ import '../../extension/lib/extract.js';
 import '../../extension/lib/locators.js';
 import { compileFlow, routesOfFlow, validateFlow } from '../../extension/lib/flows.js';
 import { openStep } from '../../extension/lib/journey.js';
+import { flattenSteps } from '../../extension/lib/procedures.js';
 import { norm, typeOf } from '../../extension/lib/fields.js';
 import { buildData, buildRecovery } from '../../tools/build-demo-systems.mjs';
 import { metricsOf } from './assistant-drive/metrics.mjs';
@@ -72,13 +73,17 @@ const opts = {
   // A flow an earlier run built without the procedure (its report's .json, or the flow's own): its first
   // conversation is skipped, and the run goes on from the cases after the first.
   flow: value('--flow', null),
+  // steps: stop once the assistant has written the steps, and check they read what the scenario's `covers` names
+  // (a few minutes, for working on how it asks before writing them).
+  until: value('--until', null),
 };
 const STARTS = { procedure: ['procedure'], described: ['described'], empty: ['empty'], both: ['empty', 'described'] };
+if (opts.until && opts.until !== 'steps') { console.error('--until takes steps'); process.exit(2); }
 if (!STARTS[opts.start]) { console.error('--start takes procedure, described, empty or both'); process.exit(2); }
 const CTL_PORT = opts.port; // the bridge's copy is given it (makeCopy)
 if (argv.includes('--runs') && !(Number.isInteger(opts.runs) && opts.runs >= 1)) { console.error('--runs takes a whole number, 1 or more'); process.exit(2); }
 if (opts.watch && opts.runs > 1) { console.error('--watch and --runs more than 1 don’t go together'); process.exit(2); }
-const named = argv.filter((a, i) => !a.startsWith('--') && !['--pace', '--out', '--runs', '--port', '--start', '--flow'].includes(argv[i - 1]));
+const named = argv.filter((a, i) => !a.startsWith('--') && !['--pace', '--out', '--runs', '--port', '--start', '--flow', '--until'].includes(argv[i - 1]));
 const procedures = named.length ? named : ALL;
 for (const p of procedures) if (!fs.existsSync(path.join(here, 'scenarios', `${p}.json`))) { console.error(`No scenario for ${p}: tests/tools/assistant-drive/scenarios/${p}.json`); process.exit(2); }
 for (const p of procedures) {
@@ -444,6 +449,7 @@ async function build(s, report, { converse = false } = {}) {
       await sleep(1500);
       continue;
     }
+    if (opts.until === 'steps' && turn % 3 === 0 && (await storedFlow(s))?.procedure?.doc?.steps?.length) { report.summary = 'stopped once the steps were written (--until steps)'; return; }
     if (l.busy) { idle = 0; await sleep(2000); continue; }
     // Neither asking nor working, twice running: the assistant has finished.
     if (++idle >= 3) { report.summary = (await look({ last: 1 })).log.at(-1) || ''; return; }
@@ -959,6 +965,7 @@ async function runRoutesWithout(s, report) {
   if (mt) row.cost = { requests: mt.requests.length, input: mt.requests.reduce((n, r) => n + (r.input || 0), 0), output: mt.requests.reduce((n, r) => n + (r.output || 0), 0), calls: mt.calls.length };
   const flow = await storedFlow(s);
   if (!flow?.procedure?.doc) { report.problems.push('The first conversation wrote no steps'); return; }
+  if (opts.until === 'steps') { report.built = structuredClone(flow); covers(s, report, flow); return; }
   // The flow as the first conversation left it, for --flow next time.
   report.built = structuredClone(flow);
   row.grounded = groundedCount(flow) > 0;
@@ -975,6 +982,25 @@ async function runRoutesWithout(s, report) {
   await check(s, report);
   say(`  ${report.pages.filter((p) => p.state === 'tested OK').length} of ${report.pages.length} pages made and tested OK; ${report.pages.filter((p) => /not visited/.test(p.state)).length} not visited yet`);
   if (s.case && !opts.noCase) await heldOut(s, report);
+}
+
+// What the steps must read, by the scenario's withoutProcedure.covers: { what: { label: "regex", type? } }: a value
+// a read step reads (from a page), of that type when one is given. A decision the person answers isn't a value.
+function covers(s, report, flow) {
+  const want = s.withoutProcedure?.covers || {};
+  const doc = flow.procedure.doc;
+  const read = new Set(flattenSteps(doc).flatMap((x) => (x.step.kind === 'read' ? x.step.reads || [] : [])));
+  report.covers = [];
+  for (const [what, w] of Object.entries(want)) {
+    const re = new RegExp(w.label, 'i');
+    const like = (doc.values || []).filter((x) => re.test(x.name || ''));
+    const v = like.find((x) => read.has(x.id) && (!w.type || (x.type || 'text') === w.type));
+    const near = like.filter((x) => x !== v).map((x) => `${x.id} (${x.type || 'text'}${read.has(x.id) ? '' : ', not read'})`);
+    report.covers.push({ what, ok: !!v, as: v ? v.id : null, near });
+    if (!v) report.problems.push(`The steps don’t read ${what}${near.length ? `: only ${near.join(', ')}` : ''}`);
+    say(`  ${v ? '✓' : '✗'} ${what}${v ? `: ${v.id}` : near.length ? `: only ${near.join(', ')}` : ''}`);
+  }
+  for (const x of flattenSteps(doc).filter((y) => y.step.kind === 'email')) say(`  ✉ ${x.step.id}: ${[...new Set(String(x.step.email?.body || '').match(/\{\w+\}/g) || [])].join(' ') || 'no words yet'}`);
 }
 
 async function heldOut(s, report) {

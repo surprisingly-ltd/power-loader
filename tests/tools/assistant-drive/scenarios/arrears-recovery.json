@@ -48,6 +48,12 @@
   ],
   "withoutProcedure": {
     "name": "Rent arrears recovery",
+    "covers": {
+      "the claim reference": { "label": "claim|UC ref|universal credit ref" },
+      "the housing element": { "label": "housing element|monthly (amount|award)|housing (amount|costs)" },
+      "the date an arrangement was asked for": { "label": "arrangement|alternative payment|APA|asked|requested", "type": "date" },
+      "the date the client agreed": { "label": "consent|agree", "type": "date" }
+    },
     "outline": "1. Open the case and note the client and tenancy details\n2. Check the arrears on Harbour Homes. Under 2 months rent, email the client some advice. Over, check for a notice of seeking possession and a hearing date, and email Harbour Homes\n3. If there's a hearing, check their income and Universal Credit on BIV\n4. No UC or working: apply for a DHP. UC paid to them: get it paid to Harbour Homes (APA) through the UC service, or ask the client\n5. Write a case note",
     "facts": [
       "There is no written procedure for this work: you do it from experience, and the assistant knows only what you have told it.",

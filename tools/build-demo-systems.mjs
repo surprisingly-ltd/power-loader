@@ -13,6 +13,8 @@
 //                    per tenancy (tenancy-HH-xxxxx.html)
 //   demo/intranet/   The council's staff intranet: Procedures (index.html) and the team's own rent support review
 //                    procedure (rent-support-review.html), with a training example for each branch
+//   demo/handbook/   The Northshire Handbook: the council's portal of procedures, made from the demo library's
+//                    procedures, with a page for every step (tools/build-demo-handbook.mjs). Each step's `url` is its page.
 //   demo/messages/   Customer Messages: the team inbox (index.html, 25 a page), every client (clients.html),
 //                    a client overview per person (client/NC-xxxx.html) listing six
 //                    messages, a page per message (message/NC-xxxx-1.html … -6.html) and the same messages as
@@ -39,6 +41,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mailFiles } from './build-demo-mail.mjs';
+import { handbookFiles } from './build-demo-handbook.mjs';
 
 export const demoRoot = fileURLToPath(new URL('../demo/', import.meta.url));
 export const SEED = 20261125;
@@ -47,7 +50,7 @@ export const FIRST_CASE = 1001;
 export const PAGE_SIZE = 25;
 export const MESSAGES_PER_CLIENT = 6;
 /** The folders the generator owns, under demo/. Everything in them is rewritten. */
-export const SYSTEM_DIRS = ['cm', 'biv', 'harbour', 'messages', 'intranet', 'mail'];
+export const SYSTEM_DIRS = ['cm', 'biv', 'harbour', 'messages', 'intranet', 'mail', 'handbook'];
 export const TODAY = '2026-11-25';
 
 // Cases with a planned quirk, so the demo can point at them. Every other case is consistent across systems.
@@ -501,9 +504,11 @@ const SYSTEMS = {
   // The council's staff intranet, where the team's procedures live. It's written as the council's own, so its
   // footer doesn't name the demo either.
   intranet: { name: 'Northshire Council · Staff intranet', cls: 'sys-intranet', user: 'A. Worker (Housing Support Team)', nav: [['Procedures', 'index.html']], foot: 'A fictional council’s intranet. Every person and record here is made up.' },
+  // The council's portal of procedures, a page for every step (tools/build-demo-handbook.mjs).
+  handbook: { name: 'Northshire Handbook', cls: 'sys-handbook', user: 'A. Worker (Housing Support Team)', nav: [['Procedures', 'index.html']], foot: 'A fictional council’s handbook of procedures. Every person and record here is made up.' },
 };
 
-function page({ file, system, title, body, script = false }) {
+export function page({ file, system, title, body, script = false }) {
   const s = SYSTEMS[system];
   const up = '../'.repeat(file.split('/').length - 1);
   // From the page to its system's folder: '' for cm/queue.html, '../' for messages/client/NC-1234.html.
@@ -1026,6 +1031,7 @@ function intranetHome() {
     </tbody>
   </table>
   <p>Other procedures (discretionary housing payments, homelessness prevention) are kept by the team leader and aren’t on this site yet.</p>
+  <p>Every procedure, a page for each step, is also in <a href="../handbook/index.html">the Northshire Handbook</a>.</p>
 </section>`;
   return page({ file: 'intranet/index.html', system: 'intranet', title: 'Procedures', body });
 }
@@ -1334,6 +1340,7 @@ export function buildFiles(cases = buildData(), referrals = buildReferrals(cases
   }
   for (const r of referrals) files[`messages/message/${r.id}.html`] = orgMessagePage(r);
   Object.assign(files, mailFiles(cases, referrals));
+  Object.assign(files, handbookFiles());
   return files;
 }
 

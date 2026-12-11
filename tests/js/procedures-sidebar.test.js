@@ -58,9 +58,11 @@ globalThis.browser = {
   downloads: { download: async ({ url, filename }) => { saved.push({ filename, text: await blobs.get(url).text() }); return saved.length; }, onChanged: events() },
   tabs: {
     query: async () => [page], get: async () => page, onUpdated: events(), onActivated: tabsActivated, update: async (id, { url }) => { page = { ...page, url }; },
+    create: async (opts) => { created.push(opts); return { id: 99, ...opts }; },
     sendMessage: async (id, msg) => (msg.type === 'powerloader:ping' ? true : msg.type === 'powerloader:applies' ? msg.profiles.map(() => false) : null),
   },
 };
+const created = [];
 globalThis.fetch = async (url) => new Response(read(`extension/${url}`));
 globalThis.Worker = class { postMessage() {} terminate() {} };
 registerStorageWriter();
@@ -205,6 +207,17 @@ test('a procedure reads as its numbered steps, kinds and branches, values and wa
   assert.match(byKey('proc-s-s3').textContent, /If “Yes”.*4\. Other Deal with it.*If “No”Nothing more: carry on\./s);
   assert.match(byKey('proc-s-s45').textContent, /Monthly rent is less than 885/);
   assert.match(byKey('proc-s-s41').textContent, /To: income\.team@example\.org/);
+  // Each step's own page in the handbook, opened in a new tab beside this one: the page in use stays.
+  const B = 'http://localhost:8787/demo/';
+  const source = byKey('proc-step-source-s3');
+  assert.equal(source.textContent, 'Open in the procedure');
+  assert.equal(source.title, `${B}handbook/rent-support-review/s3.html`);
+  assert.equal(all('[data-key^="proc-step-source-"]').length, stepCount, 'every step of the demo’s has one');
+  const was = page.url;
+  source.click();
+  await until(() => created.length === 1, 'the new tab');
+  assert.deepEqual(created[0], { url: `${B}handbook/rent-support-review/s3.html`, windowId: 1 });
+  assert.equal(page.url, was, 'the page in use stays where it is');
   assert.equal(all('[data-key="proc-values"] li').length, RSR.values.length);
   assert.match(text('proc-source'), /http:\/\/localhost:8787\/demo\/intranet\/rent-support-review\.html, updated 2026-12-09/);
   assert.equal(byKey('proc-warnings'), null, 'no warnings');

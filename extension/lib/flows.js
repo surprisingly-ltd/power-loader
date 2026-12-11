@@ -29,7 +29,7 @@ import './locators.js';
 import { canonical } from './hash.js';
 import { TYPES, ruleErrors, validateFieldDefs } from './fields.js';
 import { indexLibrary } from './library.js';
-import { addressFromSystem, coverage, flattenSteps, flowRoutes, KINDS, kindOf } from './procedures.js';
+import { addressFromSystem, coverage, flattenSteps, flowRoutes, KINDS, kindOf, pageSources } from './procedures.js';
 import { allowed, globVerdict, isBackgroundRule } from './access.js';
 import { LIMITS as NOTE_LIMITS, annotationErrors, noteVars } from './annotations.js';
 import { newerMessage, unreadableSchemas } from './schemas.js';
@@ -1211,6 +1211,8 @@ function compileSteps(flow, compiled) {
   // before 1.6 doesn't know the mark and shows such a step as a page to go through.
   const todo = unvisited(flow, routesOfFlow(flow));
   const reads = isObj(flow.procedure?.doc) ? new Map(flattenSteps(flow.procedure.doc).map(({ step }) => [step.id, Array.isArray(step.reads) ? step.reads : []])) : new Map();
+  // Where the page's procedure steps are written, for the caseworker to refer back to. Versions before 1.6 ignore it.
+  const sourcesOf = (p) => pageSources(flow, p).map(({ text, url }) => ({ text, url }));
   for (const p of journeyOf(flow)) {
     const byHand = todo.has(p.id);
     if (['input', 'output'].includes(p.role) && !compiled[p.id] && !byHand) continue;
@@ -1224,6 +1226,7 @@ function compileSteps(flow, compiled) {
       ...(p.role === 'fetch' ? { fetch: fetchSpec(flow, p, compiled) } : {}),
       ...(p.role === 'email' ? { email: emailSpec(p) } : {}), ...(p.role === 'scan' ? { scan: scanSpec(p) } : {}),
       ...(notesOf(p).length ? { annotations: structuredClone(notesOf(p)) } : {}),
+      ...(sourcesOf(p).length ? { sources: sourcesOf(p) } : {}),
       ...(p.role === 'input' && p.autoClipDelay ? { autoClipDelay: p.autoClipDelay } : {}),
       ...(conditionsOf(p.step?.when).length && !whenErrors(p.step.when, flow.fields).length ? { when: structuredClone(p.step.when) } : {}),
     });

@@ -165,12 +165,14 @@
       "id": "r1",
       "kind": "visit",
       "text": "Open the case.",
+      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r1.html",
       "system": "cm"
     },
     {
       "id": "r2",
       "kind": "read",
       "text": "On the case page, note the case reference from Case summary, and from Client: the client ID, the name, the date of birth, the NI number, the address and postcode, the email address, the landlord and the Landlord reference (HH-).",
+      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r2.html",
       "system": "cm",
       "reads": [
         "caseRef",
@@ -190,12 +192,14 @@
       "id": "r3",
       "kind": "visit",
       "text": "Open the Rent account link on the case.",
+      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r3.html",
       "system": "harbourHomes"
     },
     {
       "id": "r4",
       "kind": "read",
       "text": "Note the monthly rent, the tenancy start date and the arrears (open Rent account balance).",
+      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r4.html",
       "system": "harbourHomes",
       "reads": [
         "monthlyRent",
@@ -207,6 +211,7 @@
       "id": "r5",
       "kind": "decide",
       "text": "Are the arrears more than two months’ rent?",
+      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r5.html",
       "answers": [
         {
           "answer": "No",
@@ -215,6 +220,7 @@
               "id": "r6",
               "kind": "email",
               "text": "Send arrears advice: email the client, using these words.",
+              "url": "http://localhost:8787/demo/handbook/arrears-recovery/r6.html",
               "email": {
                 "to": "{email}",
                 "subject": "Your rent account {tenancyRef}",
@@ -229,12 +235,14 @@
             {
               "id": "r7",
               "kind": "other",
-              "text": "On the tenancy page, look at Legal action."
+              "text": "On the tenancy page, look at Legal action.",
+              "url": "http://localhost:8787/demo/handbook/arrears-recovery/r7.html"
             },
             {
               "id": "r8",
               "kind": "decide",
               "text": "Has Harbour Homes served a notice of seeking possession?",
+              "url": "http://localhost:8787/demo/handbook/arrears-recovery/r8.html",
               "answers": [
                 {
                   "answer": "No",
@@ -243,6 +251,7 @@
                       "id": "r9",
                       "kind": "email",
                       "text": "Ask Harbour Homes to hold off: email Harbour Homes’ recovery team, using these words.",
+                      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r9.html",
                       "email": {
                         "to": "rents.team@example.com",
                         "subject": "Arrears on tenancy {tenancyRef}",
@@ -258,12 +267,14 @@
                       "id": "r10",
                       "kind": "visit",
                       "text": "Open the notice.",
+                      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r10.html",
                       "system": "harbourHomes"
                     },
                     {
                       "id": "r11",
                       "kind": "read",
                       "text": "Note the date it was served.",
+                      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r11.html",
                       "system": "harbourHomes",
                       "reads": [
                         "noticeServed"
@@ -273,6 +284,7 @@
                       "id": "r12",
                       "kind": "decide",
                       "text": "Has the court listed a hearing date?",
+                      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r12.html",
                       "answers": [
                         {
                           "answer": "No",
@@ -281,6 +293,7 @@
                               "id": "r13",
                               "kind": "email",
                               "text": "Email Harbour Homes’ recovery team, using these words.",
+                              "url": "http://localhost:8787/demo/handbook/arrears-recovery/r13.html",
                               "email": {
                                 "to": "rents.team@example.com",
                                 "subject": "Notice served on tenancy {tenancyRef}",
@@ -296,6 +309,7 @@
                               "id": "r14",
                               "kind": "read",
                               "text": "Note the hearing date.",
+                              "url": "http://localhost:8787/demo/handbook/arrears-recovery/r14.html",
                               "system": "harbourHomes",
                               "reads": [
                                 "hearingDate"
@@ -305,12 +319,14 @@
                               "id": "r15",
                               "kind": "visit",
                               "text": "Open the Employment and income link on the case.",
+                              "url": "http://localhost:8787/demo/handbook/arrears-recovery/r15.html",
                               "system": "biv"
                             },
                             {
                               "id": "r16",
                               "kind": "read",
                               "text": "Note the employment status, the current employer, the weekly income and what it says for Universal Credit.",
+                              "url": "http://localhost:8787/demo/handbook/arrears-recovery/r16.html",
                               "system": "biv",
                               "reads": [
                                 "employmentStatus",
@@ -323,6 +339,7 @@
                               "id": "r17",
                               "kind": "decide",
                               "text": "Does the client get Universal Credit?",
+                              "url": "http://localhost:8787/demo/handbook/arrears-recovery/r17.html",
                               "answers": [
                                 {
                                   "answer": "No",
@@ -331,18 +348,21 @@
                                       "id": "r18a",
                                       "kind": "visit",
                                       "text": "Open Apply for a discretionary housing payment from the case’s Forms.",
+                                      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r18a.html",
                                       "system": "cm"
                                     },
                                     {
                                       "id": "r18b",
                                       "kind": "note",
                                       "text": "Under Why is help needed? write in your own words why, giving the hearing date.",
+                                      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r18b.html",
                                       "notes": "reason"
                                     },
                                     {
                                       "id": "r18c",
                                       "kind": "fill",
                                       "text": "Fill in the client’s details from the case (step 1), the tenancy from Harbour Homes (step 2), and the current employer, weekly income and Universal Credit as the income record shows them (step 7).",
+                                      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r18c.html",
                                       "system": "cm",
                                       "fills": [
                                         "firstName",
@@ -364,12 +384,14 @@
                                     {
                                       "id": "r18d",
                                       "kind": "other",
-                                      "text": "Submit the application."
+                                      "text": "Submit the application.",
+                                      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r18d.html"
                                     },
                                     {
                                       "id": "r18e",
                                       "kind": "read",
                                       "text": "The screen that follows gives its reference (DHP- and five digits): note it.",
+                                      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r18e.html",
                                       "reads": [
                                         "dhpRef"
                                       ]
@@ -383,12 +405,14 @@
                                       "id": "r19",
                                       "kind": "visit",
                                       "text": "Open the award under Benefits.",
+                                      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r19.html",
                                       "system": "biv"
                                     },
                                     {
                                       "id": "r20",
                                       "kind": "read",
                                       "text": "Note the claim reference and the housing element’s monthly amount.",
+                                      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r20.html",
                                       "system": "biv",
                                       "reads": [
                                         "ucRef",
@@ -399,6 +423,7 @@
                                       "id": "r21",
                                       "kind": "decide",
                                       "text": "Who is the housing element paid to?",
+                                      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r21.html",
                                       "answers": [
                                         {
                                           "answer": "Harbour Homes already (a managed payment)",
@@ -407,6 +432,7 @@
                                               "id": "r22",
                                               "kind": "email",
                                               "text": "A managed payment is in place: email Harbour Homes’ recovery team, using these words.",
+                                              "url": "http://localhost:8787/demo/handbook/arrears-recovery/r22.html",
                                               "email": {
                                                 "to": "rents.team@example.com",
                                                 "subject": "Hearing on {hearingDate}: tenancy {tenancyRef}",
@@ -422,6 +448,7 @@
                                               "id": "r23",
                                               "kind": "decide",
                                               "text": "Is the client in work (employed or self-employed)?",
+                                              "url": "http://localhost:8787/demo/handbook/arrears-recovery/r23.html",
                                               "answers": [
                                                 {
                                                   "answer": "Yes",
@@ -430,18 +457,21 @@
                                                       "id": "r24a",
                                                       "kind": "visit",
                                                       "text": "Open Apply for a discretionary housing payment from the case’s Forms.",
+                                                      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r24a.html",
                                                       "system": "cm"
                                                     },
                                                     {
                                                       "id": "r24b",
                                                       "kind": "note",
                                                       "text": "Under Why is help needed? write in your own words why, giving the hearing date.",
+                                                      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r24b.html",
                                                       "notes": "reason"
                                                     },
                                                     {
                                                       "id": "r24c",
                                                       "kind": "fill",
                                                       "text": "Fill in the client’s details from the case (step 1), the tenancy from Harbour Homes (step 2), and the current employer, weekly income and Universal Credit as the income record shows them (step 7).",
+                                                      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r24c.html",
                                                       "system": "cm",
                                                       "fills": [
                                                         "firstName",
@@ -463,12 +493,14 @@
                                                     {
                                                       "id": "r24d",
                                                       "kind": "other",
-                                                      "text": "Submit the application."
+                                                      "text": "Submit the application.",
+                                                      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r24d.html"
                                                     },
                                                     {
                                                       "id": "r24e",
                                                       "kind": "read",
                                                       "text": "The screen that follows gives its reference (DHP- and five digits): note it.",
+                                                      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r24e.html",
                                                       "reads": [
                                                         "dhpRef"
                                                       ]
@@ -481,12 +513,14 @@
                                                     {
                                                       "id": "r25",
                                                       "kind": "other",
-                                                      "text": "An alternative payment arrangement pays the housing element straight to Harbour Homes. Look at the award’s Alternative payment arrangement."
+                                                      "text": "An alternative payment arrangement pays the housing element straight to Harbour Homes. Look at the award’s Alternative payment arrangement.",
+                                                      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r25.html"
                                                     },
                                                     {
                                                       "id": "r26",
                                                       "kind": "decide",
                                                       "text": "Has an alternative payment arrangement been requested?",
+                                                      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r26.html",
                                                       "answers": [
                                                         {
                                                           "answer": "Yes",
@@ -495,6 +529,7 @@
                                                               "id": "r27",
                                                               "kind": "read",
                                                               "text": "Note the date it was asked for.",
+                                                              "url": "http://localhost:8787/demo/handbook/arrears-recovery/r27.html",
                                                               "system": "biv",
                                                               "reads": [
                                                                 "apaRequested"
@@ -504,6 +539,7 @@
                                                               "id": "r28",
                                                               "kind": "email",
                                                               "text": "Chase the request: email the Universal Credit service, using these words.",
+                                                              "url": "http://localhost:8787/demo/handbook/arrears-recovery/r28.html",
                                                               "email": {
                                                                 "to": "uc.payments@example.org",
                                                                 "subject": "Alternative payment arrangement for claim {ucRef}",
@@ -519,12 +555,14 @@
                                                               "id": "r29",
                                                               "kind": "visit",
                                                               "text": "Open the case notes from the case.",
+                                                              "url": "http://localhost:8787/demo/handbook/arrears-recovery/r29.html",
                                                               "system": "cm"
                                                             },
                                                             {
                                                               "id": "r30",
                                                               "kind": "decide",
                                                               "text": "Does a note say the client agreed to the housing element being paid to Harbour Homes?",
+                                                              "url": "http://localhost:8787/demo/handbook/arrears-recovery/r30.html",
                                                               "answers": [
                                                                 {
                                                                   "answer": "Yes",
@@ -533,6 +571,7 @@
                                                                       "id": "r31",
                                                                       "kind": "read",
                                                                       "text": "Note the date of that note.",
+                                                                      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r31.html",
                                                                       "system": "cm",
                                                                       "reads": [
                                                                         "consentDate"
@@ -542,6 +581,7 @@
                                                                       "id": "r32",
                                                                       "kind": "email",
                                                                       "text": "Ask for an arrangement: email the Universal Credit service, using these words.",
+                                                                      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r32.html",
                                                                       "email": {
                                                                         "to": "uc.payments@example.org",
                                                                         "subject": "Alternative payment arrangement for claim {ucRef}",
@@ -557,6 +597,7 @@
                                                                       "id": "r33",
                                                                       "kind": "email",
                                                                       "text": "Ask the client: email them, using these words.",
+                                                                      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r33.html",
                                                                       "email": {
                                                                         "to": "{email}",
                                                                         "subject": "Paying your rent straight to Harbour Homes",
@@ -599,12 +640,14 @@
       "id": "r34",
       "kind": "note",
       "text": "Write what you did and why as a case note, in your own words.",
+      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r34.html",
       "notes": "outcome"
     },
     {
       "id": "r35",
       "kind": "visit",
       "text": "Back on the case page, press Mark as done.",
+      "url": "http://localhost:8787/demo/handbook/arrears-recovery/r35.html",
       "system": "cm"
     }
   ]

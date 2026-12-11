@@ -59,6 +59,7 @@ const VALID_WARNINGS = {
     'Step 5 is a decision whose answers all have no steps',
     'Step 6 is a fill step that fills no values',
   ],
+  'step-urls.json': [],
   'twelve-answers.json': [],
   'unknown-kind.json': [
     'The procedure\'s source has a key this version doesn\'t use, "owner": it is ignored',
@@ -115,7 +116,7 @@ test('the at-limits fixture is exactly at every limit, so one more of anything i
 });
 
 test('the limits are the plan’s', () => {
-  assert.deepEqual(LIMITS, { steps: 200, depth: 10, answers: [2, 12], text: 2000, name: 80, values: 200, uses: 20, intro: 20000, systems: 20, bytes: 100_000 });
+  assert.deepEqual(LIMITS, { url: 2000, steps: 200, depth: 10, answers: [2, 12], text: 2000, name: 80, values: 200, uses: 20, intro: 20000, systems: 20, bytes: 100_000 });
   assert.equal(SCHEMA, 'powerloader-procedure/1');
 });
 
@@ -326,6 +327,7 @@ test('the schema and validateProcedure() agree: the same schema id, types, kinds
   assert.equal(schema.$defs.name.maxLength, LIMITS.name);
   assert.equal(schema.$defs.valueIds.maxItems, LIMITS.uses);
   assert.equal(schema.$defs.step.properties.text.maxLength, LIMITS.text);
+  assert.equal(schema.$defs.step.properties.url.maxLength, LIMITS.url);
   const answers = schema.$defs.step.allOf.at(-1).then.properties.answers;
   assert.deepEqual([answers.minItems, answers.maxItems], LIMITS.answers);
   assert.ok(schema.$defs[`step${LIMITS.depth}`] && !schema.$defs[`step${LIMITS.depth + 1}`], 'one definition a depth, the last not a decision');

@@ -9,7 +9,7 @@ import { confirmDialog } from '../ui/dialog.js';
 import { allowed } from '../lib/access.js';
 import {
   DESCRIBED, KINDS, LIMITS, PROCEDURES, procedureChanges, procedureMatches, byGroup, bySource, coverage, groupOf, dismissNote, draftFromProcedure, flattenSteps, kindOf, makeOptions,
-  makeStep, setNotNeeded, setSystemAddress, systemAddress, systemAddressFromTab, tabName, useSystemAddress, validateProcedure,
+  makeStep, setNotNeeded, setSystemAddress, systemAddress, systemAddressFromTab, tabName, useSystemAddress, validateProcedure, isStepUrl,
 } from '../lib/procedures.js';
 import { ROLES, keysOf, pageOf, readsOf } from '../lib/flows.js';
 import { importProcedures, removeProcedure, setProcedureSystem, updateFlow, updateFlows } from '../lib/core.js';
@@ -17,6 +17,7 @@ import { libraryFlows, openFlowAt } from './flows.js';
 import { assistantButton, assistantNotes, assistantWhyNot, startAssistant } from './assistant.js';
 import { Button, Paragraph } from '../ui/components.js';
 import { asText, procedureVisual, viewSwitch } from './visualise.js';
+import { sourceButton } from './sources.js';
 
 export const procUi = {
   open: null, // the procedure open on the tab: { from: 'library' | 'file', id }
@@ -349,12 +350,14 @@ function stepDetails(doc, step, names) {
   return out;
 }
 
-export function stepsList(doc) {
+// context: to offer each step's address in the procedure's source, where it has one.
+export function stepsList(doc, context = null) {
   const names = valueNames(doc);
   const number = new Map(flattenSteps(doc).map(({ step }, i) => [step.id, i + 1]));
   const list = (steps, depth) => h('ol', { class: `plain stack${depth ? ' proc-branch' : ''}`, style: 'gap:8px' }, steps.map((s) => h('li', { class: 'stack', style: 'gap:2px', 'data-key': `proc-s-${s.id}` },
     h('span', {}, h('b', {}, `${number.get(s.id)}. `), h('span', { class: 'pill' }, kindLabel(s)), ' ', h('span', { style: 'white-space:pre-wrap' }, s.text)),
     stepDetails(doc, s, names).map((d) => h('span', { class: 'muted' }, d)),
+    context && isStepUrl(s.url) ? sourceButton(context, s.url, `proc-step-source-${s.id}`) : null,
     kindOf(s) === 'decide' ? s.answers.map((a) => h('div', { class: 'stack', style: 'gap:4px' },
       h('span', {}, h('b', {}, `If “${a.answer}”`)),
       a.steps?.length ? list(a.steps, depth + 1) : Paragraph({ muted: true, class: 'proc-branch' }, 'Nothing more: carry on.'))) : null)));
@@ -397,7 +400,7 @@ function detail(context, item) {
       src ? Paragraph({ 'data-key': 'proc-source' }, 'Written procedure: ', url ? h('code', { style: 'overflow-wrap:anywhere' }, url) : null,
         typeof src.updated === 'string' && src.updated ? `${url ? ', ' : ''}updated ${src.updated}` : '',
         url ? [' ', Button({ icon: 'external', variant: 'link', size: 's', 'data-key': 'proc-source-go', onclick: () => act.openUrl(url) }, 'Open it in this tab')] : null) : null),
-    h('div', { class: 'card stack', 'data-key': 'proc-steps' }, h('h4', {}, 'Steps'), viewSwitch(context, 'proc'), asText(context) ? stepsList(doc) : procedureVisual(context, doc, `${item.from}-${item.id}`)),
+    h('div', { class: 'card stack', 'data-key': 'proc-steps' }, h('h4', {}, 'Steps'), viewSwitch(context, 'proc'), asText(context) ? stepsList(doc, context) : procedureVisual(context, doc, `${item.from}-${item.id}`)),
     h('div', { class: 'card stack', 'data-key': 'proc-values' }, h('h4', {}, `Values · ${values.length}`),
       values.length ? h('ul', { class: 'plain stack', style: 'gap:4px' }, values.map((v) => h('li', {}, h('b', {}, v.name), h('span', { class: 'muted' }, ` · ${v.id}${v.type ? ` · ${v.type}` : ''}`),
         typeof v.note === 'string' && v.note ? h('span', { class: 'muted' }, ` · ${v.note}`) : null)))

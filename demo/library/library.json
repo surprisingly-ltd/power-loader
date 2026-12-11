@@ -4,7 +4,7 @@
   "older": {
     "1": "older/1/"
   },
-  "commit": "af4149f",
+  "commit": "ea1ff16",
   "message": "Demo library for the fictional Northshire pages",
   "approvedHosts": [
     "localhost:8787",
@@ -74,15 +74,15 @@
     },
     {
       "path": "procedures/northshire-handbook/arrears-recovery.json",
-      "sha256": "6fe718b5ccc2e2edc12456f66dd9ae439d3287d3880f5317e75517007adad257"
+      "sha256": "1c23158964a400d107b53718f42cdd23c624633161eba05b4f60a1c3520fb22a"
     },
     {
       "path": "procedures/northshire-handbook/change-of-circumstances.json",
-      "sha256": "b3fe23a39c971577d005b677bcbde7950125b2cc8dca49e3d1ae0a991b9005ff"
+      "sha256": "da8bb5747a643ac19de1cc6cae5665e99bf5ee4ca412e72efcd2ed9f0406202c"
     },
     {
       "path": "procedures/northshire-handbook/rent-support-review.json",
-      "sha256": "f3b92b62ce01d9afb84b172a90d0eabf32b24e0bcc7a69173cef8c35ef2f285f"
+      "sha256": "1b22b485618fa5e3755352937499b96dd4a2f237d58230f9857e828d1335d49b"
     },
     {
       "path": "profiles/documents/payslip.json",

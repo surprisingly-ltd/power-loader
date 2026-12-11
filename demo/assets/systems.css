@@ -35,6 +35,12 @@ button.secondary { background: #fff; color: #24364b; }
 /* The staff intranet: a procedure in numbered steps, with parts to open. Usable with everything open and in print. */
 .sys-intranet .topbar { background: #6b3a1f; }
 .sys-intranet .meta { color: #5b6672; }
+/* The Northshire Handbook: a procedure, a page for each step. */
+.sys-handbook .topbar { background: #23525e; }
+.sys-handbook .meta { color: #5b6672; }
+.sys-handbook .step-no { color: #23525e; }
+.sys-handbook ol.steps ul, .sys-handbook ol.steps ol { margin: 4px 0; }
+.sys-handbook .next, .sys-handbook .answers { font-size: 1.05rem; }
 .step h2 { font-size: 1.15rem; } .step-no { color: #6b3a1f; }
 .step:target { outline: 3px solid #e0a96d; }
 details { border-left: 3px solid #e0a96d; padding: 2px 0 2px 10px; margin: 10px 0; }

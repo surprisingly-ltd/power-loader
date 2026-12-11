@@ -10,6 +10,7 @@
 //                   fetch? { requests: [Request], then?: { url, to?, open: 'ask' } } (fetch),
 //                   email? { to, cc?, subject, body } (email), scan? { fields: { key: { anchor?, pattern? } } } (scan),
 //                   annotations? [Annotation] (notes drawn on the step's page; see lib/annotations.js),
+//                   sources? [{ text, url }] (where the procedure steps it came from are written, to refer back to),
 //                   autoClipDelay? ms (input: with auto-clip on, wait this long after the page loads, for pages that load their data),
 //                   when? Condition | [Condition] (the step is needed only when the condition holds, or all of a list
 //                   of 1 to 10 do; Next passes over a step that isn't needed) }
@@ -51,6 +52,8 @@ export const MAX_LIST = 25;
 // How long auto-clip can wait after a page loads, for a page that fetches its data after loading.
 export const CLIP_DELAYS = [0, 500, 1000, 2000, 5000];
 export const MAX_CLIP_DELAY = 10000;
+// A step's addresses in the procedure it came from (sources), at most: lib/procedures.js pageSources() keeps to it.
+export const MAX_SOURCES = 20;
 
 /** How long auto-clip waits on a page this profile reads: its step's delay, or none. */
 export const autoClipDelay = (lib, profileId) => {
@@ -428,6 +431,7 @@ export function validateSteps(doc, fields = {}) {
         for (const e of chooseTemplateErrors(ch.url)) errors.push(`${at}: choose a case: the next page’s address ${e}`);
       }
     }
+    if (s.sources !== undefined && !(Array.isArray(s.sources) && s.sources.length <= MAX_SOURCES && s.sources.every((x) => isObj(x) && typeof x.text === 'string' && x.text.length <= 2000 && typeof x.url === 'string' && x.url.length <= 2000 && /^https?:\/\/[^\s/?#]+\S*$/i.test(x.url)))) errors.push(`${at}: "sources" must be a list of at most ${MAX_SOURCES} { text, url }, each url a web address`);
     if (s.links !== undefined) {
       if (!Array.isArray(s.links) || s.links.length > 12) { errors.push(`${at}: "links" must be a list of at most 12`); return; }
       s.links.forEach((l, j) => {

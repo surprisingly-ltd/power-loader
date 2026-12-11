@@ -19,6 +19,7 @@ import {
 } from './caseview.js';
 import { Button, Paragraph } from '../ui/components.js';
 import { asText, caseVisual, viewSwitch } from './visualise.js';
+import { sourceLinks } from './sources.js';
 
 /**
  * A page a step clips, on that page: the values it gives, listed before the clip and with their values after
@@ -352,6 +353,7 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
   const body = h('div', { class: 'step-body', 'data-key': 'step-body', id: 'step-body' },
     h('div', { class: 'step-kind muted' }, `${s.notVisited && !undecided.length ? 'By hand: not automated yet' : STEP_ROLE[s.role]}${cur.here ? ' · you’re on it now' : ''}`),
     s.text ? Paragraph({ class: 'step-text' }, s.text) : null,
+    sourceLinks(context, s.sources, 'step-sources'),
     // An error from the last action stays here, where the work is, until the next one.
     errorNotice(),
     parts, after, foot);

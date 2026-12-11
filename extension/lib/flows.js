@@ -1178,11 +1178,19 @@ export function compileFlow(flow, { identifierTypes = null } = {}) {
 // author wrote none. A case's steps are always its flow's.
 function compileSteps(flow, compiled) {
   const steps = [];
+  // Pages on a route no case has taken yet run by hand: marked notVisited, a page to clip or fill not made yet
+  // as words to go through, with the values it would clip for the caseworker to type (`types`). A version
+  // before 1.6 doesn't know the mark and shows such a step as a page to go through.
+  const todo = unvisited(flow, routesOfFlow(flow));
+  const reads = isObj(flow.procedure?.doc) ? new Map(flattenSteps(flow.procedure.doc).map(({ step }) => [step.id, Array.isArray(step.reads) ? step.reads : []])) : new Map();
   for (const p of journeyOf(flow)) {
-    if (['input', 'output'].includes(p.role) && !compiled[p.id]) continue;
+    const byHand = todo.has(p.id);
+    if (['input', 'output'].includes(p.role) && !compiled[p.id] && !byHand) continue;
+    const types = byHand && p.role === 'input' ? [...new Set((p.procedure || []).flatMap((id) => reads.get(id) || []))].filter((k) => Object.hasOwn(flow.fields, k)) : [];
     const links = (p.step?.links || []).map((l) => ({ label: l.label.trim() || `Open ${pageOf(flow, l.to)?.name || 'the page'}`, url: linkUrl(flow, l), ...(l.to ? { to: l.to } : {}) })).filter((l) => l.url);
     steps.push({
-      id: p.id, name: p.name, role: p.role, text: p.step?.text || '', links, ...compiled[p.id],
+      id: p.id, name: p.name, role: byHand && !compiled[p.id] ? 'guide' : p.role, text: p.step?.text || '', links, ...compiled[p.id],
+      ...(byHand ? { notVisited: true, ...(types.length ? { types } : {}) } : {}),
       ...((p.role === 'guide' || p.role === 'fetch') && p.url ? { url: p.url, match: [p.match || `${p.url}*`] } : {}),
       ...(choosesFrom(flow, p) ? { choose: { label: p.choose.label || CHOOSE_LABEL, next: p.choose.next, url: pageAddress(choosesFrom(flow, p)) } } : {}),
       ...(p.role === 'fetch' ? { fetch: fetchSpec(flow, p, compiled) } : {}),
@@ -1299,6 +1307,8 @@ export function procedureLink(b) {
   return {
     id: b.id, version: typeof b.version === 'string' ? b.version.slice(0, 200) : '', name: typeof b.name === 'string' ? b.name.slice(0, 80) : '', from: ['file', 'described'].includes(b.from) ? b.from : 'library',
     notNeeded: (Array.isArray(b.notNeeded) ? [...new Set(b.notNeeded.filter((x) => typeof x === 'string' && PROCEDURE_ID.test(x)))] : []).slice(0, 200),
+    // The date each route was first grounded: a route key and a date, nothing about the case.
+    ...(Array.isArray(b.grounded) && b.grounded.length ? { grounded: b.grounded.filter((g) => isObj(g) && typeof g.route === 'string' && g.route.length <= 2000 && /^\d{4}-\d{2}-\d{2}$/.test(String(g.on))).slice(0, 500).map((g) => ({ route: g.route, on: g.on })) } : {}),
   };
 }
 
@@ -1454,10 +1464,14 @@ export function startable(flow, { access = null } = {}) {
   // The confirmation lists every fetch step and the systems it fetches from, so an imported flow is seen.
   const fetches = pagesOf(flow, 'fetch').map((p) => ({ name: p.name, hosts: [...new Set(requestsOf(p).map((r) => /^https?:\/\/([^/?#]+)/i.exec(isListRequest(r) ? ([pageOf(flow, r.pageId)?.draft?.profile.match].flat()[0] || '') : requestUrl(flow, r))?.[1]).filter(Boolean))] }));
   const failed = flow.pages.filter((p) => p.draft && testCurrent(p.draft) && !p.draft.tested.ok).map((p) => p.name);
-  const unmade = flow.pages.filter((p) => ['input', 'output'].includes(p.role) && (!p.draft || !keysOf(p).length)).map((p) => p.name);
+  // Pages on a route no case has taken yet aren't unmade: a case that takes it does them by hand.
+  const routes = routesOfFlow(flow);
+  const todo = unvisited(flow, routes);
+  const unmade = flow.pages.filter((p) => ['input', 'output'].includes(p.role) && !todo.has(p.id) && (!p.draft || !keysOf(p).length)).map((p) => p.name);
   let reason = null;
-  // A flow that fetches a list of links can start a case with no form: its results are rows.
-  const noForms = !formIds.length && (lib.steps || []).some((s) => s.role === 'fetch' && (s.fetch?.requests || []).some((r) => r.each));
+  // A flow that fetches a list of links can start a case with no form: its results are rows. So can a flow made
+  // from a procedure: its forms may be on routes no case has taken yet, or the procedure fills none.
+  const noForms = !formIds.length && (!!routes || (lib.steps || []).some((s) => s.role === 'fetch' && (s.fetch?.requests || []).some((r) => r.each)));
   if (lib.problems.length) reason = `${lib.problems[0].path}: ${lib.problems[0].errors[0]}`;
   else if (!formIds.length && !noForms) reason = 'Make a form to fill first: a case starts from the forms it fills';
   // (A flow with no form has none for the rules to block: every([]) would say they all are.)
@@ -1509,9 +1523,21 @@ export function libraryFlowErrors(doc, approvedHosts = []) {
 export function libraryFlow(lib, path) {
   const entry = (lib?.flows || []).find((f) => f.path === path);
   if (!entry) throw new Error('That flow is no longer in the library');
-  const flow = importFlow(structuredClone(entry.doc), { keepIds: true });
+  const flow = withProcedure(importFlow(structuredClone(entry.doc), { keepIds: true }), lib);
   flow.id = `f-lib-${slug(path.replace(/^flows\//, '').replace(/\.flow\.json$|\.json$/, ''))}`;
   flow.fromLibrary = { commit: lib.commit, path };
+  return flow;
+}
+
+/**
+ * A library flow made from one of the same library's procedures takes the procedure itself back from the
+ * library (a flow file carries only its id and version), the same version only: its routes, and the pages on
+ * routes no case has taken yet, run by hand rather than being left out.
+ */
+function withProcedure(flow, lib) {
+  const link = flow.procedure;
+  const proc = link?.from === 'library' ? (lib?.procedures || []).find((b) => b.id === link.id && String(b.version ?? '') === link.version) : null;
+  if (proc && isObj(proc.doc)) link.doc = structuredClone(proc.doc);
   return flow;
 }
 
@@ -1519,7 +1545,7 @@ export function libraryFlow(lib, path) {
 export function copyLibraryFlow(lib, path) {
   const entry = (lib?.flows || []).find((f) => f.path === path);
   if (!entry) throw new Error('That flow is no longer in the library');
-  const flow = importFlow(structuredClone(entry.doc), { keepIds: true });
+  const flow = withProcedure(importFlow(structuredClone(entry.doc), { keepIds: true }), lib);
   flow.copiedFrom = { commit: lib.commit, path, name: flow.name };
   return flow;
 }

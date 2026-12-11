@@ -7,7 +7,8 @@ import { readFileSync } from 'node:fs';
 import '../../extension/lib/extract.js';
 import '../../extension/lib/locators.js';
 import { draftFromProcedure, flattenSteps, markGrounded, routeKey, routesOf } from '../../extension/lib/procedures.js';
-import { pageGrounded, pageOf, routesOfFlow, validateFlow } from '../../extension/lib/flows.js';
+import { compileFlow, copyLibraryFlow, exportFlow, libraryFlow, pageGrounded, pageOf, routesOfFlow, startable, validateFlow } from '../../extension/lib/flows.js';
+import { validateSteps } from '../../extension/lib/journey.js';
 import { canonical } from '../../extension/lib/hash.js';
 import { buildData, recoveryCases, RECOVERY_ROUTES } from '../../tools/build-demo-systems.mjs';
 
@@ -97,4 +98,35 @@ test('every route of the demo procedure is taken by demo cases', () => {
   assert.deepEqual(Object.keys(cases), RECOVERY_ROUTES);
   assert.equal(routes.length, RECOVERY_ROUTES.length);
   assert.ok(Object.values(cases).every((list) => list.length >= 2));
+});
+
+test('a flow grounded on one route runs the others by hand: its steps say so, from this computer or a library', () => {
+  const flow = draft(ARREARS);
+  for (const id of routesOfFlow(flow).find((r) => r.key === DEEPEST).pages) ground(flow, id);
+  markGrounded(flow, routesOfFlow(flow), '2026-12-11');
+  const stepsOf = (f) => compileFlow(f).files['steps.json'];
+  const steps = stepsOf(flow);
+  assert.deepEqual(validateSteps(steps, { ...fields, ...flow.fields }), [], 'a valid steps.json');
+  const byId = Object.fromEntries(steps.steps.map((s) => [s.id, s]));
+  // A page to clip on a route not visited is a step to do by hand, with the values it would clip to type.
+  assert.equal(byId['p-r18e'].role, 'guide');
+  assert.equal(byId['p-r18e'].notVisited, true);
+  assert.deepEqual(byId['p-r18e'].types, ['dhpRef']);
+  assert.ok(byId['p-r18a'].when.length, 'still only when its route is taken');
+  // Grounded pages run as before.
+  assert.equal(steps.steps.filter((s) => s.notVisited).length, Object.keys(byId).filter((id) => byId[id].notVisited).length);
+  assert.ok(steps.steps.some((s) => s.role === 'input' && !s.notVisited));
+  assert.equal(steps.steps.find((s) => s.role === 'input' && !s.notVisited).types, undefined);
+  // It starts with no form made, and nothing not visited counts as unmade.
+  assert.deepEqual([startable(flow).ok, startable(flow).unmade], [true, []]);
+  // From a library: the flow file has only the procedure's id and version; the library gives the procedure back.
+  const lib = { commit: 'c1', procedures: [{ id: ARREARS.id, version: ARREARS.version ?? '', doc: ARREARS }], flows: [{ path: 'flows/arrears.flow.json', doc: exportFlow(flow) }] };
+  assert.equal(exportFlow(flow).procedure.doc, undefined);
+  assert.deepEqual(exportFlow(flow).procedure.grounded, [...flow.procedure.grounded]);
+  for (const f of [libraryFlow(lib, 'flows/arrears.flow.json'), copyLibraryFlow(lib, 'flows/arrears.flow.json')]) {
+    assert.deepEqual(stepsOf(f).steps.map((s) => [s.id, s.role, !!s.notVisited]), steps.steps.map((s) => [s.id, s.role, !!s.notVisited]));
+  }
+  // Another version of the procedure in the library isn't used: the steps are as an older Power Loader has them.
+  const other = { ...lib, procedures: [{ ...lib.procedures[0], version: 'other' }] };
+  assert.equal(stepsOf(libraryFlow(other, 'flows/arrears.flow.json')).steps.some((s) => s.notVisited), false);
 });

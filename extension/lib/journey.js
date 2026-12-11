@@ -383,6 +383,9 @@ export function validateSteps(doc, fields = {}) {
     if (s.role === 'scan') for (const e of scanErrors(s.scan, fields)) errors.push(`${at}: ${e}`);
     if (s.role === 'fetch') for (const e of fetchStepErrors(s.fetch, fields)) errors.push(`${at}: ${e}`);
     if (s.match !== undefined && !(Array.isArray(s.match) && s.match.every((m) => typeof m === 'string'))) errors.push(`${at}: "match" must be a list of URL patterns`);
+    // A step on a route no case has taken yet, run by hand: the values it would clip, for the caseworker to type.
+    if (s.notVisited !== undefined && s.notVisited !== true) errors.push(`${at}: "notVisited" must be true when it is there`);
+    if (s.types !== undefined && !(s.notVisited === true && Array.isArray(s.types) && s.types.length <= 50 && s.types.every((k) => typeof k === 'string' && Object.hasOwn(fields, k)))) errors.push(`${at}: "types" must be a list of the flow's fields, on a step not visited yet`);
     if (s.choose !== undefined) {
       const ch = s.choose;
       if (s.role !== 'guide') errors.push(`${at}: only a page to visit can be where the caseworker chooses the case`);

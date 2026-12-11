@@ -29,7 +29,7 @@ import './locators.js';
 import { canonical } from './hash.js';
 import { TYPES, ruleErrors, validateFieldDefs } from './fields.js';
 import { indexLibrary } from './library.js';
-import { addressFromSystem, coverage, flattenSteps, flowRoutes, KINDS, kindOf, pageSources } from './procedures.js';
+import { addressFromSystem, coverage, flattenSteps, flowRoutes, KINDS, kindOf, LIMITS as PROCEDURE_LIMITS, pageSources } from './procedures.js';
 import { allowed, globVerdict, isBackgroundRule } from './access.js';
 import { LIMITS as NOTE_LIMITS, annotationErrors, noteVars } from './annotations.js';
 import { newerMessage, unreadableSchemas } from './schemas.js';
@@ -1314,7 +1314,7 @@ function pageExtras(p) {
     };
   }
   // Where a page drafted from a procedure came from: its steps' ids, and whether the person has changed it.
-  if (Array.isArray(p.procedure)) out.procedure = [...new Set(p.procedure.filter((x) => typeof x === 'string' && PROCEDURE_ID.test(x)))].slice(0, 200);
+  if (Array.isArray(p.procedure)) out.procedure = [...new Set(p.procedure.filter((x) => typeof x === 'string' && PROCEDURE_ID.test(x)))].slice(0, PROCEDURE_LIMITS.steps);
   if (p.drafted === true) out.drafted = true;
   if (typeof p.formId === 'string' && /^[A-Za-z0-9][\w-]*$/.test(p.formId)) out.formId = p.formId;
   if (typeof p.profileId === 'string' && /^[\w.-]+(\/[\w.-]+)*$/.test(p.profileId)) out.profileId = p.profileId;
@@ -1338,8 +1338,8 @@ function pageExtras(p) {
 export function procedureLink(b) {
   if (!isObj(b) || typeof b.id !== 'string' || !PROCEDURE_ID.test(b.id)) return null;
   return {
-    id: b.id, version: typeof b.version === 'string' ? b.version.slice(0, 200) : '', name: typeof b.name === 'string' ? b.name.slice(0, 80) : '', from: ['file', 'described'].includes(b.from) ? b.from : 'library',
-    notNeeded: (Array.isArray(b.notNeeded) ? [...new Set(b.notNeeded.filter((x) => typeof x === 'string' && PROCEDURE_ID.test(x)))] : []).slice(0, 200),
+    id: b.id, version: typeof b.version === 'string' ? b.version.slice(0, 200) : '', name: typeof b.name === 'string' ? b.name.slice(0, PROCEDURE_LIMITS.name) : '', from: ['file', 'described'].includes(b.from) ? b.from : 'library',
+    notNeeded: (Array.isArray(b.notNeeded) ? [...new Set(b.notNeeded.filter((x) => typeof x === 'string' && PROCEDURE_ID.test(x)))] : []).slice(0, PROCEDURE_LIMITS.steps),
     // The date each route was first grounded: a route key and a date, nothing about the case.
     ...(Array.isArray(b.grounded) && b.grounded.length ? { grounded: b.grounded.filter((g) => isObj(g) && typeof g.route === 'string' && g.route.length <= 2000 && /^\d{4}-\d{2}-\d{2}$/.test(String(g.on))).slice(0, 500).map((g) => ({ route: g.route, on: g.on })) } : {}),
   };

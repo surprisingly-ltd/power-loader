@@ -49,12 +49,12 @@ test('importing several files keeps each good one as { id, doc, file, importedAt
 
 test('an imported file is read as the library reads one: its size before it is parsed, never throwing', () => {
   const { list, results } = addImported([], [
-    { name: 'big.json', text: `${rsr}${' '.repeat(100_000)}` },
+    { name: 'big.json', text: `${rsr}${' '.repeat(500_000)}` },
     { name: 'binary.json', text: null },
     { name: 'deep.json', text: `${'['.repeat(45_000)}${']'.repeat(45_000)}` },
   ], AT);
   assert.deepEqual(list, []);
-  assert.match(results[0].text, /^big\.json isn't kept: The file is over 100000 bytes$/);
+  assert.match(results[0].text, /^big\.json isn't kept: The file is over 500000 bytes$/);
   assert.equal(results[1].text, "binary.json isn't kept: The file isn't text");
   assert.match(results[2].text, /^deep\.json isn't kept: /);
 });

@@ -36,7 +36,7 @@ import { NOT_HERE, canBeGranted } from '../lib/build-hosts.js';
 import { fillProfileForCase } from '../lib/fill.js';
 import { arriveInBuild, fixInBuild, flowNotePreview, flowUi, loadFlowEditing, onFlowDragPick, onFlowPicked, renderFlows, startFromFlow, syncFlowPicking } from './flows.js';
 import { clearNotes, syncNotes } from './annotate.js';
-import { autoClipDelay, refOnArrival } from '../lib/journey.js';
+import { autoClipDelay, refOnArrival, stepForPage } from '../lib/journey.js';
 import { accessLayers, allowed, backgroundReading, blockedHere, originVerdict } from '../lib/access.js';
 import { cancelFetches, runAgain, syncLists } from './fetch-ui.js';
 import { recordFailure } from '../lib/diagnostics.js';
@@ -122,7 +122,12 @@ async function refreshPageOnce(seq) {
     if (info.blocked.read) info.kind = 'blocked';
     else if (info.access && lib) {
       try {
-        const [profile] = await profilesForTab(page.id, page.url, lib);
+        // Of the templates this page has (two steps of a procedure can read one page), the open step's: the one
+        // the caseworker chose, else the case's step for this page; else the first.
+        const applying = await profilesForTab(page.id, page.url, lib);
+        const chosen = (lib.steps || []).find((x) => x.id === ui.view?.step);
+        const want = [chosen?.profileId, data.case ? stepForPage(lib, page.url, data.case)?.profileId : null].filter(Boolean);
+        const profile = want.map((id) => applying.find((x) => x.id === id)).find(Boolean) || applying[0];
         const fillProfiles = Object.keys(lib.forms).map((id) => fillProfileForCase(lib, id)).filter(Boolean);
         const fill = fillProfiles.filter((p) => E.matchUrl(p.match, page.url));
         const formFill = fill.length ? (await profilesForTab(page.id, page.url, { profiles: fill }))[0] : null;

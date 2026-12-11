@@ -196,3 +196,26 @@ test('a case that leaves the grounded route later: no automation from its first 
   await until(() => byKey('step-by-hand-start'), 'no automation from here');
   assert.ok(byKey('step-by-hand-go'));
 });
+
+test('a page that two steps clip, each with its own template: on it, the step not done yet, clipped with its template', async () => {
+  // Every page made on this route matches the case page, as a notice's date and its hearing date are both read
+  // from the notice. With the steps before the second page to clip done, the case page is that page's.
+  const c = structuredClone(fresh);
+  const steps = (await import('../../extension/lib/flows.js')).compileFlow(flow).files['steps.json'].steps;
+  const inputs = steps.filter((s) => s.role === 'input' && !s.notVisited);
+  const [one, two] = inputs;
+  assert.ok(one && two && one.profileId !== two.profileId, 'two pages to clip, two templates');
+  for (const s of steps.slice(0, steps.indexOf(two))) {
+    if (s.role === 'input') c.clips.push({ id: `clip-${s.id}`, source: `${s.profileId}|${B}cm/case-1035.html`, kind: 'extract', profile: { id: s.profileId, version: '' }, url: `${B}cm/case-1035.html`, capturedAt: '2026-12-11T09:00:00.000Z', values: {}, quotes: {}, records: [], extra: {} });
+    else markStep(c, s.id, true);
+  }
+  // No step chosen from the list (the last test chose one): the Case tab follows the page.
+  (await import('../../extension/sidebar/sidebar.js')).ui.view.step = null;
+  await browser.storage.local.set({ case: c });
+  await go('cm/case-1035.html');
+  await until(() => byKey(`step-go-${two.id}`)?.getAttribute('aria-current') === 'step', `${two.id} open on its page`);
+  const clip = await until(() => byKey('step-body')?.querySelector('[data-key="clip"]'), 'its Clip this page');
+  clip.click();
+  await until(() => local.case.clips.some((x) => x.profile?.id === two.profileId), `a clip with ${two.id}’s template`);
+  assert.equal(local.case.clips.filter((x) => x.profile?.id === one.profileId).length, 1, 'the first page’s clip isn’t clipped again');
+});

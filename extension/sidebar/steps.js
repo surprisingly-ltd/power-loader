@@ -162,7 +162,8 @@ export function stepsCard(context) {
           class: 'step-name', 'data-key': `step-go-${s.id}`, 'aria-current': isCur ? 'step' : undefined, 'aria-expanded': String(isCur),
           'aria-controls': isCur && body ? 'step-body' : undefined,
           // Clicking a step's name opens it in place; choosing the open one again closes it.
-          onclick: () => { ui.view.step = isCur && cur.chosen ? null : s.id; act.render(); },
+          // The page is read again: a page two steps clip is clipped with the chosen one's template.
+          onclick: () => { ui.view.step = isCur && cur.chosen ? null : s.id; act.render(); if (s.role === 'input') void act.refresh?.(); },
         },
         h('span', { class: 'step-dot', 'aria-hidden': 'true' }, blocked ? '⛔' : st === 'done' ? '✓' : st === 'skipped' ? '–' : String(i + 1)),
         h('span', { class: 'step-title' }, h('span', { class: 'sr' }, `Step ${i + 1}: `), s.name,

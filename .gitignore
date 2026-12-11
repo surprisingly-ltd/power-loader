@@ -29,3 +29,6 @@ extension/vendor/
 
 # Claude Code worktrees: local checkouts, not part of the repo
 /.claude/worktrees/
+
+# Built by the Firefox suite; antivirus flags encrypted PDFs
+/tests/firefox/fixtures/password.pdf

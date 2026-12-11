@@ -1,0 +1,37 @@
+{
+  "schema": "powerloader-procedure/1",
+  "id": "email-referral",
+  "name": "Referral by email",
+  "version": "1",
+  "summary": "Pick up a partner organisation's referral from the team mailbox, find the client's case and reply to an urgent one",
+  "tags": ["housing", "referrals", "email"],
+  "source": { "updated": "2026-12-11" },
+  "systems": [
+    { "id": "mail", "name": "Team mailbox", "hint": "Search the mailbox for the client's name" },
+    { "id": "cm", "name": "Case Manager", "hint": "Find the case by the council reference" }
+  ],
+  "intro": "Partner organisations email referrals to the Housing Support Team's shared mailbox. Each one names the client, how urgent it is and when they need an answer by.",
+  "values": [
+    { "id": "clientId", "name": "Council reference" },
+    { "id": "referralUrgency", "name": "Urgency" },
+    { "id": "referralRespondBy", "name": "Respond by", "type": "date" },
+    { "id": "referrerName", "name": "Referrer" },
+    { "id": "referrerPhone", "name": "Referrer's phone", "type": "phone" },
+    { "id": "caseRef", "name": "Case reference" },
+    { "id": "address", "name": "Address" }
+  ],
+  "steps": [
+    { "id": "s1", "kind": "visit", "system": "mail", "text": "Open the team mailbox and search for the client's name. Open the newest email with the subject Housing referral (not a reply: a reply asks about a referral, and has its details only in the trimmed text)." },
+    { "id": "s2", "kind": "read", "system": "mail", "text": "From the referral's details: the council reference, the urgency, the date to respond by, and the referrer and their phone number.", "reads": ["clientId", "referralUrgency", "referralRespondBy", "referrerName", "referrerPhone"] },
+    { "id": "s3", "kind": "visit", "system": "cm", "text": "Open the client's case in Case Manager." },
+    { "id": "s4", "kind": "read", "system": "cm", "text": "Take the case reference and the client's address.", "reads": ["caseRef", "address"] },
+    { "id": "s5", "kind": "decide", "text": "Is the referral urgent?", "answers": [
+      { "answer": "Urgent", "steps": [
+        { "id": "s6", "kind": "email", "text": "Reply to the referrer to say the team has the referral and will call them before the date they gave.", "email": { "to": "", "subject": "Your referral: case {caseRef}", "body": "Dear {referrerName},\n\nThank you for your referral. It is case {caseRef}, and we will call you by {referralRespondBy}.\n\nHousing Support Team" } }
+      ] },
+      { "answer": "Routine", "steps": [
+        { "id": "s7", "kind": "other", "text": "Leave it in the routine queue: the duty officer picks routine referrals up each morning." }
+      ] }
+    ] }
+  ]
+}

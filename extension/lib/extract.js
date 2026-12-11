@@ -912,6 +912,21 @@
     return r.value;
   }
 
+  // A list a web app draws only part of (a virtualised list: only the rows in view are in the page) says how
+  // long it is: its items by aria-setsize, its grid or table by aria-rowcount (which counts a heading row too).
+  // That size, when it is more than the items found; else null.
+  function announcedSize(hits) {
+    const els = hits.map((h) => (h && h.nodeType === 1 ? h : h && h.el)).filter((e) => e && e.getAttribute);
+    if (!els.length) return null;
+    let size = 0;
+    for (const el of els) size = Math.max(size, parseInt(el.getAttribute('aria-setsize'), 10) || 0);
+    const grid = els[0].closest && els[0].closest('[aria-rowcount]');
+    const rows = grid ? (parseInt(grid.getAttribute('aria-rowcount'), 10) || 0) - 1 : 0;
+    size = Math.max(size, rows);
+    return size > els.length ? size : null;
+  }
+  const partialList = (n, size) => `The page shows ${n} of its ${size} items: the rest are drawn only when scrolled to, so they aren’t read`;
+
   function evalList2(spec, roots, path, ctx) {
     if (spec.length && spec[0] && typeof spec[0] === 'object' && !Array.isArray(spec[0])) {
       return spec.map((item, i) => evalSpec2(item, roots, `${path}[${i}]`, ctx));
@@ -932,6 +947,8 @@
       return [];
     }
     if (!found.hits.length) diag(ctx, 'warning', path, 'List selector matched nothing');
+    const size = announcedSize(found.hits);
+    if (size) diag(ctx, 'warning', path, partialList(found.hits.length, size));
     const out = [];
     found.hits.forEach((hit, i) => {
       const mark = ctx.diagnostics.length;
@@ -1022,7 +1039,8 @@
         if (found.error) return { rows: true, count: 0, error: found.error };
         const items = evalList2(spec, { page: doc, row: null }, 'probe', ctx);
         const error = ctx.diagnostics.find((d) => d.level === 'error');
-        return { rows: true, count: found.hits.length, ...(error ? { error: error.message } : {}), sample: items.slice(0, 5).flatMap((it) => (it && typeof it === 'object' ? Object.entries(it).filter(([k]) => !k.startsWith('@')).map(([, v]) => v) : [it])).filter((v) => v != null && typeof v !== 'object') };
+        const size = announcedSize(found.hits);
+        return { rows: true, count: found.hits.length, ...(error ? { error: error.message } : {}), ...(size ? { partial: size } : {}), sample: items.slice(0, 5).flatMap((it) => (it && typeof it === 'object' ? Object.entries(it).filter(([k]) => !k.startsWith('@')).map(([, v]) => v) : [it])).filter((v) => v != null && typeof v !== 'object') };
       }
       if (typeof spec !== 'string') return { count: 0, error: 'Expected a locator' };
       if (spec.startsWith('=')) return { count: 1, value: spec.slice(1) };

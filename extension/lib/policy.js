@@ -58,6 +58,11 @@ export const POLICY_DEFAULTS = Object.freeze({
   // backgroundReading true or false sets and locks "Read pages in the background" (fetch steps); null leaves
   // it to the library and the caseworker (default: access.js BACKGROUND_READING_DEFAULT).
   siteAccess: Object.freeze({ allow: null, deny: null, rules: null, lockLibraryRules: false, backgroundReading: null }),
+  // composeUrl: the organisation's web email's address for a new email, with {to}, {cc}, {subject} and {body} where
+  // they go (lib/journey.js composeLink), such as "https://mail.example/mail/deeplink/compose?to={to}&subject={subject}&body={body}".
+  // An email step then opens there, in a new tab, instead of in the email app (a mailto: link). Set, it is locked;
+  // null leaves it to the caseworker in Settings.
+  email: Object.freeze({ composeUrl: null }),
   // A switch for each tool (lib/tools.js): true or false sets and locks it; null leaves it to the caseworker (on).
   tools: Object.freeze({ capture: null, reader: null, calculator: null, timeline: null, notes: null }),
   // Only from a built-in policy file: { setting: [pattern] }. The caseworker may choose any value that matches

@@ -25,6 +25,7 @@ extension/vendor/
 /demo/harbour/
 /demo/messages/
 /demo/intranet/
+/demo/mail/
 
 # Claude Code worktrees: local checkouts, not part of the repo
 /.claude/worktrees/

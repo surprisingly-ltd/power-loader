@@ -16,6 +16,7 @@ import { cleanHours, clearsAfter, clearsOnClose, hoursError, hoursText } from '.
 import { allowedNote, policyBody, refuseOutside } from './org-policy.js';
 import { allowedFor } from '../lib/policy.js';
 import { OTHER_SWITCHES, TOOLS, TOOL_NAMES, setTool, toolState } from '../lib/tools.js';
+import { composeError, emailApp } from '../lib/journey.js';
 import { Button, Info, Paragraph, Section, Tag } from '../ui/components.js';
 
 function download(name, obj) {
@@ -150,6 +151,36 @@ function autoClipCard(context) {
         onchange: async (e) => { await saveSettings({ autoClip: e.target.checked }); announce(e.target.checked ? 'Auto-clip is on' : 'Auto-clip is off'); act.refresh(); },
       }), h('span', {}, 'Clip recognised pages as soon as they open')),
       Info({ label: 'About auto-clip' }, 'Only while a case is active. A page about a different person still warns you first.')));
+}
+
+// Where an email step opens: the email app (a mailto: link), or the team's web email, by its address for a new
+// email. The organisation's policy can set it, which locks it.
+function emailCard(context) {
+  const { data, act } = context;
+  const { composeUrl, locked } = emailApp(data.policy, data.settings);
+  const status = h('span', { role: 'status', 'aria-live': 'polite', 'data-key': 'email-compose-status' });
+  const input = h('input', {
+    type: 'url', 'data-key': 'email-compose', value: composeUrl || '', disabled: locked, placeholder: 'https://mail.example/compose?to={to}&subject={subject}&body={body}',
+    'aria-label': 'Web email address for a new email', style: 'width:100%',
+  });
+  const typed = () => document.querySelector('[data-key="email-compose"]')?.value ?? '';
+  const save = async (value) => {
+    const err = composeError(value);
+    sayIn('email-compose-status', err || '');
+    if (err) return;
+    await saveSettings({ emailCompose: value.trim() || null });
+    announce(value.trim() ? 'Emails open in your web email' : 'Emails open in your email app');
+    act.refresh();
+  };
+  return section(context, 'email-app', 'Email', Tag({}, composeUrl ? 'Web email' : 'Email app'),
+    h('div', { class: 'with-info' },
+      Paragraph({}, composeUrl ? 'Emails open in your web email' : 'Emails open in your email app'),
+      Info({ label: 'About web email' }, 'Give your web email’s address for a new email, with {to}, {cc}, {subject} and {body} where it takes them. Left empty, emails open in your email app.')),
+    input,
+    locked ? Paragraph({ muted: true }, '🔒 Set by your organisation.') : h('div', { class: 'row' },
+      Button({ size: 's', 'data-key': 'email-compose-save', onclick: () => save(typed()) }, 'Save'),
+      composeUrl ? Button({ size: 's', 'data-key': 'email-compose-clear', onclick: () => save('') }, 'Use my email app') : null),
+    status);
 }
 
 // One list of every tool and its switch. Those with a switch elsewhere say where it is, and aren't switched twice.
@@ -316,6 +347,7 @@ export function renderSettings(context) {
     section(context, 'ai-setup', '✦ Remote AI', aiStatusTag(context), aiSettingsBody(context)),
     section(context, 'site-rules', 'Sites', siteRulesStatus(context), siteRulesBody(context)),
     autoClipCard(context),
+    emailCard(context),
     toolsCard(context),
     logCard(context),
     dataCard(context),

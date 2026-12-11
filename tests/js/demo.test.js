@@ -29,7 +29,8 @@ test('every demo page has a viewport, a main landmark, a skip link past its top 
   const cases = buildData();
   // One page of each kind the generator makes (case-1001 and case-1002 are one kind), to keep the test quick.
   const kinds = new Map();
-  for (const [f, html] of Object.entries(buildFiles(cases, buildReferrals(cases)))) if (f.endsWith('.html') && !kinds.has(f.replace(/\d+/g, '#'))) kinds.set(f.replace(/\d+/g, '#'), [f, html]);
+  // The webmail's pages are shells its script draws (tests/tools/webmail-playwright.mjs checks what it draws).
+  for (const [f, html] of Object.entries(buildFiles(cases, buildReferrals(cases)))) if (f.endsWith('.html') && !f.startsWith('mail/') && !kinds.has(f.replace(/\d+/g, '#'))) kinds.set(f.replace(/\d+/g, '#'), [f, html]);
   const generated = [...kinds.values()];
   assert.ok(generated.length > 10);
   for (const [f, html] of [...handPages.map((f) => [f, handHtml(f)]), ...generated]) {

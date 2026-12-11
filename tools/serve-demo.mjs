@@ -30,8 +30,11 @@ export async function serveDemo(req, res, { to = 8787 } = {}) {
   if (!url.pathname.startsWith('/demo/')) { res.writeHead(404); res.end(); return; }
   try {
     const relative = decodeURIComponent(url.pathname.slice('/demo/'.length));
-    const file = path.resolve(root, relative || 'index.html');
+    let file = path.resolve(root, relative || 'index.html');
     if (!file.startsWith(root)) throw new Error('Not found');
+    // A folder serves its index.html, with or without the trailing slash, as a static host would: the webmail's
+    // addresses (mail/inbox/id/<id>) are folders, so a reload or a link to one works.
+    if ((await fs.stat(file).catch(() => null))?.isDirectory()) file = path.join(file, 'index.html');
     // Checked and read through one handle, so what is checked is what is served.
     const handle = await fs.open(file);
     let content;

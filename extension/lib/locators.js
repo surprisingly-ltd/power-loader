@@ -1118,10 +1118,26 @@
     }
     if (hits.length) return sortDocOrder(uniq(hits));
     const prefixLimit = nonWs(target) + 200;
+    // "Label: value" text. The value runs on over the lines after it (an address over several), up to a line
+    // that is another "Label: value": an email's plain lines ("Urgency: Urgent<br>Respond by: 27/11/2026").
+    const labelLine = /^[^:\n]{1,40}:(\s|$)/;
+    const valueFrom = (lines, i) => {
+      const m = lines[i].slice(target.length).match(/^\s*:\s*(.*)$/);
+      if (!m) return null;
+      const out = [m[1]];
+      for (let k = i + 1; k < lines.length && !labelLine.test(lines[k]); k++) out.push(lines[k]);
+      const v = out.join(' ').replace(/\s+/g, ' ').trim();
+      return v || null;
+    };
+    const opens = (line) => { const head = line.slice(0, target.length); return (exact ? head : head.toLowerCase()) === target; };
     const startsWith = (txt) => {
-      const flat = txt.replace(/\n/g, ' ');
-      const head = flat.slice(0, target.length);
-      if ((exact ? head : head.toLowerCase()) !== target) return null;
+      const lines = txt.split('\n').map((l) => l.trim()).filter(Boolean);
+      if (!lines.length) return null;
+      // The label opens the element's text, with its value on the same line; or, as the old rules read it, the
+      // label's line is the whole first line and the value is all that follows.
+      if (opens(lines[0]) && /^\s*:/.test(lines[0].slice(target.length))) return valueFrom(lines, 0);
+      const flat = lines.join(' ');
+      if (!opens(flat)) return null;
       const m = flat.slice(target.length).match(/^\s*:\s*(.*)$/);
       return m && m[1].trim() ? m[1].trim() : null;
     };
@@ -1133,6 +1149,26 @@
       const deeper = Array.from(el.children).some((c) => {
         const ct = boundedText(c, prefixLimit);
         return ct != null && startsWith(ct) != null;
+      });
+      if (!deeper) hits.push(new TextHit(el, rest));
+    }
+    if (hits.length) return hits;
+    // A label on a line of a block of plain lines, longer than the above reads: the deepest element with a line
+    // that opens with it.
+    const linesLimit = nonWs(target) + 2000;
+    const lineValue = (txt) => {
+      const lines = txt.split('\n').map((l) => l.trim()).filter(Boolean);
+      for (let i = 0; i < lines.length; i++) if (opens(lines[i]) && /^\s*:/.test(lines[i].slice(target.length))) return valueFrom(lines, i);
+      return null;
+    };
+    for (const el of els) {
+      const txt = boundedText(el, linesLimit);
+      if (txt == null || !txt.includes('\n')) continue;
+      const rest = lineValue(txt);
+      if (rest == null) continue;
+      const deeper = Array.from(el.children).some((c) => {
+        const ct = boundedText(c, linesLimit);
+        return ct != null && (lineValue(ct) != null || startsWith(ct) != null);
       });
       if (!deeper) hits.push(new TextHit(el, rest));
     }
@@ -1549,6 +1585,86 @@
     return { applies: !failed('page'), sameCase: !failed('case'), stop: failed('data', 'stop'), results };
   }
 
+  // ---------------------------------------------------------------- generated names
+  // A class, id or attribute value a build tool, a component library or the record made, not a person: hashed
+  // class names (css-1x2y3z, sc-bdVaJa, Button_root__a1B2c, jGG6V), counters (id__12, :r4:), a record's number
+  // (case-1001) or an opaque id. They change when the site is released again or between records, so a template
+  // that finds a value by one breaks overnight. Web apps (web email above all) are made of them. kind: 'id',
+  // 'class' or 'value' (an attribute's value); an id or value ending in a number is a counter or a record, while a
+  // class that does (col-2, mt-4) is a utility and stays.
+
+  // Words in a name: an acronym (HTML), a capitalised word (Pane), a lowercase run (nav), a number.
+  const nameWords = (seg) => seg.match(/[A-Z]+(?=[A-Z][a-z])|[A-Z][a-z]+|[A-Z]+|[a-z]+|\d+/g) || [];
+  function hashLike(seg) {
+    if (seg.length < 4) return false;
+    if (/^\d{3,}$/.test(seg)) return true;
+    if (/\d/.test(seg) && /[a-z]/i.test(seg)) return !/^[a-z]+\d{1,2}$/i.test(seg);
+    if (!/^[a-z]+$/i.test(seg)) return false;
+    // Letters only: a hash has many short words (bdVaJa, QRfEx), or, all lower case, no vowels (kqjzv).
+    if (seg.length >= 5 && /^[a-z]+$/.test(seg) && !/[aeiouy]/.test(seg)) return true;
+    // Mixed case with no run of three lower case letters, as a word has (Reading, nav), is a hash (QWHGLe, iFWKFg).
+    if (seg.length >= 6 && /[a-z]/.test(seg) && /[A-Z]/.test(seg) && !/[a-z]{3}/.test(seg)) return true;
+    const words = nameWords(seg);
+    const short = words.filter((w) => w.length <= 2).length;
+    return seg.length >= 5 && (short >= 3 || (short >= 2 && !words.some((w) => w.length >= 4)));
+  }
+  const GENERATED_PREFIX = /^(?:css|jsx|sc|svelte|astro|emotion|tss|styled|ng-tns|_ngcontent|_nghost|ember|vue|data-v)-/i;
+  // strict: also a short name of one part with capitals in it that isn't words (Razupt, pWJmkc), or with five
+  // consonants in a row: some hashes are only letters, and look like words to the rules above. For what the AI
+  // is sent, where leaving out a real name costs little; never for warnings, where it would cry wolf.
+  function strictlyGenerated(s) {
+    if (/[-_.:]/.test(s) || s.length < 5 || s.length > 10 || /\d/.test(s)) return false;
+    if (/[^aeiouy\W\d]{5}/i.test(s)) return true;
+    if (!/[A-Z]/.test(s)) return false;
+    const words = nameWords(s);
+    return !(words.length >= 2 && words.every((w) => w.length >= 3 && /[aeiouy]/i.test(w)));
+  }
+  function generatedName(name, kind = 'class', { strict = false } = {}) {
+    const s = String(name || '');
+    if (!s) return false;
+    if (strict && strictlyGenerated(s)) return true;
+    if (/^[:«].*[:»]$/.test(s)) return true; // React's useId: :r4:, «r4»
+    if (GENERATED_PREFIX.test(s) && s.replace(GENERATED_PREFIX, '').length) return true;
+    if (kind !== 'class' && /(?:^|[-_.:])\d+$/.test(s)) return true; // id__12, message-3, case-1001
+    if (kind === 'value' && s.length > 24 && !/\s/.test(s) && /\d/.test(s)) return true;
+    return s.split(/[-_.:]+/).some(hashLike);
+  }
+
+  // The generated names a CSS selector uses: its ids, classes and attribute values.
+  function generatedInCss(css) {
+    const out = [];
+    const src = String(css || '');
+    const attrs = /\[\s*([\w-]+)\s*[~|^$*]?=\s*(?:"([^"]*)"|'([^']*)'|([^\]\s]+))\s*[is]?\s*\]/g;
+    const bare = src.replace(attrs, (all, name, a, b, c) => {
+      const v = a ?? b ?? c ?? '';
+      const kind = name === 'class' ? 'class' : 'value';
+      for (const part of name === 'class' ? v.split(/\s+/) : [v]) if (generatedName(part, kind)) out.push(part);
+      return ' ';
+    });
+    for (const m of bare.matchAll(/#((?:\\.|[\w-])+)/g)) if (generatedName(m[1].replace(/\\(.)/g, '$1'), 'id')) out.push(m[1]);
+    for (const m of bare.matchAll(/\.((?:\\.|[\w-])+)/g)) if (generatedName(m[1].replace(/\\(.)/g, '$1'), 'class')) out.push(m[1]);
+    return out;
+  }
+
+  function generatedInChain(chain, out) {
+    for (const s of chain.steps || []) {
+      if (s.name === 'locator' && s.argv?.[0]?.type === 'str') out.push(...generatedInCss(s.argv[0].value));
+      if (s.name === 'getByTestId' && s.argv?.[0]?.type === 'str' && generatedName(s.argv[0].value, 'value')) out.push(s.argv[0].value);
+      for (const a of s.argv || []) if (a.type === 'chain') generatedInChain(a, out);
+      for (const v of Object.values(s.opts || {})) if (v && v.type === 'chain') generatedInChain(v, out);
+    }
+    return out;
+  }
+
+  /** The generated names a locator (or a check) finds things by: [] when it has none, or doesn't parse. */
+  function generatedIn(expr) {
+    const src = String(expr || '');
+    if (src.startsWith('=')) return [];
+    const p = /^\s*expect\s*\(/.test(src) ? parseCheck(src) : parse(src);
+    if (!p.ast) return [];
+    return [...new Set(generatedInChain(p.ast.chain || p.ast, []))];
+  }
+
   // ---------------------------------------------------------------- validation
 
   // Text positions where Playwright matches a substring, so a case value of 1042 would also match 10421.
@@ -1603,6 +1719,10 @@
           errors.push(`${path}: invalid regex "${arg}"`);
         }
       }
+    }
+    if (warnings) {
+      const made = [...new Set(generatedInChain(p.ast.chain, []))];
+      if (made.length) warnings.push(`${path}: ${made.map((n) => `“${n}”`).join(', ')} ${made.length === 1 ? 'looks' : 'look'} made by the site’s software, not a person, and may change when the site is updated or on another record: find it by its label, role or text instead`);
     }
     if (warnings) for (const v of substringVars(p.ast.chain, [])) warnings.push(`${path}: ${v} is matched as part of the text, so 1042 would also find 10421: use { exact: true }, or filter({ has: page.getByText(${v}, { exact: true }) })`);
     return p.ast;
@@ -1745,6 +1865,9 @@
     chainCode,
     valueCode,
     checkCode,
+    generatedName,
+    generatedInCss,
+    generatedIn,
     accessibleName: (el) => accessibleName(el, false, newCtx()),
     roleOf,
     isVisible: (el) => visible(el, newCtx()),

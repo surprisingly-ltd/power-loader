@@ -5,7 +5,7 @@
 // flow, its real bundle in the sidebar against a scripted gateway: the tool-calling check, the start (sent without a preview)
 // accepted, a look at the tab refused (nothing of the page sent), a change and a note made.
 import { config, test, assert, equal, until, settle, query, click, button, go, state, control, journal } from './harness.js';
-import { updateCase } from '../../lib/core.js';
+import { updateCase, updateFlow } from '../../lib/core.js';
 import { AI_ACK } from '../../lib/ai/settings.js';
 
 const inPage = async (tab, func, args = []) => (await browser.scripting.executeScript({ target: { tabId: tab.id }, func, args }))[0].result;
@@ -178,6 +178,8 @@ export async function procedures() {
       ],
     });
     const testedBefore = made.pages.find((p) => p.id === 'p-s36').draft.tested?.at;
+    // The form, changed since its test: a page made and tested is locked for the assistant, one that is wrong now isn't.
+    await updateFlow(made.id, (f) => { f.pages.find((p) => p.id === 'p-s36').draft.tested.snapshot = 'changed since'; });
     try {
       await go('cm/case-1001.html');
       // The last check put its settings back, Casework included. Wait for the sidebar to show them: a click

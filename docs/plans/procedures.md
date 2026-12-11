@@ -1702,13 +1702,17 @@ depend on it.
    flows (`sidebar/start-flow.js`, `.pl-stepper` in `sidebar.css`): every step is listed with its number in a
    circle, the step in hand blue and open, those done green with what was chosen and *Change*, those to come grey.
    *Cancel* goes back to the list.
-   1. **Start from your library?**, only when there is something to start from. *A written procedure*: every
-      procedure under where it comes from (its source, *Imported on this computer*), to pick without searching;
-      *Use this* is *Make a flow from this procedure* (drafted without the assistant when it isn't offered, saying
-      why). *A library form*: each form, *Use this* copying it with its templates, as the *Make a flow from a
-      library form* card on the list did (the card is gone: one place starts a flow). A box narrows the list past
-      eight. With procedures only, the title names their sources (`startLabel()`: *Start from a procedure in Ocelot
-      or Leopard?*). *Skip: start from nothing* goes on.
+   1. **Start from your library?**, only when there is something to start from. *Written procedures* and *Library
+      forms* are folded to a line each with their count, and each list shows five at a time with *Previous* and
+      *Next*. *Written procedures*: every procedure under where it comes from (its source, *Imported on this
+      computer*); *✦ Use this* is *Make a flow from this procedure* and starts the assistant (a plain *Use this*,
+      drafted without the assistant, when it isn't offered, saying why). *Library forms*: each form, *Use this*
+      copying it with its templates, as the *Make a flow from a library form* card on the list did (the card is
+      gone: one place starts a flow). A box narrows the lists past eight, opening them. With procedures only, the
+      title names their sources (`startLabel()`: *Start from a procedure in Ocelot or Leopard?*). *Continue without
+      a procedure* (*without a form*, with forms only) goes on.
+   New flow with a case open asks first, before any step: *Keep the case*, *Go to the case* (to finish it), or
+   *Discard it…* (the case's own Discard dialog, then step 1). Nothing then stops half way for an open case.
    2. **Name the flow**, then *How do you want to build it?*: *✦ Describe it to the assistant* (once named; when the
       assistant isn't offered it says why, with *Open Settings* where that fixes it) or *Build it manually* (an
       empty flow with the name, as *New flow* made before).

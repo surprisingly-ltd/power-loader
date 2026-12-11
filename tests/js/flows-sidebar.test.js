@@ -283,9 +283,12 @@ test('with no library, a flow is authored: the form by hand, the page with the A
   assert.deepEqual(indexLibrary({ files: file.files }, { approvedHosts: file.hosts }).problems, []);
   assert.doesNotMatch(saved[0].text, /Kowalska/);
 
-  // Advanced, closed until opened: the flow as a Playwright test, one .zip of a folder.
-  assert.equal(byKey('fl-advanced').open, false);
+  // Under More, in the flow's footer: the flow as a Playwright test, one .zip of a folder.
+  assert.ok(byKey('fl-foot').contains(byKey('fl-export')), 'Export, Try and Done kept in view');
+  assert.equal(byKey('fl-more').open, false);
+  byKey('fl-more').open = true;
   byKey('fl-export-pw').click();
+  assert.equal(byKey('fl-more').open, false, 'closed once chosen');
   await until(() => saved.length === 2, 'the Playwright test saved');
   assert.equal(saved[1].filename, 'rent-arrears-help-playwright.zip');
   const zipped = unzip(saved[1].bytes);

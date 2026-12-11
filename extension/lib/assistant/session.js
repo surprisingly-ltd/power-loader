@@ -30,6 +30,16 @@ const WRITES = ['write_file', 'edit_file'];
 // Calls that change the flow or the person's tab: run one at a time, in the order they were made, so a template is
 // made before the tab moves to the next page asked for in the same turn.
 const IN_ORDER = [...WRITES, 'open_page', 'make_template', 'ask_user'];
+// Work that may outlast Stop (the person's answer, a page's test): given up on when the turn is stopped.
+function untilStopped(work, signal) {
+  if (!signal) return work;
+  if (signal.aborted) { Promise.resolve(work).catch(() => {}); return Promise.reject(signal.reason); }
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    signal.addEventListener('abort', stop, { once: true });
+    Promise.resolve(work).then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
+}
 const within = (dir, p) => p === dir || p.startsWith(`${dir}/`);
 const BUILTINS = { js: false, task: false, todos: false, files: true };
 // What a flow is, compared for Undo: without when it was last saved.
@@ -186,10 +196,13 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     execute: async (_id, args, signal) => {
       try {
         if (await otherCaseOpen()) throw new Refusal('A case is open: the assistant does nothing while a case runs');
-        const out = await run(args, signal);
+        // Stop ends the turn at once: a tool still waiting (a page being tested, a page to open) is let go, and
+        // what it says when it settles never reaches the conversation.
+        const out = await untilStopped(run(args, signal), signal);
         emit({ type: 'tool', name, said: out, plain: plainWords(out, await host.flow().catch(() => ({}))) });
         return text(ledger.add('tool', name, out));
       } catch (e) {
+        if (signal?.aborted) throw e;
         const refused = e instanceof Refusal;
         refusedCall(_id, refused ? 'tool' : 'failed');
         if (!refused) emit({ type: 'failure', name, error: e });
@@ -702,7 +715,9 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   // before it is read or written; an argument with a placeholder this conversation didn't issue refused. Only a call
   // let through here has its result registered.
   const blockCall = (id, reason) => { refusedCall(id, 'blocked'); return { block: true, reason: ledger.add('tool', 'refusal', reason) }; };
-  async function beforeToolCall({ toolName, toolCallId, args }, signal) {
+  // A preview waiting for the person when Stop is pressed is let go with the turn.
+  const beforeToolCall = (c, signal) => untilStopped(checkToolCall(c, signal), signal);
+  async function checkToolCall({ toolName, toolCallId, args }, signal) {
     const call = { name: toolName, ...(FILE_TOOLS.includes(toolName) ? { path: norm(toolName === 'glob' ? '/' : args?.file_path ?? args?.path ?? '/') } : {}), refused: null };
     calls.push(call);
     callsById.set(toolCallId, call);
@@ -767,7 +782,9 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
 
   // Every request: the policy now (the organisation may have turned the assistant off, or changed what is
   // allowed), then the ledger check. A refusal stops the turn and sends nothing.
-  async function beforeRequest({ context }) {
+  async function beforeRequest({ context }, signal) {
+    // Stopped: nothing more is sent, and there is nothing to check.
+    if (signal?.aborted) return;
     try {
       const policy = await host.policy();
       if (!assistantAllowed(policy)) throw new Refused(ASSISTANT_OFF_TEXT.toLowerCase());
@@ -826,6 +843,12 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
         if (e.type === 'error') error = e.error;
       }
     } finally { controller = null; }
+    // A call Stop let go of has only the error it was stopped with: the conversation says so instead, in words the
+    // ledger holds, so the next message can be sent.
+    const stoppedHere = (m) => m.role === 'tool' && m.isError && !ledger.has(typeof m.content === 'string' ? m.content : '');
+    for (const m of said.values()) {
+      if (stoppedHere(m)) said.set(m.id, { ...m, content: ledger.add('tool', m.name || 'tool', 'The person pressed Stop before this finished, so you weren’t told what it did. Read the flow before doing it again, and only if they ask.') });
+    }
     history.push(...said.values());
     if (closed) return { ok: false };
     if (error) emit({ type: 'error', error });

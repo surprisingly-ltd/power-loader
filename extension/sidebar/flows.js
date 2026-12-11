@@ -42,7 +42,7 @@ import { blockedCard } from './caseview.js';
 import { openTemplate } from './templates.js';
 import { procedurePanel, emailNotes, showMissingSteps } from './procedures.js';
 import { assistantTabShown, flowTabs, groundWith } from './assistant.js';
-import { openStart, startView } from './start-flow.js';
+import { pressNewFlow, startView } from './start-flow.js';
 import { Refusal } from '../lib/assistant/tools.js';
 import { Button, Paragraph } from '../ui/components.js';
 
@@ -651,7 +651,7 @@ function listView(context) {
       h('h2', { class: 'start-title' }, 'Flows'),
       Paragraph({ muted: true }, 'A flow is the forms a case fills, the pages it clips from, and the fields that go between them. Make one on the real pages, test it, and export it for your forms library. You don’t need a library connected.')),
     h('div', { class: 'row' },
-      Button({ icon: 'plus', variant: 'primary', 'data-key': 'fl-new', onclick: () => openStart(context) }, 'New flow'),
+      Button({ icon: 'plus', variant: 'primary', 'data-key': 'fl-new', onclick: () => pressNewFlow(context) }, 'New flow'),
       Button({ icon: 'upload', 'aria-label': 'Import a flow', size: 's', 'data-key': 'fl-import-btn', onclick: () => document.getElementById('fl-import')?.click() }, 'Import…'),
       h('input', { type: 'file', id: 'fl-import', accept: '.json,application/json', hidden: true, 'aria-label': 'Flow file to import', onchange: (e) => { const f = e.target.files?.[0]; if (f) importFile(context, f); } })),
     libraryFlows(context).length ? [
@@ -767,14 +767,6 @@ async function exportPlaywrightNow(flow, issues) {
   } catch (e) { announce(`Couldn’t save: ${describeError(e)}`, { error: true }); }
 }
 
-function advancedExport(flow, issues) {
-  return h('details', { 'data-key': 'fl-advanced' },
-    h('summary', {}, 'Advanced'),
-    h('div', { class: 'stack', style: 'margin-top:6px' },
-      Paragraph({ muted: true }, 'Download this flow as a Playwright test, for a developer to run outside Power Loader. It opens each page, reads its values and fills each form, but never submits. It holds no case data.'),
-      Button({ icon: 'download', size: 's', 'data-key': 'fl-export-pw', style: 'align-self:flex-start', onclick: () => exportPlaywrightNow(flow, issues) }, 'Download as a Playwright test')));
-}
-
 // The flow's name and guidance save as they're typed (shortly after typing stops) and when you leave the box.
 const pending = new Map();
 function saveText(context, flowId, field, value, now = false) {
@@ -832,25 +824,52 @@ function overview(context, flow, issues, { back = true, add = null } = {}) {
     timelinesSection(context, flow, issues),
     routesSection(flow),
     problemsList(context, flow, issues),
-    h('div', { class: 'row' },
-      Button({ icon: 'download', class: flowReady(issues) ? 'primary' : '', 'data-key': 'fl-export', onclick: () => exportNow(context, flow, issues) }, 'Export'),
-      useChangedButton(context, flow),
-      // The only way from Build to a case: Casework, with a case of this flow.
-      Button({ icon: 'play', size: 's', 'data-key': 'fl-try', 'aria-label': 'Try this flow', disabled: !!context.data.case, title: context.data.case ? 'Finish or discard the open case first, in Casework' : undefined, onclick: () => context.act.tryFlow(flow) }, 'Try'),
-      Button({ size: 's', 'data-key': 'fl-done', onclick: async () => { await openAt(null); announce('Flow saved on this computer'); act.refresh(); } }, 'Done'),
-      Button({
-        variant: 'link-warning', size: 's', 'data-key': 'fl-delete',
-        onclick: async () => {
-          if (!await confirmDialog({ title: `Delete ${flow.name || 'this flow'}?`, text: flow.exported ? 'You exported it, so a copy may already be with a maintainer.' : 'It hasn’t been exported.', confirm: 'Delete flow', danger: true })) return;
-          await updateFlows((list) => { const i = list.findIndex((x) => x.id === flow.id); if (i >= 0) list.splice(i, 1); });
-          await act.reload();
-          await openAt(null);
-          act.refresh();
-        },
-      }, 'Delete flow')),
-    advancedExport(flow, issues),
+    useChangedButton(context, flow),
     Paragraph({ muted: true }, `Saved on this computer as you go${flow.exported ? `. Exported ${time(flow.exported.at)}${exportedNow(flow) ? '' : ', changed since'}` : ''}.`),
+    flowFoot(context, flow, issues),
   ];
+}
+
+// What to do with the flow, kept in view at the foot of the sidebar as Casework keeps Finish case: Try, Export and
+// Done, then More (Playwright, Delete).
+function flowFoot(context, flow, issues) {
+  const { act } = context;
+  const remove = async () => {
+    if (!await confirmDialog({ title: `Delete ${flow.name || 'this flow'}?`, text: flow.exported ? 'You exported it, so a copy may already be with a maintainer.' : 'It hasn’t been exported.', confirm: 'Delete flow', danger: true })) return;
+    await updateFlows((list) => { const i = list.findIndex((x) => x.id === flow.id); if (i >= 0) list.splice(i, 1); });
+    await act.reload();
+    await openAt(null);
+    act.refresh();
+  };
+  return h('footer', { class: 'tray', 'data-key': 'fl-foot', 'aria-label': 'This flow' },
+    // The only way from Build to a case: Casework, with a case of this flow.
+    Button({ icon: 'play', size: 's', 'data-key': 'fl-try', 'aria-label': 'Try this flow', disabled: !!context.data.case, title: context.data.case ? 'Finish or discard the open case first, in Casework' : undefined, onclick: () => act.tryFlow(flow) }, 'Try'),
+    Button({ icon: 'download', size: 's', variant: flowReady(issues) ? 'primary' : 'secondary', 'data-key': 'fl-export', onclick: () => exportNow(context, flow, issues) }, 'Export'),
+    Button({ size: 's', 'data-key': 'fl-done', onclick: async () => { await openAt(null); announce('Flow saved on this computer'); act.refresh(); } }, 'Done'),
+    h('span', { class: 'grow' }),
+    moreMenu('fl-more', 'More for this flow', [
+      { key: 'fl-export-pw', icon: 'download', text: 'Download as a Playwright test', hint: 'For a developer to run outside Power Loader. It never submits, and holds no case data.', run: () => exportPlaywrightNow(flow, issues) },
+      { key: 'fl-delete', icon: 'trash', text: 'Delete flow', danger: true, run: remove },
+    ]));
+}
+
+// A More button opening a short list of actions above it. Closed by choosing one, Escape, or a click elsewhere.
+function moreMenu(key, label, items) {
+  const close = (details) => { if (details?.open) details.open = false; };
+  const outside = (details) => (e) => { if (!details.contains(e.target)) close(details); };
+  return h('details', {
+    class: 'more-menu', 'data-key': key,
+    ontoggle: (e) => {
+      const d = e.target;
+      if (d.open) { d._outside = outside(d); document.addEventListener('pointerdown', d._outside, true); d.querySelector('button')?.focus(); }
+      else if (d._outside) { document.removeEventListener('pointerdown', d._outside, true); d._outside = null; }
+    },
+    onkeydown: (e) => { if (e.key === 'Escape' && e.currentTarget.open) { e.preventDefault(); close(e.currentTarget); e.currentTarget.querySelector('summary')?.focus(); } },
+  },
+  h('summary', { 'aria-label': label, title: label, 'data-key': `${key}-btn` }, 'More'),
+  h('ul', { class: 'plain more-menu-list' }, items.map((x) => h('li', {},
+    Button({ icon: x.icon, size: 's', variant: x.danger ? 'link-warning' : 'link', 'data-key': x.key, 'aria-describedby': x.hint ? `${x.key}-hint` : undefined, onclick: (e) => { close(e.currentTarget.closest('details')); x.run(); } }, x.text),
+    x.hint ? h('span', { class: 'muted more-menu-hint', id: `${x.key}-hint` }, x.hint) : null))));
 }
 
 // ------------------------------------------------------------------ the page editor

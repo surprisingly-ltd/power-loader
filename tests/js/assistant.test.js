@@ -228,6 +228,22 @@ test('what a conversation cost: each request’s tokens, cached apart, and each 
   }
 });
 
+for (const api of APIS) {
+  test(`${api}: Stop ends the turn while a tool is still waiting, and the conversation carries on`, async () => {
+    const { gw, host, session } = conversation(api, [{ text: 'Testing it', calls: [call('make_template', { page: 'p-s15' })] }, { text: 'Stopped, then.' }]);
+    let waiting = false;
+    host.makeTemplate = () => { waiting = true; return new Promise(() => {}); }; // a page's test that never settles
+    const started = session.start();
+    while (!waiting) await new Promise((r) => setTimeout(r, 5));
+    session.stop();
+    assert.equal((await started).ok, true, 'the turn ends without the tool');
+    assert.equal(session.busy, false);
+    assert.equal(host.events.filter((e) => e.type === 'tool' || e.type === 'failure').length, 0, 'nothing said of the stopped call');
+    assert.equal((await session.send('Leave that for now')).ok, true, 'the next message is sent');
+    assert.match(told(gw, 1), /pressed Stop before this finished/);
+  });
+}
+
 test('Undo: the assistant’s last change, only while the flow is as it left it', async () => {
   const steps = [...pageOf(draftOf(), 'p-s9').procedure, 's46'];
   const { host, session } = conversation('openai-completions', [{ calls: [fieldWrite('tenancyType', { bound: 'typed' }), pageWrite('p-s9', { steps })] }, { text: 'Done' }]);

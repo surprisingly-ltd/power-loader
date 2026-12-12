@@ -559,15 +559,18 @@ export async function labelledKnown(tabId, { modelReady = false, scan = null } =
 // A word or name as the flow's words are compared: camelCase apart, lower case, single spaces, no brackets or marks.
 const asWord = (t) => String(t ?? '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 /**
- * The words of the work the flow already knows (for the leak check, leakInputsFrom() knownWords): each library field's
- * key and label, each of the flow's fields' key and label, and each value's id and name in its procedure.
+ * The words of the work the flow already knows (for the leak check, leakInputsFrom() knownWords), from the library
+ * only: each of its fields' key and label, and each value's id and name in the flow's procedure when the procedure came
+ * from the library; with the first word of each such label or name ("Tenant" of "Tenant's name"). Never a field the
+ * flow alone has (a template request or the assistant added it), nor the values of a procedure the assistant wrote.
  */
 export function flowWords({ lib = null, flow = null } = {}) {
   const out = new Set();
   const add = (t) => { const w = asWord(t); if (w) out.add(w); };
-  for (const [k, f] of Object.entries(lib?.fields || {})) { add(k); add(f?.label); }
-  for (const [k, f] of Object.entries(flow?.fields || {})) { add(k); add(f?.label); }
-  for (const v of Array.isArray(flow?.procedure?.doc?.values) ? flow.procedure.doc.values : []) { add(v?.id); add(v?.name); }
+  const label = (t) => { add(t); const first = asWord(t).split(' ')[0]; if (first.length >= 4) out.add(first); };
+  for (const [k, f] of Object.entries(lib?.fields || {})) { add(k); label(f?.label); }
+  const fromLibrary = flow?.procedure?.from === 'library';
+  for (const v of fromLibrary && Array.isArray(flow?.procedure?.doc?.values) ? flow.procedure.doc.values : []) { add(v?.id); label(v?.name); }
   return [...out];
 }
 // At most this many cells are read by the model on their own, for a page's label words (labelWordCells()).

@@ -391,7 +391,7 @@ test('a name in a label goes as written nowhere (R6-1): the model on the cell al
 // and as the model does alone: review round 8). The flow's words are its procedure's values and the library's fields.
 const DRIVEN = {
   'rent-support-review': ['harbour/tenancy-HH-44191.html', 'Housing costs summary', 'localhost/note-the-monthly-rent-the-arrears-the-tenancy-start-date-a', 'http://localhost:8830/demo/harbour/tenancy-{tenancyRef}.html', { firstName: "page.valueFor('Tenant') | regex:^(\\S+)", lastName: "page.valueFor('Tenant') | regex:(\\S+)$", address: "page.valueFor('Property')", postcode: "page.valueFor('Property') | regex:([A-Z]{1,2}[0-9][A-Z0-9]? ?[0-9][A-Z]{2})", tenancyRef: "page.valueFor('Tenancy reference')", monthlyRent: "page.valueFor('Monthly rent') | number", arrears: "page.valueFor('Arrears') | number", tenancyStart: "page.valueFor('Tenancy start') | date", tenancyType: "page.valueFor('Tenancy type')" }, ['Arrears']],
-  'council-tax-support': ['harbour/tenancy-HH-39455.html', 'Tenancy details', 'localhost/note-the-tenant-s-name-the-tenancy-start-and-the-monthly-re', 'http://localhost:8830/demo/harbour/tenancy-HH-{ref}.html', { tenantName: "page.locator('#tenancy').valueFor('Tenant')", tenancyStart: "page.locator('#tenancy').valueFor('Tenancy start') | date", monthlyRent: "page.locator('#tenancy').valueFor('Monthly rent') | number" }, ['Tenancy start', 'Monthly rent']],
+  'council-tax-support': ['harbour/tenancy-HH-39455.html', 'Tenancy details', 'localhost/note-the-tenant-s-name-the-tenancy-start-and-the-monthly-re', 'http://localhost:8830/demo/harbour/tenancy-HH-{ref}.html', { tenantName: "page.locator('#tenancy').valueFor('Tenant')", tenancyStart: "page.locator('#tenancy').valueFor('Tenancy start') | date", monthlyRent: "page.locator('#tenancy').valueFor('Monthly rent') | number" }, ['Tenant', 'Tenancy start', 'Monthly rent']],
   'tenancy-sustainment': ['harbour/tenancy-HH-37571.html', 'Balance at referral', 'localhost/note-the-arrears-and-the-landlord-reference-from-the-rent-ac', 'http://localhost:8830/demo/harbour/tenancy-HH-{ref}.html', { arrears: "page.locator('#balance').valueFor('Arrears') | number", tenancyRef: "page.locator('#tenancy').valueFor('Tenancy reference')" }, ['Arrears']],
 };
 const procedureDoc = (id) => JSON.parse(readFileSync(new URL(`../../demo/library/procedures/northshire-handbook/${id}.json`, import.meta.url), 'utf8'));
@@ -405,7 +405,7 @@ for (const [procedure, [page, name, id, urlPattern, fields, misread]] of Object.
     const words = await a.ask({ type: 'powerloader:pageWords', detail: true });
     const values = await a.ask({ type: 'powerloader:values' });
     const known = knownFromLabelled(got, { modelReady: true, words });
-    const knownWords = flowWords({ lib: demoLibrary(), flow: { fields: {}, procedure: { doc: procedureDoc(procedure) } } });
+    const knownWords = flowWords({ lib: demoLibrary(), flow: { fields: {}, procedure: { from: 'library', doc: procedureDoc(procedure) } } });
     const d = newPageDraft({ url: `http://localhost:8830/demo/${page}`, title: name });
     Object.assign(d.profile, { schema: 'powerloader-profile/2', id, name, urlPattern, match: [`${urlPattern.replace(/\{[^}]+\}/, '*')}*`], fields });
     for (const label of misread) {
@@ -420,7 +420,11 @@ test('a label that is a name or an organisation, redacted whole, stays data: the
   const { leakInputsFrom, flowWords } = await import('../../extension/lib/core.js');
   const { judgeTest, newPageDraft, editPicks } = await import('../../extension/lib/drafts.js');
   const { demoLibrary } = await import('./helpers/library.js');
-  const knownWords = flowWords({ lib: demoLibrary(), flow: { fields: { tenantName: { label: 'Tenant’s name' } }, procedure: { doc: procedureDoc('rent-support-review') } } });
+  // Neither a field the flow alone has nor a procedure the assistant wrote widens the words (R9-1).
+  const knownWords = flowWords({ lib: demoLibrary(), flow: { fields: { jordan: { label: 'Jordan' }, rose: { label: 'Rose household' } }, procedure: { from: 'library', doc: procedureDoc('rent-support-review') } } });
+  assert.ok(!knownWords.includes('jordan') && !knownWords.includes('rose'));
+  const described = flowWords({ lib: null, flow: { fields: {}, procedure: { from: 'described', doc: { values: [{ id: 'hope', name: 'Hope' }, { id: 'jordan', name: 'Jordan pay' }] } } } });
+  assert.deepEqual(described, []);
   for (const [label, value] of [['Jordan', 'Son, 14'], ['Rose', 'Daughter, 9'], ['Hope', 'Partner'], ['Harbour Homes', 'Landlord since 2019'], ['Tesco pay', '£250.00'], ['Okafor household income', '£300.00']]) {
     const got = [{ text: value, label, cell: false }];
     const d = newPageDraft({ url: 'http://x/', title: 'X' });

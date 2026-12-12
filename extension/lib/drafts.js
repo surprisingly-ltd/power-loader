@@ -334,6 +334,8 @@ export function editDraft(d, change) {
 // structures from a base profile stay as they are; picking can't author them yet.
 // A fill draft's picks are { box, key, by?, check?, part?, round?, map?, page? }: form box (a locator, as describeForm
 // names it) → case field, and the template's own rule for the value (lib/fill.js ruleValue()) and the box's page.
+// A pick of a list's value (lib/lists.js) is a box in every row of a table: { box: "row.…", key, list: the rows'
+// locator, each: the item }, kept in the template's `lists`, one a table (lib/fill.js fills it a row for each item).
 // Selectors and boxes are /2 locators (SCHEMA); only a /1 draft not yet edited has the old DSL's.
 
 // A fill pick's or item's own rule for its value and its page (powerloader-profile/3), as it has them.
@@ -357,7 +359,9 @@ export function picksOf(d) {
   const fields = d.profile.fields || {};
   if (d.kind === 'fill') {
     const items = Array.isArray(fields) ? fields.filter((f) => f && typeof f === 'object') : Object.entries(fields).map(([target, value]) => ({ target, value }));
-    return items.map((f) => ({ box: f.target, key: String(f.value).replace(/^CaseData\./, ''), ...ruleOf(f) }));
+    const lists = Array.isArray(d.profile.lists) ? d.profile.lists.filter((l) => l && typeof l.rows === 'string' && Array.isArray(l.fields)) : [];
+    return [...items.map((f) => ({ box: f.target, key: String(f.value).replace(/^CaseData\./, ''), ...ruleOf(f) })),
+      ...lists.flatMap((l) => l.fields.filter((f) => f && typeof f === 'object').map((f) => ({ box: f.target, key: String(f.value).replace(/^(CaseData)?\./, ''), list: l.rows, each: String(l.source || '').replace(/^CaseData\./, ''), ...ruleOf(f) })))];
   }
   return Object.entries(fields).filter(([, spec]) => typeof spec === 'string').map(([key, selector]) => ({ key, selector, part: 'all' }));
 }
@@ -365,8 +369,17 @@ export function picksOf(d) {
 function rebuild(d) {
   const picks = picksOf(d);
   if (d.kind === 'fill') {
-    const mapped = picks.filter((p) => p.key);
+    const mapped = picks.filter((p) => p.key && !p.list);
     d.profile.fields = isV2(d.profile) ? mapped.map((p) => ({ target: p.box, value: `CaseData.${p.key}`, ...ruleOf(p) })) : Object.fromEntries(mapped.map((p) => [p.box, `CaseData.${p.key}`]));
+    // A list's boxes, a table each: the rows' locator, and each row's boxes.
+    const lists = [];
+    for (const p of picks.filter((x) => x.key && x.list && isV2(d.profile))) {
+      let l = lists.find((x) => x.rows === p.list && x.source === `CaseData.${p.each}`);
+      if (!l) lists.push((l = { source: `CaseData.${p.each}`, rows: p.list, fields: [] }));
+      l.fields.push({ target: p.box, value: `.${p.key}`, ...ruleOf(p) });
+    }
+    if (lists.length) d.profile.lists = lists;
+    else delete d.profile.lists;
     return;
   }
   const kept = Object.fromEntries(Object.entries(d.profile.fields || {}).filter(([, spec]) => typeof spec !== 'string'));
@@ -451,9 +464,13 @@ export function guessKey(lib, label) {
 // (passed, from passedFor(): elsewhereBoxes() says which), and this page has boxes of the form: a page with none of
 // them isn't the form. A test on a second record of a draft already tested (recordTest()'s second) never gives that
 // credit: there, every box must be on the page.
+/** What a test probes for a pick: its box, or a list's box in the form's first row. */
+export const probeTarget = (p) => (p.list ? `${p.list}.first()${String(p.box).replace(/^(row|item)(?=\.)/, '')}` : p.box);
+
 export function judgeFillTest(d, probes, { url, lib, at = now(), passed = {} }) {
   const fields = {};
   const picks = picksOf(d).filter((x) => x.key);
+  probes = Object.fromEntries(picks.map((p) => [p.box, probes[probeTarget(p)]]).filter(([, v]) => v));
   const here = picks.filter((p) => (probes[p.box]?.count || 0) > 0).map((p) => p.box);
   const secondRecord = testedNow(d) && d.tested.url !== url;
   const away = here.length && !secondRecord ? elsewhereBoxes(d, passed, url, here) : new Set();

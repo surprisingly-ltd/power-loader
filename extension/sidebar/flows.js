@@ -15,7 +15,7 @@ import { exportPlaywright } from '../lib/playwright-export.js';
 import { convertProfile } from '../lib/convert-profile.js';
 import { zipFiles } from '../lib/zip.js';
 import { TYPES, validateValue } from '../lib/fields.js';
-import { addRowField, addressNeeds, addressPattern, guessKey, carryPassed, formPageOf, judgeFillTest, pageProbes, testAddress, judgeTest, leaksIn, notePassed, passedFor, picksOf, readdress, recordTest, removeRowField, rowPicksOf, SCHEMA as PROFILE_SCHEMA, settleSchema, testedNow } from '../lib/drafts.js';
+import { addRowField, addressNeeds, addressPattern, guessKey, carryPassed, formPageOf, judgeFillTest, pageProbes, testAddress, judgeTest, leaksIn, notePassed, passedFor, picksOf, probeTarget, readdress, recordTest, removeRowField, rowPicksOf, SCHEMA as PROFILE_SCHEMA, settleSchema, testedNow } from '../lib/drafts.js';
 import {
   addField, addLink, addPage, addSeries, addTimeline, applyFormAnswer, applyPageAnswer, applyStepsAnswer, bindPage, contract, exportBlocked, exportedNow, exportFlow, flowFileName, flowLib,
   choosesFrom, setChoose, copyLibraryFlow, libraryFlow, flowFromLibrary, flowReady, flowSnapshot, guessType, importFlow, journeyOf, startable, keysOf, linkUrl, linkVars, mapPick, moveStep, newFlow, pageAddress, pageMatches, pageOf, pagesOf,
@@ -32,6 +32,7 @@ import { hostsLayer } from '../lib/access.js';
 import { DESCRIBED, addressFromSystem, confirmVisits, flattenSteps, pageSources, procedureGuidance } from '../lib/procedures.js';
 import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_REQUESTS, MAX_WAIT, SHAPES, WHEN_IS, caseVars, colourOf, conditionsOf, REF_LABEL, linkNames } from '../lib/journey.js';
 import { conditionText, deriveText, isAny, isCompare } from '../lib/logic.js';
+import { itemWords } from '../lib/lists.js';
 import { ANNOTATION_TYPES, STYLE_PRESETS } from '../lib/annotations.js';
 import { noteState } from './annotate.js';
 import { parseSnapshot } from '../lib/ai/snapshot.js';
@@ -124,8 +125,8 @@ export function flowNotePreview(context) {
 // ------------------------------------------------------------------ the page: picking
 
 const badgesOf = (flow, page) => Object.fromEntries((page.draft ? picksOf(page.draft) : []).filter((p) => p.key)
-  .map((p) => [page.role === 'output' ? p.box : p.selector, flow.fields[p.key]?.label || p.key]));
-const selectorsOf = (page) => (page.draft ? picksOf(page.draft).map((p) => (page.role === 'output' ? p.box : p.selector)) : []);
+  .map((p) => [page.role === 'output' ? probeTarget(p) : p.selector, flow.fields[p.key]?.label || p.key]));
+const selectorsOf = (page) => (page.draft ? picksOf(page.draft).map((p) => (page.role === 'output' ? probeTarget(p) : p.selector)) : []);
 
 /**
  * Keep the page's pick mode in step with the flow page being edited and the tab in view. A start still on its way
@@ -485,7 +486,7 @@ async function runTest(context) {
   try {
     let test;
     if (page.role === 'output') {
-      const boxes = Object.fromEntries(picksOf(page.draft).filter((p) => p.key).map((p) => [p.box, p.box]));
+      const boxes = Object.fromEntries(picksOf(page.draft).filter((p) => p.key).map((p) => [probeTarget(p), probeTarget(p)]));
       // A form of two pages is tested on each, with its whole template: a box found on the other page passes here.
       // A form of more than one page at one address: each of its pages is told by its heading, and kept apart.
       const memory = boxesPassed.get(`${flow.id}:${page.id}`) || {};
@@ -1144,6 +1145,7 @@ const ruleWords = (p) => [
   p.part ? `Takes ${RULE_PART[p.part] || p.part}` : p.round ? (p.round === 'nearest' ? 'Rounded to the nearest pound' : `Rounded ${p.round} to whole pounds`)
     : p.map ? `Puts ${Object.entries(p.map).map(([k, v]) => `${v} for ${k}`).join(', ')}` : null,
   p.page ? `Page ${p.page} of the form` : null,
+  p.list ? `In every row of its table, a row for each ${itemWords(p.each)}` : null,
 ].filter(Boolean).join(' · ');
 
 function fieldRows(context, flow, page) {
@@ -1161,7 +1163,7 @@ function fieldRows(context, flow, page) {
     const r = p ? res[page.role === 'output' ? p.box : key] : null;
     const cand = p && flowUi.candidates.find((c) => c.selector === (p.selector || p.box));
     const probe = flowUi.probes[key];
-    const box = p && page.role === 'output' ? controls.find((c) => isBox(p.box, c)) : null;
+    const box = p && page.role === 'output' ? controls.find((c) => isBox(p.box, c) || (p.list && isBox(probeTarget(p), c))) : null;
     const elsewhere = page.role === 'input' && !p ? pagesOf(flow, 'input').filter((x) => x.id !== page.id && keysOf(x).includes(key)).map((x) => x.name) : [];
     return h('div', { class: `stack drop${flowUi.target === key ? ' notice magic' : ''}`, 'data-field': key, style: 'gap:3px;border-top:1px solid var(--border);padding-top:6px', ...dropZone(context, key) },
       h('div', { class: 'row between', style: 'flex-wrap:nowrap' },

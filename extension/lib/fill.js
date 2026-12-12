@@ -4,6 +4,7 @@
 import { fieldState, settled } from './case.js';
 import { display, norm, typeOf } from './fields.js';
 import { partFits, ruleValue } from './value-rules.js';
+import { isList, itemOf, itemPlural, itemWords, listsShort, rowsOf } from './lists.js';
 
 // The fill profile for a form, from the case's library (its flow's set).
 export function fillProfileForCase(lib, formId) {
@@ -31,6 +32,29 @@ export const fillItems = (fields) => (Array.isArray(fields) ? fields.filter((f) 
 // what isn't plain (lib/agent.js shape()).
 export { partFits, ruleValue };
 
+// ------------------------------------------------------------------ a list's rows (lib/lists.js)
+// A template's `lists` (powerloader-profile/2): { source: "CaseData.<item>", rows: a locator for the form's rows,
+// fields: [{ target: "row.…", value: ".<key>" }] }. The case's rows of the item go in the form's rows, in order, the
+// first in the first: each box is the rows locator's nth row, then the target past its row.
+
+/** The item a template's list fills, from its source. */
+export const listItem = (l) => String(l?.source || '').replace(/^CaseData\./, '');
+/** A row item's case field: .key (or CaseData.key). */
+export const rowKey = (f) => String(f?.value || '').replace(/^(CaseData)?\./, '');
+/** A row box in the form's nth row (from 0): the rows locator, that row, and the box within it. */
+export const rowTarget = (rows, target, n) => `${rows}.nth(${n})${String(target).replace(/^(row|item)(?=\.)/, '')}`;
+const listsOfProfile = (profile) => (Array.isArray(profile?.lists) ? profile.lists.filter((l) => l && typeof l.rows === 'string' && Array.isArray(l.fields)) : []);
+
+/** Every box a template fills for this case: its fields', and its lists' for each of the case's rows. */
+export function fillTargets(c, lib, profile) {
+  const out = fillPairs(profile.fields).map(([t]) => t);
+  for (const l of listsOfProfile(profile)) {
+    const n = rowsOf(c, listItem(l)).length;
+    for (let i = 0; i < n; i++) for (const f of fillItems(l.fields)) out.push(rowTarget(l.rows, f.target, i));
+  }
+  return out;
+}
+
 // From describeForm too: files, the labels of the page's file uploads, which are the person's to attach; present,
 // the template's boxes found on the page now (null: not known).
 export function buildFillPlan(c, lib, formId, profile, controls = [], resolved = {}, { files = [], present = null } = {}) {
@@ -43,6 +67,7 @@ export function buildFillPlan(c, lib, formId, profile, controls = [], resolved =
     const label = boxOf(target)?.label || def?.label || target;
     const here = !present || present.includes(target);
     if (!def) return { target, label, key, status: 'unknown', reason: 'Not a case field' };
+    if (isList(def)) return { target, label, key, status: 'yourself', reason: `It is one for each ${itemWords(def.each)}, and the template fills it as one box` };
     const st = fieldState(c, lib, key);
     if (st.status === 'conflict') return { target, label, key, status: 'conflict', reason: 'Sources disagree: decide first' };
     if (!settled(st.status)) return { target, label, key, status: 'missing', reason: 'Not in the case yet' };
@@ -55,12 +80,47 @@ export function buildFillPlan(c, lib, formId, profile, controls = [], resolved =
     if (rule?.refuse) return { ...row, status: 'yourself', reason: rule.refuse };
     return rule ? { ...row, rule, put: rule.value, note: rule.note } : row;
   });
+  for (const l of listsOfProfile(profile)) rows.push(...listRows(c, lib, l, { boxOf, present }));
   const covered = new Set(rows.flatMap((r) => [r.target, resolved?.[r.target]].filter(Boolean)));
   const unmatched = controls.filter((ctl) => !covered.has(ctl.selector)).map((ctl) => ({ target: ctl.selector, label: ctl.label }));
   return {
     formId, profile: { id: profile.id, version: profile.version, ...(profile.schema ? { schema: profile.schema } : {}), ...(profile.draft ? { draft: profile.draft } : {}) },
     rows, unmatched, files, sideEffects: lib.forms[formId]?.sideEffects || [],
   };
+}
+
+// A list's rows as plan rows, one a box of each of the case's rows; all left to the caseworker when the form has fewer
+// rows than the case (its last row's boxes aren't on the page).
+function listRows(c, lib, l, { boxOf, present }) {
+  const item = listItem(l);
+  const rows = rowsOf(c, item);
+  const items = fillItems(l.fields);
+  // Fewer rows than before a wait: the form waits for all of them, as a total does.
+  const short = listsShort(c)[item];
+  const out = rows.flatMap((r, i) => items.map((f) => {
+    const target = rowTarget(l.rows, f.target, i);
+    const key = rowKey(f);
+    const def = lib.fields[key];
+    const label = boxOf(target)?.label || `${def?.label || key} (${itemWords(item)} ${i + 1})`;
+    const base = { target, label, key, row: { item, id: r.id }, here: !present || present.includes(target) };
+    if (!def || itemOf(lib, key) !== item) return { ...base, status: 'unknown', reason: `Not a value of each ${itemWords(item)}` };
+    if (short) return { ...base, status: 'missing', reason: `Waits until all ${short} ${itemPlural(item)} are noted again` };
+    const st = fieldState(c, lib, key).rows.find((x) => x.rowId === r.id);
+    if (!st || st.value == null) return { ...base, status: 'missing', reason: 'Not in the case yet' };
+    if (!st.valid) return { ...base, status: 'invalid', reason: `Needs fixing: ${st.error}` };
+    const clips = st.from && st.from !== 'typed' ? [st.from] : [];
+    const sources = st.from === 'typed' ? ['typed by you'] : clips.map((id) => c.clips.find((cl) => cl.id === id)?.name || (c.rounds || []).flatMap((x) => x.clips || []).find((cl) => cl.id === id)?.name).filter(Boolean);
+    const row = { ...base, value: st.normalised, display: display(def, st.normalised), type: typeOf(def), field: def.label || key, sources, clips, status: 'fill' };
+    const rule = ruleValue(f, row.value, row.type, row.display);
+    if (rule?.refuse) return { ...row, status: 'yourself', reason: rule.refuse };
+    return rule ? { ...row, rule, put: rule.value, note: rule.note } : row;
+  }));
+  // The form has fewer rows than the case: the caseworker fills them, never some people and not others.
+  const last = out.slice(-items.length);
+  if (present && rows.length && last.some((x) => !present.includes(x.target))) {
+    return out.map((x) => ({ ...x, status: 'yourself', reason: `The form has fewer rows than the case’s ${rows.length} ${itemPlural(item)}: fill them yourself` }));
+  }
+  return out;
 }
 
 // What is sent to the page: only the boxes the plan fills, each with its field's type, label and key, so the page
@@ -106,7 +166,7 @@ export function fillRecord(plan, report, at = new Date().toISOString(), previous
   const shown = (r) => { const d = done.get(r.target); return shownPut({ ...r, put: d.put ?? (r.rule ? r.rule.value : String(r.value)) }, [r.rule?.note, d.note].filter(Boolean).join('; ') || undefined); };
   return {
     at, profile: plan.profile,
-    items: [...kept, ...plan.rows.filter((r) => done.has(r.target)).map((r) => ({ box: r.target, key: r.key, value: r.value, clips: r.clips }))],
+    items: [...kept, ...plan.rows.filter((r) => done.has(r.target)).map((r) => ({ box: r.target, key: r.key, value: r.value, clips: r.clips, ...(r.row ? { row: r.row } : {}) }))],
     report: {
       filled: [...keptReport, ...plan.rows.filter((r) => done.has(r.target)).map((r) => ({ box: r.target, label: r.label, display: shown(r) }))],
       skipped: plan.rows.filter((r) => r.status !== 'fill').map((r) => ({ label: r.label, reason: r.status === 'yourself' ? `Fill it yourself: ${r.reason[0].toLowerCase()}${r.reason.slice(1)}` : r.reason })),

@@ -175,6 +175,8 @@ export function validateFieldDefs(fields) {
     if (def.type !== undefined && !TYPES.includes(def.type)) errors.push(`fields.${key}: unknown type "${def.type}"`);
     if (def.options !== undefined && !(Array.isArray(def.options) && def.options.every((o) => typeof o === 'string'))) errors.push(`fields.${key}.options must be a list of strings`);
     if (def.accepts !== undefined && !(Array.isArray(def.accepts) && def.accepts.every((o) => typeof o === 'string'))) errors.push(`fields.${key}.accepts must be a list of placeholder categories`);
+    // A list's column (lib/lists.js): the item it is one for each of.
+    if (def.each !== undefined && !(typeof def.each === 'string' && /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(def.each))) errors.push(`fields.${key}.each must be the id of what the list is of, such as householdMember`);
   }
   return errors;
 }

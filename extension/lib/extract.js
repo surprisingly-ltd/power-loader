@@ -1214,9 +1214,8 @@
       }
       if (v3) {
         const rules = FILL_RULES.filter((k) => f[k] !== undefined);
-        // A list's rows aren't filled yet: a rule there would do nothing, so it is refused rather than kept.
-        if (row && rules.length) errors.push(`${at}: a list’s row can’t have ${rules.join(', ')} yet: its rows aren’t filled`);
-        else if (rules.length > 1) errors.push(`${at}: one of ${rules.join(', ')}, not ${rules.length}`);
+        // A list's rows are filled from the case's list (lib/fill.js), each box by its rule as any other.
+        if (rules.length > 1) errors.push(`${at}: one of ${rules.join(', ')}, not ${rules.length}`);
         if (f.part !== undefined && !FILL_PARTS.includes(f.part)) errors.push(`${at}.part must be one of ${FILL_PARTS.join(', ')}`);
         if (f.round !== undefined && !ROUNDS.includes(f.round)) errors.push(`${at}.round must be one of ${ROUNDS.join(', ')}`);
         if (f.map !== undefined) {

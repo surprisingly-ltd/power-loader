@@ -8,6 +8,7 @@ import { ROLES, journeyOf, keysOf, validateFlow } from '../flows.js';
 import { conditionsOf } from '../journey.js';
 import { conditionText as inWords, deriveText } from '../logic.js';
 import { pathShape } from '../ai/snapshot.js';
+import { itemWords } from '../lists.js';
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const quote = (s) => `“${String(s ?? '').replace(/\s+/g, ' ').trim()}”`;
@@ -36,12 +37,14 @@ export function addressShape(url) {
  * new balance is what it is for; going back for the next of several (each person in a household) keeps only the
  * last. { values, by: step ids } or null. flat: flattenSteps(); i: the decision's index there.
  */
-function newestOnly(flat, i, answer) {
+function newestOnly(flat, i, answer, doc) {
   const from = flat.findIndex((x) => x.step.id === answer.back);
   if (from < 0) return null;
   const branch = (x) => x.path.some((p) => p.step === flat[i].step.id && p.answer === answer.answer);
   const last = Math.max(i, ...flat.map((x, j) => (branch(x) ? j : -1)));
-  const read = new Set(flat.slice(from, last + 1).flatMap((x) => (kindOf(x.step) === 'read' && Array.isArray(x.step.reads) ? x.step.reads : [])));
+  // A value for each item (each, lib/lists.js) adds a row each time instead: nothing of it is lost.
+  const listed = new Set((Array.isArray(doc?.values) ? doc.values : []).filter((v) => isObj(v) && typeof v.each === 'string').map((v) => v.id));
+  const read = new Set(flat.slice(from, last + 1).flatMap((x) => (kindOf(x.step) === 'read' && Array.isArray(x.step.reads) ? x.step.reads : [])).filter((v) => !listed.has(v)));
   const values = new Set();
   const by = new Set();
   for (const { step } of flat.slice(last + 1)) {
@@ -62,6 +65,7 @@ export function procedureText(doc, { source = '', group = groupOf(doc), others =
   const names = new Map((doc.values || []).map((v) => [v.id, v.name]));
   const systems = new Map((doc.systems || []).map((s) => [s.id, s]));
   const val = (id) => `${names.get(id) ?? id} (${id})`;
+  const eachOf = new Map((doc.values || []).filter(isObj).map((v) => [v.id, v.each]));
   const lines = [`# ${doc.name} (procedure ${doc.id}${doc.version ? `, version ${doc.version}` : ''}${source ? `, from ${source}` : ''})`, ''];
   if (group) {
     const also = others.length ? `, with ${others.map((o) => `${o.name} (${o.id})`).join(', ')}` : '';
@@ -98,15 +102,18 @@ export function procedureText(doc, { source = '', group = groupOf(doc), others =
       for (const a of step.answers) {
         if (typeof a?.back !== 'string') continue;
         parts.push(`${pad}   ${quote(a.answer)} then goes back to ${a.back}, to do the steps from there again`);
-        const kept = newestOnly(flat, i, a);
+        const kept = newestOnly(flat, i, a, doc);
         if (kept) parts.push(`${pad}   each time, a case keeps only the newest of the values read again, ${kept.values.map(val).join(', ')}, and ${kept.by.join(', ')} later ${kept.by.length > 1 ? 'use' : 'uses'} only those`);
+        // The values for each item read again add a row each time (a list in the case).
+        const rows = [...new Set(flat.slice(flat.findIndex((x) => x.step.id === a.back), i + 1).flatMap((x) => (kindOf(x.step) === 'read' && Array.isArray(x.step.reads) ? x.step.reads : [])))].filter((id) => typeof eachOf.get(id) === 'string');
+        if (rows.length) parts.push(`${pad}   each time, a case adds a row of ${rows.map(val).join(', ')} (one for each ${itemWords(eachOf.get(rows[0]))}): a list, kept whole`);
       }
     }
     lines.push(...parts);
   });
   if ((doc.values || []).length) {
     lines.push('', '## Values', '');
-    for (const v of doc.values) lines.push(`- ${v.id}: ${v.name}${v.type ? ` (${v.type})` : ''}${v.derive !== undefined ? `, worked out: ${deriveWords(v.derive, val)}` : ''}${v.note ? `. ${v.note}` : ''}`);
+    for (const v of doc.values) lines.push(`- ${v.id}: ${v.name}${v.type ? ` (${v.type})` : ''}${typeof v.each === 'string' ? `, one for each ${itemWords(v.each)} (a list: a row each)` : ''}${v.derive !== undefined ? `, worked out: ${deriveWords(v.derive, val)}` : ''}${v.note ? `. ${v.note}` : ''}`);
   }
   // What the checks say about how the procedure is written (steps out of order, one value under two names, work away
   // from the computer…): the procedure's own words, never a value of a case. Only those: the other checks' warnings
@@ -145,7 +152,7 @@ export function flowView(flow) {
   lines.push('', '## Fields', '');
   for (const [key, f] of Object.entries(flow.fields)) {
     const bound = f.derive !== undefined ? `worked out: ${deriveText(f.derive, flow.fields, (k) => k)}` : f.bound === 'typed' ? 'typed by the caseworker' : isObj(f.bound) ? `bound to ${quote(f.bound.label)} on ${f.bound.page}` : f.manual ? 'typed by the caseworker' : 'not bound yet';
-    lines.push(`- ${key}: ${quote(f.label)}${f.type ? ` (${f.type})` : ''}${f.options ? `, options ${f.options.map(quote).join(', ')}` : ''}; ${bound}${f.procedure ? `; from ${f.procedure}` : ''}`);
+    lines.push(`- ${key}: ${quote(f.label)}${f.type ? ` (${f.type})` : ''}${f.options ? `, options ${f.options.map(quote).join(', ')}` : ''}${typeof f.each === 'string' ? `, one for each ${itemWords(f.each)} (a list: a row each; a form fills it in every row of a table)` : ''}; ${bound}${f.procedure ? `; from ${f.procedure}` : ''}`);
   }
   if (doc) {
     const cov = coverage(flow, doc);

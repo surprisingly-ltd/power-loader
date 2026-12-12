@@ -74,9 +74,13 @@ export function knownValues(c, lib) {
   const out = [];
   if (!c) return out;
   const add = (category, v) => { const s = String(v ?? '').trim(); if (s.length > 1 && !out.some((x) => x.category === category && sameValue(x.text) === sameValue(s))) out.push({ category, text: s }); };
-  const values = [...c.clips.flatMap((cl) => Object.entries(cl.values)), ...Object.entries(c.manual), ...Object.entries(c.resolved)];
+  // A list's rows (lib/lists.js), typed or clipped, and the clips of rounds gone back over: the case's values too.
+  const rows = Object.values(c.lists && typeof c.lists === 'object' ? c.lists : {}).flatMap((L) => (Array.isArray(L?.rows) ? L.rows : []).flatMap((r) => Object.entries(r.values || {})));
+  const rounds = (Array.isArray(c.rounds) ? c.rounds : []).flatMap((r) => [...(r.clips || []).flatMap((cl) => Object.entries(cl.values || {})), ...Object.entries(r.manual || {})]);
+  const values = [...c.clips.flatMap((cl) => Object.entries(cl.values)), ...Object.entries(c.manual), ...Object.entries(c.resolved || {}), ...rows, ...rounds];
   for (const [key, v] of values) {
-    const category = lib.fields[key]?.privacy || FIELD_CATEGORY[key];
+    // A field named as a name (memberName, tenantName) holds a person's name, unless the library says otherwise.
+    const category = lib.fields[key]?.privacy || FIELD_CATEGORY[key] || (/^[a-z]\w*Name$/.test(key) ? 'person_name' : undefined);
     if (!category || v == null || v === '') continue;
     const s = String(v);
     add(category, s);

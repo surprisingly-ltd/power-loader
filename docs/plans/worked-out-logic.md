@@ -24,7 +24,7 @@ and a wait was only words. This adds:
 5. **A check that stops the route (PR-6).** No new key: it is a decision with a `when` and an answer that stops.
 6. **A procedure that is really two (E6 M7).** The later part follows a wait in the same procedure.
 
-Lists ("for each household member", PR-4) are not part of this: no design is chosen yet.
+Lists ("for each household member", PR-4) are a plan of their own: `lists.md`.
 
 ## Settled
 
@@ -45,8 +45,8 @@ Lists ("for each household member", PR-4) are not part of this: no design is cho
    storage key `bookmarks`): the flow (a library flow by its path) and its version (a hash of its steps and fields), the case
    reference, the wait step and its name, the days and the date to check again, the steps done before it (done as
    the case shows them, so a form submitted is done; by id, with their names), and how many times each step has
-   gone back (numbers only, so the most rounds still holds), and the ids of the forms submitted (submitted again on
-   Resume). No value of the case. One for the same flow and
+   gone back (numbers only, so the most rounds still holds), how many rows each list had (numbers only,
+   `lists.md`), and the ids of the forms submitted (submitted again on Resume). No value of the case. One for the same flow and
    reference replaces the one before, and the sidebar says so. A case with
    no reference is asked for one first, so the bookmark says which case it is.
 6. **Waiting cases on the start screen.** *Waiting cases* lists the bookmarks, due ones first, each by its date,
@@ -143,5 +143,5 @@ before it reads them.
 
 ## Not in this version
 
-- **Lists** ("for each person in the household", PR-4).
+- **Lists** ("for each person in the household", PR-4): done since, in `lists.md`.
 - Reminders and notifications.

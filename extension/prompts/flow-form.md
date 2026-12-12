@@ -14,6 +14,7 @@ Rules:
   - "map": for a choice or yes/no field whose words aren't the box's ("Employed (full-time)" for a box that asks "Are you working? Yes / No"): { "<each of the field's options>": "<the box's option or words for it>" }. Only the field's own options, every one you can say, and only when the procedure or the form makes each answer plain. Power Loader leaves the box to the caseworker for a value the map doesn't have.
   Each box gets at most one of them. The caseworker sees what goes in before anything is filled.
 - A box with "reveals" adds boxes to the form once it is answered (an employer's name after "Are you working?"): those boxes aren't in the list until then. Map what is there.
+- A value there is one of for each of several (each person in a household, "one for each" in the procedure steps) goes in a table, a row each: give the box in the table's first row ("Person 1: name") the key, and leave the other rows' boxes out. Power Loader fills every row, a row for each.
 - A radio button stands for its group: give one button of the group the key, and Power Loader chooses the button whose words are the value.
 - "key" is a short camelCase identifier, such as firstName or monthlyRent. When the flow already has a field that means the same, use its key.
 - "label" is what a caseworker would call the field, in plain words, without units or punctuation.

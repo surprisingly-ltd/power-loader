@@ -48,6 +48,7 @@ import '../../extension/lib/extract.js';
 import '../../extension/lib/locators.js';
 import { compileFlow, routesOfFlow, validateFlow } from '../../extension/lib/flows.js';
 import { openStep } from '../../extension/lib/journey.js';
+import { fieldState } from '../../extension/lib/case.js';
 import { flattenSteps } from '../../extension/lib/procedures.js';
 import { norm, typeOf } from '../../extension/lib/fields.js';
 import { buildData, buildRecovery } from '../../tools/build-demo-systems.mjs';
@@ -882,6 +883,40 @@ async function endCase() {
   await sleep(800);
 }
 // The case's open step, as the Case tab has it, from the flow as stored and the case.
+/**
+ * A case's lists against the scenario's: rows { item: [{ key: value }] }, in order, each value compared as its field's
+ * type; worked { key: value }, worked out from them (a total, a count). The scenario names keys by the procedure's
+ * value ids, which a flow made from it keeps as its fields' keys. { said: [line], problems: [line] }.
+ */
+function listsCheck(flow, now, c) {
+  const lib = { fields: flow.fields, steps: [], profiles: [], forms: {} };
+  const said = [];
+  const problems = [];
+  // A procedure's value id as the flow's field key (the same, or the library's key it was drafted to).
+  const keyOf = (id) => (flow.fields[id] ? id : Object.keys(flow.fields).find((k) => flow.fields[k].procedure === id) || id);
+  for (const [item, want] of Object.entries(c.rows || {})) {
+    const rows = Array.isArray(now?.lists?.[item]?.rows) ? now.lists[item].rows : [];
+    said.push(`${item}: ${rows.length} rows (${rows.map((r) => Object.entries(r.values || {}).map(([k, v]) => `${k} ${v}`).join(', ')).join(' | ')})`);
+    if (rows.length !== want.length) problems.push(`${rows.length} ${item} rows, not ${want.length}`);
+    want.forEach((w, i) => {
+      for (const [id, v] of Object.entries(w)) {
+        const k = keyOf(id);
+        const g = rows[i]?.values?.[k];
+        if (!flow.fields[k]) problems.push(`no field ${k}`);
+        else if (!same(flow.fields[k], g, v)) problems.push(`${item} ${i + 1}'s ${k} is “${g ?? ''}”, not “${v}”`);
+      }
+    });
+  }
+  for (const [id, v] of Object.entries(c.worked || {})) {
+    const k = keyOf(id);
+    const st = flow.fields[k] && now ? fieldState(now, lib, k) : null;
+    said.push(`${k}: ${st?.value ?? '(none)'} (${st?.status || 'no field'})`);
+    if (!st || !['worked', 'manual', 'resolved', 'ok'].includes(st.status) || !same(flow.fields[k], st.value, v)) problems.push(`${k} is “${st?.value ?? ''}”, not “${v}”`);
+    else if (st.status !== 'worked') problems.push(`${k} wasn’t worked out (${st.status})`);
+  }
+  return { said, problems };
+}
+
 async function openNow(flow) {
   const { case: c } = await cmd({ op: 'stored', keys: ['case'] });
   const steps = compileFlow(flow).files['steps.json'].steps;
@@ -979,6 +1014,8 @@ async function walk(flow, c, { clip = false, alone = false, choose = null, email
         await cmd({ op: 'type', key: 'choose-ref', value: `DRIVE/${c.as}` }); await cmd({ op: 'click', key: 'choose-ref-use' }); await sleep(700);
       }
       const had = new Set(((await cmd({ op: 'stored', keys: ['bookmarks'] })).bookmarks || []).map((b) => b.id));
+      // The case as it was before its first wait: a list's rows go with it (lib/bookmarks.js keeps their number only).
+      if (!out.beforeWait) out.beforeWait = (await cmd({ op: 'stored', keys: ['case'] })).case || null;
       await cmd({ op: 'click', key: 'step-wait-go' }); await sleep(900);
       const b = ((await cmd({ op: 'stored', keys: ['bookmarks'] })).bookmarks || []).find((x) => !had.has(x.id));
       if (b) {
@@ -1153,6 +1190,25 @@ async function rerun(s, report, cases) {
     if (['ground', 'build'].includes(c.do) && w.byHand) report.problems.push(`Again, case ${c.as}: by hand from ${w.byHand}`);
     if (c.do === 'alone' && !w.byHand) report.problems.push(`Again, case ${c.as}: no step by hand, though nobody grounded its route`);
     for (const x of w.clips.filter((y) => !y.ok)) report.problems.push(`Again, case ${c.as}: ${x.url} ${x.said}`);
+    // A list's rows (docs/plans/lists.md): every member's values, a row each, and what is worked out from them.
+    if (c.rows || c.worked) {
+      const { c: now } = await openNow(flow);
+      // Set aside at a wait, the rows went with the case: checked as they were before it, and the case resumed must
+      // know how many there were, so nothing is worked out from fewer.
+      const got = listsCheck(flow, w.beforeWait || now, c);
+      if (w.beforeWait) {
+        got.said.unshift('before the wait');
+        for (const item of Object.keys(c.rows || {})) {
+          const had = w.beforeWait.lists?.[item]?.rows?.length || 0;
+          const left = now?.lists?.[item]?.rows?.length || 0;
+          got.said.push(`after: ${left} ${item} rows, ${now?.listsBefore?.[item] ?? 'no'} before`);
+          if (left < had && now?.listsBefore?.[item] !== had) got.problems.push(`resumed with ${left} ${item} rows, but doesn’t know it had ${had}`);
+        }
+      }
+      report.reruns.at(-1).rows = got.said;
+      for (const x of got.problems) report.problems.push(`Again, case ${c.as}: ${x}`);
+      say(`  rows: ${got.said.join('; ')}`);
+    }
     if ((await look()).pane) report.problems.push(`Again, case ${c.as}: the assistant was open during the run`);
     await endCase();
   }

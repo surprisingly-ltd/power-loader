@@ -274,7 +274,8 @@
         const g = groups.get(key);
         const same = g.controls.find((c) => c.selector === d.selector);
         if (same) same.twice = true;
-        else g.controls.push(d);
+        // Its row, from 0: a list's box must be in each row once (lib/flows.js everyRow()).
+        else g.controls.push({ ...d, rowIndex: Array.prototype.filter.call(body.children, (x) => x.tagName === 'TR').indexOf(tr) });
         continue;
       }
       const d = describeControl(el, document, schema);

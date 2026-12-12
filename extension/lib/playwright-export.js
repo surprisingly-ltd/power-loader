@@ -314,7 +314,6 @@ const ruleType = (r, def) => def?.type || (def?.options ? 'choice' : null) || RU
 
 function fillStep(step, form, profile, fields = {}) {
   if (!form?.url) return { skip: 'its form has no address' };
-  if ((profile.lists || []).length) return { skip: 'it fills rows of a list, which the export doesn’t write yet' };
   const lines = [`await page.goto(${js(form.url)});`, ...checksCode(profile)];
   const items = Array.isArray(profile.fields) ? profile.fields : Object.entries(profile.fields || {}).map(([target, value]) => ({ target, value }));
   for (const { target, value, ...item } of items) {
@@ -334,7 +333,9 @@ function fillStep(step, form, profile, fields = {}) {
   lines.push('// asks (a date\'s day, DD/MM/YYYY, whole pounds, a name\'s parts) and chooses from a box\'s list of suggestions, or');
   lines.push('// leaves the box to the caseworker; this script doesn\'t: check such boxes.');
   lines.push('// Never submitted: the caseworker checks every box, then submits it.');
-  return { lines };
+  // A table's rows, a row for each of a list (lib/lists.js): not written yet, said as a test.fixme() of their own.
+  const lists = (profile.lists || []).map((l) => String(l?.source || '').replace(/^CaseData\./, '')).filter(Boolean);
+  return { lines, ...(lists.length ? { rows: `the rows of ${lists.join(' and ')} in its table, which the export doesn’t write yet: the plain boxes are in “${step.name}”` } : {}) };
 }
 
 /**
@@ -374,6 +375,10 @@ export function exportPlaywright(flow, { engineSource, convertProfile }) {
       skipped.push({ step: step.name, why: out.skip });
       tests.push(`test.fixme(${js(step.name)}, async () => {\n  // Not exported: ${out.skip.replace(/\n/g, ' ')}\n});`);
     } else tests.push(`test(${js(step.name)}, async ({ page }) => {\n${indent(out.lines.join('\n'), '  ')}\n});`);
+    if (out.rows) {
+      skipped.push({ step: `${step.name}, its rows`, why: out.rows });
+      tests.push(`test.fixme(${js(`${step.name}, its rows`)}, async () => {\n  // Not exported: ${out.rows}\n});`);
+    }
   }
   const spec = `// ${flow.name || 'Flow'}: exported from Power Loader as a Playwright script. Generated: don't edit by hand.
 // One test per page it reads or form it fills, in the flow's order. What a page gives is kept in data and used to

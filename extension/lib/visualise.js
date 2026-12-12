@@ -7,6 +7,7 @@ import { conditionsOf } from './journey.js';
 import { addDays, compare, compareText, conditionText, isAny, isCompare } from './logic.js';
 import { fieldState, settled } from './case.js';
 import { flattenSteps, kindOf } from './procedures.js';
+import { itemWords } from './lists.js';
 
 export const PATH_SCHEMA = 'powerloader-path/1';
 // How a step of a finished case went: done, done by hand (no automation there yet), not needed (a condition),
@@ -50,7 +51,9 @@ export function procedureGraph(procedure) {
         const own = [{ id: st.id, label: String(a?.answer ?? '') }];
         const ends = Array.isArray(a?.steps) && a.steps.length ? walk(a.steps, own) : own;
         if (typeof a?.back !== 'string') { next.push(...ends); continue; }
-        for (const p of ends) edges.push({ id: `e${edges.length + 1}`, source: p.id, target: a.back, label: p.label || BACK_LABEL, back: true });
+        // Going back for the next of several: the values read again add a row each time (each, lib/lists.js).
+        const rows = rowsAdded(procedure, a.back, st.id);
+        for (const p of ends) edges.push({ id: `e${edges.length + 1}`, source: p.id, target: a.back, label: p.label || BACK_LABEL, back: true, ...(rows ? { rows } : {}) });
       }
       at = next.length ? next : [{ id: st.id }];
     }
@@ -60,6 +63,18 @@ export function procedureGraph(procedure) {
   nodes.push({ id: 'end', type: 'end' });
   link(last, 'end');
   return { nodes, edges };
+}
+
+// The item whose values the steps from a decision's step back to it read, as words ("household member"), or ''.
+function rowsAdded(procedure, from, to) {
+  const each = new Map((Array.isArray(procedure?.values) ? procedure.values : []).filter((v) => isObj(v) && typeof v.each === 'string').map((v) => [v.id, v.each]));
+  if (!each.size) return '';
+  const flat = flattenSteps(procedure);
+  const i = flat.findIndex((x) => x.step.id === from);
+  const j = flat.findIndex((x) => x.step.id === to);
+  if (i < 0 || j < i) return '';
+  const item = flat.slice(i, j + 1).flatMap((x) => (Array.isArray(x.step.reads) ? x.step.reads : [])).map((id) => each.get(id)).find(Boolean);
+  return item ? itemWords(item) : '';
 }
 
 // ------------------------------------------------------------------ a flow, or a case's steps

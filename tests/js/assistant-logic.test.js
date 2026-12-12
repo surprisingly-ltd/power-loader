@@ -161,7 +161,7 @@ test('a flow’s form with a table of boxes: a box from the page only where it i
   assert.deepEqual(libraryProblems(flow), []);
   // As it was before: the box in the row as describeForm names it, which the library refuses in a flow's form.
   const raw = form.groups[0].controls[0];
-  applyFormAnswer(flow, 'p-h27', { fields: [{ box: raw.selector, label: 'Name', key: 'memberName' }] }, [raw]);
+  applyFormAnswer(flow, 'p-h27', { fields: [{ box: raw.selector, label: 'First name', key: 'firstName' }] }, [raw]);
   assert.match(libraryProblems(flow).join(), /row is a list item, and this isn’t inside a list/);
 });
 

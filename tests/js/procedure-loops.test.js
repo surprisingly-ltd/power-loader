@@ -195,7 +195,13 @@ test('a wait or a note gone back to: a page of its own, shown each round, never 
 
 test('the assistant’s procedure.md says which values a case keeps only the newest of when an answer goes back', () => {
   const hf = procedureText(JSON.parse(read('demo/library/procedures/northshire-handbook/hardship-fund.json')));
-  assert.match(hf, /“Yes” then goes back to h15, to do the steps from there again\n\s+each time, a case keeps only the newest of the values read again, Name of a person in the household \(memberName\), Weekly income of a person in the household \(memberIncome\), and h27 later uses only those\n/);
+  // Hardship fund's values for each person have each (docs/plans/lists.md): a row each, nothing lost.
+  assert.match(hf, /“Yes” then goes back to h15, to do the steps from there again\n\s+each time, a case adds a row of Name of a person in the household \(memberName\), Weekly income of a person in the household \(memberIncome\) \(one for each household member\): a list, kept whole\n/);
+  assert.doesNotMatch(hf, /keeps only the newest of the values read again, Name/);
+  // Without each, as before.
+  const old = JSON.parse(read('demo/library/procedures/northshire-handbook/hardship-fund.json'));
+  for (const v of old.values) delete v.each;
+  assert.match(procedureText(old), /“Yes” then goes back to h15, to do the steps from there again\n\s+each time, a case keeps only the newest of the values read again, Name of a person in the household \(memberName\), Weekly income of a person in the household \(memberIncome\), and h27 later uses only those\n/);
   assert.match(hf, /“No” then goes back to h28, to do the steps from there again\n\s+32\./, 'the arrears read again are used by nothing after');
   assert.match(procedureText(CHASE), /each time, a case keeps only the newest of the values read again, Monthly rent \(monthlyRent\), Arrears \(arrears\), Tenancy start date \(tenancyStart\), and c12 later uses only those/);
 });

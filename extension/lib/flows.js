@@ -38,7 +38,8 @@ import { allowed, globVerdict, isBackgroundRule } from './access.js';
 import { LIMITS as NOTE_LIMITS, annotationErrors, noteVars } from './annotations.js';
 import { newerMessage, unreadableSchemas } from './schemas.js';
 import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, MAX_WAIT, SHAPES, STEPS_SCHEMA, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, newerCondition, showErrors, emailErrors, fetchTemplateErrors, scanErrors, templateErrors, templateVars, linkNames, linkUsesFilters, whenErrors } from './journey.js';
-import { COMPARE, MAX_ANY, MAX_SUM, MAX_WAYS, conditionFields, deriveErrors, deriveSources, isAny, waysOf, wayKind } from './logic.js';
+import { COMPARE, LIST_KINDS, MAX_ANY, MAX_SUM, MAX_WAYS, conditionFields, deriveErrors, deriveSources, isAny, waysOf, wayKind } from './logic.js';
+import { ITEM, isList, itemWords } from './lists.js';
 import {
   editDraft, editPicks, exportBody, isV2, settleSchema, MAX_FORM_PAGES, newFillDraft, pageMarker, newPageDraft, picksOf, randomDraftId, rowPicksOf, SCHEMA as PROFILE_SCHEMA, SCHEMA_1, suggestPatterns,
   elsewhereBoxes,
@@ -55,14 +56,15 @@ const FLOW_SCHEMAS = [FLOW_SCHEMA, FLOW_SCHEMA_2];
 /**
  * The flow file's schema: the lowest version that holds what it uses. Version 2: a link, a page's address, a fetch's
  * or a template's address with a filter or a part left to the caseworker; a field worked out (`derive`); a condition
- * comparing an amount or a date, an "either … or" or equals on a field without options; or a step that waits.
+ * comparing an amount or a date, an "either … or" or equals on a field without options; a step that waits; or a list's
+ * value (`each`, lib/lists.js).
  */
 export function flowSchemaFor(flow) {
   const urls = flow.pages.flatMap((p) => [p.url, p.draft?.profile?.urlPattern, ...(p.step?.links || []).map((l) => l.url), ...(p.fetch?.requests || []).map((r) => r.url), p.fetch?.then?.url]);
   if (urls.some((u) => typeof u === 'string' && linkUsesFilters(u))) return FLOW_SCHEMA_2;
   const fields = flow.fields || {};
   const conds = flow.pages.flatMap((p) => conditionsOf(p.step?.when));
-  if (Object.values(fields).some((f) => f?.derive !== undefined || f?.yesNoFirst === true) || flow.pages.some(isWaitPage) || conds.some((w) => newerCondition(w, fields))) return FLOW_SCHEMA_2;
+  if (Object.values(fields).some((f) => f?.derive !== undefined || f?.yesNoFirst === true || f?.each !== undefined) || flow.pages.some(isWaitPage) || conds.some((w) => newerCondition(w, fields))) return FLOW_SCHEMA_2;
   return FLOW_SCHEMA;
 }
 export const ROLES = { output: 'Form to fill', input: 'Page to clip', guide: 'Page to visit', email: 'Email to send', scan: 'Screenshot to read', fetch: 'Pages to fetch' };
@@ -672,6 +674,7 @@ export const cleanDef = (d) => {
   if (d.drafted === true) out.drafted = true;
   // Flow 2: a yes/no that reads its first word ("Yes, since 14 Jul 2026" is yes; fields.js validateValue()).
   if (d.yesNoFirst === true && out.type === 'boolean') out.yesNoFirst = true;
+  if (typeof d.each === 'string' && ITEM.test(d.each)) out.each = d.each;
   const derive = cleanDerive(d.derive);
   if (derive) out.derive = derive;
   return out;
@@ -684,6 +687,7 @@ function cleanDerive(derive) {
     if (kind === 'sum') return { sum: (Array.isArray(x.sum) ? x.sum : []).slice(0, MAX_SUM).map((k) => String(k).slice(0, 40)) };
     if (kind === 'addDays') return { addDays: [String((Array.isArray(x.addDays) ? x.addDays : [])[0] ?? '').slice(0, 40), Number((Array.isArray(x.addDays) ? x.addDays : [])[1])] };
     if (kind === 'today') return { today: true };
+    if (LIST_KINDS.includes(kind)) return { [kind]: String(x[kind]).slice(0, 40) };
     if (kind === 'choose') return { choose: (Array.isArray(x.choose) ? x.choose : []).filter(isObj).slice(0, 40).map((y) => ({ option: String(y.option ?? '').slice(0, 80), ...(y.when !== undefined && cleanWhen(y.when) ? { when: cleanWhen(y.when) } : {}) })) };
     return null;
   };
@@ -916,7 +920,7 @@ export function flowForm(form) {
   if (!form || !Array.isArray(form.groups) || form.forFlow) return form;
   const groups = form.groups.map((g) => {
     const all = Array.isArray(g.controls) ? g.controls : [];
-    const controls = all.filter((c) => typeof c?.page === 'string' && c.page).map((c) => ({ ...c, selector: c.page, row: c.selector }));
+    const controls = all.filter((c) => typeof c?.page === 'string' && c.page).map((c) => ({ ...c, selector: c.page, row: c.selector, rows: g.rows, rowCount: g.rowCount }));
     return { ...g, controls, apart: controls.length === all.length };
   });
   return { ...form, groups, forFlow: true };
@@ -959,6 +963,24 @@ function answerRule(f, def) {
   return {};
 }
 
+// A box in one row of a table, as the box in every row (a list's value, lib/lists.js): its label with each number in
+// it any number ("Person 1: name" → /^Person \d+: name$/), when that finds exactly one box in each of the table's rows.
+// null when it can't be told so.
+const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+export function everyRow(box, boxes) {
+  if (!box?.rows || !box.label || !/\d/.test(box.label)) return null;
+  const src = `^${escapeRe(box.label).replace(/\d+/g, '\\d+')}$`;
+  const re = new RegExp(src);
+  const same = boxes.filter((b) => b.rows === box.rows && re.test(b.label || ''));
+  if (same.length !== box.rowCount) return null;
+  // Exactly one in each row, when the boxes say their rows: never two in one row and none in another.
+  if (same.every((b) => Number.isInteger(b.rowIndex))) {
+    const rows = new Set(same.map((b) => b.rowIndex));
+    if (rows.size !== box.rowCount || [...rows].some((i) => i < 0 || i >= box.rowCount)) return null;
+  }
+  return `row.getByLabel(/${src}/)`;
+}
+
 export function applyFormAnswer(flow, pageId, answer, boxes, { passed = {}, url = null, newFields = true } = {}) {
   const page = pageOf(flow, pageId);
   const known = new Map(boxes.map((b) => [b.selector, b]));
@@ -985,6 +1007,13 @@ export function applyFormAnswer(flow, pageId, answer, boxes, { passed = {}, url 
       added++;
     }
     taken.add(f.box);
+    // A list's value: the box in every row of its table, one row for each item; the other rows' boxes are it too.
+    if (isList(flow.fields[key])) {
+      const every = everyRow(box, boxes);
+      if (!every) { left.push({ box: f.box, label: f.label }); continue; }
+      if (!mapped.some((m) => m.key === key && m.list)) mapped.push({ box: every, key, list: box.rows, each: flow.fields[key].each, required: f.required !== false, ...answerRule(f, flow.fields[key]) });
+      continue;
+    }
     mapped.push({ box: f.box, key, required: f.required !== false, ...answerRule(f, flow.fields[key]) });
   }
   // A form of more than one page at one address: this page is told by its heading (answer.formPage), and its boxes
@@ -1156,6 +1185,13 @@ export function validateFlow(flow, { access = null } = {}) {
     if (fragile.length) out.push(issue('warn', 'fragile', `${what}: ${fragile.map((k) => flow.fields[k]?.label || k).join(', ')} ${fragile.length === 1 ? 'is' : 'are'} found by names the site’s software made, which can change when it is updated: make the template again, or pick ${fragile.length === 1 ? 'it' : 'them'} by ${fragile.length === 1 ? 'its' : 'their'} label`, { pageId: p.id, keys: fragile, ai: true }));
     const unknown = picks.filter((x) => !flow.fields[x.key]).map((x) => x.key);
     if (unknown.length) out.push(issue('error', 'unknown-field', `${what} maps ${unknown.join(', ')}, which ${unknown.length === 1 ? 'isn’t a field' : 'aren’t fields'} of this flow`, { pageId: p.id, keys: unknown }));
+    // A list's value (lib/lists.js) goes in a box in every row of a table; any other value in one box.
+    if (p.role === 'output') {
+      for (const x of picks.filter((y) => flow.fields[y.key] && isList(flow.fields[y.key]) !== !!y.list)) {
+        const f = flow.fields[x.key];
+        out.push(issue('error', 'fill-list', x.list ? `${what}: ${f.label} is one value, but the template fills it in every row of a table: map its box again` : `${what}: ${f.label} is one for each ${itemWords(f.each)}, but the template fills it in one box: map it again, to the box in a row of its table`, { pageId: p.id, key: x.key, keys: [x.key], ai: true }));
+      }
+    }
     const t = p.draft.tested;
     if (!t) out.push(issue('error', 'untested', `${what} hasn’t been tested ${readsJson(p) ? 'on a sample' : 'on its page'}`, { pageId: p.id }));
     else if (!testCurrent(p.draft)) out.push(issue('error', 'changed', `${what} changed since its test`, { pageId: p.id }));

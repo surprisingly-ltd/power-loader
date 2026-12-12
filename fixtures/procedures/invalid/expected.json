@@ -144,6 +144,32 @@
       "The value id monthlyRent is used more than once"
     ]
   },
+  "each-bad-item.json": {
+    "errors": [
+      "Value memberName: each must be the id of what the value is one of for each, such as householdMember (letters and digits)",
+      "Value membersNoted's derive: count is of a value with each (one for each item)"
+    ]
+  },
+  "each-count-not-list.json": {
+    "errors": [
+      "Value membersNoted's derive: count is of a value with each (one for each item)"
+    ]
+  },
+  "each-decided.json": {
+    "errors": [
+      "Step s4 decides on memberIncome, a value for each household member: decide on a value worked out from it (derive: sum, count, min or max)"
+    ]
+  },
+  "each-derived.json": {
+    "errors": [
+      "Value householdIncome has each and derive: a value for each item is read or written down, and what is worked out from it is a value of its own"
+    ]
+  },
+  "each-in-subject.json": {
+    "errors": [
+      "Step s6's email has {memberName} in its subject: a value for each item goes in the body, where its line is written once for each"
+    ]
+  },
   "email-not-object.json": {
     "errors": [
       "Step s7: email must be an object of text (to, cc, subject, body)"

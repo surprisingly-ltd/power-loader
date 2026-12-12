@@ -2,7 +2,7 @@
 import { h, plural, time, announce, describeError } from '../ui/dom.js';
 import { openDialog } from '../ui/dialog.js';
 import { ask, checkAccess, currentAccess, pageLogInfo, updateCase } from '../lib/core.js';
-import { approvedItems, buildFillPlan, fillPairs, fillProfileForCase, fillRecord, putOf, shapeRows, shownPut } from '../lib/fill.js';
+import { approvedItems, buildFillPlan, fillProfileForCase, fillTargets, fillRecord, putOf, shapeRows, shownPut } from '../lib/fill.js';
 import { fillStale } from '../lib/case.js';
 import { logEvent } from '../lib/activity.js';
 import { recordFailure } from '../lib/diagnostics.js';
@@ -52,7 +52,7 @@ async function openFillPlan(context, form) {
     // The site rules and the case's approved hosts, before the form is read and for the address it was read at.
     const layers = await currentAccess({ withHosts: true });
     checkAccess(layers, ui.page.url, 'fill');
-    described = await ask(ui.page.id, { type: 'powerloader:describeForm', schema: profile.schema || null, targets: fillPairs(profile.fields).map(([t]) => t) }, { layers });
+    described = await ask(ui.page.id, { type: 'powerloader:describeForm', schema: profile.schema || null, targets: fillTargets(data.case, lib, profile) }, { layers });
     checkAccess(layers, described.url, 'fill');
   } catch (e) {
     if (e.name === 'Blocked') await act.blocked?.(e.action, e.rule);

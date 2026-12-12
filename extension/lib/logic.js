@@ -3,6 +3,7 @@
 // caseworker can always change what was worked out. Pure functions, no browser APIs.
 
 import { display, typeOf, validateValue } from './fields.js';
+import { isList } from './lists.js';
 
 /** The comparisons: an amount (money, number) is above, below, at least or at most; a date before, after, on or after (atLeast) or on or before (atMost). */
 export const COMPARE = ['above', 'below', 'atLeast', 'atMost', 'before', 'after'];
@@ -11,7 +12,9 @@ const FOR = { number: ['above', 'below', 'atLeast', 'atMost'], date: ['before', 
 export const MAX_ANY = 10;
 /** A worked-out value may be a list of ways to work it out, the first that can be: at most this many. */
 export const MAX_WAYS = 3;
-export const DERIVE_KINDS = ['age', 'sum', 'addDays', 'today', 'choose'];
+export const DERIVE_KINDS = ['age', 'sum', 'addDays', 'today', 'choose', 'count', 'min', 'max'];
+/** The ways that work a value out from a list's column (lib/lists.js): how many rows have it, the least, the most. */
+export const LIST_KINDS = ['count', 'min', 'max'];
 export const MAX_SUM = 20;
 export const MAX_DAYS = 3660;
 
@@ -83,6 +86,8 @@ export function logicErrors(w, at, fields, one) {
   }
   if (!isObj(w) || typeof w.field !== 'string' || !COMPARE.includes(w.is) || Object.keys(w).some((k) => !['field', 'is', 'value'].includes(k))) return [`${at} must be { field, is: "${COMPARE.join('" | "')}", value }`];
   if (!Object.hasOwn(fields, w.field)) return [`${at} uses ${w.field}, which isn’t a field`];
+  if (isList(fields[w.field])) return [listCompared(at, w.field)];
+  if (otherField(w) && Object.hasOwn(fields, otherField(w)) && isList(fields[otherField(w)])) return [listCompared(at, otherField(w))];
   const type = typeOf(fields[w.field]);
   if (!compareFits(type, w.is)) return [`${at} compares ${w.field} (${type}) with ${w.is}: ${comparedAs(type) ? `a ${comparedAs(type)} can be ${FOR[comparedAs(type)].join(', ')}` : 'only money, numbers and dates are compared'}`];
   const other = otherField(w);
@@ -96,6 +101,9 @@ export function logicErrors(w, at, fields, one) {
   if (comparedAs(type) === 'date' && !(w.value === 'today' || (typeof w.value === 'string' && ISO.test(w.value) && validateValue({ type: 'date' }, w.value).ok))) return [`${at}: the value must be a date (YYYY-MM-DD), "today", or { field } of another date`];
   return [];
 }
+
+/** A list's column compared: a row's value isn't the case's, so compare a value worked out from it. */
+export const listCompared = (at, key) => `${at} compares ${key}, a list's value (one for each row): compare a value worked out from it, its sum, count, least or most`;
 
 /**
  * Does a comparison hold for the case? true, false, or null when a side has no settled, valid value yet. get(key)
@@ -144,7 +152,7 @@ export function compareText(w, fields, label, { not = false } = {}) {
 
 /** A field's ways of being worked out: none, the one, or the list (the first that can be). */
 export const waysOf = (derive) => (Array.isArray(derive) ? derive : isObj(derive) ? [derive] : []);
-/** The kind of one way: 'age' | 'sum' | 'addDays' | 'today' | 'choose', or null when it isn't exactly one. */
+/** The kind of one way: 'age' | 'sum' | 'addDays' | 'today' | 'choose' | 'count' | 'min' | 'max', or null when it isn't exactly one. */
 export const wayKind = (d) => { const k = isObj(d) ? DERIVE_KINDS.filter((x) => x in d) : []; return k.length === 1 ? k[0] : null; };
 
 /** The fields one way reads. */
@@ -154,6 +162,7 @@ export function waySources(d) {
   if (kind === 'sum') return Array.isArray(d.sum) ? d.sum.filter((x) => typeof x === 'string') : [];
   if (kind === 'addDays') return Array.isArray(d.addDays) && typeof d.addDays[0] === 'string' && d.addDays[0] !== 'today' ? [d.addDays[0]] : [];
   if (kind === 'choose') return Array.isArray(d.choose) ? [...new Set(d.choose.flatMap((x) => conditionFields(x?.when)))] : [];
+  if (LIST_KINDS.includes(kind)) return typeof d[kind] === 'string' ? [d[kind]] : [];
   return [];
 }
 /** Every field a worked-out field reads, in all its ways. */
@@ -166,6 +175,8 @@ const wayType = (d, fields) => {
   if (kind === 'age') return 'number';
   if (kind === 'sum') return waySources(d).some((k) => typeOf(fields[k]) === 'money') ? 'money' : 'number';
   if (kind === 'choose') return 'choice';
+  if (kind === 'count') return 'number';
+  if (kind === 'min' || kind === 'max') return typeOf(fields[d[kind]]);
   return 'date';
 };
 
@@ -179,14 +190,19 @@ export function deriveErrors(fields, whenErrors) {
   for (const [key, f] of Object.entries(fields || {})) {
     if (!isObj(f) || f.derive === undefined) continue;
     const at = `fields.${key}.derive`;
+    // A list's column is each row's own value: what is worked out from it is a value of the case.
+    if (isList(f)) { errors.push(`${at}: a list's value (each) isn't worked out: work out a value from it instead`); continue; }
     const ways = waysOf(f.derive);
     if (!ways.length || (Array.isArray(f.derive) && ways.length > MAX_WAYS)) { errors.push(`${at} must be a way to work it out, or a list of 1 to ${MAX_WAYS}`); continue; }
     const type = typeOf(f);
     ways.forEach((d, i) => {
       const where = Array.isArray(f.derive) ? `${at}[${i}]` : at;
       const kind = wayKind(d);
-      if (!kind || Object.keys(d).length !== 1) { errors.push(`${where} must be one of { age }, { sum }, { addDays }, { today: true } or { choose }`); return; }
+      if (!kind || Object.keys(d).length !== 1) { errors.push(`${where} must be one of { age }, { sum }, { addDays }, { today: true }, { count }, { min }, { max } or { choose }`); return; }
       const src = (k) => (Object.hasOwn(fields, k) ? typeOf(fields[k]) : null);
+      const listed = (k) => typeof k === 'string' && Object.hasOwn(fields, k) && isList(fields[k]);
+      // Only a sum, a count, the least and the most read a list: any other way reads one value.
+      if (!['sum', ...LIST_KINDS].includes(kind) && waySources(d).some(listed)) { errors.push(`${where} reads ${waySources(d).filter(listed).join(', ')}, a list's value (one for each row): only a sum, count, min or max reads a list`); return; }
       if (kind === 'choose') {
         if (ways.length > 1) { errors.push(`${where}: a choice is worked out one way only`); return; }
         const list = Array.isArray(d.choose) ? d.choose : [];
@@ -202,8 +218,12 @@ export function deriveErrors(fields, whenErrors) {
       } else if (kind === 'age') {
         if (src(d.age) !== 'date') errors.push(`${where}: an age is worked out from a date field`);
       } else if (kind === 'sum') {
-        if (!Array.isArray(d.sum) || d.sum.length < 2 || d.sum.length > MAX_SUM) errors.push(`${where}: a sum adds 2 to ${MAX_SUM} fields`);
+        // A list's column adds every row: on its own, it is a sum.
+        if (!Array.isArray(d.sum) || d.sum.length < (d.sum.some(listed) ? 1 : 2) || d.sum.length > MAX_SUM) errors.push(`${where}: a sum adds 2 to ${MAX_SUM} fields, or a list's value in every row`);
         else if (!d.sum.every((k) => typeof k === 'string' && comparedAs(src(k)) === 'number')) errors.push(`${where}: a sum adds money or number fields`);
+      } else if (LIST_KINDS.includes(kind)) {
+        if (!listed(d[kind])) errors.push(`${where}: ${kind} is of a list's value (a field with each)`);
+        else if (kind !== 'count' && !comparedAs(src(d[kind]))) errors.push(`${where}: the ${kind === 'min' ? 'least' : 'most'} is of money, a number or a date`);
       } else if (kind === 'addDays') {
         const [from, n] = Array.isArray(d.addDays) ? d.addDays : [];
         if (!(Array.isArray(d.addDays) && d.addDays.length === 2) || !(from === 'today' || src(from) === 'date') || !Number.isInteger(n) || Math.abs(n) > MAX_DAYS) errors.push(`${where}: addDays is [a date field or "today", a whole number of days, at most ${MAX_DAYS}]`);
@@ -238,6 +258,8 @@ export function workOut(def, get, holds, today, why = () => '') {
   for (const d of waysOf(def?.derive)) {
     const kind = wayKind(d);
     const val = (k) => { const st = get(k); return st && st.valid && st.normalised != null ? st.normalised : null; };
+    // A list's column (lib/lists.js): every row's value, null while a row hasn't a valid one, or there is no row.
+    const column = (k) => { const st = get(k); if (!st?.list || st.status !== 'list' || st.rows.some((r) => !r.valid || r.normalised == null || r.clash != null)) return null; return st.rows.map((r) => r.normalised); };
     if (kind === 'today') return { value: today, from: [] };
     if (kind === 'age') { const dob = val(d.age); const age = dob ? ageOn(dob, today) : null; if (age !== null) return { value: String(age), from: [d.age] }; continue; }
     if (kind === 'addDays') {
@@ -247,10 +269,24 @@ export function workOut(def, get, holds, today, why = () => '') {
       continue;
     }
     if (kind === 'sum') {
-      const parts = d.sum.map(val);
+      const parts = d.sum.flatMap((k) => (get(k)?.list ? (column(k) ?? [null]) : [val(k)]));
       if (parts.some((x) => x == null)) continue;
       const total = parts.reduce((t, x) => t + Number(x), 0);
       return { value: typeOf(def) === 'money' ? total.toFixed(2) : String(Math.round(total * 1e6) / 1e6), from: [...d.sum] };
+    }
+    if (kind === 'count') {
+      const st = get(d.count);
+      const n = st?.list ? st.rows.filter((r) => r.value != null).length : 0;
+      if (n) return { value: String(n), from: [d.count] };
+      continue;
+    }
+    if (kind === 'min' || kind === 'max') {
+      const col = column(d[kind]);
+      if (!col) continue;
+      // Dates are ISO, compared as text; amounts as numbers.
+      const num = !col.every((x) => ISO.test(String(x)));
+      const pick = col.reduce((a, b) => { const less = num ? Number(b) < Number(a) : String(b) < String(a); return (kind === 'min') === less ? b : a; });
+      return { value: String(pick), from: [d[kind]] };
     }
     if (kind === 'choose') {
       for (const x of d.choose) {
@@ -290,6 +326,9 @@ export function deriveText(derive, fields, label) {
     if (kind === 'sum') return `${d.sum.map(label).join(' + ')}`;
     if (kind === 'addDays') return `${Math.abs(d.addDays[1])} days ${d.addDays[1] < 0 ? 'before' : 'after'} ${d.addDays[0] === 'today' ? 'today' : label(d.addDays[0])}`;
     if (kind === 'today') return 'today';
+    if (kind === 'count') return `how many ${label(d.count)}`;
+    if (kind === 'min') return `the least ${label(d.min)}`;
+    if (kind === 'max') return `the most ${label(d.max)}`;
     if (kind === 'choose') return d.choose.map((x) => (x.when === undefined ? `${x.option} otherwise` : `${x.option} when ${conditionText(x.when, fields, label)}`)).join('; ');
     return '';
   }).filter(Boolean).join(', else ');

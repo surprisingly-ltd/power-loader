@@ -2,7 +2,7 @@
   "schema": "powerloader-procedure/2",
   "id": "hardship-fund",
   "name": "Hardship fund award",
-  "version": "2026-12-11",
+  "version": "2026-12-12",
   "summary": "Decide whether a Harbour Homes tenant in arrears can get help from the council’s hardship fund, apply for them, and check the rent account after 14 days",
   "tags": [
     "housing",
@@ -11,7 +11,7 @@
     "hardship"
   ],
   "source": {
-    "updated": "2026-12-11"
+    "updated": "2026-12-12"
   },
   "systems": [
     {
@@ -105,19 +105,35 @@
     {
       "id": "memberName",
       "name": "Name of a person in the household",
-      "note": "One for each person in the household, the client first"
+      "note": "One for each person in the household, the client first",
+      "each": "householdMember"
     },
     {
       "id": "memberIncome",
       "name": "Weekly income of a person in the household",
       "type": "money",
-      "note": "One for each person in the household, the client first"
+      "note": "One for each person in the household, the client first",
+      "each": "householdMember"
+    },
+    {
+      "id": "membersNoted",
+      "name": "People noted so far",
+      "type": "number",
+      "note": "How many people in the household you have noted, worked out from their names",
+      "derive": {
+        "count": "memberName"
+      }
     },
     {
       "id": "householdIncome",
       "name": "Household weekly income",
       "type": "money",
-      "note": "Everyone in the household added up, the client included"
+      "note": "Everyone in the household added up, the client included: worked out from each person’s weekly income",
+      "derive": {
+        "sum": [
+          "memberIncome"
+        ]
+      }
     },
     {
       "id": "noticeServed",
@@ -352,7 +368,11 @@
                               "answers": [
                                 {
                                   "answer": "Yes",
-                                  "back": "h15"
+                                  "back": "h15",
+                                  "when": {
+                                    "value": "membersNoted",
+                                    "below": "householdSize"
+                                  }
                                 },
                                 {
                                   "answer": "No"

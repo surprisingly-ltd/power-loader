@@ -166,7 +166,7 @@ export function buildRequest(purpose, input, { lib, system, maxHtmlChars = 12000
     };
   }
   if (purpose === 'flowForm') {
-    const known = Object.entries(lib.fields).map(([key, f]) => ({ key, label: f.label, type: f.type || 'text' }));
+    const known = Object.entries(lib.fields).map(([key, f]) => ({ key, label: f.label, type: f.type || 'text', ...(typeof f.each === 'string' ? { oneForEach: f.each } : {}) }));
     return {
       purpose, title: PURPOSES.flowForm.title,
       parts: [...procedurePart(input), ...guidancePart(input), meta, { id: 'form', label: 'Form boxes: labels and options, not what’s typed in', kind: 'text', text: JSON.stringify(formForPrompt(input.form), null, 1) }],

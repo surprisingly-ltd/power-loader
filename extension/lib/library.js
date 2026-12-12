@@ -29,6 +29,7 @@ import { validatePrivacy } from './privacy-detect.js';
 import { validateDocumentProfile } from './reader/match.js';
 import { linkFilterProblems, validateSteps, validateTimelines, whenErrors } from './journey.js';
 import { deriveErrors } from './logic.js';
+import { isList } from './lists.js';
 import { accessOf, globVerdict, validateAccess } from './access.js';
 import { isFlowCommit, libraryFlowErrors } from './flows.js';
 import { groupOf, readProcedure } from './procedures.js';
@@ -104,12 +105,27 @@ export function validateLibraryProfile(profile, { approvedHosts = [], fields = {
   if (profile.kind === 'fill') {
     // Filling sets values only. Row creation clicks page elements, so it is refused for the first release.
     if ((profile.lists || []).some((l) => l && l.add)) errors.push('Fill profiles can’t click: remove lists[].add');
+    // A list (lib/fill.js): source "CaseData.<item>", each row's boxes the values of that item (".key").
+    if (Array.isArray(profile.fields) || profile.lists !== undefined) {
+      (Array.isArray(profile.lists) ? profile.lists : []).forEach((l, i) => {
+        if (!isObj(l)) return;
+        const item = /^CaseData\.([A-Za-z][A-Za-z0-9]*)$/.exec(String(l.source))?.[1];
+        if (!item) { errors.push(`lists[${i}].source: fill a list from "CaseData.<item>", what each row is one of`); return; }
+        (Array.isArray(l.fields) ? l.fields : []).forEach((f, j) => {
+          const key = /^(?:CaseData)?\.([A-Za-z][A-Za-z0-9_]*)$/.exec(String(f?.value))?.[1];
+          if (!key) errors.push(`lists[${i}].fields[${j}]: map to ".<field>", the row's value`);
+          else if (Object.keys(fields).length && fields[key]?.each !== item) errors.push(`lists[${i}].fields[${j}]: "${key}" isn’t one for each ${item}`);
+        });
+      });
+    }
     // Fields as an object of box → value (powerloader-profile/1) or a list of { target, value } (/2).
     const pairs = Array.isArray(profile.fields) ? profile.fields.map((f, i) => [f?.target ?? `[${i}]`, f?.value, isObj(f) ? f : {}]) : Object.entries(profile.fields || {});
     for (const [box, path, item = {}] of pairs) {
       const m = /^CaseData\.([A-Za-z][A-Za-z0-9_]*)$/.exec(String(path));
       if (!m) errors.push(`fields.${box}: map to "CaseData.<field>"`);
       else if (Object.keys(fields).length && !fields[m[1]]) errors.push(`fields.${box}: "${m[1]}" isn’t defined in fields.json`);
+      // A list's value (each) has a value a row: it goes in the template's lists, a box in each row.
+      else if (fields[m[1]] && isList(fields[m[1]])) errors.push(`fields.${box}: "${m[1]}" is one for each ${fields[m[1]].each}: fill it in "lists", a box in each row`);
       // A part or rounding rule only for a value that has one (lib/fill.js ruleValue()).
       else if (fields[m[1]]) {
         const type = typeOf(fields[m[1]]);

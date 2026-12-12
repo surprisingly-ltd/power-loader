@@ -221,7 +221,7 @@ export function showExtractResult(context, out, source, activity = 'ai_extract_p
       Paragraph({ muted: true }, `${source.name} · placeholders swapped back on this computer`),
       out.rows.length ? h('ul', { class: 'plain' }, out.rows.map((r) => {
         const st = fieldState(data.case, lib, r.key);
-        const status = !r.ok ? ['bad', r.error] : st.status === 'missing' ? ['ok', 'New'] : settled(st.status) && norm(lib.fields[r.key], st.value) === norm(lib.fields[r.key], r.value) ? ['', 'Matches the case'] : ['warn', 'Differs from the case: adding it makes a conflict'];
+        const status = !r.ok ? ['bad', r.error] : st.list ? ['ok', 'Adds a row'] : st.status === 'missing' ? ['ok', 'New'] : settled(st.status) && norm(lib.fields[r.key], st.value) === norm(lib.fields[r.key], r.value) ? ['', 'Matches the case'] : ['warn', 'Differs from the case: adding it makes a conflict'];
         return h('li', { class: 'card', style: 'padding:8px' }, h('label', { class: 'check' },
           h('input', { type: 'checkbox', checked: chosen.has(r.key), disabled: !r.ok, onchange: (e) => { if (e.target.checked) chosen.add(r.key); else chosen.delete(r.key); dlg.refresh(); } }),
           h('span', {}, h('b', {}, lib.fields[r.key].label), ' ', h('span', { class: `pill ${status[0]}` }, status[1]), h('br'), r.ok ? display(lib.fields[r.key], r.value) : '', r.quote ? [h('br'), h('q', {}, r.quote)] : null)));

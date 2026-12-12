@@ -86,7 +86,7 @@ function elements(graph, look) {
   for (const e of graph.edges) into.set(e.target, (into.get(e.target) || 0) + 1);
   const edges = graph.edges.map((e) => {
     const l = look.edges?.[e.id] || {};
-    const label = [e.label, l.note].filter(Boolean).join(' · ');
+    const label = [e.label, e.rows ? `a row for each ${e.rows}` : '', l.note].filter(Boolean).join(' · ');
     return { group: 'edges', data: { id: e.id, source: e.source, target: e.target, label, width: l.width || 1.5, weight: e.back ? 0 : into.get(e.target) > 1 ? 1 : 8, ...(e.back ? { bend: -120 } : {}) }, classes: [e.back ? 'back' : '', l.route ? 'route' : '', l.away ? 'away' : ''].filter(Boolean).join(' ') };
   });
   return [...nodes, ...edges];

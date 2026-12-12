@@ -32,6 +32,7 @@ when they choose to, presses no button and never submits.
 | `match`, `urlPattern`, `expect` | As in page templates (`locators.md`): the addresses it applies to, the link to the form, and page checks. |
 | `fields` | A list of items, one per box. |
 | `pages` | (/3) A form of more than one page at one address (up to 10): for each page, a locator that finds what only that page shows (its step's heading, say), in order. |
+| `lists` | A form's table with a row for each of several (each person in the household), filled from a case field marked `each` (a list, a row each): `[{ "source": "CaseData.<item>", "rows": a locator for the table's rows, "fields": [{ "target": "row.…", "value": ".<field>" }] }]`. |
 
 ## Items
 
@@ -44,7 +45,27 @@ when they choose to, presses no button and never submits.
 | `map` | (/3) The box's words for each of the case's values: `{ "Not working": "No", "Employed (full-time)": "Yes" }`, matched ignoring case and spacing. A value not in the map is left for the caseworker, never guessed. |
 | `page` | (/3) The page of the form the box is on, a number into `pages`. |
 
-An item has at most one of `part`, `round` and `map`. A list's rows (`lists`) are not filled yet.
+An item has at most one of `part`, `round` and `map`.
+
+## Lists
+
+```json
+"lists": [{
+  "source": "CaseData.householdMember",
+  "rows": "page.locator('#members > tbody > tr')",
+  "fields": [
+    { "target": "row.getByLabel(/^Person \\d+: name$/)", "value": ".memberName" },
+    { "target": "row.getByLabel(/^Person \\d+: weekly income \\(£\\)$/)", "value": ".memberIncome", "round": "down" }
+  ]
+}]
+```
+
+The case's rows go in the table's rows in order, the first in the first: each `target` is found within its row
+(`row.…`), so one label that fits every row ("Person 1: name", "Person 2: name": `/^Person \\d+: name$/`) is the box
+in each. `value` is `.<field>`, a field of the item's (`each` is the item), never a field that isn't. A row's box may
+have one of `part`, `round` and `map`, never `page`. When the form has fewer rows than the case, every row is left
+for the caseworker, never some people and not others. A field marked `each` is never an item of `fields`: one box
+can't take every row.
 
 ## How a value goes in
 

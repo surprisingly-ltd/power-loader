@@ -163,7 +163,8 @@ An answer may have `back`: the id of a step to go back to, after the answer's ow
 
 ## Not in this version
 
-- **Once for each item** (a field with many values, a step done for each).
+- **Once for each item** (a field with many values, a step done for each): done since, in `lists.md`. A value
+  marked `each` adds a row each round instead of keeping only the newest.
 - **A procedure's own count** ("after three reminders"): written as a decision the caseworker answers, as the demo
   does. A round counter the flow could test in a condition is a later change.
 

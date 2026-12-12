@@ -42,10 +42,11 @@
 //                   source: { profile, group } (rows a page profile reads) | { start, end? } | { at } (date fields) }
 import { conditionHolds, conditionWords, fieldState, settled } from './case.js';
 import { display } from './fields.js';
-import { COMPARE, addDays, isAny, isCompare, logicErrors, todayIso } from './logic.js';
+import { COMPARE, addDays, isAny, isCompare, listCompared, logicErrors, todayIso } from './logic.js';
 import { annotationErrors } from './annotations.js';
 import { literalOrigin } from './access.js';
 import { DOTS, encodeLinkValue, LINK_FILTERS, parseLinkFilter } from './value-rules.js';
+import { closeRows, eachLine, isList, itemOf, itemWords, listsShort } from './lists.js';
 
 export { LINK_FILTERS };
 
@@ -123,11 +124,18 @@ export function templateErrors(tpl, fields) {
   else if (!literalOrigin(tpl)) out.push('must have its site written out: a {name} can go in the path or query, not in https://… before the first /');
   const unknown = linkNames(tpl).filter((v) => v !== 'ref' && !fields[v]);
   if (unknown.length) out.push(`uses ${unknown.map((v) => `{${v}}`).join(', ')}, which ${unknown.length === 1 ? 'isn’t a field' : 'aren’t fields'}`);
+  out.push(...listsIn(linkNames(tpl), fields, 'an address takes one value'));
   return out.concat(linkFilterProblems(tpl));
 }
 
 /** Problems with a link's filters alone ({name|…}), [] for none: for a template's urlPattern too. */
 export const linkFilterProblems = (tpl) => [...String(tpl || '').matchAll(LINK_VAR)].flatMap((m) => (m[2] ? linkFilterErrors(m[2]).map((e) => `{${m[1]}${m[2]}}: ${e}`) : []));
+
+// A list's value named where one value goes (lib/lists.js): in an address, or an email's address or subject.
+const listsIn = (names, fields, why) => {
+  const lists = names.filter((v) => Object.hasOwn(fields || {}, v) && isList(fields[v]));
+  return lists.length ? [`uses ${lists.map((v) => `{${v}}`).join(', ')}, a list's value (one for each row), and ${why}: write it in the text, where a line with it is written once for each row`] : [];
+};
 
 /** Names in a text template (an email's parts) that are neither ref nor a field. */
 export function textTemplateErrors(tpl, fields) {
@@ -137,12 +145,18 @@ export function textTemplateErrors(tpl, fields) {
 
 /**
  * The values a link can use: the case reference and every settled, valid case value. With text, values are
- * as a person reads them (dates as 3 Mar 2024, money with its £), for an email's words.
+ * as a person reads them (dates as 3 Mar 2024, money with its £), for an email's words. With lists, a list's value
+ * (lib/lists.js) is a list, each row's (null for a row without a valid one), for an email's text: never in a link.
  */
-export function caseVars(c, lib, { text = false } = {}) {
+export function caseVars(c, lib, { text = false, lists = false } = {}) {
   const vars = { ref: String(c.ref || '') };
   for (const k of Object.keys(lib.fields)) {
     const st = fieldState(c, lib, k);
+    if (st.list) {
+      // A list with fewer rows than before a wait (lib/lists.js listsShort()): missing until all are noted again.
+      if (lists && st.status === 'list' && !listsShort(c)[st.list]) vars[k] = st.rows.map((r) => (r.value != null && r.valid ? (text ? display(lib.fields[k], r.normalised) : String(r.normalised)) : null));
+      continue;
+    }
     if (settled(st.status) && st.valid !== false && st.value != null && st.value !== '') vars[k] = text ? display(lib.fields[k], st.value) : String(st.value);
   }
   return vars;
@@ -319,8 +333,10 @@ const addresses = (s) => String(s || '').split(/[,;]/).map((a) => a.trim()).filt
  * that would add a recipient or a header) is not used: it is reported in bad, and there is no link.
  * { to: [address], cc: [address], subject, body, missing: [name], bad: [text], mailto: string | null }
  */
+// A list's value (caseVars() with lists) goes only in the body, a line for each row (lib/lists.js eachLine()).
 export function emailFor(email, vars) {
-  const parts = Object.fromEntries(['to', 'cc', 'subject', 'body'].map((k) => [k, fillText(email?.[k] || '', vars)]));
+  const one = Object.fromEntries(Object.entries(vars).filter(([, v]) => !Array.isArray(v)));
+  const parts = Object.fromEntries(['to', 'cc', 'subject', 'body'].map((k) => [k, k === 'body' ? eachLine(email?.[k] || '', vars, fillText) : fillText(email?.[k] || '', one)]));
   const missing = [...new Set(Object.values(parts).flatMap((p) => p.missing))];
   const to = addresses(parts.to.text);
   const cc = addresses(parts.cc.text);
@@ -382,6 +398,14 @@ export function emailErrors(email, fields) {
     if (typeof v !== 'string') { out.push(`"${k}" must be text`); continue; }
     if (v.length > (EMAIL_LIMITS[k] || EMAIL_LIMITS.to)) out.push(`"${k}" must be at most ${EMAIL_LIMITS[k] || EMAIL_LIMITS.to} characters`);
     for (const e of textTemplateErrors(v, fields)) out.push(`the ${k === 'body' ? 'text' : k} ${e}`);
+    if (k !== 'body') for (const e of listsIn(templateVars(v), fields, `the ${k} takes one value`)) out.push(`the ${k} ${e}`);
+    // A body line is written once for each row of one list (lib/lists.js eachLine()): two lists' rows can't be paired.
+    if (k === 'body') {
+      for (const line of v.split('\n')) {
+        const items = [...new Set(templateVars(line).map((x) => itemOf({ fields }, x)).filter(Boolean))];
+        if (items.length > 1) out.push(`the text has a line with values of ${items.map(itemWords).join(' and ')}: put each list's values on lines of their own`);
+      }
+    }
   }
   for (const k of ['to', 'cc']) {
     for (const a of addresses(email?.[k])) if (!isAddress(a) && !/^\{[A-Za-z]\w*\}$/.test(a)) out.push(`“${a.slice(0, 60)}” in ${k} isn’t an email address or a {field}`);
@@ -439,6 +463,7 @@ export function whenErrors(when, fields = {}, at = '"when"') {
     }
     if (w.field !== 'ref' && !Object.hasOwn(fields, w.field)) return [`${where} uses ${w.field}, which isn’t a field`];
     if (w.is !== 'equals') return [];
+    if (w.field !== 'ref' && isList(fields[w.field])) return [listCompared(where, w.field)];
     if (w.field === 'ref') return [`${where} compares ref, which has no options to choose from`];
     const options = fields[w.field].options;
     // A field with options: one of them. Any other (flow 2): a value it can have, compared as norm() compares.
@@ -895,6 +920,10 @@ export function goBack(c, lib, stepId, at = new Date().toISOString()) {
   for (const id of ids) if (c.steps && Object.hasOwn(c.steps, id)) marks[id] = c.steps[id];
   c.steps = Object.fromEntries(Object.entries(c.steps || {}).filter(([id]) => !ids.has(id)));
   c.clips = c.clips.filter((cl) => !clips.includes(cl));
+  // A list's values these steps read or ask to be typed (lib/lists.js): kept in their rows, and the next round's go in
+  // a new row, the next item's. Nothing else of the case's lists changes.
+  const read = [...profiles].flatMap((pid) => Object.keys(lib.profiles?.find((p) => p.id === pid)?.fields || {}));
+  closeRows(c, [...new Set([...read, ...range.steps.flatMap((s) => (Array.isArray(s.types) ? s.types : []))].map((k) => itemOf(lib, k)).filter(Boolean))]);
   const round = { n: roundOf(c) + 1, at, from: step.id, to: range.target.id, steps: [...ids], clips, manual, filled, submitted, marks };
   c.rounds = [...(Array.isArray(c.rounds) ? c.rounds : []), round];
   return round;

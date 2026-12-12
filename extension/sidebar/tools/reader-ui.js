@@ -144,6 +144,7 @@ function statusOf({ data, lib }, r) {
     return !ref ? { s: 'new', c: 'ok', t: 'New' } : ref === check.value ? { s: 'match', c: '', t: 'Matches case' } : { s: 'differs', c: 'bad', t: `Replaces ${ref}` };
   }
   const st = fieldState(data.case, lib, r.key);
+  if (st.list) return { s: 'new', c: 'ok', t: 'Adds a row' };
   if (st.status === 'missing') return { s: 'new', c: 'ok', t: 'New' };
   if (st.status === 'conflict') return { s: 'conflict', c: 'bad', t: 'Already in conflict' };
   if (settled(st.status) && norm(lib.fields[r.key], st.value) === norm(lib.fields[r.key], check.value)) return { s: 'match', c: '', t: 'Matches case' };

@@ -456,7 +456,9 @@ test('a version this build doesn’t read is refused: form 2 waits for the build
   assert.deepEqual(validateForm({ schema: 'powerloader-form/1', id: 'a', name: 'A', version: 'v1', fields: [{ key: 'x' }] }, { x: { label: 'x' } }), []);
 });
 
-test('a list’s rows can’t have a rule until list rows are filled', () => {
-  const errs = E.validateProfile({ ...CTS, fields: [], lists: [{ rows: "page.locator('tr')", fields: [{ target: "row.locator('input')", value: 'CaseData.x', round: 'down' }] }] });
-  assert.ok(errs.some((e) => /a list’s row can’t have round yet/.test(e)), errs.join());
+test('a list’s rows are filled, so a row’s box may have a rule; one only, and never a page of its own', () => {
+  const list = (f) => E.validateProfile({ ...CTS, fields: [], lists: [{ source: 'CaseData.member', rows: "page.locator('tr')", fields: [{ target: "row.locator('input')", value: '.x', ...f }] }] });
+  assert.deepEqual(list({ round: 'down' }), []);
+  assert.ok(list({ round: 'down', part: 'pounds' }).some((e) => /one of part, round, not 2/.test(e)));
+  assert.ok(list({ page: 1 }).some((e) => /a list’s row is on the page of its list/.test(e)));
 });

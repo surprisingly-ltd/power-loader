@@ -56,11 +56,18 @@ export function bookmarkOf(c, lib, step, today = todayIso(), id = `b-${Math.rand
   const submitted = Object.keys(isObj(c.submitted) ? c.submitted : {}).filter((f) => isObj(c.submitted[f]));
   const rounds = {};
   for (const r of Array.isArray(c.rounds) ? c.rounds : []) if (typeof r?.from === 'string') rounds[r.from] = { to: r.to, n: (rounds[r.from]?.n || 0) + 1 };
+  // A case resumed and set aside again before its rows were all noted again keeps the number it had before.
+  const before = isObj(c.listsBefore) ? c.listsBefore : {};
+  const lists = Object.fromEntries([...new Set([...Object.keys(isObj(c.lists) ? c.lists : {}), ...Object.keys(before)])]
+    .map((item) => [item, Math.max(Array.isArray(c.lists?.[item]?.rows) ? c.lists[item].rows.length : 0, Number.isInteger(before[item]) ? before[item] : 0)]).filter(([, n]) => n > 0));
   return {
     id, flow: { id: flow.id || '', name: flow.name || '', ...(flow.fromLibrary?.path ? { path: flow.fromLibrary.path } : {}), version: flowVersion(lib) },
     ref: String(c.ref || ''), step: step.id, stepName: step.name || '', days: step.wait.days, until: addDays(today, step.wait.days), made: today,
     done: doneSteps.map((s) => s.id), names: Object.fromEntries(doneSteps.map((s) => [s.id, s.name || ''])),
     ...(Object.keys(rounds).length ? { rounds } : {}),
+    // How many rows each list had (lib/lists.js), numbers only: after a Resume, what is worked out from a list waits
+    // until it has as many again.
+    ...(Object.keys(lists).length ? { lists } : {}),
     // The forms submitted before the wait (by form id, and how it was known): still submitted after a Resume.
     ...(submitted.length ? { submitted: Object.fromEntries(submitted.map((f) => [f, c.submitted[f].how || 'reported'])) } : {}),
   };
@@ -126,6 +133,9 @@ export function resumeSteps(c, lib, b, at = new Date().toISOString()) {
     for (let i = 0; i < Math.min(Number(r?.n) || 0, 100); i++) rounds.push({ n: rounds.length + 2, at, from, to: String(r.to || ''), steps: [], clips: [], manual: {}, filled: {}, submitted: {}, marks: {} });
   }
   if (rounds.length) c.rounds = rounds;
+  // The lists' rows went with the case: noted again, and nothing is worked out from them until there are as many.
+  const lists = Object.fromEntries(Object.entries(isObj(b.lists) ? b.lists : {}).filter(([item, n]) => /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(item) && Number.isInteger(n) && n > 0 && n <= 100));
+  if (Object.keys(lists).length) c.listsBefore = lists;
   // Submitted before the wait: still submitted (the form isn't offered again, and Finish doesn't count it unsent).
   const forms = new Set((lib.steps || []).filter((s) => s.role === 'output').map((s) => s.formId));
   for (const [f, how] of Object.entries(isObj(b.submitted) ? b.submitted : {})) {

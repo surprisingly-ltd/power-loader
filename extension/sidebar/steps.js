@@ -10,7 +10,8 @@ import { tallyLine, valueList, valueRows } from './gather-ui.js';
 import { logEvent } from '../lib/activity.js';
 import { MAX_ROUNDS, backRange, caseVars, caseWaiting, conditionsOf, emailFor, fillTemplate, goBack, isBackStep, isWaitStep, markStep, nextStepAction, notNeededWhy, openStep, nextStepAfter, roundOf, roundsFrom, startWait, stepAddress, stepForPage, stepNeeded, sameForEveryCase, stepStatus, waitOf, wantStep } from '../lib/journey.js';
 import { allowed } from '../lib/access.js';
-import { clipTally, clipValueState, fieldState, fromWords, markNotInFlow, notInFlow, setManual, settled } from '../lib/case.js';
+import { fewerOffered, itemOf, itemPlural, itemWords, rowsOf } from '../lib/lists.js';
+import { clipTally, clipValueState, fieldState, fromWords, listsShortAhead, markNotInFlow, notInFlow, rowsAreAll, setManual, settled } from '../lib/case.js';
 import { display } from '../lib/fields.js';
 import { clearsAfter, clearsOnClose, hoursText } from '../lib/teardown.js';
 import { bookmarksOn } from '../lib/bookmarks.js';
@@ -20,6 +21,7 @@ import { scanTarget } from './tools/reader-ui.js';
 import { fetchBlock, fetchMissing } from './fetch-ui.js';
 import {
   STEP_ROLE, aiButton, blockedLink, contextCard, emailBlock, fixLink, missingInput, refNotice, scanBlock, stepBlocked, typeRefInput, varLabel,
+  rowLine,
 } from './caseview.js';
 import { Button, Info, Paragraph } from '../ui/components.js';
 import { asText, caseVisual, viewSwitch } from './visualise.js';
@@ -46,6 +48,7 @@ export function clipBlock(context, profile, { main = true, stepId = null } = {})
   const after = h('div', { class: 'stack', style: 'gap:6px' },
     // What the clip is to the case now, kept up to date as its conflicts are decided.
     clip ? tallyLine(context, clipTally(c, lib, clip)) : null,
+    clip ? rowLine(context, clip) : null,
     // Auto-clip, where the caseworker is when they want it, as well as in Settings.
     h('label', { class: 'check' },
       h('input', { type: 'checkbox', 'data-key': 'step-autoclip', checked: auto, onchange: async (e) => { await saveSettings({ autoClip: e.target.checked }); announce(e.target.checked ? 'Auto-clip is on' : 'Auto-clip is off'); act.refresh(); } }),
@@ -211,6 +214,17 @@ export function stepsCard(context) {
       Paragraph({}, h('b', {}, 'The flow has changed since this case was set aside. '), 'Check the steps marked done.'),
       c.resumed.gone?.length ? Paragraph({ 'data-key': 'steps-resumed-gone' }, `Done before, no longer in the flow: ${c.resumed.gone.join('; ')}.`) : null,
       Button({ variant: 'link', size: 's', 'data-key': 'steps-resumed-ok', onclick: () => act.update((cs) => { delete cs.resumed; }) }, 'OK')) : null,
+    // Resumed after a wait: a list's rows went with the case, and must be noted again when a step still to do uses
+    // them (lib/case.js listsShortAhead()). Fewer now (the household changed): the rows there are are all of them.
+    ...Object.entries(listsShortAhead(c, lib)).map(([item, n]) => {
+      const now = rowsOf(c, item).length;
+      return h('div', { class: 'notice warn stack', style: 'gap:4px', 'data-key': `steps-rows-again-${item}`, role: 'status' },
+        Paragraph({}, h('b', {}, `Note the ${itemPlural(item)} again: ${n} before the wait, ${now} now. `), 'What is worked out from them, and forms and emails with them, wait until all are noted.'),
+        fewerOffered(now, ui.lastClip?.summary) ? Button({
+          variant: 'link', size: 's', 'data-key': `steps-rows-fewer-${item}`,
+          onclick: () => act.update((cs) => { rowsAreAll(cs, item); logEvent(cs, 'edit_value', { detail: `${itemPlural(item)}: ${now} now` }); }, `${now} ${now === 1 ? itemWords(item) : itemPlural(item)} now`),
+        }, `Fewer now: ${now} is right`) : null);
+    }),
     h('div', { class: 'steps-meter', 'aria-hidden': 'true' }, steps.map((s) => h('i', { class: status[s.id] === 'done' ? 'done' : status[s.id] === 'skipped' ? 'skipped' : cur?.step.id === s.id ? 'open' : '' }))),
     viewSwitch(context, 'case'),
     // Another case's page: the warning stays at the top of the card.
@@ -367,7 +381,7 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
     ...own.missing,
     ...links.flatMap(({ f }) => f.missing),
     ...(nextAt?.missing || []),
-    ...(s.role === 'email' ? emailFor(s.email, caseVars(c, lib, { text: true })).missing : []),
+    ...(s.role === 'email' ? emailFor(s.email, caseVars(c, lib, { text: true, lists: true })).missing : []),
     ...(s.role === 'fetch' && (cur.here || st === 'done') ? fetchMissing(c, lib, s) : []),
   ])];
   if (missing.length) {
@@ -510,7 +524,10 @@ function byHandBlock(context, s, steps, status) {
   const starts = !before?.notVisited;
   // Once the caseworker chose to carry on alone, the choice isn't asked again for this stretch.
   const chosen = (Array.isArray(c.byHand) ? c.byHand : []).includes(s.id);
-  const missing = (Array.isArray(s.types) ? s.types : []).filter((k) => !String(caseVars(c, lib)[k] ?? '').trim());
+  // A list's value (one for each household member) is this round's: the open row's (lib/lists.js).
+  const vars = caseVars(c, lib);
+  const openRow = (k) => { const L = c.lists?.[itemOf(lib, k)]; return L?.rows?.find((r) => r.id === L.open); };
+  const missing = (Array.isArray(s.types) ? s.types : []).filter((k) => (itemOf(lib, k) ? openRow(k)?.values?.[k] == null : !String(vars[k] ?? '').trim()));
   const fromLibrary = !!c.library?.flow?.fromLibrary;
   return h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'step-by-hand' },
     starts && !chosen ? h('div', { class: 'notice warn stack', style: 'gap:6px', role: 'status', 'data-key': 'step-by-hand-start' },

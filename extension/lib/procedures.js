@@ -5,12 +5,14 @@
 import { TYPES, ruleErrors, typeOf, validateValue } from './fields.js';
 import { BACK_NAME, EMAIL_PARTS as EMAIL_LIMITS, FLOW_SCHEMA, ROLES, cleanDef, fieldKey, guessType, journeyOf, libraryDef } from './flows.js';
 import { MAX_CONDITIONS, MAX_SOURCES, MAX_WAIT, conditionsOf, isAddress, templateVars } from './journey.js';
-import { COMPARE, MAX_ANY, MAX_DAYS, MAX_SUM, MAX_WAYS, comparedAs, compare as compareValues, compareFits } from './logic.js';
+import { COMPARE, LIST_KINDS, MAX_ANY, MAX_DAYS, MAX_SUM, MAX_WAYS, comparedAs, compare as compareValues, compareFits } from './logic.js';
+import { ITEM, itemWords } from './lists.js';
 
 export const SCHEMA = 'powerloader-procedure/1';
 /**
  * Version 2 (docs/plans/worked-out-logic.md): a step's `url` (read in version 1 too, after 1.5.1), an answer's `when`
- * (the decision worked out from the case's values), a value's `derive` (worked out from others) and the kind `wait`.
+ * (the decision worked out from the case's values), a value's `derive` (worked out from others), the kind `wait`, and
+ * a value's `each` (one for each item, a list in the case: docs/plans/lists.md).
  * A file is written at the lowest version that holds what it uses (procedureSchemaFor()); a version 1 file is read
  * exactly as before, its version 2 keys and kinds warned about and ignored.
  */
@@ -218,6 +220,9 @@ function decisionErrors({ at, step, path, index }, flat, values) {
     if (k === 'note' && typeof x.step.notes === 'string') got.add(x.step.notes);
   });
   const has = (id, seen = new Set()) => got.has(id) || (!seen.has(id) && values.get(id)?.derive !== undefined && deriveIds(values.get(id).derive).every((s) => has(s, new Set([...seen, id]))));
+  // A value for each item has a value a row: the decision is on one worked out from it (a total, a count).
+  const lists = answers.flatMap((a) => ('when' in a ? valuesIn(a.when) : [])).filter((v, i, all) => all.indexOf(v) === i && isEach(values.get(v)));
+  if (lists.length) errors.push(`${at} decides on ${lists.join(', ')}, a value for each ${itemWords(values.get(lists[0]).each)}: decide on a value worked out from ${lists.length === 1 ? 'it' : 'them'} (derive: sum, count, min or max)`);
   const missing = answers.flatMap((a) => ('when' in a ? valuesIn(a.when) : [])).filter((v, i, all) => all.indexOf(v) === i && values.has(v) && !has(v));
   if (missing.length) errors.push(`${at} decides on ${missing.join(', ')}, which no step before it reads, writes down or works out from what was read: read ${missing.length === 1 ? 'it' : 'them'} first`);
   return errors;
@@ -236,21 +241,36 @@ const flowWhen = (when) => {
 const flowDerive = (d) => structuredClone(d);
 
 // A value's derive (procedure 2): { age: id } | { sum: [ids] } | { addDays: [id | "today", days] } | { today: true },
-// or a list of 1 to MAX_WAYS of them, the first that can be worked out.
-const DERIVE = ['age', 'sum', 'addDays', 'today'];
+// or from a list's value (each): { count: id } | { min: id } | { max: id }, and a sum may add a list's value in every
+// row; or a list of 1 to MAX_WAYS of them, the first that can be worked out.
+const DERIVE = ['age', 'sum', 'addDays', 'today', ...LIST_KINDS];
 const deriveWays = (d) => (Array.isArray(d) ? d : [d]);
-const deriveIds = (d) => deriveWays(d).flatMap((x) => (!isObj(x) ? [] : typeof x.age === 'string' ? [x.age] : Array.isArray(x.sum) ? x.sum : Array.isArray(x.addDays) && x.addDays[0] !== 'today' ? [x.addDays[0]] : [])).filter((x) => typeof x === 'string');
-const deriveType = (x, values) => (typeof x.age === 'string' ? 'number' : Array.isArray(x.sum) ? (x.sum.some((k) => values.get(k)?.type === 'money') ? 'money' : 'number') : 'date');
+const deriveIds = (d) => deriveWays(d).flatMap((x) => (!isObj(x) ? [] : typeof x.age === 'string' ? [x.age] : Array.isArray(x.sum) ? x.sum : Array.isArray(x.addDays) && x.addDays[0] !== 'today' ? [x.addDays[0]]
+  : LIST_KINDS.filter((k) => typeof x[k] === 'string').map((k) => x[k]))).filter((x) => typeof x === 'string');
+const deriveType = (x, values) => (typeof x.age === 'string' ? 'number' : Array.isArray(x.sum) ? (x.sum.some((k) => values.get(k)?.type === 'money') ? 'money' : 'number')
+  : typeof x.count === 'string' ? 'number' : typeof (x.min ?? x.max) === 'string' ? values.get(x.min ?? x.max)?.type || 'number' : 'date');
+// A value that names a person: its id ends in Name, or its name says name ("Name of a person in the household").
+const nameLike = (v) => /^[a-z]\w*Name$/.test(v.id) || /\bname\b/i.test(String(v.name || ''));
+const isEach = (v) => isObj(v) && typeof v.each === 'string' && ITEM.test(v.each);
 function deriveCheck(v, at, c) {
   const ways = deriveWays(v.derive);
   if (!ways.length || ways.length > MAX_WAYS) { c.errors.push(`${at}: derive must be a way to work it out, or a list of 1 to ${MAX_WAYS}`); return; }
   ways.forEach((x, i) => {
     const where = Array.isArray(v.derive) ? `${at}'s derive ${i + 1}` : `${at}'s derive`;
     const kind = isObj(x) && Object.keys(x).length === 1 ? DERIVE.find((k) => k in x) : null;
-    if (!kind) { c.errors.push(`${where} must be one of { age }, { sum }, { addDays }, { today: true }`); return; }
+    if (!kind) { c.errors.push(`${where} must be one of { age }, { sum }, { addDays }, { today: true }, { count }, { min }, { max }`); return; }
     const type = (id) => { c.use(id, at, 'is worked out from'); return c.values.get(id)?.type; };
+    const listed = (id) => isEach(c.values.get(id));
+    // Only a sum, a count, the least and the most read a list's value (one for each row).
+    const lists = deriveIds(x).filter(listed);
+    if (!['sum', ...LIST_KINDS].includes(kind) && lists.length) { c.errors.push(`${where} reads ${lists.join(', ')}, a value for each item: only a sum, count, min or max reads a list`); return; }
     if (kind === 'age' && (typeof x.age !== 'string' || type(x.age) !== 'date')) c.errors.push(`${where}: an age is worked out from a value of type date`);
-    if (kind === 'sum' && (!Array.isArray(x.sum) || x.sum.length < 2 || x.sum.length > MAX_SUM || !x.sum.every((id) => typeof id === 'string' && comparedAs(type(id)) === 'number'))) c.errors.push(`${where}: a sum adds 2 to ${MAX_SUM} values of type money or number`);
+    if (kind === 'sum' && (!Array.isArray(x.sum) || x.sum.length < (x.sum.some(listed) ? 1 : 2) || x.sum.length > MAX_SUM || !x.sum.every((id) => typeof id === 'string' && comparedAs(type(id)) === 'number'))) c.errors.push(`${where}: a sum adds 2 to ${MAX_SUM} values of type money or number, or one value for each item (each) in every row`);
+    if (LIST_KINDS.includes(kind)) {
+      if (typeof x[kind] === 'string') c.use(x[kind], at, 'is worked out from');
+      if (typeof x[kind] !== 'string' || !listed(x[kind])) c.errors.push(`${where}: ${kind} is of a value with each (one for each item)`);
+      else if (kind !== 'count' && !comparedAs(c.values.get(x[kind]).type)) c.errors.push(`${where}: the ${kind === 'min' ? 'least' : 'most'} is of a value of type money, number or date`);
+    }
     if (kind === 'addDays') {
       const [from, n] = Array.isArray(x.addDays) ? x.addDays : [];
       if (!(Array.isArray(x.addDays) && x.addDays.length === 2 && (from === 'today' || (typeof from === 'string' && type(from) === 'date')) && Number.isInteger(n) && Math.abs(n) <= MAX_DAYS)) c.errors.push(`${where}: addDays is [a value of type date or "today", a whole number of days, at most ${MAX_DAYS}]`);
@@ -285,6 +305,16 @@ const EMAIL_PARTS = ['to', 'cc', 'subject', 'body'];
 const email = (v, at, c) => {
   if (!isObj(v) || EMAIL_PARTS.some((k) => k in v && typeof v[k] !== 'string')) { c.errors.push(`${at}: email must be an object of text (${EMAIL_PARTS.join(', ')})`); return; }
   c.unused(v, EMAIL_PARTS, `${at}'s email`);
+  // A value for each item goes in the text, a line for each row: an address or a subject takes one value.
+  for (const k of ['to', 'cc', 'subject']) {
+    const lists = templateVars(v[k] || '').filter((id) => isEach(c.values.get(id)));
+    if (lists.length) c.errors.push(`${at}'s email has ${lists.map((id) => `{${id}}`).join(', ')} in its ${k}: a value for each item goes in the body, where its line is written once for each`);
+  }
+  // A line of the body is written once for each row of one list: two lists' values on one line can't be paired.
+  for (const line of String(v.body || '').split('\n')) {
+    const items = [...new Set(templateVars(line).map((id) => c.values.get(id)).filter(isEach).map((x) => x.each))];
+    if (items.length > 1) c.errors.push(`${at}'s email has a line with values of ${items.join(' and ')}: a line is written once for each row of one list, so put each list's values on lines of their own`);
+  }
 };
 
 // The drafting rules (*Drafting by rule*), one a kind. Each gets the step and its drafting context (`d`, made by
@@ -450,12 +480,12 @@ const noteOlder = (doc) => {
 
 /**
  * The lowest schema that holds what a procedure uses: powerloader-procedure/2 with a step's url, a wait, an answer's
- * when or a value's derive; else /1, which Power Loader 1.5 and earlier read.
+ * when, a value's derive or each; else /1, which Power Loader 1.5 and earlier read.
  */
 export function procedureSchemaFor(doc) {
   const steps = isObj(doc) && Array.isArray(doc.steps) ? flattenSteps({ steps: doc.steps.filter(isObj) }).map((x) => x.step) : [];
   const v2 = steps.some((st) => st.url !== undefined || st.kind === 'wait' || (Array.isArray(st.answers) && st.answers.some((a) => isObj(a) && 'when' in a)))
-    || (Array.isArray(doc?.values) && doc.values.some((v) => isObj(v) && 'derive' in v));
+    || (Array.isArray(doc?.values) && doc.values.some((v) => isObj(v) && ('derive' in v || 'each' in v)));
   return v2 ? SCHEMA_2 : SCHEMA;
 }
 
@@ -469,7 +499,7 @@ const asRead = (doc) => {
     for (const a of Array.isArray(st.answers) ? st.answers : []) if (isObj(a)) { delete a.when; walk(a.steps); }
   });
   walk(out.steps);
-  for (const v of Array.isArray(out.values) ? out.values : []) if (isObj(v)) delete v.derive;
+  for (const v of Array.isArray(out.values) ? out.values : []) if (isObj(v)) { delete v.derive; delete v.each; }
   return out;
 };
 
@@ -577,7 +607,12 @@ export function validateProcedure(doc) {
         else if (chars(v.name) > LIMITS.name) errors.push(`${at} has a name over ${LIMITS.name} characters`);
         if (v.type !== undefined && !TYPES.includes(v.type)) errors.push(typeof v.type === 'string' ? `${at} has the type ${show(v.type)}, which isn't one of ${TYPES.join(', ')}` : `${at} has a type that isn't one of ${TYPES.join(', ')} (it is ${typeName(v.type)})`);
         if (v.note !== undefined && typeof v.note !== 'string') errors.push(`${at}: note must be text`);
-        unused(v, ['id', 'name', 'type', 'note', ...(v2 ? ['derive'] : [])], at);
+        unused(v, ['id', 'name', 'type', 'note', ...(v2 ? ['derive', 'each'] : [])], at);
+        // One for each item (procedure 2): what the list is of, an id; it is read or typed, never worked out.
+        if (v2 && v.each !== undefined) {
+          if (typeof v.each !== 'string' || !ITEM.test(v.each)) errors.push(`${at}: each must be the id of what the value is one of for each, such as householdMember (letters and digits)`);
+          else if (v.derive !== undefined) errors.push(`${at} has each and derive: a value for each item is read or written down, and what is worked out from it is a value of its own`);
+        }
       });
     }
   }
@@ -662,7 +697,8 @@ export function validateProcedure(doc) {
       const steps = flattenSteps({ steps: doc.steps }).map((x) => x.step);
       const uses = [steps.some((st) => st.url !== undefined) ? 'a step’s url' : null, steps.some((st) => st.kind === 'wait') ? 'a wait' : null,
         steps.some((st) => Array.isArray(st.answers) && st.answers.some((a) => isObj(a) && 'when' in a)) ? 'an answer’s when' : null,
-        (doc.values || []).some((v) => isObj(v) && 'derive' in v) ? 'a value’s derive' : null].filter(Boolean);
+        (doc.values || []).some((v) => isObj(v) && 'derive' in v) ? 'a value’s derive' : null,
+        (doc.values || []).some((v) => isObj(v) && 'each' in v) ? 'a value’s each' : null].filter(Boolean);
       warnings.push(`Version 1 can’t hold ${uses.join(', ')}: make the schema ${show(SCHEMA_2)} (read by Power Loader after 1.5.1)`);
     }
   }
@@ -870,7 +906,9 @@ const valueField = (v, how = new Set(), library = {}, v2 = false) => {
     if (typeOf(library[v.id]) !== type) clash = `${v.name} (${v.id}) ${v.type ? `is ${type} in the procedure but` : `looks like ${type} by its name but is`} ${typeOf(library[v.id])} in the library’s fields: the library’s field is used`;
     def = { ...libraryDef(library[v.id]), ...(typed ? { manual: true } : {}) };
   }
-  return { def: cleanDef({ ...def, ...(worked ? { derive: flowDerive(v.derive) } : {}), ...(v2 && typeOf(def) === 'boolean' ? { yesNoFirst: true } : {}), procedure: v.id, drafted: true }), clash };
+  // One for each item (a list in the case, lib/lists.js): its field is a list's column, whatever the library's is.
+  // A name of each of them (each person in the household's) is personal data: the AI boundary knows it as a name.
+  return { def: cleanDef({ ...def, ...(worked ? { derive: flowDerive(v.derive) } : {}), ...(v2 && typeOf(def) === 'boolean' ? { yesNoFirst: true } : {}), ...(isEach(v) ? { each: v.each } : {}), ...(isEach(v) && !def.privacy && nameLike(v) ? { privacy: 'person_name' } : {}), procedure: v.id, drafted: true }), clash };
 };
 
 // A page as drafting makes it: no template, no instructions yet, marked as drafted.
@@ -1513,7 +1551,7 @@ export function procedureGuidance(flow, page) {
   };
   const boundHere = Object.keys(flow.fields).filter((k) => near(k) && !used.some((vid) => fieldFor(flow, vid) === k));
   const rows = [
-    ...used.map((vid) => [vid, fieldFor(flow, vid)]).filter(([, key]) => key).map(([vid, key]) => `- ${names.get(vid)}: key ${key}, ${typeOf(flow.fields[key])}${near(key)}`),
+    ...used.map((vid) => [vid, fieldFor(flow, vid)]).filter(([, key]) => key).map(([vid, key]) => `- ${names.get(vid)}: key ${key}, ${typeOf(flow.fields[key])}${near(key)}${typeof flow.fields[key].each === 'string' ? `, one for each ${itemWords(flow.fields[key].each)} (on a form, the box in the first row of its table)` : ''}`),
     ...boundHere.map((key) => `- ${flow.fields[key].label}: key ${key}, ${typeOf(flow.fields[key])}${near(key)}`),
   ];
   const head = [...(rows.length ? ['Values, with the key to give each:', ...rows] : []), 'Steps:'];
@@ -1777,7 +1815,8 @@ export function whenWords(w, val) {
 // A value's `derive`, in words: val(id) names a value.
 export function deriveWords(d, val) {
   return (Array.isArray(d) ? d : [d]).map((x) => (!isObj(x) ? '' : 'age' in x ? `the age from ${val(x.age)}` : 'sum' in x ? `the sum of ${x.sum.map(val).join(', ')}`
-    : 'addDays' in x ? `${x.addDays[1]} days after ${x.addDays[0] === 'today' ? 'today' : val(x.addDays[0])}` : 'today' in x ? 'today' : '')).filter(Boolean).join(', else ');
+    : 'addDays' in x ? `${x.addDays[1]} days after ${x.addDays[0] === 'today' ? 'today' : val(x.addDays[0])}` : 'today' in x ? 'today'
+      : 'count' in x ? `how many ${val(x.count)}` : 'min' in x ? `the least ${val(x.min)}` : 'max' in x ? `the most ${val(x.max)}` : '')).filter(Boolean).join(', else ');
 }
 
 /**

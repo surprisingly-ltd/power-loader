@@ -78,7 +78,8 @@ These behaviours are on in every build, the public one too:
   Most organisations will want no more than 9 hours, and many will want less. The case says what applies while it's open, the sidebar warns shortly before (an hour, or a
   sixth of a short time), and the next start shows what was deleted and why.
 - At a step that waits (check again in 14 days), the case is deleted and a bookmark kept on the computer: the flow,
-  the case reference, the step and the date to check again, nothing else (`workstation.waitBookmarks`, default on).
+  the case reference, the step and the date to check again, the steps done and how many rows each list had (numbers),
+  no value of the case (`workstation.waitBookmarks`, default on).
   The start screen lists them, due ones first; a bookmark is deleted when it is resumed or removed, by Delete
   everything, and 30 days after its date. `false` switches them off: a wait then keeps the case open, subject to the
   two settings above, and any bookmark kept is deleted.

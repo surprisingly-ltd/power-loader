@@ -2,6 +2,7 @@
 /* global browser */
 import '../lib/extract.js';
 import '../lib/locators.js';
+import { MAX_ROWS, itemPlural } from '../lib/lists.js';
 import { h, rerender, announce, describeError, plural, drafts, focusFallback, clearError, errorNotice, errorPlaced, watchErrors } from '../ui/dom.js';
 import { tabList, tabPanel } from '../ui/tabs.js';
 import {
@@ -188,7 +189,9 @@ async function refreshPageOnce(seq) {
   // Tab events arrive in bursts, so the source being clipped is remembered until the case has reloaded.
   const c = data.case;
   const source = info.kind === 'source' ? `${info.profile.id}|${page.url}` : null;
-  if (c && data.settings?.autoClip && source && page.loaded && ui.autoClipping !== source && !c.clips.some((x) => x.source === source)) {
+  // A page clipped in an earlier round (before going back) isn't clipped again by itself: the caseworker clips it.
+  const clippedBefore = (cs) => (Array.isArray(cs.rounds) ? cs.rounds : []).some((r) => (r.clips || []).some((x) => x.source === source));
+  if (c && data.settings?.autoClip && source && page.loaded && ui.autoClipping !== source && !c.clips.some((x) => x.source === source) && !clippedBefore(c)) {
     ui.autoClipping = source;
     try {
       // A page that fetches its data after it loads: its step says how long to wait. Still on it after
@@ -340,8 +343,12 @@ export const act = {
       ui.lastClip = { url: ui.page.url, summary };
       const n = summary.conflicts.length;
       const how = auto ? 'Clipped automatically' : 'Clipped';
+      // A list already at its most rows (lib/lists.js MAX_ROWS): this page added no row to it.
+      const full = summary.full?.length ? ` No row added: the case holds ${MAX_ROWS} ${itemPlural(summary.full[0])}, the most it can.` : '';
+      // Which row (person) it went into, or the row that has its values already.
+      const into = (summary.rows || []).map((x) => ` Into ${x.words}.`).join('') + (summary.same || []).map((x) => ` No row added: ${x.words} has these values already.`).join('');
       announce(summary.identity.length ? `${how}. This may be a different person: check before anything else.`
-        : n ? `${how}. ${plural(n, 'conflict')} found` : `${how}: ${profile.name}`);
+        : `${n ? `${how}. ${plural(n, 'conflict')} found` : `${how}: ${profile.name}`}${full || into ? `.${full}${into}` : ''}`);
       ui.lastClip.auto = auto;
     } catch (e) {
       if (e.name === 'Blocked') await act.blocked(e.action, e.rule);

@@ -21,7 +21,15 @@ works out, and a flow can only ask them for the answer.
 
 ## Unsure
 - h19 "must be under £700 … if it is £700 or more, stop": a check has no answers, so the stop is in its words.
-- memberName and memberIncome are one value each, read once a round: a procedure has no value with many values.
-- h7, h17, h23 and h24 are notes: the caseworker works out the age, the total and the date.
+- h7, h17, h23 and h24 are notes, with their words: the age, the total and the date are worked out (`derive`), and
+  the caseworker can change them.
 - h27 "Then send the application": the caseworker sends it, in the fill step's words.
 - h28 "Wait 14 days": `other`, as a procedure has no wait.
+
+## Changed on 2026-12-12 (version 2026-12-12)
+- memberName and memberIncome have `each: "householdMember"` (docs/plans/lists.md): a case keeps a row for each
+  person, each round from h15 adds one, and the form's table of people is filled a row each.
+- householdIncome is worked out as `{ "sum": ["memberIncome"] }`, everyone's income added up, and h19 compares it
+  with £700.
+- membersNoted, new: `{ "count": "memberName" }`, the people noted so far. h18's "Yes" holds when it is below the
+  people in the household, so the flow works out whether there is anyone else.

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://powerloader.surprisingly.ltd/schemas/powerloader-procedure-2.schema.json",
   "title": "Power Loader procedure, powerloader-procedure/2",
-  "description": "A written procedure in a form Power Loader can read. validateProcedure() in extension/lib/procedures.js is the reference: it also checks what a schema can't (unique ids at every depth, references to values and systems, 1000 steps counting nested ones, a check's value type, the types a decision's when compares and a value's derive works out from, answers that overlap or leave values out, values decided on before any step reads them, values worked out from themselves, answers that differ only in case or spaces, 500 000 bytes a file). Kinds and keys this version doesn't know are allowed: Power Loader warns and ignores them. Version 2 adds a step's url (read in version 1 too, from Power Loader 1.6), an answer's when, a value's derive and the kind wait; a procedure that uses none of them is written as powerloader-procedure/1.",
+  "description": "A written procedure in a form Power Loader can read. validateProcedure() in extension/lib/procedures.js is the reference: it also checks what a schema can't (unique ids at every depth, references to values and systems, 1000 steps counting nested ones, a check's value type, the types a decision's when compares and a value's derive works out from, answers that overlap or leave values out, values decided on before any step reads them, values worked out from themselves, a value with each that is also worked out or that a decision compares or an email's to, cc or subject names, a count, least or most of a value without each, answers that differ only in case or spaces, 500 000 bytes a file). Kinds and keys this version doesn't know are allowed: Power Loader warns and ignores them. Version 2 adds a step's url (read in version 1 too, from Power Loader 1.6), an answer's when, a value's derive and each, and the kind wait; a procedure that uses none of them is written as powerloader-procedure/1.",
   "type": "object",
   "required": [
     "schema",
@@ -107,8 +107,13 @@
           "note": {
             "type": "string"
           },
+          "each": {
+            "description": "Optional: there is one of this value for each of several items (each person in the household), named by the item (camelCase, such as householdMember). A case keeps a row for each: each round of the steps that go back for the next adds a row, a form fills it in every row of a table, and an email line with it is written once a row. A decision compares what is worked out from it (sum, count, min, max), never the value itself.",
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9]{0,39}$"
+          },
           "derive": {
-            "description": "Optional: the value is worked out from others, not read: an age in whole years from a date, a sum of amounts, a date some days after another (or today), or today; or a list of up to 3 of those, the first that can be worked out.",
+            "description": "Optional: the value is worked out from others, not read: an age in whole years from a date, a sum of amounts (a value with each, on its own, adds up its rows), a date some days after another (or today), today, or how many rows, the least or the most of a value with each; or a list of up to 3 of those, the first that can be worked out. Never with each.",
             "oneOf": [
               {
                 "$ref": "#/$defs/way"
@@ -123,6 +128,12 @@
               }
             ]
           }
+        },
+        "not": {
+          "required": [
+            "each",
+            "derive"
+          ]
         }
       }
     },
@@ -986,12 +997,25 @@
           ],
           "properties": {
             "sum": {
-              "type": "array",
-              "minItems": 2,
-              "maxItems": 20,
-              "items": {
-                "type": "string"
-              }
+              "oneOf": [
+                {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 20,
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 1,
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "One value with each: every row's added up."
+                }
+              ]
             }
           }
         },
@@ -1028,6 +1052,42 @@
           "properties": {
             "today": {
               "const": true
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "count"
+          ],
+          "properties": {
+            "count": {
+              "type": "string",
+              "description": "A value with each: how many rows have it."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "min"
+          ],
+          "properties": {
+            "min": {
+              "type": "string",
+              "description": "A value with each (money, number or date): its least."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "max"
+          ],
+          "properties": {
+            "max": {
+              "type": "string",
+              "description": "A value with each (money, number or date): its most."
             }
           }
         }

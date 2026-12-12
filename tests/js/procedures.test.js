@@ -73,6 +73,7 @@ const VALID_WARNINGS = {
   'demo-field-clash.json': [],
   'every-kind.json': [],
   'grouped.json': [],
+  'lists.json': [],
   'loops.json': [],
   'nested-10-deep.json': [],
   'no-fill.json': ['Value landlordContact isn\'t used by any step'],
@@ -343,6 +344,9 @@ const SCHEMA_CANT = {
   'derive-cycle.json': 'no value worked out from itself',
   'derive-read.json': 'no step reads a worked-out value',
   'derive-wrong-type.json': 'an age from a date',
+  'each-count-not-list.json': 'a count of a value with each',
+  'each-decided.json': 'no decision on a value with each',
+  'each-in-subject.json': 'a value with each only in an email’s body',
 };
 
 test('the schema uses only keywords the evaluator here knows', () => {

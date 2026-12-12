@@ -12,6 +12,7 @@
 // Called by tools/build-demo-systems.mjs, whose page() and esc() it uses. Pure: the same procedures give the same pages.
 import { readFileSync, readdirSync } from 'node:fs';
 import { KINDS, deriveWords, flattenSteps, kindOf, whenWords } from '../extension/lib/procedures.js';
+import { itemWords } from '../extension/lib/lists.js';
 import { esc, page, uk } from './build-demo-systems.mjs';
 
 /** Where the demo's procedures are, and the address the handbook is served at by `pnpm demo`. */
@@ -53,7 +54,9 @@ function stepPage(doc, at, { step, path, n, after }) {
   const values = new Map((doc.values || []).map((v) => [v.id, v.name]));
   const systems = new Map((doc.systems || []).map((s) => [s.id, s.name]));
   const kind = kindOf(step);
-  const list = (ids) => `<ul>${ids.map((id) => `<li>${esc(values.get(id) || id)}</li>`).join('')}</ul>`;
+  // A value for each item (procedure 2 each): said, as the caseworker notes one for each.
+  const each = (id) => (doc.values || []).find((v) => v.id === id)?.each;
+  const list = (ids) => `<ul>${ids.map((id) => `<li>${esc(values.get(id) || id)}${each(id) ? ` <i>(one for each ${esc(itemWords(each(id)))})</i>` : ''}</li>`).join('')}</ul>`;
   const parts = [];
   if (path.length) {
     parts.push(`<p class="meta">Only when: ${path.map((x) => `${stepLink(at, x.step, at.get(x.step).step.text)} <b>${esc(x.answer)}</b>`).join(', then ')}</p>`);

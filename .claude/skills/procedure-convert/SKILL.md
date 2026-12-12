@@ -82,7 +82,13 @@ older releases under `older/` (`docs/plans/worked-out-logic.md`). Version 2 adds
   date), `{ "sum": [ids] }`, `{ "addDays": [id or "today", days] }` or `{ "today": true }`, or a list of up to 3 of
   them, the first that can be worked out (`[{ "addDays": ["noticeServed", 28] }, { "addDays": ["today", 28] }]` for
   "28 days after the notice, or from today when there is none"). No step reads a worked-out value; a `note` of it may
-  stay, with the procedure's words.
+  stay, with the procedure's words;
+- a value's `each`, for a value there is one of for each of several (each person in the household): the item's id,
+  camel case (`"each": "householdMember"`). A case keeps a row for each, and each round of the steps that go back
+  for the next adds a row. Never with `derive`. What is worked out from it is a value of its own: `{ "sum": [id] }`
+  (every row added up, the one value on its own), `{ "count": id }` (how many rows have it), `{ "min": id }` or
+  `{ "max": id }` (for money, a number or a date). A decision compares one of those, never the value with `each`;
+  an email may name it only in its body, where its line is written once for each row.
 
 A word like "note" or "write down" in a procedure doesn't make a `note` step: copying a value off the screen is
 `read`; `note` is for what the caseworker writes themselves or decides (their reasons, an answer from the client).
@@ -135,7 +141,9 @@ Do these in order, for each procedure.
    id of the step to go back to: one before the decision, at the decision's level or one it is nested in, and not
    a decision itself (go back to the step before the question). Anything else that jumps (back with no decision to
    say when, into another answer's steps, or forward past steps) is written as `other`, with the procedure's words,
-   for the person to decide. A loop for each of a list ("repeat for each payslip") is `other` too. Decisions nest at
+   for the person to decide. A loop for each of several ("note each person in the household; is there anyone else?")
+   is a round and a `decide` going back to its start, and the values read in the round have `each` (step 7); one
+   with no question to end it ("repeat for each payslip") is `other`, with its words. Decisions nest at
    most 10 deep. A decision the procedure settles from a value ("if the arrears are over £500", "if the client is 66
    or older", "if they are not working or get Universal Credit") gets a `when` on each answer but one (version 2):
    only when the procedure states the limit, and only on values read, written down or worked out before it.
@@ -154,7 +162,11 @@ Do these in order, for each procedure.
    states one ("less than £2,000" is `below: 2000`); "no more than" and "at least" are not `below` and `above`
    (which are strict), so keep those as text and say so in the report. In an answer's `when` they are `atMost` and
    `atLeast`. A value the procedure says to work out (an age from a date of birth, a total, a date some days after
-   another) gets a `derive` when one of its ways says it exactly (version 2); otherwise it stays a `note`.
+   another) gets a `derive` when one of its ways says it exactly (version 2); otherwise it stays a `note`. A value
+   read once for each of several, in a round that goes back for the next, gets `each` (version 2), and a total or a
+   count of them ("add up everyone's income", "everyone you have noted so far") is a value of its own with a
+   `derive` of `sum` or `count`, which the decisions compare ("under £700"; "anyone else?" when the count noted is
+   below the people in the household).
 8. **Name the systems the procedure names**, as `{ "id", "name", "hint" }`: `name` as the procedure names it,
    `hint` any words it gives on reaching the system ("open it from the desktop shortcut"). Reuse the id the
    library's other procedures give the same system, so what Power Loader learns about it on a computer carries

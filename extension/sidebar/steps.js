@@ -8,16 +8,20 @@ import { announce, errorNotice, h, plural, time } from '../ui/dom.js';
 import { saveSettings } from '../lib/ai/settings.js';
 import { tallyLine, valueList, valueRows } from './gather-ui.js';
 import { logEvent } from '../lib/activity.js';
-import { MAX_ROUNDS, backRange, caseVars, conditionsOf, emailFor, fillTemplate, goBack, isBackStep, markStep, nextStepAction, notNeededWhy, openStep, nextStepAfter, roundOf, roundsFrom, stepAddress, stepForPage, stepNeeded, sameForEveryCase, stepStatus, wantStep } from '../lib/journey.js';
+import { MAX_ROUNDS, backRange, caseVars, caseWaiting, conditionsOf, emailFor, fillTemplate, goBack, isBackStep, isWaitStep, markStep, nextStepAction, notNeededWhy, openStep, nextStepAfter, roundOf, roundsFrom, startWait, stepAddress, stepForPage, stepNeeded, sameForEveryCase, stepStatus, waitOf, wantStep } from '../lib/journey.js';
 import { allowed } from '../lib/access.js';
-import { clipTally, clipValueState, fieldState, markNotInFlow, notInFlow, setManual, settled } from '../lib/case.js';
+import { clipTally, clipValueState, fieldState, fromWords, markNotInFlow, notInFlow, setManual, settled } from '../lib/case.js';
+import { display } from '../lib/fields.js';
+import { clearsAfter, clearsOnClose, hoursText } from '../lib/teardown.js';
+import { bookmarksOn } from '../lib/bookmarks.js';
+import { addDays, todayIso } from '../lib/logic.js';
 import { changedFlowFor } from '../lib/core.js';
 import { scanTarget } from './tools/reader-ui.js';
 import { fetchBlock, fetchMissing } from './fetch-ui.js';
 import {
   STEP_ROLE, aiButton, blockedLink, contextCard, emailBlock, fixLink, missingInput, refNotice, scanBlock, stepBlocked, typeRefInput, varLabel,
 } from './caseview.js';
-import { Button, Paragraph } from '../ui/components.js';
+import { Button, Info, Paragraph } from '../ui/components.js';
 import { asText, caseVisual, viewSwitch } from './visualise.js';
 import { sourceLinks } from './sources.js';
 
@@ -120,12 +124,21 @@ export function nextAction(context) {
       act.update((cs, l) => { const r = goBack(cs, l, a.stepId); logEvent(cs, 'go_back', { detail: `${step?.name || ''} → ${to?.name || ''} · round ${r.n}` }); }, `Back to ${to?.name || 'an earlier step'}: round ${roundOf(c) + 1}`)
         .then(() => { ui.view.step = null; act.render(); });
     },
+    // A wait: the date to check again is the case's; nothing reminds anyone (docs/plans/worked-out-logic.md).
+    wait: () => {
+      ui.focusMain = true;
+      // With bookmarks, the case is set aside: deleted, and a bookmark kept (lib/bookmarks.js).
+      if (bookmarksOn(data.policy)) { act.setAside(step); return; }
+      act.update((cs) => { const w = startWait(cs, step); logEvent(cs, 'start_wait', { detail: step?.name || '' }); return w; }, 'Waiting: the case shows when to check again').then(() => act.render());
+    },
     'carry-on': () => {
       ui.focusMain = true;
       act.update((cs) => { markStep(cs, a.stepId, true); logEvent(cs, 'complete_step', { detail: step?.name || '' }); }, 'Carrying on').then(() => { ui.view.step = null; act.render(); });
     },
   }[a.kind] || null;
-  return { ...a, run };
+  // Set aside, not kept open, when bookmarks are on.
+  const label = a.kind === 'wait' && bookmarksOn(data.policy) ? `Set aside until ${display({ type: 'date' }, addDays(todayIso(), step.wait.days))}` : a.label;
+  return { ...a, label, run };
 }
 
 /** The flow's steps, as a card: { card, showsPage } where showsPage says the open step drew this page's own controls. */
@@ -167,7 +180,8 @@ export function stepsCard(context) {
     const blocked = stepBlocked(data, lib, s);
     const a = !isCur && !here && !blocked ? addressOf(s) : null;
     const ifNeeded = s.when && st === 'todo' && !c.steps?.[s.id]?.wanted && stepNeeded(c, lib, s) === null;
-    const tag = blocked ? 'Blocked' : here ? 'This page' : s.notVisited && st === 'todo' ? 'Manually' : st === 'done' ? (s.role === 'guide' && s.choose && c.ref ? c.ref : 'Done') : st === 'filled' ? 'Filled' : st === 'skipped' ? 'Not needed' : ifNeeded ? 'If needed' : '';
+    const waiting = isWaitStep(s) && st === 'todo' && waitOf(c, s);
+    const tag = blocked ? 'Blocked' : here ? 'This page' : waiting ? `Until ${display({ type: 'date' }, waiting.until)}` : s.notVisited && st === 'todo' ? 'Manually' : st === 'done' ? (s.role === 'guide' && s.choose && c.ref ? c.ref : 'Done') : st === 'filled' ? 'Filled' : st === 'skipped' ? 'Not needed' : ifNeeded ? 'If needed' : '';
     const words = st === 'done' ? 'done' : st === 'filled' ? 'filled, not submitted' : st === 'skipped' ? 'not needed' : 'to do';
     return h('li', { class: `step ${st}${isCur ? ' open' : ''}${here ? ' here' : ''}` },
       h('div', { class: 'step-row' },
@@ -190,6 +204,13 @@ export function stepsCard(context) {
     h('div', { class: 'steps-head' },
       h('h3', {}, c.library?.flow?.name || 'Steps'),
       h('span', { class: 'muted', 'data-key': 'steps-count' }, `${done} of ${steps.length} steps done${skipped ? ` · ${skipped} not needed` : ''}${roundOf(c) > 1 ? ` · round ${roundOf(c)}` : ''}`)),
+    // A case waiting: when to check again, at the top, while it stays open.
+    caseWaiting(c, lib) ? Paragraph({ class: 'notice', 'data-key': 'steps-waiting', role: 'status' }, h('b', {}, `Check again on ${display({ type: 'date' }, caseWaiting(c, lib).until)}. `), 'This case is waiting.') : null,
+    // Resumed from a bookmark of a flow that has changed since: said plainly, with the steps done it no longer has.
+    c.resumed?.changed ? h('div', { class: 'notice warn stack', style: 'gap:4px', 'data-key': 'steps-resumed-changed', role: 'status' },
+      Paragraph({}, h('b', {}, 'The flow has changed since this case was set aside. '), 'Check the steps marked done.'),
+      c.resumed.gone?.length ? Paragraph({ 'data-key': 'steps-resumed-gone' }, `Done before, no longer in the flow: ${c.resumed.gone.join('; ')}.`) : null,
+      Button({ variant: 'link', size: 's', 'data-key': 'steps-resumed-ok', onclick: () => act.update((cs) => { delete cs.resumed; }) }, 'OK')) : null,
     h('div', { class: 'steps-meter', 'aria-hidden': 'true' }, steps.map((s) => h('i', { class: status[s.id] === 'done' ? 'done' : status[s.id] === 'skipped' ? 'skipped' : cur?.step.id === s.id ? 'open' : '' }))),
     viewSwitch(context, 'case'),
     // Another case's page: the warning stays at the top of the card.
@@ -199,6 +220,8 @@ export function stepsCard(context) {
     incompleteBox(context, cur),
     cur ? null : h('div', { class: 'stack', style: 'gap:6px' },
       Paragraph({}, h('b', {}, 'Every step is done. '), c.forms.length ? 'Finish the case when the forms are submitted.' : 'Finish the case when you’re ready.'),
+      // A decision worked out that stopped the route: what and why, to change, before the case is finished.
+      (() => { const w = workedAt(context, 'finish'); return w.length ? workedBlock(context, w) : null; })(),
       // The confirmation page's own card has the same button.
       main?.kind === 'finish' ? Button({ icon: 'check', variant: 'primary', block: true, 'data-key': 'steps-finish', onclick: () => act.finish() }, 'Finish case') : null));
   return { card, showsPage };
@@ -270,7 +293,11 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
   // one easier) or carry on alone. Each step of it has the procedure's words and boxes for what it would clip.
   // A step that depends on a decision the case hasn't answered: the question, with its answers, here.
   const undecided = st === 'todo' ? decisionsFor(context, s) : [];
+  // A decision worked out from the case's values: the answer and why, on the first step it leads to, to change.
+  const worked = st !== 'skipped' ? workedFor(context, s) : [];
+  if (worked.length) parts.push(workedBlock(context, worked));
   if (undecided.length) parts.push(decideBlock(context, undecided));
+  else if (isWaitStep(s) && st === 'todo') parts.push(waitBlock(context, s, { main }));
   else if (s.notVisited && st !== 'done' && st !== 'skipped') parts.push(byHandBlock(context, s, steps, status));
   // What the page is to the case, when this is the step's page: the same controls, in the step.
   const otherCase = info.otherRef && c.ref;
@@ -354,10 +381,11 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
   // After the main button: a page or form that reads the wrong thing is mended in Build.
   if ((s.role === 'input' && st === 'done' && !showsPage) || (s.role === 'output' && cur.here)) after.push(fixLink(context, { stepId: s.id }));
 
-  const skip = isBackStep(s) ? 'Carry on without going back' : s.role === 'input' ? 'Skip this page' : s.role === 'output' ? 'Done with this form' : s.role === 'email' ? 'Sent another way, or not needed' : s.role === 'guide' ? 'Mark as done' : 'Skip this step';
+  const skip = isBackStep(s) ? 'Carry on without going back' : isWaitStep(s) ? 'Carry on now' : s.role === 'input' ? 'Skip this page' : s.role === 'output' ? 'Done with this form' : s.role === 'email' ? 'Sent another way, or not needed' : s.role === 'guide' ? 'Mark as done' : 'Skip this step';
   const foot = h('div', { class: 'row step-foot' },
     // A step that has gone back the most times has Carry on as its button: no second way past it.
-    choosing || st === 'skipped' || (isBackStep(s) && roundsFrom(c, s.id) >= MAX_ROUNDS && st !== 'done') ? null : st === 'done'
+    // A wait that is over has Carry on as its button, and one set aside goes from its bookmark: no second way past it.
+    choosing || st === 'skipped' || (isBackStep(s) && roundsFrom(c, s.id) >= MAX_ROUNDS && st !== 'done') || (isWaitStep(s) && st !== 'done' && (isMain('carry-on') || bookmarksOn(data.policy))) ? null : st === 'done'
       ? (c.steps?.[s.id] ? Button({ variant: 'link', size: 's', 'data-key': 'step-undo', onclick: () => act.update((cs) => markStep(cs, s.id, false), `${s.name} is open again`) }, 'Not done yet') : null)
       : Button({
         variant: 'link', size: 's', 'data-key': 'step-done',
@@ -368,13 +396,84 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
       }, skip),
     cur.chosen ? Button({ variant: 'link', size: 's', 'data-key': 'step-current', onclick: () => { ui.view.step = null; act.render(); } }, 'Back to where you are') : null);
   const body = h('div', { class: 'step-body', 'data-key': 'step-body', id: 'step-body' },
-    h('div', { class: 'step-kind muted' }, `${s.notVisited && !undecided.length ? 'Manually: not automated yet' : STEP_ROLE[s.role]}${cur.here ? ' · you’re on it now' : ''}`),
+    h('div', { class: 'step-kind muted' }, `${isWaitStep(s) ? 'Wait' : s.notVisited && !undecided.length ? 'Manually: not automated yet' : STEP_ROLE[s.role]}${cur.here ? ' · you’re on it now' : ''}`),
     s.text ? Paragraph({ class: 'step-text' }, s.text) : null,
     sourceLinks(context, s.sources, 'step-sources'),
     // An error from the last action stays here, where the work is, until the next one.
     errorNotice(),
     parts, after, foot);
   return { body, showsPage };
+}
+
+/**
+ * A wait: how long, then the date to check again once it is started; and, when this computer deletes the case
+ * before that date (when Firefox closes, or after hours without use), that the date must be kept elsewhere too.
+ */
+function waitBlock(context, s, { main }) {
+  const { data } = context;
+  const c = data.case;
+  const w = waitOf(c, s);
+  const isMain = (kind) => main?.stepId === s.id && main.kind === kind;
+  // Bookmarks on: the case is set aside, deleted with only a bookmark kept, and started again from it.
+  if (bookmarksOn(data.policy) && !w) {
+    return h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'step-wait' },
+      Paragraph({ muted: true, 'data-key': 'step-wait-bookmark' }, 'Set aside: this case is deleted, and a bookmark is kept under Waiting cases. Resume it on the date, then clip its pages again. ',
+        Info({ label: 'What a bookmark keeps', 'data-key': 'step-wait-info' }, 'Only the flow, the case reference, this step, the date to check again, and which steps were done. None of the case’s values: they are clipped again when you resume it.')),
+      c.ref ? null : [Paragraph({ class: 'notice', 'data-key': 'step-wait-no-ref' }, 'This case has no reference, so the bookmark can’t say which case it is: type it first.'), typeRefInput(context, s)],
+      isMain('wait') ? Button({ variant: 'primary', block: true, 'data-key': 'step-wait-go', 'data-main': '', onclick: () => main.run() }, main.label) : null);
+  }
+  const { hours } = clearsAfter(data.policy, data.settings);
+  const onClose = clearsOnClose(data.policy, data.settings).on;
+  const deleted = onClose || (hours && hours < s.wait.days * 24);
+  const when = [onClose ? 'when Firefox closes' : null, hours ? `after ${hoursText(hours)} without use` : null].filter(Boolean).join(' and ');
+  return h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'step-wait' },
+    w ? Paragraph({ 'data-key': 'step-wait-until' }, h('b', {}, `Check again on ${display({ type: 'date' }, w.until)}.`), ` Waiting ${s.wait.days} days since ${display({ type: 'date' }, w.on || localDay(w.at))}.`) : null,
+    deleted ? Paragraph({ muted: true, 'data-key': 'step-wait-kept' }, `This computer deletes the case ${when}: keep the date in your own work list too.`) : null,
+    isMain('wait') ? Button({ variant: 'primary', block: true, 'data-key': 'step-wait-go', 'data-main': '', onclick: () => main.run() }, main.label) : null,
+    isMain('carry-on') ? Button({ variant: 'primary', block: true, 'data-key': 'step-carry-on', 'data-main': '', onclick: () => main.run() }, 'Carry on') : null);
+}
+// The day a time was in this computer's time zone, as YYYY-MM-DD.
+const localDay = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? String(iso).slice(0, 10) : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+/**
+ * Decisions worked out from the case's values (fields with derive.choose that a step's condition uses), each shown
+ * where the caseworker meets it: on the first step the case needs whose condition is on it; when its answer leads
+ * to no step (a check that stops), on the next step to do; with none, at the finish. at is a step id or 'finish'.
+ * [{ key, label, options, st }]: st is the field's state, worked out or changed by the caseworker.
+ */
+function workedAt(context, at) {
+  const { data, lib } = context;
+  const c = data.case;
+  const steps = lib.steps || [];
+  const keys = [...new Set(steps.flatMap((x) => conditionsOf(x.when)).filter((w) => w?.is === 'equals' && lib.fields?.[w.field]?.derive?.choose).map((w) => w.field))];
+  return keys.flatMap((k) => {
+    const st = fieldState(c, lib, k);
+    if (!(st.status === 'worked' || (st.status === 'manual' && st.worked))) return [];
+    // The first step its answer leads to (a condition on the answer it has); none, as a stop has none: the next to do.
+    const home = steps.find((x) => conditionsOf(x.when).some((w) => w?.field === k && w.is === 'equals' && w.value === st.value) && stepNeeded(c, lib, x) !== false)
+      || steps.find((x) => stepStatus(c, x, lib) === 'todo');
+    return (home?.id || 'finish') === at ? [{ key: k, label: lib.fields[k].label || k, options: lib.fields[k].options || [], st }] : [];
+  });
+}
+const workedFor = (context, s) => workedAt(context, s.id);
+
+/** A worked-out decision: its answer and why ("Over £500 (from Arrears £1,623.55)"), the answers to change it. */
+function workedBlock(context, worked) {
+  const { data, lib, act } = context;
+  const c = data.case;
+  return h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'step-worked' }, worked.map(({ key, label: q, options, st }) => {
+    const w = st.worked;
+    const why = `${w.reason || ''}${w.from.length ? ` (from ${fromWords(c, lib, w.from)})` : ''}`;
+    const changed = st.status === 'manual' && st.value !== w.value;
+    return h('div', { class: 'stack', style: 'gap:4px', role: 'group', 'aria-label': q, 'data-key': `step-worked-${key}` },
+      Paragraph({}, h('b', {}, q), ' ', h('span', { class: 'pill' }, changed ? 'Changed' : 'Worked out')),
+      Paragraph({ muted: true, 'data-key': `step-worked-why-${key}` }, changed ? `You chose ${st.value}. Worked out: ${w.value} (${[w.reason, w.from.length ? `from ${fromWords(c, lib, w.from)}` : ''].filter(Boolean).join(', ')}).` : `${st.value}: ${why}.`),
+      h('div', { class: 'row', style: 'gap:6px' }, options.map((o) => Button({
+        size: 's', 'data-key': `step-answer-${key}-${o}`, 'aria-pressed': String(st.value === o),
+        class: st.value === o ? 'primary' : undefined,
+        onclick: () => act.update((cs, l) => { setManual(cs, key, o === w.value ? '' : o); logEvent(cs, o === w.value ? 'clear_my_value' : 'edit_value', { detail: l.fields?.[key]?.label || key }); }, `${q} ${o}`),
+      }, o))));
+  }));
 }
 
 /**

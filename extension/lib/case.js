@@ -16,6 +16,7 @@
 //   rounds?: [Round] (lib/journey.js goBack(): what the steps gone back over gave the case, kept as history)
 //   Fill: { at, items: [{ box, key, value, clips: [clipId] }], report, stale? }
 import { DEFAULT_IDENTITY, checkRules, display, norm, validateValue } from './fields.js';
+import { compareHolds, compareText, isAny, isCompare, todayIso, workOut } from './logic.js';
 import { logEvent } from './activity.js';
 
 export const SCHEMA = 1;
@@ -80,7 +81,7 @@ export function caseKeys(c, lib) {
 
 export const neededBy = (c, lib, key) => c.forms.filter((f) => (formOf(lib, f)?.fields || []).some((x) => x.key === key)).map((f) => f.id);
 export const isRequired = (c, lib, key) => c.forms.some((f) => (formOf(lib, f)?.fields || []).some((x) => x.key === key && x.required));
-export const settled = (status) => status === 'ok' || status === 'resolved' || status === 'manual';
+export const settled = (status) => status === 'ok' || status === 'resolved' || status === 'manual' || status === 'worked';
 const excluded = (c, clipId, key) => c.excluded.includes(`${clipId}:${key}`);
 
 // Sorted normalised candidate values: a decision is tied to exactly this set.
@@ -91,6 +92,90 @@ export const candidateSignature = (cands) => cands.map((x) => x.n).sort().join('
  *   reopened?, valid, error? }. Settled values carry validity: invalid ones need fixing and are never filled.
  */
 export function fieldState(c, lib, key) {
+  return stateOf(c, lib, key, new Set());
+}
+
+// Worked out (lib/logic.js): a field with `derive` and no value clipped or typed is worked out from the case's other
+// values, status 'worked', worked: { from: [keys], reason? }. One the caseworker typed keeps what would have been
+// worked out, as worked, so the case can say it was changed. seen: the fields being worked out, so none is worked out
+// from itself (validateFlow refuses that; this never loops).
+function stateOf(c, lib, key, seen) {
+  const st = ownState(c, lib, key);
+  const d = def(lib, key);
+  if (!d.derive || seen.has(key) || !['missing', 'manual'].includes(st.status)) return st;
+  const inner = new Set([...seen, key]);
+  const get = (k) => (lib.fields?.[k] ? stateOf(c, lib, k, inner) : null);
+  const today = todayIso();
+  const worked = workOut(d, get, (when) => holdsIn(c, lib, when, get, today), today, (when, all) => conditionWords(c, lib, when, { all, get }));
+  if (!worked) return st;
+  if (st.status === 'manual') return { ...st, worked: { ...worked, value: worked.value } };
+  const out = { status: 'worked', value: worked.value, cands: [], worked };
+  const check = validateValue(d, out.value);
+  out.valid = check.ok;
+  if (check.ok) out.normalised = check.value;
+  else out.error = check.error;
+  return out;
+}
+
+/**
+ * Does a step's condition hold for the case? true, false, or null (not judged: a value it needs isn't settled).
+ * "missing" is a field with no value (a field in conflict has one: the caseworker decides it). "equals" compares
+ * the case's value as fieldState() normalises it. A comparison (lib/logic.js) compares settled, valid values; an
+ * "either … or" holds when one of its conditions does, and isn't judged while none does and one isn't judged. A list:
+ * all must hold.
+ */
+export function conditionHolds(c, lib, w, today = todayIso()) {
+  return holdsIn(c, lib, w, (k) => (lib?.fields?.[k] ? fieldState(c, lib, k) : null), today);
+}
+function holdsIn(c, lib, w, get, today) {
+  if (Array.isArray(w)) {
+    const hs = w.map((x) => holdsIn(c, lib, x, get, today));
+    return hs.includes(false) ? false : hs.includes(null) ? null : true;
+  }
+  if (isAny(w)) {
+    const hs = w.any.map((x) => holdsIn(c, lib, x, get, today));
+    return hs.includes(true) ? true : hs.includes(null) ? null : false;
+  }
+  const d = lib?.fields && Object.hasOwn(lib.fields, w?.field) ? lib.fields[w.field] : undefined;
+  if (isCompare(w)) return d ? compareHolds(w, lib.fields, get, today) : null;
+  if (w?.is === 'equals') {
+    const st = d ? get(w.field) : null;
+    if (!st || !settled(st.status)) return null;
+    return norm(d, st.value) === norm(d, w.value);
+  }
+  const missing = w?.field === 'ref' ? !String(c.ref || '').trim() : !d || get(w.field).status === 'missing';
+  return w?.is === 'missing' ? missing : !missing;
+}
+
+/**
+ * Words for why a condition holds, as the caseworker reads them: "Over £500", "Employment status is Not working";
+ * of an "either … or", the first of its conditions that holds. With all (a choice's conditions) and no when: why
+ * none of them held, "£500 or less".
+ */
+export function conditionWords(c, lib, when, { all = null, get = (k) => (lib?.fields?.[k] ? fieldState(c, lib, k) : null) } = {}) {
+  const one = (w, not) => {
+    if (Array.isArray(w)) return not ? `Not all of: ${w.map((x) => one(x, false)).join(', ')}` : w.map((x) => one(x, false)).join(' and ');
+    if (isAny(w)) {
+      if (not) return w.any.map((x) => one(x, true)).join(' and ');
+      const held = w.any.find((x) => holdsIn(c, lib, x, get, todayIso()) === true) || w.any[0];
+      return one(held, false);
+    }
+    const name = label(lib, w.field);
+    if (isCompare(w)) return compareText(w, lib.fields, (k) => label(lib, k), { not });
+    if (w.is === 'equals') return `${name} ${not ? 'isn’t' : 'is'} ${w.value}`;
+    return (w.is === 'present') !== not ? `Has a ${name}` : `No ${name}`;
+  };
+  if (when == null && Array.isArray(all)) return all.filter((x) => x?.when !== undefined).map((x) => one(x.when, true)).join(', and ');
+  return one(when, false);
+}
+const label = (lib, k) => (k === 'ref' ? 'Case reference' : lib?.fields?.[k]?.label || k);
+
+/** "Arrears £1,623.55, Age 67": the values a worked-out value came from, as the caseworker reads them. */
+export function fromWords(c, lib, keys) {
+  return keys.map((k) => { const st = fieldState(c, lib, k); return settled(st.status) ? `${label(lib, k)} ${display(lib.fields[k], st.value)}` : label(lib, k); }).join(', ');
+}
+
+function ownState(c, lib, key) {
   const d = def(lib, key);
   const cands = [];
   for (const clip of c.clips) {
@@ -490,7 +575,7 @@ export function caseText(c, lib) {
     else if (st.status === 'conflict') v = `CONFLICT: ${st.cands.map((x) => display(d, x.value)).join(' / ')}`;
     else v = '(missing)';
     const urls = settled(st.status) ? st.cands.filter((x) => x.n === norm(d, st.value)).flatMap((x) => x.sources).map((id) => c.clips.find((cl) => cl.id === id)?.url).filter(Boolean) : [];
-    const from = st.status === 'manual' ? '  [entered by caseworker]' : urls.length ? `  [${urls.join(', ')}]` : '';
+    const from = st.status === 'manual' ? `  [${st.worked ? 'worked out, changed by caseworker' : 'entered by caseworker'}]` : st.status === 'worked' ? '  [worked out]' : urls.length ? `  [${urls.join(', ')}]` : '';
     lines.push(`${d.label}: ${v}${from}`);
   }
   if (c.workings.length) { lines.push('', '== Workings =='); c.workings.forEach((w) => lines.push(w.text, '')); }

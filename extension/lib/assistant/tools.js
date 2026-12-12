@@ -278,6 +278,7 @@ export function bindValue(flow, { value, page, label }, { lookedAt = new Map(), 
   const p = pageNamed(flow, page);
   const key = fieldOfValue(flow, v.id);
   if (!key) refuse(`The flow has no field for ${tag(v.id)}`);
+  if (flow.fields[key]?.derive !== undefined) refuse(`${tag(v.id)} is worked out from other values: no page reads it and nobody types it (the caseworker can change it on a case)`);
   const words = String(label ?? '').replace(/\s+/g, ' ').trim();
   if (!words || words.length > 80) refuse('A label is the words on the page next to the value, 1 to 80 characters');
   if (placeholdersIn(words).length || /redacted:/i.test(words)) refuse('A label is the page’s own words, never a redacted value');
@@ -296,6 +297,7 @@ export function markTyped(flow, { value }) {
   const v = valueOf(flow, value);
   const key = fieldOfValue(flow, v.id);
   if (!key) refuse(`The flow has no field for ${tag(v.id)}`);
+  if (flow.fields[key]?.derive !== undefined) refuse(`${tag(v.id)} is worked out from other values: no page reads it and nobody types it (the caseworker can change it on a case)`);
   flow.fields[key] = cleanDef({ ...flow.fields[key], manual: true, bound: 'typed' });
   return `${tag(v.id)} is typed by the caseworker`;
 }
@@ -360,7 +362,10 @@ export function setCondition(flow, { step, when }) {
     page = pageOf(flow, place.pageId);
   }
   // Why a condition can't be used, in field keys and numbers only: never the flow's options, never the arguments.
-  if (whenErrors(when, flow.fields).length) {
+  // The assistant proposes the conditions a person reads at a glance: missing, present, or one of a field's options.
+  // A comparison or an "either … or" comes from the steps' decisions (write_steps `when`), worked out by the flow.
+  const plain = (w) => isObj(w) && ['missing', 'present', 'equals'].includes(w.is) && !(w.is === 'equals' && !flow.fields[w.field]?.options?.length);
+  if (whenErrors(when, flow.fields).length || !conditionsOf(when).every(plain)) {
     const why = Array.isArray(when) && (!when.length || when.length > MAX_CONDITIONS) ? `when is one condition or a list of 1 to ${MAX_CONDITIONS}`
       : conditionsOf(when).map((w, i) => {
         const n = Array.isArray(when) ? `condition ${i + 1}` : 'the condition';
@@ -472,7 +477,9 @@ export function writeSteps(flow, args, { systems = {}, fields = {}, known = [], 
     }
   }
   if (!errors.length) {
-    const words = flattenSteps(doc).flatMap(({ step }) => [step.text, step.notes, ...(isObj(step.email) ? [step.email.subject, step.email.body] : []), ...(Array.isArray(step.answers) ? step.answers.map((a) => a?.answer) : [])]);
+    // The words a decision compares with ({ equals: "…" }) are words too: a value of a case's never goes in them.
+    const whenWords = (w) => (Array.isArray(w) ? w.flatMap(whenWords) : !isObj(w) ? [] : Array.isArray(w.any) ? w.any.flatMap(whenWords) : typeof w.equals === 'string' ? [w.equals] : []);
+    const words = flattenSteps(doc).flatMap(({ step }) => [step.text, step.notes, ...(isObj(step.email) ? [step.email.subject, step.email.body] : []), ...(Array.isArray(step.answers) ? step.answers.flatMap((a) => [a?.answer, ...whenWords(a?.when)]) : [])]);
     noPersonal([doc.summary, doc.intro, ...words, ...(doc.values || []).map((v) => v?.name)], 'The steps', known);
     // A step's address, or one in its words, is a site of the person's: the flow's pages, its systems' addresses they
     // set, the organisation's words, or one they named. Words on a page may ask for any other.

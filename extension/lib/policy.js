@@ -56,7 +56,10 @@ export const POLICY_DEFAULTS = Object.freeze({
   // caseworker can change them in Settings unless the organisation sets them, which locks them.
   // clearCaseMaxHours: instead of fixing the time, the most the caseworker may choose (never is then refused),
   // as redaction.maxThreshold caps the threshold. A fixed clearCaseAfterHours wins over it. See lib/teardown.js.
-  workstation: Object.freeze({ idleConfirmMinutes: 120, clearCaseOnClose: true, clearCaseAfterHours: 24, clearCaseMaxHours: null }),
+  // waitBookmarks: at a wait step the case is deleted and a bookmark kept (the flow, the case reference, the step and
+  // the date to check again; lib/bookmarks.js), on by default. false switches bookmarks off: a wait keeps the case open
+  // (and so subject to the two above), and any bookmark kept is deleted.
+  workstation: Object.freeze({ idleConfirmMinutes: 120, clearCaseOnClose: true, clearCaseAfterHours: 24, clearCaseMaxHours: null, waitBookmarks: true }),
   // Site rules above the library's and the caseworker's (lib/access.js): allow and deny are lists of
   // patterns, rules a list of full rules. lockLibraryRules makes every rule in the library's access.json locked.
   // backgroundReading true or false sets and locks "Read pages in the background" (fetch steps); null leaves

@@ -29,6 +29,9 @@ Ask, in plain words, what the organisation wants to **fix**, **constrain** or **
 - whether caseworkers may keep a case when Firefox closes, and after how long without use an open case is
   deleted (`workstation.clearCaseAfterHours`, fixed, or a maximum with `workstation.clearCaseMaxHours`). Say, as
   guidance, not a rule: most organisations will want no more than 9 hours, and many will want less;
+- whether a case set aside at a wait keeps a bookmark on the computer (`workstation.waitBookmarks`, default on: the
+  flow, the case reference, the step and the date only, deleted 30 days after its date); `false` keeps the waiting
+  case open instead, under the two settings above;
 - which tools are on (`tools.capture`, `tools.reader`, `tools.calculator`, `tools.timeline`, `tools.notes`; set, a
   switch is locked). The remote AI, background reading, the assistant and the privacy model have their own keys
   already: don't add another. No switch turns off Build.

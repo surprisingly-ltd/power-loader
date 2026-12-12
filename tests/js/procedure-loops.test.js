@@ -10,7 +10,7 @@ import {
   BACK_NAME, addBackPage, addPage, backChoices, backTarget, compileFlow, exportFlow, importFlow, isBackPage, journeyOf, newFlow, pageGrounded,
   removePage, renamePage, roleName, setBack, validateFlow,
 } from '../../extension/lib/flows.js';
-import { draftFromProcedure, readProcedure } from '../../extension/lib/procedures.js';
+import { draftFromProcedure, flattenSteps, readProcedure } from '../../extension/lib/procedures.js';
 import { flowGraph, pathCounts, pathOf, procedureGraph } from '../../extension/lib/visualise.js';
 import { createSession } from '../../extension/lib/assistant/session.js';
 import { procedureText } from '../../extension/lib/assistant/view.js';
@@ -123,14 +123,16 @@ test('a wait or a note gone back to: a page of its own, shown each round, never 
   assert.deepEqual(page('h28').procedure, ['h28'], 'the wait is a page of its own');
   assert.equal(page('h28').role, 'guide');
   assert.equal(page('h28').step.text, 'Wait 14 days.');
+  assert.deepEqual(page('h28').wait, { days: 14 }, 'a wait step (procedure 2): the case waits there');
   assert.deepEqual(page('h30').procedure, ['h29', 'h30']);
   const wait = flow.pages.find((p) => p.back?.procedure?.step === 'h31');
   assert.equal(backTarget(flow, wait), page('h28'), 'going back shows the wait again, not the form');
   // A note gone back to: its words on a page of their own (its field is where the note is placed).
   const noted = structuredClone(doc);
-  const yes = noted.steps[4].answers[1].steps[1].answers[1].steps[2].answers[1].steps;
-  yes.find((s) => s.id === 'h28').kind = 'note';
-  yes.find((s) => s.id === 'h28').notes = 'outcome';
+  const h28 = flattenSteps(noted).find(({ step }) => step.id === 'h28').step;
+  h28.kind = 'note';
+  delete h28.days;
+  h28.notes = 'outcome';
   const f2 = draftFromProcedure(noted, { at: '2026-12-11T00:00:00.000Z' }).flow;
   const to = backTarget(f2, f2.pages.find((p) => p.back?.procedure?.step === 'h31'));
   assert.equal(to.role, 'guide');

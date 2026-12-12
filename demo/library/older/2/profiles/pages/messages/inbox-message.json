@@ -1,0 +1,36 @@
+{
+  "schema": "powerloader-profile/2",
+  "id": "messages/inbox-message",
+  "kind": "extract",
+  "name": "Inbox message",
+  "version": "v1",
+  "fetchOnly": true,
+  "match": [
+    "http://localhost:8787/demo/messages/message/*"
+  ],
+  "urlPattern": "http://localhost:8787/demo/messages/message/{messageId}.html",
+  "fields": {
+    "item": [
+      "page.locator('main')",
+      {
+        "@type": "inboxItem",
+        "messageId": "row.locator('#message').valueFor('Message ID')",
+        "type": "row.locator('#message').valueFor('Type')",
+        "client": "row.locator('#message').valueFor('Client ID')",
+        "from": "row.locator('#message').valueFor('From')",
+        "received": "row.locator('#message').valueFor('Received') | date",
+        "urgency": "row.locator('#referral').valueFor('Urgency')",
+        "status": "row.locator('#referral').valueFor('Referral status')",
+        "reason": "row.locator('#referral').valueFor('Reason')",
+        "respondBy": "row.locator('#referral').valueFor('Respond by') | date"
+      }
+    ]
+  },
+  "expect": [
+    {
+      "check": "expect(page.locator('#message')).not.toHaveCount(0)",
+      "kind": "page",
+      "message": "This isn’t the page this template reads"
+    }
+  ]
+}

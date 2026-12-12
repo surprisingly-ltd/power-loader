@@ -24,12 +24,14 @@ import {
   splitRowSelector, testCurrent, timelineOf, unmapKey, validateFlow, routesOfFlow,
   addRequest, addListRequest, isListRequest, linkLists, setShow, fetchedNow, recordFetchedTest, removeRequest, requestPreview, requestUrl, requestsOf, setRequest, setThen, stepPagesOf, thenUrl,
   bindJsonPage, readsJson, addBackPage, backChoices, backTarget, isBackPage, roleName, setBack, flowForm, formBoxes, isBox, tablesNotApart,
+  addWaitPage, isWaitPage, setWait,
 } from '../lib/flows.js';
 import { FETCH_LIMITS, FORMATS, failureText, formatOf, judgeDocument, judgeFetched, keyIsPersonal, listAddresses, planRequest } from '../lib/fetch-steps.js';
 import { jsonTree } from './json-tree.js';
 import { hostsLayer } from '../lib/access.js';
 import { DESCRIBED, addressFromSystem, confirmVisits, flattenSteps, pageSources, procedureGuidance } from '../lib/procedures.js';
-import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_REQUESTS, SHAPES, WHEN_IS, caseVars, colourOf, conditionsOf, REF_LABEL, linkNames } from '../lib/journey.js';
+import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_REQUESTS, MAX_WAIT, SHAPES, WHEN_IS, caseVars, colourOf, conditionsOf, REF_LABEL, linkNames } from '../lib/journey.js';
+import { conditionText, deriveText, isAny, isCompare } from '../lib/logic.js';
 import { ANNOTATION_TYPES, STYLE_PRESETS } from '../lib/annotations.js';
 import { noteState } from './annotate.js';
 import { parseSnapshot } from '../lib/ai/snapshot.js';
@@ -847,6 +849,7 @@ function pageStatus(flow, page, issues) {
   if (page.role === 'email') return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : h('span', { class: 'pill ok' }, '✓ Written');
   if (page.role === 'scan') return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : h('span', { class: 'pill ok' }, `✓ Reads ${plural(readsOf(page).length, 'value')}`);
   if (isBackPage(page)) return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : h('span', { class: 'pill ok' }, `✓ Goes back to ${backTarget(flow, page)?.name}`);
+  if (isWaitPage(page)) return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : h('span', { class: 'pill ok' }, `✓ Waits ${plural(page.wait.days, 'day')}`);
   if (page.role === 'guide') return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : issues.some((i) => i.pageId === page.id && i.code === 'guide-system') ? h('span', { class: 'pill warn' }, 'Check its address') : page.url ? h('span', { class: 'pill ok' }, `✓ ${page.step?.text ? 'With instructions' : 'Address set'}`) : h('span', { class: 'pill warn' }, 'No address yet');
   if (!page.draft) return h('span', { class: 'pill warn' }, 'Not made yet');
   if (mine.length) return h('span', { class: 'pill bad' }, plural(mine.length, 'problem'));
@@ -859,7 +862,7 @@ function pageList(context, flow, role, issues) {
   return h('div', { class: 'stack', style: 'gap:6px' },
     pages.map((p) => h('div', { class: 'fcard flow' },
       h('span', { class: 'nm' }, p.name),
-      h('span', { class: 'meta' }, isBackPage(p) ? `${roleName(p)} · to ${backTarget(flow, p)?.name || 'no step yet'}` : p.role === 'fetch' ? `${requestsOf(p).map((r) => r.name).join(', ') || 'No pages yet'}${p.url ? ` · from ${p.url.replace(/^https?:\/\//, '')}` : ''}` : p.role === 'email' ? (p.email?.subject ? `Subject: ${p.email.subject}` : 'No subject yet') : p.role === 'scan' ? (readsOf(p).map((r) => (r.key === 'ref' ? REF_LABEL : flow.fields[r.key]?.label || r.key)).join(', ') || 'Reads nothing yet') : p.url ? p.url.replace(/^https?:\/\//, '') : 'No page chosen yet', p.draft ? ` · ${plural(keysOf(p).length, 'field')}` : '', p.step?.links?.length ? ` · ${plural(p.step.links.length, 'link')}` : ''),
+      h('span', { class: 'meta' }, isBackPage(p) ? `${roleName(p)} · to ${backTarget(flow, p)?.name || 'no step yet'}` : isWaitPage(p) ? `${roleName(p)} · ${plural(p.wait.days, 'day')}, then check again` : p.role === 'fetch' ? `${requestsOf(p).map((r) => r.name).join(', ') || 'No pages yet'}${p.url ? ` · from ${p.url.replace(/^https?:\/\//, '')}` : ''}` : p.role === 'email' ? (p.email?.subject ? `Subject: ${p.email.subject}` : 'No subject yet') : p.role === 'scan' ? (readsOf(p).map((r) => (r.key === 'ref' ? REF_LABEL : flow.fields[r.key]?.label || r.key)).join(', ') || 'Reads nothing yet') : p.url ? p.url.replace(/^https?:\/\//, '') : 'No page chosen yet', p.draft ? ` · ${plural(keysOf(p).length, 'field')}` : '', p.step?.links?.length ? ` · ${plural(p.step.links.length, 'link')}` : ''),
       h('span', { class: 'acts' }, pageStatus(flow, p, issues),
         ['input', 'output'].includes(p.role) ? Button({ variant: 'link', size: 's', 'data-key': `fl-tpl-${p.id}`, 'aria-label': `The template for ${p.name}`, onclick: () => openTemplate(context, { flow, page: p }) }, 'Template') : null,
         Button({ icon: 'edit', variant: 'primary', size: 's', 'data-key': `fl-page-${p.id}`, 'aria-label': `Edit ${p.name}`, onclick: async () => { await openAt(flow.id, p.id); context.act.refresh(); } }, 'Edit')))),
@@ -874,7 +877,12 @@ function pageList(context, flow, role, issues) {
     role === 'guide' ? Button({
       icon: 'plus', variant: 'link', size: 's', 'data-key': 'fl-add-back', style: 'align-self:flex-start',
       onclick: async () => { let id = null; await change(context, (f) => { id = addBackPage(f).id; }, 'Go back step added'); if (id) { await openAt(flow.id, id); context.act.refresh(); } },
-    }, 'Add a step that goes back') : null);
+    }, 'Add a step that goes back') : null,
+    // Waiting some days, then checking again (docs/plans/worked-out-logic.md).
+    role === 'guide' ? Button({
+      icon: 'plus', variant: 'link', size: 's', 'data-key': 'fl-add-wait', style: 'align-self:flex-start',
+      onclick: async () => { let id = null; await change(context, (f) => { id = addWaitPage(f).id; }, 'Wait step added'); if (id) { await openAt(flow.id, id); context.act.refresh(); } },
+    }, 'Add a step that waits') : null);
 }
 
 function contractTable(context, flow, rows = contract(flow)) {
@@ -883,12 +891,13 @@ function contractTable(context, flow, rows = contract(flow)) {
     h('div', { class: 'sec-title' }, h('span', {}, 'Fields'), h('span', {}, 'what goes from the pages to the forms')),
     rows.length ? rows.map((r) => {
       const id = `fl-f-${r.key}`;
-      const status = r.manual ? ['', 'Typed by the caseworker'] : r.gathered.length ? ['ok', `✓ From ${name(r.gathered)}`] : r.needed.length ? [r.required.length ? 'bad' : 'warn', 'Not gathered yet'] : ['warn', 'Not used'];
+      const status = r.derive !== undefined ? ['ok', 'Worked out'] : r.manual ? ['', 'Typed by the caseworker'] : r.gathered.length ? ['ok', `✓ From ${name(r.gathered)}`] : r.needed.length ? [r.required.length ? 'bad' : 'warn', 'Not gathered yet'] : ['warn', 'Not used'];
       return h('div', { class: 'stack', style: 'gap:2px;border-top:1px solid var(--border);padding-top:6px' },
         h('div', { class: 'row between', style: 'flex-wrap:nowrap' },
           h('b', {}, r.label, r.required.length ? h('span', { class: 'muted', title: 'Required by a form' }, ' *') : null),
           h('span', { class: `pill ${status[0]}` }, status[1])),
         r.needed.length ? h('span', { class: 'muted' }, `For ${name(r.needed)}`) : null,
+        r.derive !== undefined ? h('span', { class: 'muted', 'data-key': `${id}-derive` }, `Worked out: ${deriveText(r.derive, flow.fields, (k) => flow.fields[k]?.label || k)}. The caseworker can change it.`) : null,
         h('div', { class: 'row', style: 'gap:10px' },
           h('label', { class: 'sr', for: `${id}-type` }, `Type of ${r.label}`),
           h('select', { id: `${id}-type`, 'data-key': `${id}-type`, class: 'sm', style: 'width:auto', onchange: (e) => change(context, (f) => setField(f, r.key, { type: e.target.value })) },
@@ -1226,6 +1235,7 @@ function savedAddressLine(page) {
 
 function pageEditorBody(context, flow, page, issues) {
   if (isBackPage(page)) return backEditor(context, flow, page, issues);
+  if (isWaitPage(page)) return waitEditor(context, flow, page, issues);
   if (page.role === 'guide') return guideEditor(context, flow, page, issues);
   if (page.role === 'email') return offPageEditor(context, flow, page, issues, emailCard(context, flow, page));
   if (page.role === 'scan') return offPageEditor(context, flow, page, issues, scanCard(context, flow, page));
@@ -1827,6 +1837,39 @@ function backEditor(context, flow, page, issues) {
   ];
 }
 
+// A step that waits: its name, how many days, when it is needed, the caseworker's words. The case shows the date
+// to check again; nothing reminds anyone.
+function waitEditor(context, flow, page, issues) {
+  const { act } = context;
+  return [
+    Button({ icon: 'back', 'aria-label': `Back to ${flow.name || 'the flow'}`, variant: 'link', size: 's', 'data-key': 'fl-back', style: 'align-self:flex-start', onclick: async () => { await openAt(flow.id); act.refresh(); } }, 'Back'),
+    h('div', { class: 'card stack', style: 'border:2px solid var(--magic);gap:8px', 'data-key': 'fl-wait-card' },
+      h('div', { class: 'ctx-head' }, h('span', { class: 'pill' }, roleName(page)), h('strong', {}, page.name)),
+      h('label', { class: 'field' }, 'Name',
+        h('input', { type: 'text', 'data-key': 'fl-page-name', value: page.name, onchange: (e) => changePage(context, (f, p) => renamePage(p, e.target.value)) })),
+      h('label', { class: 'field' }, 'Days to wait',
+        h('span', { class: 'hint' }, 'The caseworker sets the case aside until the date to check again.'),
+        h('input', { type: 'number', min: 1, max: MAX_WAIT, step: 1, 'data-key': 'fl-wait-days', value: page.wait.days, onchange: (e) => changePage(context, (f, p) => setWait(p, e.target.value), 'Saved') }))),
+    h('div', { class: 'card stack', style: 'gap:8px' },
+      h('h3', {}, 'When it waits'),
+      whenEditor(context, flow, page),
+      h('label', { class: 'field' }, 'What the caseworker reads here (optional)',
+        draftInput(`fl-step-${page.id}`, { id: `fl-step-${page.id}`, rows: 2, value: page.step?.text || '', placeholder: 'e.g. Wait 14 days, then check the rent account again.', onchange: (e) => changePage(context, (f, p) => setStepText(p, e.target.value), 'Instructions saved') }, 'textarea'))),
+    problemsList(context, flow, issues.filter((i) => i.pageId === page.id), { title: 'This step’s checks', page: true, made: false }),
+    h('div', { class: 'row' },
+      Button({ icon: 'back', 'aria-label': 'Back to the flow', size: 's', 'data-key': 'fl-page-done', onclick: async () => { await openAt(flow.id); act.refresh(); } }, 'Back'),
+      Button({
+        variant: 'link-warning', size: 's', 'data-key': 'fl-page-rm',
+        onclick: async () => {
+          if (!await confirmDialog({ title: `Remove ${page.name} from the flow?`, text: 'Cases no longer wait here.', confirm: 'Remove it', danger: true })) return;
+          await change(context, (f) => removePage(f, page.id), 'Removed from the flow');
+          await openAt(flow.id);
+          act.refresh();
+        },
+      }, 'Remove from the flow')),
+  ];
+}
+
 // ------------------------------------------------------------------ emails and screenshots
 
 // A step that isn't a web page: its name, its own card, its instructions and links, its checks.
@@ -1982,6 +2025,13 @@ function whenEditor(context, flow, page) {
   const row = (w, i) => {
     const id = `fl-when-${page.id}-${i}`;
     const n = list.length > 1 ? ` ${i + 1}` : '';
+    // A comparison or an "either … or" (from a file, or a procedure's decision): shown in words, to remove.
+    if (isCompare(w) || isAny(w)) {
+      return h('div', { class: 'row when-row when-cond', role: 'group', 'aria-label': `Condition${n}`, 'data-key': `fl-when-row-${i}` },
+        i ? h('span', {}, 'and') : null,
+        h('span', { 'data-key': `fl-when-text-${i}` }, conditionText(w, flow.fields, (k) => flow.fields[k]?.label || k)),
+        Button({ variant: 'link-warning', size: 's', 'data-key': `fl-when-rm-${i}`, onclick: () => save(list.filter((_, j) => j !== i), `Condition${n} removed`).then(() => focus('fl-when-is')) }, `Remove condition${n}`));
+    }
     const fields = w.is === 'equals' ? optioned : choices;
     const options = w.is === 'equals' ? flow.fields[w.field]?.options || [] : [];
     return h('div', { class: 'row when-row when-cond', role: 'group', 'aria-label': `Condition${n}`, 'data-key': `fl-when-row-${i}` },

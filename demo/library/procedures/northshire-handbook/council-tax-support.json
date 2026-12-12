@@ -1,5 +1,5 @@
 {
-  "schema": "powerloader-procedure/1",
+  "schema": "powerloader-procedure/2",
   "id": "council-tax-support",
   "name": "Council Tax Support application",
   "version": "2026-12-12",

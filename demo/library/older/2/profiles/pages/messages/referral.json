@@ -1,0 +1,27 @@
+{
+  "schema": "powerloader-profile/2",
+  "id": "messages/referral",
+  "kind": "extract",
+  "name": "Referral",
+  "version": "v1",
+  "match": [
+    "http://localhost:8787/demo/messages/message/*"
+  ],
+  "urlPattern": "http://localhost:8787/demo/messages/message/{messageId}.html",
+  "fields": {
+    "clientId": "page.locator('#referral').valueFor('Client ID')",
+    "firstName": "page.locator('#referral').valueFor('Client name') | regex:^(\\S+)",
+    "lastName": "page.locator('#referral').valueFor('Client name') | regex:(\\S+)$",
+    "dob": "page.locator('#referral').valueFor('Date of birth') | date",
+    "referralReason": "page.locator('#referral').valueFor('Reason')",
+    "referralUrgency": "page.locator('#referral').valueFor('Urgency')",
+    "referralRespondBy": "page.locator('#referral').valueFor('Respond by') | date"
+  },
+  "expect": [
+    {
+      "check": "expect(page.locator('#referral')).not.toHaveCount(0)",
+      "kind": "page",
+      "message": "This isn’t the page this template reads"
+    }
+  ]
+}

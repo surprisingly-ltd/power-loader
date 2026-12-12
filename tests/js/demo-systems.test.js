@@ -670,8 +670,13 @@ test('the Northshire Handbook: a page for every step of every demo procedure, at
   }
   // A decision's page says where each answer leads, and a step under one says which answer it is for.
   const rr = files['handbook/arrears-recovery/r5.html'];
-  assert.match(rr, /<b>No<\/b>: go to <a href="r6\.html">Step 6<\/a>/);
-  assert.match(rr, /<b>Yes<\/b>: go to <a href="r7\.html">Step 7<\/a>/);
+  // Worked out from values (procedure 2): what makes each answer, the other the otherwise.
+  assert.match(rr, /<b>No<\/b> \(otherwise\): go to <a href="r6\.html">Step 6<\/a>/);
+  assert.match(rr, /<b>Yes<\/b> \(when Arrears is over Two months’ rent\): go to <a href="r7\.html">Step 7<\/a>/);
+  // A wait says how long; a value written down that is worked out says how.
+  assert.match(files['handbook/hardship-fund/h28.html'], /<h1><span class="step-no">Step \d+\.<\/span> Wait<\/h1>[\s\S]*<b>Wait:<\/b> 14 days, then carry on with the next step\./);
+  assert.match(files['handbook/hardship-fund/h7.html'], /<b>Worked out:<\/b> the age from Date of birth\./);
+  assert.match(files['handbook/rent-support-review/s3.html'] || '', /^(?![\s\S]*\(otherwise\))/, 'a decision the caseworker answers says no otherwise');
   assert.match(files['handbook/arrears-recovery/r6.html'], /Only when: <a href="r5\.html">Are the arrears more than two months’ rent\?<\/a> <b>No<\/b>/);
   // The last step of a branch goes on after its decision; the last step of all, to the end.
   const rsr = docs.find((d) => d.id === 'rent-support-review');

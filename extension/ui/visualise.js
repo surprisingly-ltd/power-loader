@@ -15,7 +15,7 @@ const load = () => (loading ||= Promise.all([import('../vendor/cytoscape/cytosca
 }));
 
 const ROLE_WORDS = { guide: 'Visit', input: 'Clip', output: 'Fill', email: 'Email', scan: 'Scan', fetch: 'Fetch' };
-const KIND_WORDS = { visit: 'Visit', read: 'Read', note: 'Note', check: 'Check', decide: 'Decide', fill: 'Fill', email: 'Email', other: 'Do' };
+const KIND_WORDS = { visit: 'Visit', read: 'Read', note: 'Note', check: 'Check', decide: 'Decide', fill: 'Fill', email: 'Email', wait: 'Wait', other: 'Do' };
 
 /**
  * The words on a node: its number and what it is, then its name; a step of a procedure, or a page named from a
@@ -30,7 +30,7 @@ export function nodeLabel(x) {
   const name = String(x.name || '');
   const cut = name.replace(/…$/, '').trim();
   const words = x.text && cut && x.text.replace(/\s+/g, ' ').includes(cut) ? x.text : name;
-  return `${x.n} · ${ROLE_WORDS[x.role] || 'Step'}\n${words}`;
+  return `${x.n} · ${x.wait ? `Wait ${x.wait} days` : ROLE_WORDS[x.role] || 'Step'}\n${words}`;
 }
 
 const css = (name, fallback) => {

@@ -1,0 +1,48 @@
+{
+  "schema": "powerloader-profile/2",
+  "id": "harbour-homes/tenancy",
+  "kind": "extract",
+  "name": "Harbour Homes tenancy",
+  "version": "v1",
+  "match": [
+    "http://localhost:8787/demo/harbour/tenancy-*.html*"
+  ],
+  "urlPattern": "http://localhost:8787/demo/harbour/tenancy-{tenancyRef}.html",
+  "reveal": [
+    {
+      "selector": "#balance",
+      "addClass": [
+        "accordion--open"
+      ]
+    }
+  ],
+  "fields": {
+    "tenancyRef": "page.locator('#tenancy').valueFor('Tenancy reference')",
+    "firstName": "page.locator('dd.tenant') | regex:^(\\S+)",
+    "lastName": "page.locator('dd.tenant') | regex:(\\S+)$",
+    "phone": "page.locator('#tenancy').valueFor('Contact number')",
+    "address": "page.locator('#tenancy').valueFor('Property')",
+    "postcode": "page.locator('#tenancy').valueFor('Property') | regex:([A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2})$",
+    "landlord": "page.locator('#tenancy').valueFor('Landlord')",
+    "tenancyStart": "page.locator('#tenancy').valueFor('Tenancy start') | date",
+    "tenancyType": "page.locator('#tenancy').valueFor('Tenancy type')",
+    "monthlyRent": "page.locator('#tenancy').valueFor('Monthly rent') | number",
+    "arrears": "page.locator('#tenancy').valueFor('Arrears') | number",
+    "payments": [
+      "page.locator('#payments tbody tr')",
+      {
+        "@type": "money",
+        "date": "row.locator('td:nth-child(1)') | date",
+        "label": "row.locator('td:nth-child(2)')",
+        "amount": "row.locator('td:nth-child(3)') | number"
+      }
+    ]
+  },
+  "expect": [
+    {
+      "check": "expect(page.locator('#tenancy')).not.toHaveCount(0)",
+      "kind": "page",
+      "message": "This isn’t the page this template reads"
+    }
+  ]
+}

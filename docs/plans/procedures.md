@@ -256,6 +256,9 @@ take them without a new schema:
   gap in this design to fix first.
 - **The schema stays `powerloader-procedure/1`** while changes only add kinds or optional keys. A change that
   makes an existing file mean something else is `/2`.
+  **Since then:** library format 3 made `/2`, because a release that reads `/1` (1.5.1) would read the new keys
+  wrongly: a step's `url`, the `wait` kind with `days`, an answer's `when` and a value's `derive`
+  ([worked-out-logic.md](worked-out-logic.md)). A file is still written as `/1` when it uses none of them.
 
 ## Converting procedures
 

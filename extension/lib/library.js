@@ -27,7 +27,8 @@ import { ruleErrors, typeOf, validateFieldDefs } from './fields.js';
 import { partFits } from './fill.js';
 import { validatePrivacy } from './privacy-detect.js';
 import { validateDocumentProfile } from './reader/match.js';
-import { linkFilterProblems, validateSteps, validateTimelines } from './journey.js';
+import { linkFilterProblems, validateSteps, validateTimelines, whenErrors } from './journey.js';
+import { deriveErrors } from './logic.js';
 import { accessOf, globVerdict, validateAccess } from './access.js';
 import { isFlowCommit, libraryFlowErrors } from './flows.js';
 import { groupOf, readProcedure } from './procedures.js';
@@ -161,6 +162,17 @@ export function indexLibrary(set, manifest = set.manifest || {}) {
     : set.skipped && Object.hasOwn(set.skipped, path) ? String(set.skipped[path]) : 'The file was left out by the sync');
   const fieldsDoc = set.files['fields.json'];
   const fieldErrors = validateFieldDefs(fieldsDoc?.fields);
+  // Values worked out from others (lib/logic.js), and yes/no values read by their first word, belong to a flow (flow
+  // version 2): a flow's own set has them, from fields of the right types, none from itself. A library's own
+  // fields.json (powerloader-fields/1) never: a version that reads only that would read the field differently.
+  const ownFlow = !set.commit || isFlowCommit(set.commit) || !!set.flow;
+  if (!fieldErrors.length && !ownFlow) {
+    for (const [k, f] of Object.entries(fieldsDoc.fields)) {
+      if (f?.derive !== undefined) fieldErrors.push(`fields.${k}: derive (a value worked out) is for a flow’s own values, not the library’s fields.json: put it in the flow`);
+      if (f?.yesNoFirst !== undefined) fieldErrors.push(`fields.${k}: yesNoFirst is for a flow’s own values, not the library’s fields.json: put it in the flow`);
+    }
+  }
+  if (!fieldErrors.length && ownFlow) fieldErrors.push(...deriveErrors(fieldsDoc.fields, (w, at) => whenErrors(w, fieldsDoc.fields, at)));
   if (fieldErrors.length) problems.push({ path: 'fields.json', errors: fieldErrors });
   const fields = fieldErrors.length ? {} : fieldsDoc.fields;
   const approvedHosts = Array.isArray(manifest.approvedHosts) ? manifest.approvedHosts : [];

@@ -18,13 +18,14 @@ export const FORMATS = Object.freeze({
     'powerloader-access': 1, 'powerloader-fields': 1, 'powerloader-flow': 1, 'powerloader-form': 1, 'powerloader-privacy': 1,
     'powerloader-procedure': 1, 'powerloader-profile': 2, 'powerloader-steps': 1, 'powerloader-timelines': 1,
   }),
-  // Flow 2 and profile 3. Profile 3 is /2 and: a fill item may say how its value goes in its box (part, round,
-  // map), a field may be read from parts ($parts, $join), a link pattern may write a value another way
-  // ({key|filter}) or leave a part to the person ({*}), and a form's fill item may name its page. Flow 2 is /1 with
-  // such links. Only the versions this build reads are listed.
+  // Flow 2, profile 3, procedure 2 and form 2. Profile 3 is /2 and: a fill item may say how its value goes in its box
+  // (part, round, map), a field may be read from parts ($parts, $join), a link pattern may write a value another way
+  // ({key|filter}) or leave a part to the person ({*}), and a form's fill item may name its page. Procedure 2: decisions
+  // worked out from values, worked-out values, the wait; a step's url. Flow 2 is /1 with such links, or the same logic
+  // in a flow (docs/plans/worked-out-logic.md). Only the versions this build reads are listed.
   3: Object.freeze({
     'powerloader-access': 1, 'powerloader-fields': 1, 'powerloader-flow': 2, 'powerloader-form': 1, 'powerloader-privacy': 1,
-    'powerloader-procedure': 1, 'powerloader-profile': 3, 'powerloader-steps': 1, 'powerloader-timelines': 1,
+    'powerloader-procedure': 2, 'powerloader-profile': 3, 'powerloader-steps': 1, 'powerloader-timelines': 1,
   }),
 });
 

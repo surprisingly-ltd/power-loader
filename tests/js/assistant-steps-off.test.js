@@ -56,11 +56,11 @@ test('not needed: a system nobody has; its page keeps the phone call, as a page 
   assert.ok(!codes(flow).some((c) => c.endsWith('p-s3')), 'a call needs no address');
 });
 
-test('not needed: the weeks-later part goes whole, pages, email, question and note; the case can start', () => {
+test('not needed: the weeks-later part goes whole, its wait, pages, email, question and note; the case can start', () => {
   const flow = tenancy();
   assert.match(startable(flow).reason, /the email needs a subject or some text/, 'the wordless email stops it before');
   const said = stepsOff(flow, { steps: ['s15', 's16', 's17', 's18', 's19', 's20'], to: 'notNeeded' });
-  assert.match(said, /^Steps 15, 16, 17, 18, 19, 20 are left out; the pages `p-s16`, `p-s18`, `p-s19` go; the fields `haveTheArrearsGoneDown`, `arrearsNow`, `closingNote` go$/);
+  assert.match(said, /^Steps 15, 16, 17, 18, 19, 20 are left out; the pages `p-s15`, `p-s16`, `p-s18`, `p-s19` go; the fields `haveTheArrearsGoneDown`, `arrearsNow`, `closingNote` go$/);
   assert.deepEqual(flow.pages.map((p) => p.id), ['p-s1', 'p-s3', 'p-s5', 'p-s6', 'p-s7', 'p-s8', 'p-s12', 'p-s13', 'p-s14']);
   assert.deepEqual(pageOf(flow, 'p-s14').procedure, ['s14']);
   assert.doesNotMatch(pageOf(flow, 'p-s14').step.text, /Six weeks/);
@@ -119,10 +119,10 @@ test('ask_user with change: one question with a yes and a no; done only on yes; 
   assert.equal(yes.host.asked[0].multiple, false);
   // What the yes does, from the change itself, whatever the question says: the steps in the procedure's words, whole.
   const shown = yes.host.asked[0].change;
-  assert.equal(shown.summary, 'If you say yes, steps 15, 16, 17, 18, 19 and 20 are left out; 3 pages go; 3 fields go.');
+  assert.equal(shown.summary, 'If you say yes, steps 15, 16, 17, 18, 19 and 20 are left out; 4 pages go; 3 fields go.');
   assert.equal(shown.steps.length, 6);
   assert.equal(shown.steps[0], `15. ${flattenSteps(TS).find(({ step }) => step.id === 's15').step.text}`);
-  assert.equal(shown.pages.length, 3);
+  assert.equal(shown.pages.length, 4);
   const t = tenancy();
   assert.deepEqual([...shown.fields].sort(), ['haveTheArrearsGoneDown', 'arrearsNow', 'closingNote'].map((k) => t.fields[k].label).sort());
   assert.match(yes.told(1), /The person said yes\. Steps 15, 16, 17, 18, 19, 20 are left out/);

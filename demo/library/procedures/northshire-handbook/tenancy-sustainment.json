@@ -1,5 +1,5 @@
 {
-  "schema": "powerloader-procedure/1",
+  "schema": "powerloader-procedure/2",
   "id": "tenancy-sustainment",
   "name": "Tenancy sustainment",
   "version": "2",
@@ -221,8 +221,9 @@
     },
     {
       "id": "s15",
-      "kind": "other",
+      "kind": "wait",
       "text": "Six weeks after the referral, set yourself a reminder in your calendar to review the case.",
+      "days": 42,
       "url": "http://localhost:8787/demo/handbook/tenancy-sustainment/s15.html"
     },
     {

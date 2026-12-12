@@ -4,7 +4,7 @@ import { h, plural, time, draftInput, clearDraft, drafts, copyText } from '../ui
 import {
   caseKeys, clipTally, conflictKeys, confirmIdentity, contribution, decide, excludeValue, fieldState, fillStale, formProgress, identityWarnings,
   isRequired, markSubmitted, neededBy, notNeededKeys, removeClip, restoreValue, setManual, settled, undecide, unmarkSubmitted,
-  clearCaseRef, refChangeable, setCaseRef,
+  clearCaseRef, refChangeable, setCaseRef, fromWords,
 } from '../lib/case.js';
 import { display } from '../lib/fields.js';
 import { logEvent } from '../lib/activity.js';
@@ -504,7 +504,7 @@ function statusOf(st, def) {
   if (settled(st.status) && !st.valid) return { cls: 'invalid', icon: '!', text: 'Needs fixing' };
   return {
     ok: { cls: 'ok', icon: '✓', text: 'Gathered' }, resolved: { cls: 'resolved', icon: '✓', text: 'You chose' },
-    manual: { cls: 'manual', icon: '✓', text: 'You typed' }, conflict: { cls: 'conflict', icon: '!', text: 'Conflict' },
+    manual: { cls: 'manual', icon: '✓', text: st.worked ? 'You changed it' : 'You typed' }, worked: { cls: 'ok', icon: '✓', text: 'Worked out' }, conflict: { cls: 'conflict', icon: '!', text: 'Conflict' },
     missing: { cls: 'missing', icon: '–', text: def?.manual ? 'To enter' : 'Missing' },
   }[st.status];
 }
@@ -521,7 +521,7 @@ function fieldRow(context, k) {
   let src = '';
   if (settled(st.status)) {
     val = display(d, st.value);
-    src = st.status === 'manual' ? 'typed' : st.status === 'resolved' ? 'you chose' : st.cands[0].sources.length > 1 ? `${st.cands[0].sources.length} agree` : c.clips.find((x) => x.id === st.cands[0].sources[0])?.name || '';
+    src = st.status === 'worked' ? 'worked out' : st.status === 'manual' ? (st.worked ? 'changed' : 'typed') : st.status === 'resolved' ? 'you chose' : st.cands[0].sources.length > 1 ? `${st.cands[0].sources.length} agree` : c.clips.find((x) => x.id === st.cands[0].sources[0])?.name || '';
   } else if (st.status === 'conflict') {
     val = st.cands.map((cd) => display(d, cd.value)).join(' ≠ ');
     src = 'decide above';
@@ -559,6 +559,11 @@ function fieldDetail(context, k, st, id) {
     parts.push(h('div', {}, h('b', {}, display(d, cd.value)), ' from ',
       cd.sources.map((sid) => c.clips.find((x) => x.id === sid)).filter(Boolean).map((x) => `${x.name} at ${time(x.capturedAt)}`).join(', ')));
   }
+  // Worked out from the case's other values (lib/logic.js): what from, and the way back to it once changed.
+  if (st.worked) {
+    const why = `${display(d, st.worked.value)}${st.worked.reason ? `, ${st.worked.reason.replace(/^./, (ch) => ch.toLowerCase())}` : ''}${st.worked.from.length ? ` (from ${fromWords(c, lib, st.worked.from)})` : ''}`;
+    parts.push(Paragraph({ 'data-key': `${key}-worked` }, `Worked out: ${why}`));
+  }
   if (settled(st.status) && !st.valid) parts.push(Paragraph({ class: 'error-text', id: errId }, `Needs fixing: ${st.error}. It won’t be filled until it’s fixed.`));
   if (st.status === 'missing' && !d.manual) {
     const where = whereFound(lib, k);
@@ -578,6 +583,7 @@ function fieldDetail(context, k, st, id) {
         Button({ size: 's', 'data-key': `${key}-save`, onclick: () => { const v = (drafts.get(key) ?? document.getElementById(key)?.value ?? '').trim(); clearDraft(key); save(v); } }, 'Save')));
   }
   if (st.status === 'manual' && st.cands.length) parts.push(Button({ variant: 'link', size: 's', 'data-key': `${key}-back`, style: 'align-self:flex-start', onclick: () => { clearDraft(key); save(''); } }, 'Go back to the clipped value'));
+  else if (st.status === 'manual' && st.worked) parts.push(Button({ variant: 'link', size: 's', 'data-key': `${key}-back`, style: 'align-self:flex-start', onclick: () => { clearDraft(key); save(''); } }, 'Go back to the worked-out value'));
   parts.push(Button({ variant: 'link', size: 's', 'data-key': `${key}-full`, style: 'align-self:flex-start', onclick: () => act.openPage('case', { field: k }, `frow-${k}`) }, 'Open in the full case page'));
   if (st.status === 'resolved') parts.push(Button({ variant: 'link', size: 's', 'data-key': `${key}-change`, style: 'align-self:flex-start', onclick: () => act.update((cs) => undecide(cs, k), `${d.label} is open again`) }, 'Change my choice'));
   return h('div', { class: 'fdetail', id }, parts);

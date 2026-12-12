@@ -901,30 +901,57 @@ async function walk(flow, c, { clip = false, alone = false, choose = null, email
   let opened = null;
   // How many times each decision has been answered: a case that goes back answers it again, with its next answer.
   const asked = {};
+  // Set aside at a wait and resumed from its bookmark (docs/plans/worked-out-logic.md), the case asks again the
+  // decisions before the wait: given the answers they had, not the next ones.
+  const last = {};
+  let again = -1;
+  const order = (id) => flow.pages.findIndex((p) => p.id === id);
+  const pick = (proc, given) => {
+    if (again >= 0 && proc in last) return last[proc];
+    const n = asked[proc] || 0;
+    asked[proc] = n + 1;
+    last[proc] = Array.isArray(given) ? given[Math.min(n, given.length - 1)] : given;
+    return last[proc];
+  };
   await stepsAsText();
   for (let i = 0; i < 90; i++) {
     const { step } = await openNow(flow);
     if (!step) return out;
+    if (again >= 0 && order(step.id) > again) again = -1;
     // The step opened from the list: choosing the open one again would close it.
     if (opened !== step.id) { await cmd({ op: 'click', key: `step-go-${step.id}` }); opened = step.id; }
     await sleep(500);
     const keys = new Set(((await look({ app: true })).controls || []).map((x) => x.key));
+    // A decision worked out from the case's values (docs/plans/worked-out-logic.md) shows its answer on the step:
+    // the case's own answer is chosen once a time it is asked, changing it only when they differ.
+    const fieldOf = (k) => Object.keys(flow.fields).find((f) => k.startsWith(`step-answer-${f}-`));
+    let changed = false;
+    for (const field of new Set([...keys].filter((k) => k?.startsWith('step-answer-')).map(fieldOf).filter((f) => flow.fields[f]?.derive))) {
+      const proc = flow.fields[field].procedure;
+      const seen = `${field}@${step.id}#${out.rounds}${again >= 0 ? '#again' : ''}`;
+      if (asked[seen]) continue;
+      asked[seen] = true;
+      const want = pick(proc, c.answers?.[proc]);
+      if (!want) continue;
+      const now = (await cmd({ op: 'stored', keys: ['case'] })).case?.manual?.[field];
+      if (now !== want) { await cmd({ op: 'click', key: `step-answer-${field}-${want}` }); await sleep(900); changed = true; }
+      out.decided.push(`${proc}=${want} (worked out)`);
+    }
+    // Changed, the case may take another way: look again at the step open now.
+    if (changed) continue;
     // A decision the step waits on.
-    const ask = [...keys].find((k) => k?.startsWith('step-answer-'));
+    const ask = [...keys].find((k) => k?.startsWith('step-answer-') && !flow.fields[fieldOf(k)]?.derive);
     if (ask) {
       const field = Object.keys(flow.fields).find((k) => ask.startsWith(`step-answer-${k}-`));
       const question = flow.procedure?.doc ? (function find(steps) { for (const x of steps || []) { if (x.id === flow.fields[field]?.procedure) return x.text; for (const a of x.answers || []) { const f = find(a.steps); if (f) return f; } } return null; })(flow.procedure.doc.steps) : null;
       // The answers as the Case tab offers them: its buttons, step-answer-<field>-<answer>.
       const offered = [...keys].filter((k) => k?.startsWith(`step-answer-${field}-`)).map((k) => k.slice(`step-answer-${field}-`.length));
       const proc = flow.fields[field]?.procedure;
-      const given = c.answers?.[proc];
-      const n = asked[proc] || 0;
-      const want = choose ? await choose(question || flow.fields[field]?.label || field, offered) : Array.isArray(given) ? given[Math.min(n, given.length - 1)] : given;
+      const want = choose && !(again >= 0 && proc in last) ? (last[proc] = await choose(question || flow.fields[field]?.label || field, offered)) : pick(proc, c.answers?.[proc]);
       if (!want) throw new Error(`Case ${c.as} has no answer for ${field}`);
       await cmd({ op: 'click', key: `step-answer-${field}-${want}` });
       for (let t = 0; t < 20 && (await cmd({ op: 'stored', keys: ['case'] })).case?.manual?.[field] !== want; t++) await sleep(250);
       await sleep(500);
-      asked[proc] = n + 1;
       out.decided.push(`${flow.fields[field].procedure}=${want}`);
       continue;
     }
@@ -944,6 +971,30 @@ async function walk(flow, c, { clip = false, alone = false, choose = null, email
       out.steps++;
       continue;
     }
+    // A wait: the case set aside with a bookmark (no case reference clipped: one typed first), then resumed from it
+    // at once, as on its date; nobody waits in a drive. Resumed, its pages are clipped again and the decisions
+    // before the wait asked again. With bookmarks switched off, the wait starts and the step is done (Carry on now).
+    if (keys.has('step-wait-go')) {
+      if (keys.has('step-wait-no-ref')) {
+        await cmd({ op: 'type', key: 'choose-ref', value: `DRIVE/${c.as}` }); await cmd({ op: 'click', key: 'choose-ref-use' }); await sleep(700);
+      }
+      const had = new Set(((await cmd({ op: 'stored', keys: ['bookmarks'] })).bookmarks || []).map((b) => b.id));
+      await cmd({ op: 'click', key: 'step-wait-go' }); await sleep(900);
+      const b = ((await cmd({ op: 'stored', keys: ['bookmarks'] })).bookmarks || []).find((x) => !had.has(x.id));
+      if (b) {
+        say(`  ⏸ ${step.name}: set aside until ${b.until}; resumed`);
+        for (let t = 0; t < 20 && !(await look({ app: true })).controls?.some((x) => x.key === `bookmark-resume-${b.id}` && !x.disabled); t++) await sleep(250);
+        await cmd({ op: 'click', key: `bookmark-resume-${b.id}` });
+        for (let t = 0; t < 40 && !(await cmd({ op: 'stored', keys: ['case'] })).case?.steps?.[step.id]?.done; t++) await sleep(250);
+        await sleep(700);
+        out.decided.push(`${step.id} set aside, resumed`);
+        again = order(step.id);
+        opened = null;
+        out.steps++;
+        continue;
+      }
+      out.decided.push(`${step.id} waited`);
+    }
     if (step.notVisited) out.byHand ||= step.id;
     // An email's words as the case fills them in, for checking against the case's own values.
     if (emails && step.role === 'email') emails.push(await cmd({ op: 'email' }).catch(() => null));
@@ -954,7 +1005,8 @@ async function walk(flow, c, { clip = false, alone = false, choose = null, email
     const page = step.role === 'input' && step.profileId ? flow.pages.find((p) => p.id === step.id) : null;
     // A page clipped once a round for each of several (each person in a household): the next of its pages each time.
     const fits = clip && page ? c.pages.map((x) => x.url).filter((u) => urlMatches(page, u)) : [];
-    const url = fits.length ? fits[out.clips.filter((x) => x.step === step.id).length % fits.length] : null;
+    const prior = again >= 0 ? out.clips.filter((x) => x.step === step.id && !x.again).at(-1)?.url : null;
+    const url = prior || (fits.length ? fits[out.clips.filter((x) => x.step === step.id && !x.again).length % fits.length] : null);
     if (url) {
       await cmd({ op: 'go', url }); await sleep(1500);
       for (const words of c.pages.find((x) => x.url === url)?.then || []) await cmd({ op: 'pageclick', text: words }).catch(() => {});
@@ -969,12 +1021,13 @@ async function walk(flow, c, { clip = false, alone = false, choose = null, email
       }
       const reads = Object.keys(page.draft.profile.fields || {});
       const n = reads.filter((k) => got?.values?.[k] != null && String(got.values[k]).trim() !== '').length;
-      out.clips.push({ step: step.id, round: out.rounds, url, ok: !!got && n === reads.length, said: offered ? `${n} of ${reads.length} values` : 'no Clip this page', template: got?.profile?.id || null, revision: got?.revision || null });
+      // Clipped again after a resume (the same page as before): kept apart from the count of its pages.
+      out.clips.push({ step: step.id, round: out.rounds, ...(again >= 0 ? { again: true } : {}), url, ok: !!got && n === reads.length, said: offered ? `${n} of ${reads.length} values` : 'no Clip this page', template: got?.profile?.id || null, revision: got?.revision || null });
       say(`  ✂ ${url}: ${offered ? `${n} of ${reads.length} values` : 'no clip offered'}`);
       if (got) {
         out.steps++;
         // The same step clipped again and again: it isn't the clip the step is done by.
-        if (out.clips.filter((x) => x.step === step.id && x.round === out.rounds).length >= 3) throw new Error(`Case ${c.as}: ${step.id} isn’t done by its clip on ${url}: the clip used template ${got.profile?.id}, the step wants ${step.profileId}; the Case tab says ${((await look({ app: true })).app || '').split('\n').slice(0, 40).join(' | ').slice(0, 1200)}`);
+        if (out.clips.filter((x) => x.step === step.id && x.round === out.rounds && !x.again).length >= 3) throw new Error(`Case ${c.as}: ${step.id} isn’t done by its clip on ${url}: the clip used template ${got.profile?.id}, the step wants ${step.profileId}; the Case tab says ${((await look({ app: true })).app || '').split('\n').slice(0, 40).join(' | ').slice(0, 1200)}`);
         continue;
       }
     }

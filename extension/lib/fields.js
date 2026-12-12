@@ -56,7 +56,10 @@ export function validateValue(def, raw) {
     case 'email':
       return EMAIL.test(s) ? { ok: true, value: s } : bad('Not an email address');
     case 'boolean': {
-      const b = yesNo(s);
+      // A field that reads its first word (flow 2, from a procedure 2's yes/no: yesNoFirst): a page that says when
+      // or why after it ("Yes, since 14 Jul 2026") still says yes; one that says it ended ("Yes, until …") is to fix.
+      const first = def?.yesNoFirst === true && !/\b(until|ended|expired|stopped)\b/i.test(s) ? (/^yes,\s/i.test(s) ? 'Yes' : /^no,\s/i.test(s) ? 'No' : null) : null;
+      const b = yesNo(s) || first;
       return b ? { ok: true, value: b } : bad('Not yes or no');
     }
     case 'choice': {

@@ -1,12 +1,12 @@
 {
  "procedure": "hardship-fund",
- "about": "Logic a flow can't express (stress-runs E4): decisions on an amount, on an age worked out from a date of birth and on an either-or; a value read once for each person in the household, going back for the next; their incomes added up against a limit; a date worked out from another; and a wait, going back to check the rent account again. Made from the procedure, then grounded from the Case tab one case at a time: A applies (three people, a notice, paid at the second check), B is over pension age (an email). Then both again with no AI.",
+ "about": "Logic in library format 3 (docs/plans/worked-out-logic.md): decisions worked out from an amount, from an age worked out from a date of birth, and from an either-or; a value read once for each person in the household, going back for the next; their incomes added up by the caseworker, and a decision on the total that stops the route at £700; a review date worked out from another; and a 14-day wait, going back to it to check the rent account again. Made from the procedure, then grounded from the Case tab one case at a time: A applies (three people, a notice, paid at the second check), B is over pension age (an email). Then both again with no AI.",
  "facts": [
   "You work in the Housing Support Team at Northshire Council and apply to the council's hardship fund for Harbour Homes tenants in rent arrears.",
   "Case Manager's case page has a Case summary with the Case reference (HSG/2026/…), and a Client section with Client ID, First name, Last name, Date of birth, Email, People in household, Landlord and Landlord reference (HH-…), and links to Employment and income (BIV) and the Rent account (Harbour Homes).",
   "The Harbour Homes tenancy page shows Monthly rent, Tenancy start, a closed Rent account balance section holding the Arrears, and Legal action: None, or a notice of seeking possession with a link to view the notice, which shows Notice served (its date).",
   "The BIV income record shows Employment status, Current employer, Weekly income and Universal Credit (Yes, since … or No).",
-  "The Hardship Fund lists households by client ID. A household page lists its people, each a link to their own record, and has Apply to the hardship fund. A person's record shows Name, Relationship to the client, Date of birth, Work and Weekly income. No page shows the household's total income or the client's age: you work them out yourself, with a calculator.",
+  "The Hardship Fund lists households by client ID. A household page lists its people, each a link to their own record, and has Apply to the hardship fund. A person's record shows Name, Relationship to the client, Date of birth, Work and Weekly income. No page shows the household's total income or the client's age. You add up the household's income yourself, with a calculator.",
   "The hardship fund form has boxes for Client ID, First name, Last name, Date of birth, Age today (years), Landlord reference, Arrears (£), People in household, a name and a weekly income (£) for each of Person 1 to Person 5, the Household weekly income (everyone added up), Review due (a date) and Why is help needed?",
   "The Pension Support Team's email address is pension.support@example.org, as the procedure says.",
   "When the assistant asks which way your case goes at a decision, answer from your case's answers below, in the procedure's words. A step that goes back has nothing to open: say so if asked.",
@@ -27,6 +27,7 @@
      "Yes",
      "No"
     ],
+    "h19": "Under £700",
     "h20": "Yes",
     "h31": [
      "No",
@@ -35,9 +36,7 @@
     ]
    },
    "types": {
-    "age": "43",
     "householdIncome": "603.14",
-    "reviewDue": "2026-09-10",
     "reason": "Full-time work does not cover the rent and the arrears.",
     "outcome": "Paid £200 since applying."
    },
@@ -91,9 +90,6 @@
    "answers": {
     "h5": "Yes, over £500",
     "h8": "Yes, 66 or older"
-   },
-   "types": {
-    "age": "68"
    },
    "story": "Arrears of £1,456.81; the client was born on 06/06/1958, so is 68: the Pension Support Team takes the case.",
    "pages": [

@@ -1,5 +1,5 @@
 {
-  "schema": "powerloader-procedure/1",
+  "schema": "powerloader-procedure/2",
   "id": "tenancy-records-check",
   "name": "Tenancy records check",
   "version": "1",

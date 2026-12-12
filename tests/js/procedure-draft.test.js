@@ -52,6 +52,21 @@ function checkDraft(bp, { fields: library = {}, systems = {} } = {}) {
     for (const k of ['reads', 'fills']) if (ownKey(step, k) && Array.isArray(step[k])) step[k].forEach((v) => use(v, k));
     if (ownKey(step, 'notes') && typeof step.notes === 'string') use(step.notes, 'notes');
     if (ownKey(step, 'check') && step.check) use(step.check.value, 'checks');
+    // Version 2: a decision worked out uses the values it decides on.
+    if (bp.schema === 'powerloader-procedure/2' && kindOf(step) === 'decide') {
+      const walk = (w) => { if (Array.isArray(w)) w.forEach(walk); else if (w && Array.isArray(w.any)) w.any.forEach(walk); else if (w && typeof w.value === 'string') { use(w.value, 'decides'); for (const v of Object.values(w)) if (typeof v === 'string' && (bp.values || []).some((x) => x.id === v)) use(v, 'decides'); } };
+      for (const a of step.answers || []) walk(a.when);
+    }
+  }
+  // A value worked out from others uses them.
+  if (bp.schema === 'powerloader-procedure/2') {
+    for (let more = true; more;) {
+      more = false;
+      for (const v of bp.values || []) {
+        if (!uses.has(v.id) || v.derive === undefined) continue;
+        for (const x of [v.derive].flat()) for (const src of [x.age, ...(x.sum || []), x.addDays?.[0]].filter((y) => typeof y === 'string' && y !== 'today')) if (!uses.has(src)) { use(src, 'derives'); more = true; }
+      }
+    }
   }
 
   // Every step in exactly one place, of the kind its rule says.
@@ -77,7 +92,14 @@ function checkDraft(bp, { fields: library = {}, systems = {} } = {}) {
     if (kind === 'visit' || kind === 'other') assert.equal(pages.length, 1, `${kind} ${step.id} is on a page`);
     if (kind === 'decide') {
       const f = flow.fields[own[0]];
-      assert.deepEqual([f.type, f.options, f.manual], ['choice', step.answers.map((a) => a.answer), true], `decision ${step.id} is a choice the caseworker types`);
+      // Worked out from values (procedure 2): a choice worked out, each answer with its when, the otherwise last.
+      const worked = bp.schema === 'powerloader-procedure/2' && step.answers.some((a) => a.when !== undefined);
+      if (!worked) assert.deepEqual([f.type, f.options, f.manual], ['choice', step.answers.map((a) => a.answer), true], `decision ${step.id} is a choice the caseworker types`);
+      else {
+        assert.deepEqual([f.type, f.options, f.manual], ['choice', step.answers.map((a) => a.answer), undefined], `decision ${step.id} is a choice worked out`);
+        assert.deepEqual(f.derive.choose.map((x) => x.option).sort(), step.answers.map((a) => a.answer).sort());
+        assert.equal(f.derive.choose.at(-1).when === undefined, step.answers.some((a) => a.when === undefined), 'the otherwise last');
+      }
     }
     if (kind === 'note' && typeof step.notes !== 'string') assert.deepEqual([flow.fields[own[0]].type, flow.fields[own[0]].manual], ['longtext', true]);
     if (kind === 'check') {
@@ -105,7 +127,9 @@ function checkDraft(bp, { fields: library = {}, systems = {} } = {}) {
   }
   // A note's words and a decision's question are a line on a page at the step's own path, so they show only when
   // it applies; a page with no steps of its own (Start, or one made for such a line) has the path of its lines.
-  const lineOf = ({ step }) => (kindOf(step) === 'note' ? step.text : kindOf(step) === 'decide' ? `Answer “${flow.fields[fieldsFrom(step.id)[0]].label}”` : null);
+  // A decision worked out (procedure 2) says so, to check; the caseworker's own is to answer.
+  const decideLine = (step) => { const f = flow.fields[fieldsFrom(step.id)[0]]; return f.derive ? `“${f.label}” is worked out from the case’s values: check it, and change it if it’s wrong` : `Answer “${f.label}”`; };
+  const lineOf = ({ step }) => (kindOf(step) === 'note' ? step.text : kindOf(step) === 'decide' ? decideLine(step) : null);
   const lined = flat.filter((x) => lineOf(x) !== null);
   const cut = notes.some((n) => n.code === 'text-cut');
   const decisionKeyOf = (sid) => fieldsFrom(sid)[0];
@@ -131,7 +155,8 @@ function checkDraft(bp, { fields: library = {}, systems = {} } = {}) {
       const type = v.type || guessType(v.name);
       assert.equal(notes.some((n) => n.code === 'clash' && n.value === v.id), typeOf(library[v.id]) !== type, `a clash on ${v.id} is noted, and only a clash`);
     } else assert.equal(typeOf(f), v.type || guessType(v.name), `${v.id} has its type hint, or a guess from its name`);
-    if (typed) assert.equal(f.manual, true, `${v.id} is typed by the caseworker`);
+    if (typed && !(bp.schema === 'powerloader-procedure/2' && v.derive !== undefined)) assert.equal(f.manual, true, `${v.id} is typed by the caseworker`);
+    else if (v.derive !== undefined && bp.schema === 'powerloader-procedure/2') assert.ok(f.derive, `${v.id} is worked out`);
     else if (!Object.hasOwn(library, v.id)) assert.equal(f.manual, undefined, `${v.id} isn't typed`);
   }
 
@@ -469,7 +494,8 @@ test('the demo procedures between them use every feature of the format', () => {
   const values = docs.flatMap((d) => d.values);
   const systems = docs.flatMap((d) => d.systems);
   rows([
-    ['every kind', () => Object.keys(KINDS).filter((k) => !of(k).length), []],
+    // Procedure 2's kinds (a wait) are in the Hardship fund (procedure-logic.test.js).
+    ['every kind', () => Object.keys(KINDS).filter((k) => !KINDS[k].since && !of(k).length), []],
     ['a check below, above and equal to a constant, and one with none', () => ['below', 'above', 'equals', null].filter((k) => !of('check').some((s) => (k ? s.check && k in s.check : !s.check))), []],
     ['a decision with two answers, one with three or more, and one with an empty answer', () => [of('decide').some((s) => s.answers.length === 2), of('decide').some((s) => s.answers.length >= 3), of('decide').some((s) => s.answers.some((a) => !a.steps.length))], [true, true, true]],
     ['a decision inside a decision', () => steps.some(({ step, path }) => step.kind === 'decide' && path.length > 0), true],
@@ -700,9 +726,9 @@ test('what each kind can be made into: what it is drafted as first, then the oth
   const first = Object.fromEntries(Object.keys(KINDS).map((k) => [k, makeOptions({ kind: k }).map((o) => o.as)]));
   assert.deepEqual(first, {
     visit: ['guide', 'line', 'input', 'output'], read: ['input', 'line', 'guide'], note: ['field', 'line'], check: ['field', 'line'],
-    decide: ['field'], fill: ['output', 'line'], email: ['email', 'line'], other: ['line', 'guide', 'field'],
+    decide: ['field'], fill: ['output', 'line'], email: ['email', 'line'], other: ['line', 'guide', 'field'], wait: ['guide', 'line'],
   });
-  assert.deepEqual(makeOptions({ kind: 'wait' }), makeOptions({ kind: 'other' }));
+  assert.deepEqual(makeOptions({ kind: 'pause' }), makeOptions({ kind: 'other' }));
   assert.ok(makeOptions({ kind: 'decide' }).every((o) => o.label === 'A choice the caseworker makes'));
   assert.equal(makeOptions({ kind: 'check' })[0].label, 'A yes or no the caseworker answers');
 });

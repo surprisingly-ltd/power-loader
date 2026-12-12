@@ -3,9 +3,10 @@
 // The flow's view is its structure only, the person's work: page names and roles, address shapes, field keys,
 // labels and types, which procedure steps are where, conditions and rules. Never an address's ids, an email's
 // recipients or words, a page's instructions or a template's selectors. Pure functions.
-import { coverage, flattenSteps, groupOf, kindOf, KINDS, messWarnings } from '../procedures.js';
+import { coverage, deriveWords, flattenSteps, groupOf, kindOf, KINDS, messWarnings, whenWords } from '../procedures.js';
 import { ROLES, journeyOf, keysOf, validateFlow } from '../flows.js';
 import { conditionsOf } from '../journey.js';
+import { conditionText as inWords, deriveText } from '../logic.js';
 import { pathShape } from '../ai/snapshot.js';
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -83,12 +84,17 @@ export function procedureText(doc, { source = '', group = groupOf(doc), others =
     if (Array.isArray(step.reads) && step.reads.length) parts.push(`${pad}   reads ${step.reads.map(val).join(', ')}`);
     if (Array.isArray(step.fills) && step.fills.length) parts.push(`${pad}   fills ${step.fills.map(val).join(', ')}`);
     if (typeof step.notes === 'string') parts.push(`${pad}   writes down ${val(step.notes)}`);
+    if (kind === 'wait' && Number.isInteger(step.days)) parts.push(`${pad}   waits ${step.days} days; the steps after it are done then`);
     if (isObj(step.check)) {
       const how = ['below', 'above', 'equals'].find((k) => k in step.check);
       parts.push(`${pad}   checks ${val(step.check.value)}${how ? ` is ${how} ${JSON.stringify(step.check[how])}` : ''}`);
     }
     if (kind === 'decide') {
       parts.push(`${pad}   answers: ${step.answers.map((a) => quote(a.answer)).join(', ')}`);
+      // Worked out from values read before it: what makes each answer, the one without a when the otherwise.
+      if (step.answers.some((a) => a?.when !== undefined)) {
+        for (const a of step.answers) parts.push(`${pad}   ${quote(a.answer)} ${a?.when === undefined ? 'otherwise' : `when ${whenWords(a.when, val)}`} (worked out; the caseworker can change it)`);
+      }
       for (const a of step.answers) {
         if (typeof a?.back !== 'string') continue;
         parts.push(`${pad}   ${quote(a.answer)} then goes back to ${a.back}, to do the steps from there again`);
@@ -100,7 +106,7 @@ export function procedureText(doc, { source = '', group = groupOf(doc), others =
   });
   if ((doc.values || []).length) {
     lines.push('', '## Values', '');
-    for (const v of doc.values) lines.push(`- ${v.id}: ${v.name}${v.type ? ` (${v.type})` : ''}${v.note ? `. ${v.note}` : ''}`);
+    for (const v of doc.values) lines.push(`- ${v.id}: ${v.name}${v.type ? ` (${v.type})` : ''}${v.derive !== undefined ? `, worked out: ${deriveWords(v.derive, val)}` : ''}${v.note ? `. ${v.note}` : ''}`);
   }
   // What the checks say about how the procedure is written (steps out of order, one value under two names, work away
   // from the computer…): the procedure's own words, never a value of a case. Only those: the other checks' warnings
@@ -111,8 +117,9 @@ export function procedureText(doc, { source = '', group = groupOf(doc), others =
 }
 
 const conditionText = (flow, w) => {
-  const label = w.field === 'ref' ? 'the case reference' : flow.fields[w.field]?.label || w.field;
-  return w.is === 'equals' ? `${label} (${w.field}) is ${quote(w.value)}` : `${label} (${w.field}) is ${w.is}`;
+  const label = (k) => `${k === 'ref' ? 'the case reference' : flow.fields[k]?.label || k} (${k})`;
+  if (!w || typeof w.field !== 'string' || !['equals', 'missing', 'present'].includes(w.is)) return inWords(w, flow.fields, label);
+  return w.is === 'equals' ? `${label(w.field)} is ${quote(w.value)}` : `${label(w.field)} is ${w.is}`;
 };
 
 /** The draft as the assistant sees it: its pages in the caseworker's order, its fields, and where each procedure step is. */
@@ -137,7 +144,7 @@ export function flowView(flow) {
   }
   lines.push('', '## Fields', '');
   for (const [key, f] of Object.entries(flow.fields)) {
-    const bound = f.bound === 'typed' ? 'typed by the caseworker' : isObj(f.bound) ? `bound to ${quote(f.bound.label)} on ${f.bound.page}` : f.manual ? 'typed by the caseworker' : 'not bound yet';
+    const bound = f.derive !== undefined ? `worked out: ${deriveText(f.derive, flow.fields, (k) => k)}` : f.bound === 'typed' ? 'typed by the caseworker' : isObj(f.bound) ? `bound to ${quote(f.bound.label)} on ${f.bound.page}` : f.manual ? 'typed by the caseworker' : 'not bound yet';
     lines.push(`- ${key}: ${quote(f.label)}${f.type ? ` (${f.type})` : ''}${f.options ? `, options ${f.options.map(quote).join(', ')}` : ''}; ${bound}${f.procedure ? `; from ${f.procedure}` : ''}`);
   }
   if (doc) {

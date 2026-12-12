@@ -28,7 +28,9 @@ owner about everything under *Unsure* before publishing it.
 - s13 is three instructions in one item (fill in the referral, update the address in Case Manager, post the
   client a copy), kept as one `fill` step. The referral names no system.
 - s14 "Visit the property": a visit to a home, not to a system: `visit` with no system.
-- s15 to s20 are Part B, the review six weeks later: really a second procedure, kept in this one.
+- s15 to s20 are Part B, the review six weeks later. s15 "Six weeks after the referral, set yourself a reminder" is a
+  `wait` of 42 days (format 2), so the review follows the wait in this procedure rather than being a second one.
+  Its words about a calendar reminder are kept: the case shows the date to check again, and nothing reminds anyone.
 
 ## Values merged
 - None. nino ("NI number", s8) and niNumber ("National Insurance no.", s13) are the same thing under two names, kept
@@ -37,7 +39,7 @@ owner about everything under *Unsure* before publishing it.
   consent. New: previousTransfer, niNumber, arrearsNow, closingNote.
 
 ## Other steps
-- s4, s10, s11, s15, s20 (above).
+- s4, s10, s11, s20 (above).
 
 ## Step numbers
 - The procedure's items are s1–s2 (1), s3 (2), s4 (3), s5 (4), s6 (5), s7 (6), s8 (7), s9–s10 (8), s11 (9),
@@ -50,5 +52,6 @@ owner about everything under *Unsure* before publishing it.
 - None: the procedure names no person, case, address or personal email address.
 
 ## Checker
-- No errors. Five warnings, each kept on purpose (above): s5 uses values before s7 reads them; s12 and s13 read
-  like work away from the computer; s15 starts work six weeks later; nino and niNumber look like the same value.
+- No errors. Four warnings, each kept on purpose (above): s5 uses values before s7 reads them; s12 and s13 read
+  like work away from the computer; nino and niNumber look like the same value. s15 is a wait, so the later work
+  after it isn't a warning.

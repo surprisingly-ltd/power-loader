@@ -96,7 +96,6 @@ test('the demo library’s procedures and context note are indexed: procedures r
       'Step s5 uses tenancyRef and arrears before any step reads them (step s7, later): put the steps in the order they are done',
       'Step s12 reads like work away from the computer (“a PDF”): as a fill step it waits for a page on a system, so make it other if no system has a page for it',
       'Step s13 reads like work away from the computer (“post the client a copy”): as a fill step it waits for a page on a system, so make it other if no system has a page for it',
-      'Step s15 starts work later (“Six weeks after”): a case is worked one at a time, so the steps from here may be a procedure of their own',
       'Values nino (“NI number”) and niNumber (“National Insurance no.”) look like the same value: make them one if they are',
     ]],
   ]);

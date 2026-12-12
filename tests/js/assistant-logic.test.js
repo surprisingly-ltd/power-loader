@@ -34,15 +34,20 @@ test('make_template says when a form’s template puts one value into several bo
   assert.doesNotMatch(told, /`clientId`[^.]*more than one box/);
 });
 
-test('the prompt says what a flow can’t work out, and to say so plainly', () => {
-  assert.match(PROMPT, /What a flow can't work out: only a check on a value read from a page against a constant becomes a rule \(rule 6\); a flow decides nothing else itself, adds nothing up, works out no age or date, and has no "either … or"/);
-  assert.match(PROMPT, /never say the flow does it\./);
-  assert.match(PROMPT, /A wait gone back to \("after 14 days, check again"\) is a page of its own, shown each round; nothing waits or reminds\./);
-  assert.match(PROMPT, /when an answer ends the route, the steps that go on nested in the other answers, as steps after a decision follow every answer/);
-  assert.doesNotMatch(PROMPT, /compares no amounts or dates/, 'rules on amounts and dates exist');
+test('the prompt says what a flow works out and what it can’t, and to say so plainly', () => {
+  assert.match(PROMPT, /What a flow works out, and what it can't: a decision whose answers have a `when` \(an amount, an age, a date, an "either … or"\) is worked out from the case's values/);
+  assert.match(PROMPT, /a value with a `derive` \(an age, a sum, a date some days on, today\) is worked out the same way and no page reads it/);
+  assert.match(PROMPT, /never say the flow works out what it doesn't\./);
+  // PR-6: a check that stops the route is a decision with a stop answer; E6 M7: later work follows a wait.
+  assert.match(PROMPT, /A check that stops the work when it fails \("if the total is over £1,500, stop"\) is a decide with a `when`, the answer that stops with no steps under it/);
+  assert.match(PROMPT, /Work that starts days or weeks later \(a review six weeks on\): it belongs after a wait step \(kind wait, with its days\), in this flow, not left out and not a flow of its own\./);
+  assert.match(PROMPT, /Prefer the wait: only when it is unclear whether the later work is this case's at all, ask the person, and take it out only on their yes/);
+  assert.match(PROMPT, /A wait step \("after 14 days, check again"\) is a page of its own: the caseworker sets the case aside until the date \(a bookmark keeps the flow, the case reference and the date; the case is deleted, and its pages are clipped again when it is resumed\), nothing reminds anyone, and a decision after it can go back to it\./);
+  assert.match(PROMPT, /When an answer ends the route, the steps that go on are nested in the other answers, as steps after a decision follow every answer/);
+  assert.doesNotMatch(PROMPT, /compares no amounts or dates|has no "either … or"/, 'decisions on amounts, dates and either … or exist');
 });
 
-test('a value read for the caseworker’s own decision or note: still “not used”, its warning says to leave it if it is needed to decide', async () => {
+test('a value read for the caseworker’s own decision or note: still “not used”, its warning says to leave it if it is needed to decide; one a worked-out decision uses is used', async () => {
   const { validateFlow } = await import('../../extension/lib/flows.js');
   const { canonical } = await import('../../extension/lib/hash.js');
   const flow = draftFromProcedure(HF, { at: '2026-12-11T00:00:00.000Z' }).flow;
@@ -57,10 +62,12 @@ test('a value read for the caseworker’s own decision or note: still “not use
   made('p-h11', ['employmentStatus', 'weeklyIncome', 'universalCredit']);
   made('p-h22', ['noticeServed']);
   const notUsed = validateFlow(flow).filter((i) => i.code === 'not-used');
-  assert.deepEqual(notUsed.map((i) => i.key), ['email', 'employmentStatus', 'weeklyIncome', 'universalCredit', 'noticeServed'], 'every one a warning, none hidden');
+  // A value a worked-out decision or value uses is used (employment status and Universal Credit decide h12; the
+  // notice's date works out the review date): only what nothing uses is left.
+  assert.deepEqual(notUsed.map((i) => i.key), ['email', 'weeklyIncome'], 'every one a warning, none hidden');
   assert.ok(notUsed.every((i) => i.level === 'warn'));
   const hinted = notUsed.filter((i) => i.text.endsWith('. If you need it to decide, leave it.')).map((i) => i.key);
-  assert.deepEqual(hinted, ['employmentStatus', 'weeklyIncome', 'universalCredit', 'noticeServed']);
+  assert.deepEqual(hinted, ['weeklyIncome']);
   assert.equal(notUsed[0].text, 'Email address is gathered, but no form uses it', 'the email, read and used by nothing: no hint');
 });
 

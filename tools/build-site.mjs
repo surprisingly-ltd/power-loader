@@ -318,8 +318,10 @@ process.stdout.write(`dist/site/films/ (${Object.values(films).map((f) => `${f.n
 
 // The procedure format's JSON Schema, served at its $id for conversions written in other languages.
 await fs.mkdir(path.join(out, 'schemas'), { recursive: true });
-await fs.copyFile(path.join(root, 'fixtures/procedures/powerloader-procedure-1.schema.json'), path.join(out, 'schemas/powerloader-procedure-1.schema.json'));
-process.stdout.write('dist/site/schemas/powerloader-procedure-1.schema.json\n');
+for (const v of [1, 2]) {
+  await fs.copyFile(path.join(root, `fixtures/procedures/powerloader-procedure-${v}.schema.json`), path.join(out, `schemas/powerloader-procedure-${v}.schema.json`));
+  process.stdout.write(`dist/site/schemas/powerloader-procedure-${v}.schema.json\n`);
+}
 
 // The add-on's icon (extension/icons/icon.svg) is the favicon and the header mark.
 await fs.copyFile(path.join(root, 'extension/icons/icon.svg'), path.join(out, 'favicon.svg'));

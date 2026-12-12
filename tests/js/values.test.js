@@ -447,9 +447,9 @@ test('prefix and noprefix take a few letters and a separator: never a case’s v
   for (const arg of ['QQ123456C', 'HH-37571', 'ABCDEFG', 'A-B', '-', '12']) assert.match(templateErrors(`https://x.org/{x|prefix:${arg}}`, f).join(), /up to 6 letters/, arg);
 });
 
-test('a version this build doesn’t read is refused: form 2 and procedure 2 wait for the build that reads them', () => {
+test('a version this build doesn’t read is refused: form 2 waits for the build that reads it', () => {
   assert.equal(readsSchema('powerloader-form/2'), false);
-  assert.equal(readsSchema('powerloader-procedure/2'), false);
+  assert.equal(readsSchema('powerloader-procedure/2'), true);
   assert.equal(readsSchema('powerloader-flow/2'), true);
   assert.equal(readsSchema('powerloader-profile/3'), true);
   assert.match(validateForm({ schema: 'powerloader-form/2', id: 'a', name: 'A', version: 'v1', fields: [{ key: 'x' }] }, { x: { label: 'x' } })[0], /can’t read/);

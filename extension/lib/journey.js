@@ -15,10 +15,14 @@
 //                   when? Condition | [Condition] (the step is needed only when the condition holds, or all of a list
 //                   of 1 to 10 do; Next passes over a step that isn't needed),
 //                   back? { to } (guide: a step that goes back to an earlier step, to, and does the steps from there
-//                   again: a new round, goBack(); docs/plans/procedure-loops.md) }
+//                   again: a new round, goBack(); docs/plans/procedure-loops.md),
+//                   wait? { days } (guide: wait this many days, then check again; the case shows the date: waitOf()) }
 //   Condition     { field, is: 'missing' | 'present' }: the case lacks, or has, a value; field is a field key or ref,
 //                 the case reference. Or { field, is: 'equals', value }: the case's value of a field with options
-//                 is that option (value, one of them).
+//                 is that option (value, one of them), or of any other field is value as norm() compares them.
+//                 Or { field, is: 'above' | 'below' | 'atLeast' | 'atMost' | 'before' | 'after', value }: an amount or
+//                 a date compared with a number, a date, "today" or { field } (lib/logic.js). Or { any: [Condition] }:
+//                 either … or, one of 2 to 10 holds. A flow using the last three is powerloader-flow/2.
 
 //   Request       { id, name, url (a template, host fixed), method: 'GET', profileId, required }: a page fetched
 //                 from the trigger page when the caseworker presses the step's button, read with its page profile.
@@ -36,8 +40,9 @@
 // timelines.json  { schema: 'powerloader-timelines/1', timelines: [{ id, name, series: [Series] }] }
 //   Series        { id, label, kind: 'bar' | 'point', colour, shape?, gaps?,
 //                   source: { profile, group } (rows a page profile reads) | { start, end? } | { at } (date fields) }
-import { fieldState, settled } from './case.js';
-import { display, norm } from './fields.js';
+import { conditionHolds, conditionWords, fieldState, settled } from './case.js';
+import { display } from './fields.js';
+import { COMPARE, addDays, isAny, isCompare, logicErrors, todayIso } from './logic.js';
 import { annotationErrors } from './annotations.js';
 import { literalOrigin } from './access.js';
 import { DOTS, encodeLinkValue, LINK_FILTERS, parseLinkFilter } from './value-rules.js';
@@ -414,31 +419,38 @@ export function scanErrors(scan, fields) {
 
 export const WHEN_IS = ['missing', 'present', 'equals'];
 export const MAX_CONDITIONS = 10;
+/** The longest wait a step can have, in days. */
+export const MAX_WAIT = 365;
 /** A step's conditions as a list: none, the one, or the list (all must hold). */
 export const conditionsOf = (when) => (Array.isArray(when) ? when : when ? [when] : []);
 
 /**
  * Problems with a step's condition: { field, is: 'missing' | 'present' } on a field or ref, { field, is: 'equals',
- * value } on a field with options, value one of them; or a list of 1 to MAX_CONDITIONS (10) of them.
+ * value } on a field, value one of its options when it has them; a comparison or an "either … or" (lib/logic.js
+ * logicErrors()); or a list of 1 to MAX_CONDITIONS (10) of them. at names the condition in a message.
  */
-export function whenErrors(when, fields = {}) {
-  if (Array.isArray(when) && (!when.length || when.length > MAX_CONDITIONS)) return [`"when" must be a list of 1 to ${MAX_CONDITIONS} conditions`];
-  const errors = [];
-  conditionsOf(when).forEach((w, i) => {
-    const at = Array.isArray(when) ? `"when"[${i}]` : '"when"';
+export function whenErrors(when, fields = {}, at = '"when"') {
+  if (Array.isArray(when) && (!when.length || when.length > MAX_CONDITIONS)) return [`${at} must be a list of 1 to ${MAX_CONDITIONS} conditions`];
+  const one = (w, where) => {
+    if (isAny(w) || isCompare(w)) return logicErrors(w, where, fields, one);
     const keys = w?.is === 'equals' ? ['field', 'is', 'value'] : ['field', 'is'];
     if (!isObj(w) || typeof w.field !== 'string' || !WHEN_IS.includes(w.is) || Object.keys(w).some((k) => !keys.includes(k))) {
-      errors.push(`${at} must be { field, is: "missing" | "present" } or { field, is: "equals", value }`);
-      return;
+      return [`${where} must be { field, is: "missing" | "present" }, { field, is: "equals", value }, a comparison { field, is: "${COMPARE.join('" | "')}", value } or { any: [conditions] }`];
     }
-    if (w.field !== 'ref' && !Object.hasOwn(fields, w.field)) { errors.push(`${at} uses ${w.field}, which isn’t a field`); return; }
-    if (w.is !== 'equals') return;
-    const options = w.field === 'ref' ? null : fields[w.field].options;
-    if (!Array.isArray(options) || !options.length) errors.push(`${at} compares ${w.field}, which has no options to choose from`);
-    else if (!options.includes(w.value)) errors.push(`${at}: ${JSON.stringify(w.value ?? null)} isn’t one of ${w.field}’s options (${options.join(', ')})`);
-  });
-  return errors;
+    if (w.field !== 'ref' && !Object.hasOwn(fields, w.field)) return [`${where} uses ${w.field}, which isn’t a field`];
+    if (w.is !== 'equals') return [];
+    if (w.field === 'ref') return [`${where} compares ref, which has no options to choose from`];
+    const options = fields[w.field].options;
+    // A field with options: one of them. Any other (flow 2): a value it can have, compared as norm() compares.
+    if (Array.isArray(options) && options.length) return options.includes(w.value) ? [] : [`${where}: ${JSON.stringify(w.value ?? null)} isn’t one of ${w.field}’s options (${options.join(', ')})`];
+    if (typeof w.value !== 'string' || !w.value.trim() || w.value.length > 200) return [`${where} compares ${w.field} with ${JSON.stringify(w.value ?? null)}: the value must be text`];
+    return [];
+  };
+  return conditionsOf(when).flatMap((w, i) => one(w, Array.isArray(when) ? `${at}[${i}]` : at));
 }
+
+/** Does a condition need powerloader-flow/2: a comparison, an "either … or", or equals on a field with no options? */
+export const newerCondition = (w, fields = {}) => isCompare(w) || isAny(w) || (w?.is === 'equals' && w.field !== 'ref' && !(fields[w.field]?.options?.length));
 
 export function validateSteps(doc, fields = {}) {
   if (!isObj(doc) || doc.schema !== STEPS_SCHEMA || !Array.isArray(doc.steps)) return [`steps.json must be { schema: "${STEPS_SCHEMA}", steps: [...] }`];
@@ -467,6 +479,7 @@ export function validateSteps(doc, fields = {}) {
       else if (!isObj(s.back) || !str(s.back.to, 80)) errors.push(`${at}: "back" must be { to }, an earlier step's id`);
       else if (to < 0 || to >= i) errors.push(`${at}: "back.to" must be the id of a step before it`);
     }
+    if (s.wait !== undefined && (s.role !== 'guide' || !isObj(s.wait) || !Number.isInteger(s.wait.days) || s.wait.days < 1 || s.wait.days > MAX_WAIT || s.back !== undefined)) errors.push(`${at}: "wait" must be { days }, 1 to ${MAX_WAIT}, on a page to visit that doesn’t go back`);
     if (s.match !== undefined && !(Array.isArray(s.match) && s.match.every((m) => typeof m === 'string'))) errors.push(`${at}: "match" must be a list of URL patterns`);
     // A step on a route no case has taken yet, run by hand: the values it would clip, for the caseworker to type.
     if (s.notVisited !== undefined && s.notVisited !== true) errors.push(`${at}: "notVisited" must be true when it is there`);
@@ -629,24 +642,9 @@ export function stepNeeded(c, lib, step) {
   const steps = lib?.steps || [];
   const before = steps.slice(0, Math.max(0, steps.indexOf(step)));
   if (!before.every((x) => ['done', 'skipped'].includes(stepStatus(c, x, lib)))) return null;
-  const holds = list.map((w) => conditionHolds(c, lib, w));
+  const today = todayIso();
+  const holds = list.map((w) => conditionHolds(c, lib, w, today));
   return holds.includes(false) ? false : holds.includes(null) ? null : true;
-}
-
-/**
- * One condition, once its step is judged. "missing" is a field with no value (a field in conflict has one: the
- * caseworker decides it). "equals" compares the case's value as fieldState() normalises a choice; a field with
- * no value, or in conflict, hasn't been answered, so the condition isn't judged (null) and the step stays If needed.
- */
-function conditionHolds(c, lib, w) {
-  const def = lib?.fields && Object.hasOwn(lib.fields, w.field) ? lib.fields[w.field] : undefined;
-  if (w.is === 'equals') {
-    const st = def ? fieldState(c, lib, w.field) : null;
-    if (!st || !settled(st.status)) return null;
-    return norm(def, st.value) === norm(def, w.value);
-  }
-  const missing = w.field === 'ref' ? !String(c.ref || '').trim() : !def || fieldState(c, lib, w.field).status === 'missing';
-  return w.is === 'missing' ? missing : !missing;
 }
 
 /**
@@ -659,6 +657,12 @@ export function notNeededWhy(c, lib, step, label) {
   const what = label(w.field);
   if (w.is === 'missing') return `Only when the case has no ${what}. This case has one.`;
   if (w.is === 'present') return `Only when the case has a ${what}. This case has none.`;
+  const has = (k) => { const st = fieldState(c, lib, k); return `${label(k)} ${display(lib.fields?.[k], st.normalised ?? st.value)}`; };
+  // A comparison, or an "either … or": the words for it, and what the case has.
+  if (isCompare(w) || isAny(w)) {
+    const keys = isAny(w) ? [...new Set(w.any.flatMap((x) => (x.field ? [x.field] : [])))] : [w.field];
+    return `Only when ${isAny(w) ? `either ${w.any.map((x) => conditionWords(c, lib, x).replace(/^./, (ch) => ch.toLowerCase())).join(', or ')}` : `the case’s ${what} is ${conditionWords(c, lib, w).replace(/^./, (ch) => ch.toLowerCase())}`}. This case has ${keys.map(has).join(', ')}.`;
+  }
   const st = fieldState(c, lib, w.field);
   return `Only when the case’s ${what} is ${w.value}. This case’s is ${st.normalised ?? st.value}.`;
 }
@@ -743,7 +747,8 @@ export function nextStepAfter(c, lib, step) {
  * 'go' (to the step's page), 'needs' (its address needs a value the case lacks: no button), 'clip', 'fill',
  * 'on-page' (the step is done on the page: no button, text says what), 'link' (a page to visit's first link),
  * 'email', 'fetch', 'yourself' (its address has a part no value fills: no button, text says to open it), 'next' (to the next step not done), 'finish', 'blocked' (no button), 'back' (go back to toId: goBack())
- * and 'carry-on' (a step that has gone back the most times: mark it done).
+ * 'carry-on' (a step that has gone back the most times, or a wait that is over: mark it done), 'wait' (start a
+ * wait: startWait()) and 'waiting' (a wait started, until its date: no button, text says when).
  */
 export function nextStepAction(c, lib, { url = null, info = {}, chosen = null, blocked = () => false, navigable = () => true } = {}) {
   const cur = openStep(c, lib, { url, chosen });
@@ -759,6 +764,13 @@ export function nextStepAction(c, lib, { url = null, info = {}, chosen = null, b
     if (!next) return info?.kind === 'confirm' ? null : { kind: 'finish', label: 'Finish case', ...base };
     const at = stepUrl(c, lib, next, vars);
     return { kind: 'next', label: `Next: ${next.name}`, ...base, nextId: next.id, url: at.url && navigable(at.url) && !sameAddress(at.url, url) ? at.url : null };
+  }
+  // A wait: started by the caseworker, then the date to check again; once it has come, Carry on.
+  if (isWaitStep(s)) {
+    const w = waitOf(c, s);
+    if (!w) return { kind: 'wait', label: `Wait until ${display({ type: 'date' }, addDays(todayIso(), s.wait.days))}`, ...base };
+    if (w.until > todayIso()) return { kind: 'waiting', label: '', text: `Check again on ${display({ type: 'date' }, w.until)}.`, until: w.until, ...base };
+    return { kind: 'carry-on', label: 'Carry on', ...base };
   }
   // A step that goes back, once it is needed: Go back to its target; after the most rounds, Carry on past it.
   if (isBackStep(s)) {
@@ -801,6 +813,24 @@ export function nextStepAction(c, lib, { url = null, info = {}, chosen = null, b
 }
 
 // ------------------------------------------------------------------ going back: rounds (docs/plans/procedure-loops.md)
+
+// ------------------------------------------------------------------ waiting (docs/plans/worked-out-logic.md)
+
+/** Is the step a wait (steps.json `wait: { days }`)? */
+export const isWaitStep = (s) => s?.role === 'guide' && isObj(s.wait) && Number.isInteger(s.wait.days);
+/** The case's wait at a step, once started: { at, until } (until an ISO date), else null. */
+export const waitOf = (c, s) => (isObj(c?.steps?.[s?.id]?.waiting) && ISO.test(c.steps[s.id].waiting.until) ? c.steps[s.id].waiting : null);
+/** Start the wait at a step: the case is to be checked again its days from today. Going back to it starts it again. */
+export function startWait(c, step, at = new Date().toISOString(), today = todayIso()) {
+  // on: the day it started here, as until is (a time in UTC can be the day before).
+  c.steps = { ...(c.steps || {}), [step.id]: { waiting: { at, on: today, until: addDays(today, step.wait.days) } } };
+  return c.steps[step.id].waiting;
+}
+/** The wait the case is in now: the open step's, started and not over. { step, until } or null. */
+export function caseWaiting(c, lib, today = todayIso()) {
+  const s = (lib?.steps || []).find((x) => isWaitStep(x) && !['done', 'skipped'].includes(stepStatus(c, x, lib)) && waitOf(c, x));
+  return s && waitOf(c, s).until > today ? { step: s, until: waitOf(c, s).until } : null;
+}
 
 /** The most rounds one step can start: after them, it says so and Next carries on past it. */
 export const MAX_ROUNDS = 10;
@@ -872,7 +902,10 @@ export function goBack(c, lib, stepId, at = new Date().toISOString()) {
 
 export function markStep(c, id, done, at = new Date().toISOString()) {
   c.steps = { ...(c.steps || {}) };
-  if (done) c.steps[id] = { done: true, at };
+  // A wait keeps its dates: Not done yet on a wait that is over doesn't start it again from today.
+  const waiting = c.steps[id]?.waiting;
+  if (done) c.steps[id] = { done: true, at, ...(waiting ? { waiting } : {}) };
+  else if (waiting) c.steps[id] = { waiting };
   else delete c.steps[id];
 }
 

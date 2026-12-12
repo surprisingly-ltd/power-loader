@@ -13,6 +13,7 @@ import { endpointPattern } from './lib/ai/settings.js';
 import { visitEvent } from './lib/visits.js';
 import { applyRetention, logEvent } from './lib/activity.js';
 import { getPolicy } from './lib/policy.js';
+import { pruneBookmarks } from './lib/bookmarks.js';
 import { toolOn } from './lib/tools.js';
 import { watchFilterScripts } from './lib/filter-scripts.js';
 
@@ -97,9 +98,14 @@ async function scheduleSync() {
   if (!minutes) { if (set) await browser.alarms.clear(SYNC_ALARM); return; }
   if (set?.periodInMinutes !== minutes) browser.alarms.create(SYNC_ALARM, { delayInMinutes: minutes, periodInMinutes: minutes });
 }
-browser.alarms.onAlarm.addListener((alarm) => { if (alarm.name === SYNC_ALARM) timedSync().catch(() => {}); });
+// Waiting cases' bookmarks past keeping (30 days after their date), or all of them when the organisation switched
+// bookmarks off, are deleted whether or not the sidebar opens: whenever the background wakes, and on its alarms.
+const pruneWaiting = () => getPolicy().then((policy) => pruneBookmarks(policy)).catch(() => {});
+pruneWaiting();
+browser.alarms.onAlarm.addListener((alarm) => { if (alarm.name === SYNC_ALARM) { pruneWaiting(); timedSync().catch(() => {}); } });
 // Clear on close: a case left open when Firefox closed is deleted first, then the library syncs.
 browser.runtime.onStartup.addListener(() => {
+  pruneWaiting();
   clearCaseAtStart().catch((e) => console.warn('Power Loader could not delete the case left open', e.name))
     .then(() => clearExpiredCase()).catch(() => {})
     .finally(() => timedSync().catch(() => {}));
@@ -116,7 +122,7 @@ async function scheduleClear() {
   const set = await browser.alarms.get(CLEAR_ALARM);
   if (set?.scheduledTime !== at) browser.alarms.create(CLEAR_ALARM, { when: at });
 }
-browser.alarms.onAlarm.addListener((alarm) => { if (alarm.name === CLEAR_ALARM) clearExpiredCase().then(() => scheduleClear()).catch(() => {}); });
+browser.alarms.onAlarm.addListener((alarm) => { if (alarm.name === CLEAR_ALARM) { pruneWaiting(); clearExpiredCase().then(() => scheduleClear()).catch(() => {}); } });
 browser.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && ('case' in changes || 'settings' in changes)) scheduleClear().catch(() => {});
 });

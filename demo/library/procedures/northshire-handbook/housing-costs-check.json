@@ -1,5 +1,5 @@
 {
-  "schema": "powerloader-procedure/1",
+  "schema": "powerloader-procedure/2",
   "id": "housing-costs-check",
   "name": "Housing costs check",
   "version": "1",

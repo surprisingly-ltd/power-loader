@@ -37,22 +37,33 @@ import { addressFromSystem, coverage, flattenSteps, flowRoutes, KINDS, kindOf, L
 import { allowed, globVerdict, isBackgroundRule } from './access.js';
 import { LIMITS as NOTE_LIMITS, annotationErrors, noteVars } from './annotations.js';
 import { newerMessage, unreadableSchemas } from './schemas.js';
-import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, SHAPES, STEPS_SCHEMA, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, showErrors, emailErrors, fetchTemplateErrors, scanErrors, templateErrors, templateVars, linkNames, linkUsesFilters, whenErrors } from './journey.js';
+import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, MAX_WAIT, SHAPES, STEPS_SCHEMA, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, newerCondition, showErrors, emailErrors, fetchTemplateErrors, scanErrors, templateErrors, templateVars, linkNames, linkUsesFilters, whenErrors } from './journey.js';
+import { COMPARE, MAX_ANY, MAX_SUM, MAX_WAYS, conditionFields, deriveErrors, deriveSources, isAny, waysOf, wayKind } from './logic.js';
 import {
   editDraft, editPicks, exportBody, isV2, settleSchema, MAX_FORM_PAGES, newFillDraft, pageMarker, newPageDraft, picksOf, randomDraftId, rowPicksOf, SCHEMA as PROFILE_SCHEMA, SCHEMA_1, suggestPatterns,
   elsewhereBoxes,
 } from './drafts.js';
 
 export const FLOW_SCHEMA = 'powerloader-flow/1';
-// /1 and an address that writes a value another way ({key|filter}) or leaves a part to the caseworker ({*})
-// (lib/journey.js). Written only when a flow uses one (flowSchemaFor()), so a flow that doesn't still reads in a
-// Power Loader that knows only /1.
+// Version 2 adds two things, each written only when a flow uses it (flowSchemaFor()), so a flow that uses neither
+// still reads in a Power Loader that knows only /1: an address that writes a value another way ({key|filter}) or
+// leaves a part to the caseworker ({*}) (lib/journey.js); and working something out (a comparison, an "either … or",
+// a worked-out value) or waiting (lib/logic.js, docs/plans/worked-out-logic.md).
 export const FLOW_SCHEMA_2 = 'powerloader-flow/2';
 const FLOW_SCHEMAS = [FLOW_SCHEMA, FLOW_SCHEMA_2];
-/** The lowest flow version that holds what the flow uses: /2 when a link, a page's address, a fetch's or a template's does. */
+
+/**
+ * The flow file's schema: the lowest version that holds what it uses. Version 2: a link, a page's address, a fetch's
+ * or a template's address with a filter or a part left to the caseworker; a field worked out (`derive`); a condition
+ * comparing an amount or a date, an "either … or" or equals on a field without options; or a step that waits.
+ */
 export function flowSchemaFor(flow) {
   const urls = flow.pages.flatMap((p) => [p.url, p.draft?.profile?.urlPattern, ...(p.step?.links || []).map((l) => l.url), ...(p.fetch?.requests || []).map((r) => r.url), p.fetch?.then?.url]);
-  return urls.some((u) => typeof u === 'string' && linkUsesFilters(u)) ? FLOW_SCHEMA_2 : FLOW_SCHEMA;
+  if (urls.some((u) => typeof u === 'string' && linkUsesFilters(u))) return FLOW_SCHEMA_2;
+  const fields = flow.fields || {};
+  const conds = flow.pages.flatMap((p) => conditionsOf(p.step?.when));
+  if (Object.values(fields).some((f) => f?.derive !== undefined || f?.yesNoFirst === true) || flow.pages.some(isWaitPage) || conds.some((w) => newerCondition(w, fields))) return FLOW_SCHEMA_2;
+  return FLOW_SCHEMA;
 }
 export const ROLES = { output: 'Form to fill', input: 'Page to clip', guide: 'Page to visit', email: 'Email to send', scan: 'Screenshot to read', fetch: 'Pages to fetch' };
 // Steps that aren't a web page: nothing to bind, read or fill on a page.
@@ -65,7 +76,7 @@ export const hasListRequest = (flow) => flow.pages.some((p) => p.role === 'fetch
 // What a flow ends with: a form it fills, or, with no online form, an email it sends or a note the caseworker writes
 // (a page to visit with instructions), or a list of links it fetches (an inbox triage, whose results are rows). A
 // flow made from a procedure ends with what the procedure does.
-const endsInWords = (flow) => flow.pages.some((p) => p.role === 'email' || (p.role === 'guide' && !isBackPage(p) && String(p.step?.text || '').trim()));
+const endsInWords = (flow) => flow.pages.some((p) => p.role === 'email' || (p.role === 'guide' && !isBackPage(p) && !isWaitPage(p) && String(p.step?.text || '').trim()));
 const endsOffForm = (flow) => hasListRequest(flow) || isObj(flow.procedure) || endsInWords(flow);
 /** Whether a flow needs a page of this role: a form to fill unless it ends off a form; a page to clip unless it ends
  *  with an email or a note (all its work done manually, say). */
@@ -157,10 +168,17 @@ const changed = (page) => { delete page.drafted; };
 
 export function setStepText(page, text) { stepOf(page).text = String(text || '').slice(0, 5000); changed(page); }
 
-// A condition as a flow keeps it: its shape only. validateFlow() says what's wrong with its field or value.
-const cleanCondition = (w) => (isObj(w) && typeof w.field === 'string' && w.field && WHEN_IS.includes(w.is)
-  ? { field: w.field.slice(0, 40), is: w.is, ...(w.is === 'equals' ? { value: String(w.value ?? '').slice(0, 200) } : {}) }
-  : null);
+// A condition as a flow keeps it: its shape only. validateFlow() says what's wrong with its field or value. A
+// comparison keeps its number, date or { field }; an "either … or" its conditions, none of them one itself.
+const cleanCondition = (w) => {
+  if (isAny(w)) { const any = w.any.slice(0, MAX_ANY).filter((x) => !isAny(x)).map(cleanCondition).filter(Boolean); return any.length ? { any } : null; }
+  if (!isObj(w) || typeof w.field !== 'string' || !w.field) return null;
+  if (COMPARE.includes(w.is)) {
+    const v = isObj(w.value) && typeof w.value.field === 'string' ? { field: w.value.field.slice(0, 40) } : typeof w.value === 'number' && Number.isFinite(w.value) ? w.value : String(w.value ?? '').slice(0, 10);
+    return { field: w.field.slice(0, 40), is: w.is, value: v };
+  }
+  return WHEN_IS.includes(w.is) ? { field: w.field.slice(0, 40), is: w.is, ...(w.is === 'equals' ? { value: String(w.value ?? '').slice(0, 200) } : {}) } : null;
+};
 
 /**
  * When the step is needed: null (always), one condition, or a list of them that must all hold, at most 10:
@@ -246,7 +264,7 @@ export function backTarget(flow, page) {
   return t >= 0 && t < order.indexOf(page) ? order[t] : null;
 }
 /** What kind of step a page is, in words: its role's, or Go back. */
-export const roleName = (p) => (isBackPage(p) ? BACK_NAME : ROLES[p?.role] || '');
+export const roleName = (p) => (isBackPage(p) ? BACK_NAME : isWaitPage(p) ? WAIT_NAME : ROLES[p?.role] || '');
 /** The steps a back step can go back to: every step before it in the caseworker's order. */
 export const backChoices = (flow, page) => { const order = journeyOf(flow); return order.slice(0, Math.max(0, order.indexOf(page))); };
 /** Add a step that goes back, after the page `after` (or last), going back to `to` (or nothing yet). */
@@ -266,6 +284,30 @@ export const stepName = (flow, p) => (isBackPage(p) && p.name === BACK_NAME && b
 export function setBack(page, to) {
   if (!isBackPage(page)) return;
   page.back = { ...page.back, to: String(to || '') };
+  changed(page);
+}
+
+// ------------------------------------------------------------------ waiting (docs/plans/worked-out-logic.md)
+
+/** Is the page a wait: a page to visit with `wait: { days }`, the case checked again that many days on? */
+export const isWaitPage = (p) => p?.role === 'guide' && isObj(p.wait) && !isBackPage(p);
+export const WAIT_NAME = 'Wait';
+/** Add a step that waits, after the page `after` (or last). */
+export function addWaitPage(flow, { after = null, days = 14 } = {}) {
+  const p = { ...newPage('guide'), name: `Wait ${cleanDays(days)} days`, wait: { days: cleanDays(days) } };
+  delete p.match;
+  flow.pages.push(p);
+  const order = journeyOf(flow).map((x) => x.id).filter((x) => x !== p.id);
+  const at = after ? order.indexOf(after) : -1;
+  order.splice(at < 0 ? order.length : at + 1, 0, p.id);
+  flow.journey = order;
+  return p;
+}
+const cleanDays = (n) => Math.min(MAX_WAIT, Math.max(1, Number.parseInt(n, 10) || 1));
+/** Set the days a wait waits; a page drafted from a procedure is the person's once changed. */
+export function setWait(page, days) {
+  if (!isWaitPage(page)) return;
+  page.wait = { days: cleanDays(days) };
   changed(page);
 }
 
@@ -628,8 +670,26 @@ export const cleanDef = (d) => {
   if (d.bound === 'typed') out.bound = 'typed';
   else if (isObj(d.bound) && typeof d.bound.page === 'string' && typeof d.bound.label === 'string') out.bound = { page: d.bound.page.slice(0, 40), label: d.bound.label.slice(0, 80), ...(d.bound.by === 'ai' ? { by: 'ai' } : {}) };
   if (d.drafted === true) out.drafted = true;
+  // Flow 2: a yes/no that reads its first word ("Yes, since 14 Jul 2026" is yes; fields.js validateValue()).
+  if (d.yesNoFirst === true && out.type === 'boolean') out.yesNoFirst = true;
+  const derive = cleanDerive(d.derive);
+  if (derive) out.derive = derive;
   return out;
 };
+// How a field is worked out (lib/logic.js), as a flow keeps it: its shape only; validateFlow() says what's wrong.
+function cleanDerive(derive) {
+  const one = (x) => {
+    const kind = wayKind(x);
+    if (kind === 'age') return { age: String(x.age).slice(0, 40) };
+    if (kind === 'sum') return { sum: (Array.isArray(x.sum) ? x.sum : []).slice(0, MAX_SUM).map((k) => String(k).slice(0, 40)) };
+    if (kind === 'addDays') return { addDays: [String((Array.isArray(x.addDays) ? x.addDays : [])[0] ?? '').slice(0, 40), Number((Array.isArray(x.addDays) ? x.addDays : [])[1])] };
+    if (kind === 'today') return { today: true };
+    if (kind === 'choose') return { choose: (Array.isArray(x.choose) ? x.choose : []).filter(isObj).slice(0, 40).map((y) => ({ option: String(y.option ?? '').slice(0, 80), ...(y.when !== undefined && cleanWhen(y.when) ? { when: cleanWhen(y.when) } : {}) })) };
+    return null;
+  };
+  const ways = waysOf(derive).slice(0, MAX_WAYS).map(one).filter(Boolean);
+  return !ways.length ? null : Array.isArray(derive) ? ways : ways[0];
+}
 // A field definition as a library file has it: without what a flow keeps about its procedure.
 export const libraryDef = (d) => { const { procedure, bound, drafted, sometimes, ...out } = cleanDef(d); return out; }; // eslint-disable-line no-unused-vars
 
@@ -986,7 +1046,7 @@ const notVisited = (p) => issue('todo', p.role === 'guide' ? 'guide-unbound' : '
  * page to go through with its address, or with words only; an email, a scan or a fetch as they are.
  */
 export function pageGrounded(flow, p) {
-  if (isBackPage(p)) return true;
+  if (isBackPage(p) || isWaitPage(p)) return true;
   if (p.role === 'guide') return (!!p.url && !addressFromSystem(p)) || instructionsOnly(flow, p);
   if (p.role !== 'input' && p.role !== 'output') return true;
   return !!(p.draft && testCurrent(p.draft) && p.draft.tested.ok);
@@ -1064,6 +1124,8 @@ export function validateFlow(flow, { access = null } = {}) {
       continue;
     }
     if (p.role === 'guide') {
+      // A wait has no page: the case is checked again on its date.
+      if (isWaitPage(p)) continue;
       if (!p.url && !instructionsOnly(flow, p)) out.push(todo.has(p.id) ? notVisited(p) : issue('warn', 'guide-unbound', `${what} has no address yet: open it on its page`, { pageId: p.id }));
       // Only its system's start, on a route a case has taken: it opens, but nobody has checked it is the page.
       else if (addressFromSystem(p) && !instructionsOnly(flow, p)) out.push(todo.has(p.id) ? notVisited(p) : issue('warn', 'guide-system', `${what} opens its system’s start page: check it is the right page`, { pageId: p.id }));
@@ -1110,8 +1172,10 @@ export function validateFlow(flow, { access = null } = {}) {
   const inputs = pagesOf(flow, 'input');
   const elsewhere = usedElsewhere(flow);
   const toDecide = readToDecide(flow);
+  for (const e of deriveErrors(flow.fields, (w, at) => whenErrors(w, flow.fields, at))) out.push(issue('error', 'field-def', e));
   for (const row of contract(flow)) {
-    if (row.manual) continue;
+    // Typed by the caseworker, or worked out from other values: no page gathers it.
+    if (row.manual || row.derive !== undefined) continue;
     if (!row.gathered.length && row.needed.length) {
       const req = row.required.length > 0;
       out.push(issue(req ? 'error' : 'warn', 'not-gathered', `No page gathers ${row.label}${req ? ', which a form requires' : ''}`, { key: row.key, keys: [row.key], ai: inputs.some((p) => p.draft) }));
@@ -1271,7 +1335,9 @@ function readToDecide(flow) {
 
 function usedElsewhere(flow) {
   const keys = new Set();
-  for (const p of flow.pages) for (const w of conditionsOf(p.step?.when)) if (w.field !== 'ref') keys.add(w.field);
+  for (const p of flow.pages) for (const k of conditionFields(p.step?.when)) if (k !== 'ref') keys.add(k);
+  // A value another is worked out from (an age from the date of birth, a decision from the arrears).
+  for (const f of Object.values(flow.fields)) for (const k of deriveSources(f?.derive)) keys.add(k);
   if (isObj(flow.procedure?.doc)) for (const { step } of flattenSteps(flow.procedure.doc)) if (isObj(step.check) && typeof step.check.value === 'string') keys.add(step.check.value);
   for (const t of flow.timelines || []) for (const s of t.series) if (s.source.type === 'fields') ['start', 'end', 'at'].forEach((k) => s.source[k] && keys.add(s.source[k]));
   for (const p of flow.pages) for (const l of p.step?.links || []) linkNames(linkUrl(flow, l)).forEach((v) => keys.add(v));
@@ -1438,7 +1504,7 @@ function compileSteps(flow, compiled) {
   // Where the page's procedure steps are written, for the caseworker to refer back to. Versions before 1.6 ignore it.
   const sourcesOf = (p) => pageSources(flow, p).map(({ text, url }) => ({ text, url }));
   for (const p of journeyOf(flow)) {
-    const byHand = todo.has(p.id) && !isBackPage(p);
+    const byHand = todo.has(p.id) && !isBackPage(p) && !isWaitPage(p);
     if (['input', 'output'].includes(p.role) && !compiled[p.id] && !byHand) continue;
     const types = byHand && p.role === 'input' ? [...new Set((p.procedure || []).flatMap((id) => reads.get(id) || []))].filter((k) => Object.hasOwn(flow.fields, k)) : [];
     const links = (p.step?.links || []).map((l) => ({ label: l.label.trim() || `Open ${pageOf(flow, l.to)?.name || 'the page'}`, url: linkUrl(flow, l), ...(l.to ? { to: l.to } : {}) })).filter((l) => l.url);
@@ -1448,6 +1514,7 @@ function compileSteps(flow, compiled) {
       ...((p.role === 'guide' || p.role === 'fetch') && p.url ? { url: p.url, match: [p.match || `${p.url}*`] } : {}),
       ...(choosesFrom(flow, p) ? { choose: { label: p.choose.label || CHOOSE_LABEL, next: p.choose.next, url: pageAddress(choosesFrom(flow, p)) } } : {}),
       ...(backTarget(flow, p) ? { back: { to: p.back.to } } : {}),
+      ...(isWaitPage(p) ? { wait: { days: cleanDays(p.wait.days) } } : {}),
       ...(p.role === 'fetch' ? { fetch: fetchSpec(flow, p, compiled) } : {}),
       ...(p.role === 'email' ? { email: emailSpec(p) } : {}), ...(p.role === 'scan' ? { scan: scanSpec(p) } : {}),
       ...(notesOf(p).length ? { annotations: structuredClone(notesOf(p)) } : {}),
@@ -1512,6 +1579,7 @@ function pageExtras(p) {
     const from = isObj(p.back.procedure) && typeof p.back.procedure.step === 'string' && typeof p.back.procedure.answer === 'string' ? { procedure: { step: p.back.procedure.step.slice(0, 40), answer: p.back.procedure.answer.slice(0, 80) } } : {};
     out.back = { to: typeof p.back.to === 'string' ? p.back.to.slice(0, 40) : '', ...from };
   }
+  if (p.role === 'guide' && isObj(p.wait) && !isObj(p.back)) out.wait = { days: cleanDays(p.wait.days) };
   if (p.role === 'guide' && isObj(p.choose) && typeof p.choose.next === 'string' && p.choose.next) out.choose = { label: String(p.choose.label || CHOOSE_LABEL).slice(0, 80), next: p.choose.next.slice(0, 40) };
   if (p.role === 'fetch') {
     const f = isObj(p.fetch) ? p.fetch : {};
@@ -1604,9 +1672,9 @@ export const exportBlocked = (issues) => issues.find((i) => i.code === 'leaks') 
  */
 const PAGE_ID = /^p-[\w-]{1,40}$/;
 export function importFlow(doc, { keepIds = false } = {}) {
-  if (!isObj(doc) || !FLOW_SCHEMAS.includes(doc.schema)) throw new Error('This isn’t a Power Loader flow file');
-  // A template or steps in a version this one can't read would be read wrong: refused, not guessed at.
+  // A template, steps or a flow in a version this one can't read would be read wrong: refused, not guessed at.
   const newer = unreadableSchemas(doc);
+  if (!isObj(doc) || !(FLOW_SCHEMAS.includes(doc.schema) || newer.includes(doc.schema))) throw new Error('This isn’t a Power Loader flow file');
   if (newer.length) throw new Error(`This flow needs a newer Power Loader. ${newerMessage(newer)}`);
   if (!isObj(doc.fields) || validateFieldDefs(doc.fields).length) throw new Error('The flow’s fields aren’t valid');
   if (!Array.isArray(doc.pages) || !doc.pages.length) throw new Error('The flow has no pages');
@@ -1661,6 +1729,9 @@ export function importFlow(doc, { keepIds = false } = {}) {
     }
     return out;
   });
+  // A file that says version 1 but uses what only version 2 holds (a worked-out value, a wait, a comparison, a link
+  // filter) would be read differently by a version that reads only 1: refused, as a file in a newer version is.
+  if (doc.schema === FLOW_SCHEMA && flowSchemaFor(flow) === FLOW_SCHEMA_2) throw new Error(`This flow file says ${FLOW_SCHEMA} but uses what only ${FLOW_SCHEMA_2} holds (a worked-out value, a wait, a comparison or a link filter): export it again from the Power Loader it was made in`);
   return flow;
 }
 

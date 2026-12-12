@@ -704,12 +704,12 @@ test('a flow from a deep procedure, partly grounded: its routes, and pages not v
   assert.match(text('fl-route-4'), /✓ Grounded \d+ [A-Z][a-z]+$/);
   assert.match(text('fl-route-3'), /Not visited yet$/, 'no Universal Credit: its form not made yet');
   const pill = () => doc.querySelector('[data-key="fl-not-visited"]').parentElement.querySelector('.sec-title .pill');
-  // The procedure reads two values nothing uses: real warnings, still said. The employment status, read for the
-  // decision after it, says to leave it if it is needed to decide.
-  assert.equal(pill().textContent, '2 warnings');
-  assert.deepEqual(all('.notice.warn').map((n) => n.textContent.split(/(?<=it)\b/)[0]).filter((t) => /gathered, but no form uses it/.test(t)).length, 2);
-  assert.ok(all('.notice.warn').some((n) => /^Employment status is gathered, but no form uses it\. If you need it to decide, leave it\./.test(n.textContent)));
-  await updateFlow(flow.id, (f) => { f.fields.clientId.manual = true; f.fields.employmentStatus.manual = true; });
+  // The procedure reads a value nothing uses: a real warning, still said. The employment status works out whether
+  // the client is in work (r23), so it is used.
+  assert.equal(pill().textContent, '1 warning');
+  assert.deepEqual(all('.notice.warn').map((n) => n.textContent.split(/(?<=it)\b/)[0]).filter((t) => /gathered, but no form uses it/.test(t)).length, 1);
+  assert.ok(!all('.notice.warn').some((n) => /^Employment status is gathered/.test(n.textContent)));
+  await updateFlow(flow.id, (f) => { f.fields.clientId.manual = true; });
   await until(() => pill().textContent === '✓ Ready for 6 of 9 routes', 'ready for the routes grounded');
   assert.equal(pill().className, 'pill', 'neither green nor a warning: three routes are still to ground');
   await storeFlows(browser.storage.local, flowsOf(local).filter((f) => f.procedure?.id !== 'arrears-recovery'));

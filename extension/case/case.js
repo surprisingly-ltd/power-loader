@@ -10,7 +10,7 @@ import { CaseEnded, caseLibrary, currentAccess, updateCase } from '../lib/core.j
 import { allowed } from '../lib/access.js';
 import {
   caseKeys, caseLabel, caseText, clipValueState, contribution, decide, excludeValue, fieldState, fillStale, formProgress, isRequired, neededBy,
-  restoreValue, setManual, settled, undecide,
+  restoreValue, setManual, settled, undecide, fromWords,
 } from '../lib/case.js';
 import { display, norm } from '../lib/fields.js';
 import { ACTIVITIES, allRows, exportRows, logEvent, toCsv } from '../lib/activity.js';
@@ -93,7 +93,7 @@ const kindLabel = (cl) => ({ page: `Page profile ${cl.profile?.id || ''} ${cl.pr
 function statusPill(k, st) {
   if (settled(st.status) && !st.valid) return h('span', { class: 'pill bad' }, 'Needs fixing');
   const req = view.required.has(k);
-  const [cls, text] = { ok: ['ok', 'Gathered'], resolved: ['acc', 'You chose'], manual: ['acc', 'Edited by you'], conflict: ['bad', 'Conflict'], missing: ['warn', req ? 'Missing, required' : 'Missing'] }[st.status];
+  const [cls, text] = { ok: ['ok', 'Gathered'], worked: ['ok', 'Worked out'], resolved: ['acc', 'You chose'], manual: ['acc', st.worked ? 'Changed by you' : 'Edited by you'], conflict: ['bad', 'Conflict'], missing: ['warn', req ? 'Missing, required' : 'Missing'] }[st.status];
   return h('span', { class: `pill ${cls}` }, text);
 }
 
@@ -141,7 +141,8 @@ function curatePanel(k, st) {
           h('span', {}, `${cl.name} · clipped ${time(cl.capturedAt)}`), srcLink(cl),
           cl.quotes?.[k] ? h('q', {}, cl.quotes[k]) : null,
           Button({ variant: 'link', size: 's', 'data-key': `${key}-ex-${cl.id}`, onclick: () => setExcluded(cl, k, true) }, 'Exclude'))))),
-      !st.cands.length ? Paragraph({ muted: true }, where.length ? `No source has this yet. It’s usually on ${where.join(' or ')}.` : 'No source has this yet.') : null,
+      st.worked ? Paragraph({ 'data-key': `${key}-worked` }, `Worked out: ${display(d, st.worked.value)}${st.worked.reason ? `, ${st.worked.reason.replace(/^./, (ch) => ch.toLowerCase())}` : ''}${st.worked.from.length ? ` (from ${fromWords(c, data.lib, st.worked.from)})` : ''}`) : null,
+      !st.cands.length && !st.worked ? Paragraph({ muted: true }, where.length ? `No source has this yet. It’s usually on ${where.join(' or ')}.` : 'No source has this yet.') : null,
       excludedHere.length ? [h('h4', { style: 'margin-top:4px' }, 'Excluded'), excludedHere.map((cl) => h('div', { class: 'srcrow ex' },
         h('s', {}, display(d, cl.values[k])), h('span', {}, `from ${cl.name}`), srcLink(cl),
         Button({ variant: 'link', size: 's', 'data-key': `${key}-re-${cl.id}`, onclick: () => setExcluded(cl, k, false) }, 'Restore')))] : null),

@@ -39,7 +39,7 @@ const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isWeb = (url) => /^https?:/.test(url || '');
 // Text from a procedure, cut for a line in a list (the whole text is in the procedure's own view).
 const cut = (s, n = 160) => { const t = String(s ?? '').trim().replace(/\s+/g, ' '); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
-const kindLabel = (step) => (Object.hasOwn(KINDS, step.kind) ? KINDS[step.kind].label : `${KINDS.other.label} (${cut(step.kind, 40)})`);
+const kindLabel = (step) => (kindOf(step) === step.kind ? KINDS[step.kind].label : `${KINDS.other.label} (${cut(step.kind, 40)})`);
 // After a change on the Procedures tab: drawn again (storage's change draws it once more with the new data). Not
 // act.refresh(), which in Build opens the flow editor when the tab shows a page of the open flow.
 const redraw = (context, flow) => (flow ? context.act.refresh() : context.act.render());
@@ -332,7 +332,7 @@ function valueNames(doc) { return new Map((doc.values || []).map((v) => [v.id, v
 
 // What a step does besides its words: the system, the values it uses, the check, the email.
 function stepDetails(doc, step, names) {
-  const kind = kindOf(step);
+  const kind = kindOf(step, doc);
   const own = KINDS[kind].keys;
   const sys = (doc.systems || []).find((s) => s.id === step.system);
   const list = (ids) => ids.map((id) => names.get(id) || id).join(', ');

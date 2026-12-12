@@ -5,7 +5,8 @@
 // the tools ran them, with their refusals. Like the flow's view (view.js), the files hold the flow's structure
 // only, never an address's ids, an email's words or a template's selectors. Pure functions.
 import { DESCRIBED, coverage, flattenSteps, routesOf } from '../procedures.js';
-import { isBackPage, journeyOf, keysOf, pageOf, roleName, testCurrent } from '../flows.js';
+import { isBackPage, isWaitPage, journeyOf, keysOf, pageOf, roleName, testCurrent } from '../flows.js';
+import { conditionText as inWords } from '../logic.js';
 import { conditionsOf } from '../journey.js';
 import { addressShape, checksView } from './view.js';
 import { Refusal, systemOf, tag, wordlessEmail } from './tools.js';
@@ -27,8 +28,9 @@ export function flowPathOf(path) {
 }
 
 const conditionText = (flow, w) => {
-  const label = w.field === 'ref' ? 'the case reference' : flow.fields[w.field]?.label || w.field;
-  return w.is === 'equals' ? `${label} (${w.field}) is ${quote(w.value)}` : `${label} (${w.field}) is ${w.is}`;
+  const label = (k) => `${k === 'ref' ? 'the case reference' : flow.fields[k]?.label || k} (${k})`;
+  if (!w || typeof w.field !== 'string' || !['equals', 'missing', 'present'].includes(w.is)) return inWords(w, flow.fields, label);
+  return w.is === 'equals' ? `${label(w.field)} is ${quote(w.value)}` : `${label(w.field)} is ${w.is}`;
 };
 // The fields of the procedure's decisions: a condition on one puts a page on some routes only.
 export const decisionFieldsOf = (flow) => new Set(docOf(flow) ? routesOf(docOf(flow), flow).flat().map((x) => x.field).filter(Boolean) : []);
@@ -75,6 +77,7 @@ export function twinOf(flow, p) {
 // A page's template, in words.
 function templateState(p) {
   if (isBackPage(p)) return `goes back to ${p.back.to || 'no step yet'} (the person's: nothing to open or change)`;
+  if (isWaitPage(p)) return `waits ${p.wait.days} days; the case shows the date to check again (the person's: nothing to open or change)`;
   if (!['input', 'output'].includes(p.role)) return p.role === 'guide' ? (p.url ? 'its address is set' : 'no address') : 'nothing to make';
   if (!p.draft) return 'template not made yet';
   const t = p.draft.tested;

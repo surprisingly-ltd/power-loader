@@ -48,7 +48,12 @@
         // The background script is the only storage writer; this plays its part (lib/storage.js).
         if (msg?.type === 'powerloader:storage-commit') {
           if ((local.storageRevision || 0) !== msg.revision) return false;
-          await browser.storage.local.set({ ...msg.patch, storageRevision: (local.storageRevision || 0) + 1 });
+          const next = (local.storageRevision || 0) + 1;
+          if (!msg.remove?.length) { await browser.storage.local.set({ ...msg.patch, storageRevision: next }); return true; }
+          // As the writer does: the revision moves last.
+          await browser.storage.local.set(msg.patch);
+          await browser.storage.local.remove(msg.remove);
+          await browser.storage.local.set({ storageRevision: next });
           return true;
         }
         if (msg?.type === 'powerloader:storage-wipe') { await browser.storage.local.clear(); await browser.storage.local.set({ storageRevision: Date.now() }); return true; }

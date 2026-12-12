@@ -173,7 +173,11 @@ function checkDraft(bp, { fields: library = {}, systems = {} } = {}) {
   }
   assert.deepEqual(flow.journey, flow.pages.map((p) => p.id));
   assert.equal(new Set(flow.journey).size, flow.pages.length, 'page ids are unique');
-  assert.ok(flow.pages.some((p) => p.role === 'input') && flow.pages.some((p) => p.role === 'output'), 'a flow has a page to clip and a form to fill');
+  // A form to fill, unless the procedure ends with an email or a note instead (a flow with no online form).
+  const offForm = flat.some(({ step }) => ['email', 'note'].includes(kindOf(step)));
+  assert.ok(flow.pages.some((p) => p.role === 'input'), 'a flow has a page to clip');
+  assert.ok(flow.pages.some((p) => p.role === 'output') || offForm, 'a flow has a form to fill, or ends with an email or a note');
+  if (!flat.some(({ step }) => kindOf(step) === 'fill')) assert.equal(flow.pages.some((p) => p.role === 'output'), !offForm, 'an empty form only when there is nothing else to end with');
 
   // Valid, but for pages not made yet (and an email the procedure gives no words for).
   const errors = validateFlow(flow).filter((i) => i.level === 'error');

@@ -7,7 +7,7 @@
 // See docs/plans/flow-authoring.md at v1.1.0 and lib/flows.js.
 /* global browser, DOMParser */
 import { openSection } from './settings.js';
-import { h, plural, time, announce, describeError, draftInput, clearDraft } from '../ui/dom.js';
+import { h, memo, plural, time, announce, describeError, draftInput, clearDraft } from '../ui/dom.js';
 import { confirmDialog } from '../ui/dialog.js';
 import { saveFile } from '../ui/download.js';
 import { contentHash } from '../lib/hash.js';
@@ -34,7 +34,7 @@ import { ANNOTATION_TYPES, STYLE_PRESETS } from '../lib/annotations.js';
 import { noteState } from './annotate.js';
 import { parseSnapshot } from '../lib/ai/snapshot.js';
 import {
-  LABELLED_VALUE_MAX, ask, captureTab, changedFlowFor, currentAccess, describeForm, fetchFromTab, readListFromTab, pageValues, pageLabelledValues, pageTextOf, pickAnyElement, pickNoteTarget, probeTab, showPicked, startPicking, stopPickAny, stopPicking, updateFlow, updateFlows,
+  LABELLED_VALUE_MAX, ask, captureTab, changedFlowFor, currentAccess, describeForm, fetchFromTab, readListFromTab, pageValues, pageLabelledValues, pageTextOf, pickAnyElement, pickNoteTarget, probeTab, readFlow, readFlows, showPicked, startPicking, stopPickAny, stopPicking, updateFlow, updateFlows,
 } from '../lib/core.js';
 import { aiReady } from '../lib/ai/settings.js';
 import { runAi, scanStatus } from './privacy.js';
@@ -166,7 +166,10 @@ export async function stopFlowPicking() {
   Object.assign(flowUi, { picking: false, overriding: false, url: null });
 }
 
-const change = (context, fn, done) => updateFlow(flowUi.open, fn).then(async (out) => { await context.act.reload(); if (done) announce(typeof done === 'function' ? done(out) : done); context.act.refresh(); return out; }, (e) => { announce(describeError(e)); context.act.refresh(); });
+// A save that fails draws the flow again from what is stored, with nothing kept from before (factsOf()), so a control
+// changed on screen goes back to the true value.
+const change = (context, fn, done) => updateFlow(flowUi.open, fn).then(async (out) => { await context.act.reload(); if (done) announce(typeof done === 'function' ? done(out) : done); context.act.refresh(); return out; }, (e) => { announce(describeError(e)); factsKept.delete(flowUi.open); failedSaves++; context.act.refresh(); });
+let failedSaves = 0; // the fields table's controls are drawn anew after each, showing what is stored
 const changePage = (context, fn, done) => change(context, (f) => fn(f, pageOf(f, flowUi.page)), done);
 
 // A value dragged from the page: remembered for a moment, in case its drag data doesn't reach the sidebar.
@@ -504,7 +507,9 @@ export async function makePageHere(context, flowId, pageId) {
   const values = await pageValues(ui.page.id).catch(() => []);
   await stopFlowPicking();
   try {
-    await updateFlow(flowId, (f) => bindPage(f, page.id, { url: ui.page.url, title: ui.page.title, values, known: knownValues(context, flowId, page.id) }));
+    // Made for the assistant's request, it is still as drafted: until its template finds values, the assistant can
+    // still split it or merge another page into it.
+    await updateFlow(flowId, (f) => { const drafted = pageOf(f, page.id)?.drafted; const p = bindPage(f, page.id, { url: ui.page.url, title: ui.page.title, values, known: knownValues(context, flowId, page.id) }); if (drafted) p.drafted = true; });
   } catch (e) { announce(describeError(e), { error: true }); return false; }
   announce(`${page.name}: using ${ui.page.title || ui.page.url}`);
   context.act.refresh();
@@ -531,7 +536,7 @@ export async function templateForAssistant(given, flowId, pageId, { presentFor =
   // The flows as stored now: the assistant has just bound values on this page (its labels go in the request), and
   // the sidebar's copy catches up only when the storage change reaches it. Without this, the request went without
   // them, and the template keyed on the step's words, not the page's ("consent" for a note that says "agreed").
-  const { flows: stored = [] } = await browser.storage.local.get('flows');
+  const stored = await readFlows();
   const context = { ...given, data: { ...given.data, flows: stored } };
   const flow = stored.find((f) => f.id === flowId);
   const page = flow && pageOf(flow, pageId);
@@ -551,11 +556,11 @@ export async function templateForAssistant(given, flowId, pageId, { presentFor =
   const found = typeof answer === 'number' ? answer : answer.found;
   const left = typeof answer === 'number' ? [] : answer.left;
   // Tested as the request left it: the context's data is from before its fields were saved.
-  const { flows: saved = [] } = await browser.storage.local.get('flows');
+  const saved = await readFlows();
   const test = await runTest({ ...context, data: { ...context.data, flows: saved } });
   if (!test) throw new Refusal('The page couldn’t be tested');
   // The flow as the test left it: a form's results are by box, given here by the field each box fills.
-  const now = ((await browser.storage.local.get('flows')).flows || []).find((f) => f.id === flowId) || flow;
+  const now = (await readFlow(flowId)) || flow;
   // Words from the page in the template (said as yes or no, never which): in the page's name, which the template
   // carries, the assistant can rename it; elsewhere, another request may not repeat them.
   const leaked = !!test.leaks?.length;
@@ -652,8 +657,7 @@ const routesGrounded = (flow) => {
  * A flow made from a procedure with more than one route: its routes, folded, each by its last question and answer
  * in the procedure's words, grounded (with the date) or not visited yet.
  */
-function routesSection(flow) {
-  const routes = routesOfFlow(flow);
+function routesSection(flow, routes = routesOfFlow(flow)) {
   if (!routes || routes.length < 2) return null;
   const doc = flow.procedure.doc;
   const question = new Map(flattenSteps(doc).map(({ step }) => [step.id, step.text]));
@@ -786,7 +790,7 @@ function listView(context) {
     ] : null,
     h('div', { class: 'sec-title' }, h('span', {}, 'On this computer'), h('span', {}, 'yours to edit')),
     flows.length ? h('div', { class: 'stack' }, flows.map((f) => {
-      const issues = validateFlow(f, { access: context.data.access });
+      const issues = checksOf(f, context.data.access);
       const errors = issues.filter((i) => i.level === 'error').length;
       return h('div', { class: 'fcard flow' },
         h('span', { class: 'nm' }, f.name || 'Untitled flow'),
@@ -839,8 +843,7 @@ function pageList(context, flow, role, issues) {
     }, 'Add a step that goes back') : null);
 }
 
-function contractTable(context, flow) {
-  const rows = contract(flow);
+function contractTable(context, flow, rows = contract(flow)) {
   const name = (ids) => ids.map((id) => pageOf(flow, id)?.name).filter(Boolean).join(', ');
   return h('div', { class: 'stack', style: 'gap:6px' },
     h('div', { class: 'sec-title' }, h('span', {}, 'Fields'), h('span', {}, 'what goes from the pages to the forms')),
@@ -926,7 +929,7 @@ async function flushText(flowId) {
 // Back to all flows: over the flow's tabs when it has them, else at the top of its overview.
 const backToList = (context) => Button({ icon: 'back', variant: 'link', size: 's', 'data-key': 'fl-back-list', style: 'align-self:flex-start', onclick: async () => { await openAt(null); context.act.refresh(); } }, 'All flows');
 
-function overview(context, flow, issues, { back = true, add = null } = {}) {
+function overview(context, flow, issues, { back = true, add = null, facts = factsOf(flow) } = {}) {
   const { act } = context;
   return [
     back ? backToList(context) : null,
@@ -956,10 +959,10 @@ function overview(context, flow, issues, { back = true, add = null } = {}) {
     h('div', { class: 'sec-title' }, h('span', {}, '6. Pages to fetch'), h('span', {}, 'optional')),
     Paragraph({ muted: true }, 'Pages the caseworker doesn’t need to open: when they press the step’s button on its page, Power Loader fetches them from the same system, reads each with its page’s template and adds the values to the case.'),
     pageList(context, flow, 'fetch', issues),
-    contractTable(context, flow),
+    memo(facts, () => contractTable(context, flow, facts.rows ??= contract(flow)), `fx-${failedSaves}`),
     stepsSection(context, flow, issues),
     timelinesSection(context, flow, issues),
-    routesSection(flow),
+    memo(facts, () => routesSection(flow, facts.routes ??= routesOfFlow(flow))),
     problemsList(context, flow, issues),
     useChangedButton(context, flow),
     Paragraph({ muted: true }, `Saved on this computer as you go${flow.exported ? `. Exported ${time(flow.exported.at)}${exportedNow(flow) ? '' : ', changed since'}` : ''}.`),
@@ -2338,15 +2341,40 @@ function timelineEditor(context, flow, t, issues) {
 
 // ------------------------------------------------------------------ the tab
 
+// What the overview works out from the whole flow (its checks, fields and routes), kept until the flow changes in a
+// way they read. validateFlow takes about a second on a flow of hundreds of pages, and the flow is drawn again at
+// each save: typing its name saves. None of them read the name's words (the checks read only whether it has one),
+// the guidance or when it was saved, so typing in those uses what was already worked out, and the parts of the
+// overview drawn from them (memo()) aren't drawn again. A new object each time the flow changes, else the same one.
+const factsKept = new Map(); // flow id → { key, access, issues, rows, routes }
+function factsOf(flow) {
+  const { name, guidance, updated, ...rest } = flow;
+  const key = JSON.stringify([rest, !!String(name || '').trim()]);
+  let facts = factsKept.get(flow.id);
+  if (facts?.key !== key) factsKept.set(flow.id, facts = { key });
+  return facts;
+}
+
+/** The flow's checks (validateFlow), worked out again only when the flow or the site rules have changed. */
+export function checksOf(flow, access, facts = factsOf(flow)) {
+  const rules = JSON.stringify([access]);
+  if (facts.access !== rules) Object.assign(facts, { access: rules, issues: validateFlow(flow, { access }) });
+  return facts.issues;
+}
+
 export function renderFlows(context) {
+  // A deleted flow's facts go with it.
+  const ids = new Set((context.data.flows || []).map((f) => f.id));
+  for (const id of factsKept.keys()) if (!ids.has(id)) factsKept.delete(id);
   const flow = currentFlow(context.data);
   if (!flow) return [addPageCard(context, null), listView(context)];
-  const issues = validateFlow(flow, { access: context.data.access });
+  const facts = factsOf(flow);
+  const issues = checksOf(flow, context.data.access, facts);
   const page = currentPage(context.data);
   const tl = flowUi.timeline && timelineOf(flow, flowUi.timeline);
   // Where the assistant grounds the flow, its tab and the manual editor's are side by side (flowTabs()): the
   // conversation stays on its tab when one of its tools opens a page's editor.
-  const manual = (tabs) => (tl && !page ? [timelineEditor(context, flow, tl, issues)] : page ? [pageEditor(context, flow, page, issues)] : overview(context, flow, issues, { back: !tabs, add: addPageCard(context, flow) }));
+  const manual = (tabs) => (tl && !page ? [timelineEditor(context, flow, tl, issues)] : page ? [pageEditor(context, flow, page, issues)] : overview(context, flow, issues, { back: !tabs, add: addPageCard(context, flow), facts }));
   const visual = () => flowVisual(context, flow, issues, { openPage: async (id) => { showFlowTab(flow.id, 'manual'); await openAt(flow.id, id); context.act.render(); } });
   return flowTabs(context, flow, () => manual(true), backToList(context), visual) || manual(false);
 }
@@ -2452,8 +2480,7 @@ export async function fixInBuild(context, stepId, { after = null, sometimes = fa
       } catch (e) { announce(describeError(e)); return null; }
     }
   } else if (!(data.flows || []).some((f) => f.id === id)) { announce('That flow is no longer on this computer'); return null; }
-  const flows = (await browser.storage.local.get('flows')).flows || [];
-  const flow = flows.find((f) => f.id === id);
+  const flow = await readFlow(id);
   Object.assign(flowUi, { addAfter: after, addSometimes: sometimes });
   // ✦ Ground this route with this case: the assistant's tab, with the case's answers at the procedure's decisions so
   // far (answer words only), on the flow's overview.

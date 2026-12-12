@@ -490,8 +490,15 @@ async function build(s, report, { converse = false } = {}) {
   report.problems.push('The assistant didn’t finish within an hour or 400 turns');
 }
 
+// The flows as stored: each under its own key (flow:<id>, in flowIds' order), or under the old single key.
+async function storedFlows() {
+  const { flowIds = [], flows = [] } = await cmd({ op: 'stored', keys: ['flowIds', 'flows'] });
+  const own = flowIds.length ? await cmd({ op: 'stored', keys: flowIds.map((id) => `flow:${id}`) }) : {};
+  return [...flowIds.map((id) => own[`flow:${id}`]).filter(Boolean), ...flows.filter((f) => !flowIds.includes(f.id))];
+}
+
 async function check(s, report) {
-  const { flows = [] } = await cmd({ op: 'stored', keys: ['flows'] });
+  const flows = await storedFlows();
   const flow = flowOf(s, flows);
   if (!flow) { report.problems.push('No flow was made'); return null; }
   const journey = new Set(flow.journey || flow.pages.map((p) => p.id));
@@ -811,7 +818,7 @@ const questionOf = (s, id) => {
   const find = (steps) => { for (const x of steps || []) { if (x.id === id) return x; for (const a of x.answers || []) { const f = find(a.steps); if (f) return f; } } return null; };
   return find(procedureDoc.steps)?.text || id;
 };
-const storedFlow = async (s) => flowOf(s, (await cmd({ op: 'stored', keys: ['flows'] })).flows || []);
+const storedFlow = async (s) => flowOf(s, await storedFlows());
 const fieldOf = (flow, step) => Object.keys(flow.fields).find((k) => flow.fields[k].procedure === step);
 // A case that goes back (docs/plans/procedure-loops.md) answers a decision once a round it is asked in: a list, in
 // order. Its route is its last round's: each decision's answer in that round, if it is asked in it.
@@ -1113,7 +1120,7 @@ async function runRoutesWithout(s, report) {
     if (!given?.procedure?.doc) throw new Error(`${opts.flow} holds no flow with steps (a report's "built")`);
     say(`\n  case ${first.as} (${first.no}): the flow from ${opts.flow}, its first conversation skipped`);
     await welcomed();
-    await cmd({ op: 'store', values: { flows: [given] } });
+    await cmd({ op: 'store', values: { flowIds: [given.id], [`flow:${given.id}`]: given } });
     await sleep(1500);
   } else {
     say(`\n  case ${first.as} (${first.no}): the flow made with it`);

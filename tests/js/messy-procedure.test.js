@@ -243,11 +243,11 @@ test('write_steps once a page is made: steps written before keep their place, so
   inp.draft = { kind: 'extract', profile: { id: 'x', match: ['https://x.example.org/*'], fields: { arrears: '#a' } } };
   // The order only: nothing changes, and it is told whose moving a page is (no loop of writing them again).
   const reordered = writeSteps(flow, { ...steps, steps: [steps.steps[1], steps.steps[0]] });
-  assert.match(reordered, /^Nothing changed: the steps are as they were \(once pages are made, steps written before keep their place: moving a page is the person’s, in the flow builder\)$/);
+  assert.match(reordered, /^Nothing changed: the steps are as they were \(once pages are made, steps written before keep their place: moving a page is the person’s, in the Flow builder\)$/);
   assert.deepEqual(flow.procedure.doc.steps.map((s) => s.id), ['s1', 's2']);
   // A new step, and a new value that is the NI number again: only that is said, the out-of-order email isn't again.
   const more = writeSteps(flow, { ...steps, values: [...steps.values, { id: 'niNumber', name: 'National Insurance no.' }], steps: [...steps.steps, { id: 's3', kind: 'read', system: 'hh', text: 'Note the NI number', reads: ['niNumber'] }] });
-  assert.match(more, /add the new steps, `s3`.*The checks on the steps say: Values nino \(“NI number”\) and niNumber \(“National Insurance no\.”\) look like the same value: make them one if they are\. Pages are made, so steps written before keep their place: tell the person each, and that moving a page is theirs, in the flow builder$/);
+  assert.match(more, /add the new steps, `s3`.*The checks on the steps say: Values nino \(“NI number”\) and niNumber \(“National Insurance no\.”\) look like the same value: make them one if they are\. Pages are made, so steps written before keep their place: tell the person each, and that moving a page is theirs, in the Flow builder$/);
   assert.doesNotMatch(more, /Step s1 uses|write the steps again/);
 });
 

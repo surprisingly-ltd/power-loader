@@ -18,7 +18,7 @@ import { getPolicy } from '../lib/policy.js';
 import { approveUnseen, previewBeforeSend } from '../lib/ai/boundary.js';
 import { ASSISTANT_OFF_TEXT, aiAllowed, aiReady, assistantAllowed, assistantConfig, assistantOffered, getSettings, saveSettings, toolCallingCheck } from '../lib/ai/settings.js';
 import { DESCRIBED, coverage, flattenSteps, setSystemAddress, systemAddressFromTab } from '../lib/procedures.js';
-import { LABELLED_VALUE_MAX, changedFlowFor, pageLabelledValues, pageTextOf, setProcedureSystem, updateCase, updateFlow } from '../lib/core.js';
+import { LABELLED_VALUE_MAX, changedFlowFor, pageLabelledValues, pageTextOf, readFlow, setProcedureSystem, updateCase, updateFlow } from '../lib/core.js';
 import { setManual } from '../lib/case.js';
 import { validateFlow } from '../lib/flows.js';
 import { modelReady, scanText } from '../lib/privacy-client.js';
@@ -150,8 +150,7 @@ function hostFor(start, flowId) {
       await saveSettings({ toolCalling: { baseUrl: config.baseUrl, model: config.model, api: config.api, ok: result.ok, ...(result.ok ? {} : { why: result.why }), at: new Date().toISOString() } });
     },
     async flow() {
-      const { flows = [] } = await browser.storage.local.get('flows');
-      const f = flows.find((x) => x.id === flowId);
+      const f = await readFlow(flowId);
       if (!f) throw new Error('That flow is no longer on this computer');
       return f;
     },
@@ -193,7 +192,7 @@ function hostFor(start, flowId) {
     tab: async () => { const { ui } = live(); return ui.page && isWeb(ui.page.url) ? { id: ui.page.id, url: ui.page.url, title: ui.page.title } : null; },
     pageText: (tab) => pageTextOf(tab.id),
     readAllowed: (url) => allowed(live().data.access, url, 'read').ok,
-    askUser: ({ question, options, multiple, answerTo }) => ask({ kind: 'ask', question, options, multiple, answerTo }),
+    askUser: ({ question, options, multiple, answerTo, change }) => ask({ kind: 'ask', question, options, multiple, answerTo, change }),
     askOpen: ({ request, page, system }) => ask({ kind: 'open', request, page, system }).then((v) => v || null),
     // Its request is shown on the page too, the values in it drawn by their words; one exactly like a request
     // already let in isn't asked about again.
@@ -411,6 +410,19 @@ function pendingCard(context) {
     skip('Don’t answer')));
 }
 
+// What a yes to a change question does, worked out by Power Loader from the change itself (never the assistant's
+// words): a line, and under ⓘ the steps in the procedure's words, whole, the pages and the fields.
+export function changeBlock(c) {
+  const list = (label, xs) => (xs.length ? [h('p', { class: 'muted' }, label), h('ul', null, xs.map((x) => h('li', null, x)))] : []);
+  return h('div', { class: 'as-change', 'data-key': 'as-change' },
+    Paragraph({ class: 'as-change-text' }, c.summary),
+    Info({ label: 'About what changes', 'data-key': 'as-change-info' },
+      ...list(c.steps.length === 1 ? 'The step:' : 'The steps:', c.steps),
+      ...list(c.to === 'manually' ? (c.pages.length === 1 ? 'The page you do manually:' : 'The pages you do manually:') : (c.pages.length === 1 ? 'The page that goes:' : 'The pages that go:'), c.pages),
+      ...list(c.changed?.length === 1 ? 'The page that changes:' : 'The pages that change:', c.changed || []),
+      ...list(c.fields.length === 1 ? 'The field that goes:' : 'The fields that go:', c.fields)));
+}
+
 // The assistant's question as GOV.UK radios (one answer) or checkboxes (multiple), the last choice always
 // "Something else", which opens a box under it for the person's own words. With no options, just the box.
 const OTHER = 'Something else';
@@ -442,6 +454,7 @@ function choices(context, p) {
   };
   return h('fieldset', { class: 'pl-choices', 'aria-describedby': p.multiple ? 'as-choice-hint' : undefined },
     h('legend', { class: 'as-ask-text' }, boldSystems(p.question, systemNames(context))),
+    p.change ? changeBlock(p.change) : null,
     p.multiple ? h('span', { class: 'muted', id: 'as-choice-hint' }, 'Select all that apply.') : null,
     options.map((o, i) => item(i, o)),
     item('other', OTHER),

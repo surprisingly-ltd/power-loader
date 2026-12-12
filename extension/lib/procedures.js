@@ -722,12 +722,14 @@ export function draftFromProcedure(procedure, { fields: library = {}, systems = 
   for (const fn of pending.rules) fn();
   for (const i of [...visits.keys()]) pageOf(i);
   for (const fn of pending.others) fn();
-  // A flow needs a form to fill and a page to clip.
+  // A flow needs a page to clip, and a form to fill unless it ends with an email or a note.
   if (!entries.some((e) => e.page.role === 'input')) {
     page('input', 'Page to clip', 'p-clip', Infinity, []);
     notes.push({ code: 'no-read', text: 'The procedure has no step that reads values from a page, so the draft has an empty page to clip, “Page to clip”: a flow needs one' });
   }
-  if (!entries.some((e) => e.page.role === 'output')) {
+  // A procedure that fills no form but sends an email or has the caseworker write a note ends with those: it needs no
+  // form (lib/flows.js startable()).
+  if (!entries.some((e) => e.page.role === 'output') && !entries.some((e) => e.page.role === 'email') && !flat.some(({ step }) => kindOf(step) === 'note')) {
     page('output', 'Form to fill', 'p-form', Infinity, []);
     notes.push({ code: 'no-fill', text: 'The procedure has no step that fills in a form, so the draft has an empty form to fill, “Form to fill”: a flow needs one' });
   }

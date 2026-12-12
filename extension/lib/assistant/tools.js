@@ -6,8 +6,8 @@
 // anything the person made, selectors, addresses, and sending email: no operation takes any of them.
 import { addressesIn, foreignIn } from './addresses.js';
 import { DESCRIBED, coverage, draftFromProcedure, flattenSteps, kindOf, makeStep, messWarnings, pageNameFrom, procedureFromAnswer } from '../procedures.js';
-import { EMAIL_PARTS, ROLES, cleanDef, isBackPage, journeyOf, keysOf, pageOf, setEmail } from '../flows.js';
-import { MAX_CONDITIONS, conditionsOf, whenErrors } from '../journey.js';
+import { EMAIL_PARTS, ROLES, cleanDef, isBackPage, journeyOf, keysOf, needed, pageOf, pagesOf, removePage, setEmail, validateFlow } from '../flows.js';
+import { MAX_CONDITIONS, conditionsOf, templateVars, whenErrors } from '../journey.js';
 import { typeOf } from '../fields.js';
 import { placeholdersIn } from './ledger.js';
 import { DEFAULT_PATTERNS, detect } from '../privacy-detect.js';
@@ -63,7 +63,7 @@ const pageName = (text) => pageNameFrom(text);
 function pageNamed(flow, id) {
   const p = pageOf(flow, String(id));
   if (!p) refuse('There is no page with that id in the flow: the pages are in /flow/flow.md');
-  if (isBackPage(p)) refuse(`${tag(p.id)} goes back to an earlier step: the person makes and changes it in the flow builder`);
+  if (isBackPage(p)) refuse(`${tag(p.id)} goes back to an earlier step: the person makes and changes it in the Flow builder`);
   return p;
 }
 const valueOf = (flow, id) => {
@@ -158,6 +158,23 @@ export function placeStep(flow, { step, page }, { systems = {} } = {}) {
   flow.procedure.notNeeded = (flow.procedure.notNeeded || []).filter((x) => x !== s.step.id);
   return `Step ${s.number} is now on ${tag(to.id)}`;
 }
+// A page's template has found values: it is made, and the person's to change.
+const foundOn = (p) => !!p.draft && keysOf(p).length > 0;
+// The page left behind once steps go from it is what its own steps make it: a page to visit when none of them reads,
+// fills or emails (the work queue, once the case page is split off), and named after them when its name was a step
+// that went. A page made from the person's tab keeps its role.
+function settle(flow, p, gone) {
+  const left = (p.procedure || []).map((x) => stepInfo(flow, x));
+  if (['input', 'output', 'email'].includes(p.role) && !p.draft && !left.some((s) => PAGE_ROLE[s.kind] === p.role)) {
+    const other = [...new Set(left.map((s) => PAGE_ROLE[s.kind]).filter((r) => r === 'input' || r === 'output'))];
+    p.role = other.length === 1 ? other[0] : 'guide';
+    if (p.role === 'guide') p.match = '';
+    if (p.role !== 'output') p.required = [];
+    delete p.email;
+    delete p.emailBy;
+  }
+  if (left.length && gone.some((st) => pageName(st.text) === p.name)) p.name = pageName(left[0].step.text);
+}
 // Take a step off a drafted page: its id and its line. A page left with no steps, drafted and not made, goes.
 function leave(flow, page, step) {
   page.procedure = (page.procedure || []).filter((x) => x !== step.id);
@@ -175,17 +192,23 @@ function leave(flow, page, step) {
 export function mergePages(flow, { pages }) {
   const ids = [...new Set((Array.isArray(pages) ? pages : []).map(String))];
   if (ids.length < 2) refuse('Name at least two pages to merge');
-  const list = ids.map((id) => pageNamed(flow, id));
-  for (const p of list) {
-    if (p.draft) refuse(`${tag(p.id)} has its template made: pages are merged before they are made`);
+  const named = ids.map((id) => pageNamed(flow, id));
+  for (const p of named) {
+    if (foundOn(p)) refuse(`${tag(p.id)}’s template has found values: pages are merged before their values are bound`);
     if (!p.drafted) refuse(`${tag(p.id)} was changed by the person: only pages as drafted can be merged`);
   }
+  // A page made from the person's tab (open_page) but with no value found yet can still be merged: it is the one
+  // kept, as it is the page in the tab. Only one of them can be.
+  const made = named.filter((p) => p.draft);
+  if (made.length > 1) refuse(`${made.map((p) => tag(p.id)).join(' and ')} are each made from a page in the tab: they are different pages`);
+  const list = made.length ? [made[0], ...named.filter((p) => p !== made[0])] : named;
   const systems = new Set(list.map((p) => systemOf(flow, p)).filter(Boolean));
   const urls = new Set(list.map((p) => p.url).filter(Boolean));
   if (systems.size > 1 || urls.size > 1) refuse('Those pages are on different systems');
   if (new Set(list.flatMap((p) => pathsOn(flow, p))).size > 1) refuse('Those pages are for different answers: a page can’t mix branches');
   const roles = new Set(list.map((p) => p.role).filter((r) => r !== 'guide'));
   if (roles.size > 1 || [...roles].some((r) => !['input', 'output'].includes(r))) refuse('Those pages can’t be one page: it would need two roles');
+  if (made.length && [...roles].some((r) => r !== made[0].role)) refuse(`${tag(made[0].id)} is made as ${an(ROLES[made[0].role])}: those pages can’t be one page`);
   const [first, ...rest] = list;
   const role = [...roles][0] || 'guide';
   for (const p of rest) {
@@ -200,7 +223,7 @@ export function mergePages(flow, { pages }) {
     for (const f of Object.values(flow.fields)) if (isObj(f.bound) && f.bound.page === p.id) f.bound = { ...f.bound, page: first.id };
   }
   if (first.role !== role) { first.role = role; if (role !== 'guide') delete first.match; }
-  return `${tag(first.id)} is now one page with ${rest.map((p) => tag(p.id)).join(', ')}`;
+  return `${tag(first.id)} is now one page with ${rest.map((p) => tag(p.id)).join(', ')}${made.length && named[0] !== first ? ` (${tag(first.id)} is kept: it is made from the page in the tab)` : ''}`;
 }
 
 /**
@@ -209,7 +232,7 @@ export function mergePages(flow, { pages }) {
  */
 export function splitPage(flow, { page, steps }) {
   const p = pageNamed(flow, page);
-  if (p.draft) refuse(`${tag(p.id)} has its template made: a made page isn’t split`);
+  if (foundOn(p)) refuse(`${tag(p.id)}’s template has found values: a page is split before its values are bound`);
   if (!p.drafted) refuse(`${tag(p.id)} was changed by the person: only pages as drafted can be split`);
   const ids = [...new Set((Array.isArray(steps) ? steps : []).map(String))];
   if (!ids.length) refuse('Name the steps to move to the new page');
@@ -217,6 +240,8 @@ export function splitPage(flow, { page, steps }) {
   for (const s of moved) if (!(p.procedure || []).includes(s.step.id)) refuse(`Step ${s.number} isn’t on ${tag(p.id)}`);
   if (moved.length >= (p.procedure || []).length) refuse(`Leave at least one step on ${tag(p.id)}`);
   const sorted = [...moved].sort((a, b) => a.i - b.i);
+  // A page made from the person's tab stays that page: a step it is made for stays on it.
+  if (p.draft && !p.procedure.some((x) => !ids.includes(x) && PAGE_ROLE[stepInfo(flow, x).kind] === p.role)) refuse(`${tag(p.id)} is made from the page in the tab as ${an(ROLES[p.role])}: leave on it a step that page is for, and move the others`);
   const role = PAGE_ROLE[sorted[0].kind] || 'guide';
   const taken = new Set(flow.pages.map((q) => q.id));
   let id = `p-${sorted[0].step.id}`;
@@ -231,15 +256,11 @@ export function splitPage(flow, { page, steps }) {
     addLine(next, s.step.text);
     next.procedure.push(s.step.id);
   }
-  // The page left behind is what its own steps make it: a page to visit when none of them reads or fills (the work
-  // queue, once the case page is split off), and named after them when its name was a step that moved.
-  const left = p.procedure.map((x) => stepInfo(flow, x));
-  if (['input', 'output'].includes(p.role) && !left.some((s) => PAGE_ROLE[s.kind] === p.role)) {
-    const other = [...new Set(left.map((s) => PAGE_ROLE[s.kind]).filter((r) => r === 'input' || r === 'output'))];
-    p.role = other.length === 1 ? other[0] : 'guide';
-    if (p.role === 'guide') p.match = '';
+  // The email goes with its step: its recipients and words are that step's.
+  if (p.role === 'email' && next.role === 'email') {
+    for (const k of ['email', 'emailBy']) if (Object.hasOwn(p, k)) { next[k] = p[k]; delete p[k]; }
   }
-  if (left.length && sorted.some((s) => pageName(s.step.text) === p.name)) p.name = pageName(left[0].step.text);
+  settle(flow, p, sorted.map((s) => s.step));
   flow.pages.push(next);
   const journey = journeyOf(flow).map((q) => q.id).filter((x) => x !== id);
   journey.splice(journey.indexOf(p.id) + 1, 0, id);
@@ -439,7 +460,7 @@ export function writeSteps(flow, args, { systems = {}, fields = {}, known = [], 
   const fresh = errors.length ? [] : messWarnings(doc).filter((w) => !before.has(w));
   const said = fresh.length ? `. The checks on the steps say: ${fresh.slice(0, 6).join('; ')}${fresh.length > 6 ? `; and ${fresh.length - 6} more` : ''}` : '';
   const warnedUnmade = said ? `${said}. Ask the person about each, and write the steps again with what they say` : '';
-  const warnedMade = said ? `${said}. Pages are made, so steps written before keep their place: tell the person each, and that moving a page is theirs, in the flow builder` : '';
+  const warnedMade = said ? `${said}. Pages are made, so steps written before keep their place: tell the person each, and that moving a page is theirs, in the Flow builder` : '';
   // An email's recipient the assistant writes is never an address (as write_email has it): {key} of a value that holds
   // one (the client's own, from the case), or who it goes to in words, which the person checks. An address is the
   // person's to type, so it stays on this computer.
@@ -482,7 +503,7 @@ export function writeSteps(flow, args, { systems = {}, fields = {}, known = [], 
   const lost = was ? keptFrom(was, doc) : [];
   if (lost.length) refuse(`Pages of the flow are made, so the steps written before must stay as they are, with steps added: ${lost.slice(0, 8).join('; ')}`);
   const added = flattenSteps(doc).filter(({ step }) => !was || !flattenSteps(was).some((x) => x.step.id === step.id)).map(({ step }) => step.id);
-  if (was && !added.length && canon(was.values) === canon(doc.values)) return 'Nothing changed: the steps are as they were (once pages are made, steps written before keep their place: moving a page is the person’s, in the flow builder)';
+  if (was && !added.length && canon(was.values) === canon(doc.values)) return 'Nothing changed: the steps are as they were (once pages are made, steps written before keep their place: moving a page is the person’s, in the Flow builder)';
   flow.procedure = { ...(flow.procedure || { id: doc.id, version: '', name: doc.name, from: DESCRIBED, notNeeded: [] }), doc };
   return `The steps are written (/procedure/procedure.md). Pages of the flow are made, so ${added.length ? `add the new steps, ${added.map(tag).join(', ')}, to the \`steps\` of the page each belongs on, or a new page’s file` : 'nothing else changed'}${endsSaid(doc, { made: true })}${warnedMade}`;
 }
@@ -511,7 +532,7 @@ export function wordlessEmail(flow, p) {
 export function writeEmail(flow, { page, to, cc, subject, body }, { known = [] } = {}) {
   const p = pageNamed(flow, page);
   const fromProcedure = flow.procedure?.from !== DESCRIBED;
-  if (fromProcedure && !wordlessEmail(flow, p)) refuse('This flow’s emails are its procedure’s: the person changes their words in the flow builder');
+  if (fromProcedure && !wordlessEmail(flow, p)) refuse('This flow’s emails are its procedure’s: the person changes their words in the Flow builder');
   if (p.role !== 'email') refuse(`${tag(p.id)} isn’t an email`);
   const parts = Object.entries({ to, cc, subject, body }).filter(([, v]) => v !== undefined);
   if (!parts.length) refuse('Give the email’s subject, its body, or both');
@@ -531,12 +552,183 @@ export function writeEmail(flow, { page, to, cc, subject, body }, { known = [] }
     // A part the person wrote is theirs: written by the assistant, or still empty, it is the assistant's; on a flow
     // whose steps the assistant wrote, so is a part as drafted from them.
     const mine = !String(p.email?.[k] || '').trim() || (!fromProcedure && p.drafted) || p.emailBy?.[k] === 'ai';
-    if (!mine) refuse(`The person wrote ${tag(p.id)}’s ${k}: they change it in the flow builder`);
+    if (!mine) refuse(`The person wrote ${tag(p.id)}’s ${k}: they change it in the Flow builder`);
   }
   setEmail(p, Object.fromEntries(parts));
   p.emailBy = { ...(isObj(p.emailBy) ? p.emailBy : {}), ...Object.fromEntries(parts.map(([k]) => [k, 'ai'])) };
   const names = [...new Set(parts.flatMap(([, v]) => [...v.matchAll(/\{([^{}\s]{1,60})\}/g)].map((m) => m[1])))];
   return `${tag(p.id)}’s ${parts.map(([k]) => ({ to: 'recipient', cc: 'copy' }[k] || k)).join(' and ')} ${parts.length === 1 ? 'is' : 'are'} written${names.length ? `, with ${names.map((n) => `{${n}}`).join(', ')} filled in from each case` : ', with no value from the case in it'}. The person checks it`;
+}
+
+// The values a step uses: reads, fills, notes, checks, or names in its email.
+const valuesOfStep = (step) => [
+  ...(Array.isArray(step.reads) ? step.reads : []), ...(Array.isArray(step.fills) ? step.fills : []), ...(typeof step.notes === 'string' ? [step.notes] : []),
+  ...(isObj(step.check) && typeof step.check.value === 'string' ? [step.check.value] : []),
+  ...(isObj(step.email) ? ['to', 'cc', 'subject', 'body'].flatMap((k) => templateVars(typeof step.email[k] === 'string' ? step.email[k] : '')) : []),
+];
+export const OFF = { manually: 'manually', notNeeded: 'notNeeded' };
+
+/**
+ * Steps the caseworker does manually, or that aren't needed: only with the person's yes to ask_user's `change`
+ * (session.js), never through a file, as the person's own Not needed and Make it… do it. steps: procedure step ids;
+ * to: 'manually' or 'notNeeded'.
+ * - manually: work away from the computer (a call, a home visit, a paper form) or on a system with no page. The page
+ *   that is each step's own becomes a page to visit with no address or template, its instructions the steps' words,
+ *   so a case shows it and the caseworker marks it done; a value only its steps read is typed by the caseworker. A
+ *   step that is a line in another page's instructions, or a field, is the caseworker's already.
+ * - notNeeded: each step is taken off its page (a page left with no step goes; one left with steps is what they make
+ *   it), its own field goes, and it is marked not needed; a field of a value only those steps used goes too.
+ * Refused for an unknown step; a page or field the person changed, or a page whose template has found values; a page
+ * also the own page of a step not named (manually); a rule; a page left needing a decision's field that went. The
+ * whole change is refused, never half made.
+ */
+export function stepsOff(flow, change) { return offPlan(flow, change).said; }
+
+/**
+ * What stepsOff() does, made on the flow it is given, with what the person is told it changes, built from the change
+ * itself (never the model's words): the steps by number and the procedure's words, the pages, the fields that go.
+ * Refused whole when it would add a problem to the flow (a step that goes back with nowhere to go), or leave it
+ * without a page to clip or a form to fill it needs.
+ */
+export function offPlan(flow, change) {
+  // Each error by what it is about, not its words (a page renamed keeps its errors), counted.
+  const errors = (f) => {
+    const out = new Map();
+    for (const i of validateFlow(f).filter((x) => x.level === 'error')) {
+      const about = i.pageId || i.key || i.timelineId ? `${i.pageId || ''}|${i.key || ''}|${i.timelineId || ''}` : i.text;
+      const k = `${i.code}|${about}`;
+      out.set(k, { n: (out.get(k)?.n || 0) + 1, text: i.text });
+    }
+    return out;
+  };
+  const had = errors(flow);
+  const roles = ['input', 'output'].filter((r) => pagesOf(flow, r).length);
+  const plan = takeOff(flow, change);
+  const added = [...errors(flow)].find(([k, v]) => v.n > (had.get(k)?.n || 0));
+  if (added) refuse(`That would leave the flow with a problem: ${added[1].text}. Leave those steps as they are`);
+  for (const r of roles) if (!pagesOf(flow, r).length && needed(flow, r)) refuse(`The flow would have no ${ROLES[r].toLowerCase()} left, and it needs one`);
+  return plan;
+}
+
+function takeOff(flow, { steps, to }) {
+  if (!Object.hasOwn(OFF, to)) refuse('to is "manually" or "notNeeded"');
+  const ids = [...new Set((Array.isArray(steps) ? steps : []).map(String))];
+  if (!ids.length || ids.length > 40) refuse('Name 1 to 40 steps, by id');
+  const named = ids.map((id) => stepInfo(flow, id)).sort((a, b) => a.i - b.i);
+  const doc = docOf(flow);
+  const placeOf = (s) => coverage(flow, doc).steps[s.i].place;
+  const said = [];
+  const shown = { to, steps: named.map((s) => ({ number: s.number, text: s.step.text })), pages: [], changed: [], fields: [], already: [] };
+  const pageFor = (s, place) => {
+    const p = pageOf(flow, place.pageId);
+    if (!p.drafted) refuse(`Step ${s.number} is on ${tag(p.id)}, which the person changed: the person changes it in the Flow builder`);
+    if (foundOn(p)) refuse(`Step ${s.number} is on ${tag(p.id)}, whose template has found values: the person changes it in the Flow builder`);
+    if (['scan', 'fetch'].includes(p.role) || p.parent) refuse(`Step ${s.number} is on ${tag(p.id)}, a page that reads by itself: the person changes it`);
+    return p;
+  };
+  if (to === 'manually') {
+    const done = new Set();
+    for (const s of named) {
+      const place = placeOf(s);
+      if (!place || place.type === 'notNeeded') refuse(`Step ${s.number} isn’t in the flow: put it on a page first`);
+      if (place.type === 'rule') refuse(`Step ${s.number} is a rule on ${tag(place.key)}: the person changes rules in the Flow builder`);
+      if (place.type === 'field' || place.type === 'instructions') { said.push(`step ${s.number} is ${place.type === 'field' ? `the field ${tag(place.key)}` : `a line in ${tag(place.pageId)}’s instructions`}, the caseworker’s already`); shown.already.push(s.number); continue; }
+      const p = pageFor(s, place);
+      if (done.has(p.id)) continue;
+      // Every step the page is the own page of goes manually with it.
+      const owners = (p.procedure || []).map((x) => stepInfo(flow, x)).filter((x) => PAGE_ROLE[x.kind] === p.role);
+      const other = owners.find((x) => !ids.includes(x.step.id));
+      if (other) refuse(`${tag(p.id)} is also step ${other.number}’s page: name that step too, or split the page first`);
+      // The values its steps read that no other page gathers: the caseworker types them.
+      const reads = new Set((p.procedure || []).flatMap((x) => stepInfo(flow, x).step.reads || []));
+      const elsewhere = new Set(flow.pages.filter((q) => q !== p).flatMap((q) => [...keysOf(q), ...(q.procedure || []).flatMap((x) => (q.role === 'input' ? stepInfo(flow, x).step.reads || [] : []))]));
+      for (const vid of reads) {
+        const key = fieldOfValue(flow, vid);
+        if (key && !elsewhere.has(key) && !(isObj(flow.fields[key].bound) && flow.fields[key].bound.page !== p.id)) flow.fields[key] = cleanDef({ ...flow.fields[key], manual: true, bound: 'typed' });
+      }
+      for (const k of ['email', 'emailBy', 'form', 'fromSystem', 'choose', 'annotations', 'autoClipDelay', 'formId', 'profileId', 'drafted']) delete p[k];
+      Object.assign(p, { role: 'guide', url: '', match: '', required: [], draft: null });
+      done.add(p.id);
+      shown.pages.push(p.name);
+      said.push(`${tag(p.id)} is now a page to visit with no address: the caseworker does its steps manually and marks it done`);
+    }
+    if (!done.size) refuse(`${named.length === 1 ? 'That step is' : 'Those steps are'} the caseworker’s already: ${said.join('; ')}`);
+    return { said: `${said.join('; ')}`, ...shown };
+  }
+  // Not needed: off their pages and fields first, then checked as a whole.
+  const touched = new Map(); // page id → the steps that went from it
+  const goneFields = new Set();
+  const off = (p, st) => touched.set(p.id, [...(touched.get(p.id) || []), st]);
+  for (const s of named) {
+    const place = placeOf(s);
+    if (place?.type === 'rule') refuse(`Step ${s.number} is a rule on ${tag(place.key)}: the person changes rules in the Flow builder`);
+    const lines = [s.step.text];
+    if (place?.type === 'page' || place?.type === 'instructions') {
+      const p = pageFor(s, place);
+      p.procedure = (p.procedure || []).filter((x) => x !== s.step.id);
+      dropLine(p, s.step.text);
+      off(p, s.step);
+    } else if (place?.type === 'field') {
+      const f = flow.fields[place.key];
+      // A note's field is its value's: it goes below, with the values no step left uses.
+      if (s.kind !== 'note') {
+        if (!f.drafted) refuse(`Step ${s.number} is the field ${tag(place.key)}, which the person changed: the person removes it in the Flow builder`);
+        // A question's line, where the draft asks it.
+        if (s.kind === 'decide') lines.push(`Answer “${f.label}”`);
+        shown.fields.push(f.label || place.key);
+        delete flow.fields[place.key];
+        goneFields.add(place.key);
+      }
+    }
+    // The step's words on a drafted page they aren't a step of (a note's instructions under its answer, a question).
+    for (const q of flow.pages) {
+      if (!q.drafted || q.draft) continue;
+      const own = String(q.step?.text || '').split('\n');
+      for (const line of lines.filter((l) => own.includes(l) && !(q.procedure || []).includes(s.step.id))) { dropLine(q, line); off(q, s.step); }
+    }
+    flow.procedure.notNeeded = [...new Set([...(flow.procedure.notNeeded || []), s.step.id])];
+  }
+  // A page left with no step and no words goes; one left with steps is what they make it.
+  const gone = new Set();
+  for (const [id, went] of touched) {
+    const p = pageOf(flow, id);
+    if (!(p.procedure || []).length && !String(p.step?.text || '').trim()) gone.add(id);
+    else {
+      const was = { name: p.name, role: p.role, email: !!p.email };
+      settle(flow, p, went);
+      // A page that stays but changes: said too.
+      if (p.role !== was.role) shown.changed.push(`${was.name}: now ${an(ROLES[p.role])}${was.email && !p.email ? ', and its email goes' : ''}`);
+    }
+  }
+  for (const id of gone) {
+    shown.pages.push(pageOf(flow, id).name);
+    try { removePage(flow, id); } catch (e) { refuse(`${tag(id)} can’t go: ${e.message}`); }
+  }
+  // The fields of values no step left in the flow uses, as drafted and found on no page.
+  const notNeeded = new Set(flow.procedure.notNeeded);
+  const flat = flattenSteps(doc);
+  const used = new Set(flat.filter(({ step }) => !notNeeded.has(step.id)).flatMap(({ step }) => valuesOfStep(step)));
+  for (const vid of new Set(named.flatMap((s) => valuesOfStep(s.step)))) {
+    const key = fieldOfValue(flow, vid);
+    const f = key ? flow.fields[key] : null;
+    if (!key || used.has(vid) || !f.drafted || (isObj(f.bound) && pageOf(flow, f.bound.page))) continue;
+    if (flow.pages.some((q) => keysOf(q).includes(key) || Object.values(isObj(q.email) ? q.email : {}).some((t) => templateVars(t).includes(key)))) continue;
+    shown.fields.push(f.label || key);
+    delete flow.fields[key];
+    goneFields.add(key);
+  }
+  // A page left needing a field that went (a decision's answer) can't be: its steps are named too, or none go.
+  for (const q of flow.pages) {
+    const lost = conditionsOf(q.step?.when).find((w) => goneFields.has(w?.field));
+    if (lost) refuse(`${tag(q.id)} is needed only for an answer to a question that would go: name its steps too`);
+  }
+  for (const key of goneFields) for (const q of flow.pages) q.required = (q.required || []).filter((k) => k !== key);
+  const numbers = named.map((s) => s.number).join(', ');
+  const n = (list, one, many) => (list.length === 1 ? one : many);
+  const goneList = [...gone];
+  const fieldList = [...goneFields];
+  const line = `${n(named, 'Step', 'Steps')} ${numbers} ${n(named, 'is', 'are')} left out${goneList.length ? `; ${n(goneList, 'the page', 'the pages')} ${goneList.map(tag).join(', ')} ${n(goneList, 'goes', 'go')}` : ''}${fieldList.length ? `; ${n(fieldList, 'the field', 'the fields')} ${fieldList.map(tag).join(', ')} ${n(fieldList, 'goes', 'go')}` : ''}`;
+  return { ...shown, said: line };
 }
 
 /** The operations the tools run on a copy of the flow, by tool name. */

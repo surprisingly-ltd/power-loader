@@ -2,7 +2,7 @@
 // one active case. Every case write goes through lib/storage.js.
 /* global browser */
 import { assertTool } from './tools.js';
-import { mutateStorage } from './storage.js';
+import { flowKey, mutateStorage } from './storage.js';
 import { indexLibrary, pageProfiles, fillProfileFor, confirmationFor } from './library.js';
 import { addClip, caseVars, clipFromExtract, newCase } from './case.js';
 import { logEvent } from './activity.js';
@@ -225,9 +225,9 @@ export async function getCase() {
  * library, which lends its privacy patterns. Every form the flow fills is a form of the case.
  */
 export async function startFlowCase(flowId, { ref = '', page, windowId, libraryPath = null } = {}) {
-  const { flows = [], library } = await browser.storage.local.get(['flows', 'library']);
+  const { library } = await browser.storage.local.get('library');
   // A flow the connected library carries is opened as an import is, then started the same way.
-  const flow = libraryPath ? libraryFlow(library ? libraryAt(library, library.current) : null, libraryPath) : flows.find((f) => f.id === flowId);
+  const flow = libraryPath ? libraryFlow(library ? libraryAt(library, library.current) : null, libraryPath) : await readFlow(flowId);
   if (!flow) throw new Error('That flow is no longer on this computer');
   const can = startable(flow);
   if (!can.ok) throw new Error(can.reason);
@@ -261,8 +261,8 @@ export async function startFlowCase(flowId, { ref = '', page, windowId, libraryP
  * flow's name, never its contents.
  */
 export async function updateCaseFlow(caseId, flowId) {
-  const { flows = [], library } = await browser.storage.local.get(['flows', 'library']);
-  const flow = flows.find((f) => f.id === flowId);
+  const { library } = await browser.storage.local.get('library');
+  const flow = await readFlow(flowId);
   if (!flow) throw new Error('That flow is no longer on this computer');
   const can = startable(flow);
   if (!can.ok) throw new Error(can.reason);
@@ -413,23 +413,107 @@ export async function readListFromTab(tabId, lib, request) {
 
 // ------------------------------------------------------------------ flows (lib/flows.js)
 
-export async function updateFlows(fn) {
-  return mutateStorage(({ flows = [] }) => {
-    const list = structuredClone(flows);
-    const result = fn(list);
-    return { patch: { flows: list }, result };
-  }, ['flows']);
+// Each flow is kept under a key of its own (flow:<id>, in the order flowIds gives: lib/storage.js), so a change to one
+// flow reads and writes only it. Flows kept under the single key `flows` before 1.6 are moved there: by
+// migrateFlows() at the background's start, and by the first change after it; until then they are read from there.
+const RETRY = Symbol('flows changed');
+const sameIds = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+// The flows in a snapshot: those under their own keys, then any still under the old key.
+function flowsIn(snap) {
+  const ids = Array.isArray(snap.flowIds) ? snap.flowIds : [];
+  const list = ids.map((id) => snap[flowKey(id)]).filter(Boolean);
+  const taken = new Set(list.map((f) => f.id));
+  const old = [];
+  for (const f of Array.isArray(snap.flows) ? snap.flows : []) {
+    if (!f?.id) continue;
+    // Already moved (a move stopped before the old key went): the same flow. Another flow under a taken id (two in
+    // the old key, or one an older version wrote after the move) is kept, under an id of its own.
+    if (taken.has(f.id) && JSON.stringify(snap[flowKey(f.id)]) === JSON.stringify(f)) continue;
+    const g = taken.has(f.id) ? { ...f, id: freshId(f.id, taken) } : f;
+    taken.add(g.id);
+    old.push(g);
+  }
+  return [...list, ...old];
+}
+const freshId = (id, taken) => { let n = 2; while (taken.has(`${id}-${n}`)) n++; return `${id}-${n}`; };
+/** Every flow on this computer, in order. read: what was read already of flowIds and flows, if anything. */
+export async function readFlows(read = null) {
+  const { flowIds = [], flows } = read || await browser.storage.local.get(['flowIds', 'flows']);
+  return flowsIn({ flowIds, flows, ...(flowIds.length ? await browser.storage.local.get(flowIds.map(flowKey)) : {}) });
+}
+/** One flow, read on its own (from the old key while it is still there), or null. */
+export async function readFlow(id) {
+  const snap = await browser.storage.local.get([flowKey(id), 'flows']);
+  if (snap.flows === undefined) return snap[flowKey(id)] || null;
+  // Not moved yet: as readFlows() lists them (a second flow under one id has an id of its own there).
+  return (await readFlows()).find((f) => f.id === id) || null;
+}
+// The patch that keeps `list` as the flows, from a snapshot: only the flows that are new or changed are written, the
+// keys of flows gone and the old key are taken away.
+function flowsPatch(snap, list) {
+  const was = new Map(flowsIn(snap).map((f) => [f.id, f]));
+  const ids = [...new Set(list.map((f) => f.id))];
+  const patch = {};
+  for (const f of list) if (!was.has(f.id) || JSON.stringify(was.get(f.id)) !== JSON.stringify(f) || !snap[flowKey(f.id)]) patch[flowKey(f.id)] = f;
+  if (!sameIds(ids, Array.isArray(snap.flowIds) ? snap.flowIds : [])) patch.flowIds = ids;
+  const remove = [...[...was.keys()].filter((id) => !ids.includes(id) && snap[flowKey(id)]).map(flowKey), ...(snap.flows !== undefined ? ['flows'] : [])];
+  return { patch: Object.keys(patch).length ? patch : null, remove };
+}
+// A change to the flows: read with the keys flowIds names now; if another change added or took one away since,
+// read again.
+async function mutateFlows(fn, only = null) {
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const { flowIds = [] } = await browser.storage.local.get('flowIds');
+    const keys = ['flowIds', 'flows', ...(only ? [flowKey(only)] : flowIds.map(flowKey))];
+    const out = await mutateStorage((snap) => (sameIds(Array.isArray(snap.flowIds) ? snap.flowIds : [], flowIds) ? fn(snap) : { result: RETRY }), keys);
+    if (out !== RETRY) return out;
+  }
+  throw new Error('Storage is busy; please try again');
 }
 
-export const updateFlow = (id, fn) => updateFlows((list) => {
-  const f = list.find((x) => x.id === id);
-  if (!f) throw new Error('That flow is no longer on this computer');
-  const out = fn(f);
-  f.updated = new Date().toISOString();
-  // A flow made from a procedure keeps the date each of its routes was first grounded.
-  markGrounded(f, routesOfFlow(f), f.updated.slice(0, 10));
-  return out;
+/** Move flows kept under the old single key to keys of their own. Resolves whether there were any. */
+export const migrateFlows = () => mutateFlows((snap) => {
+  if (snap.flows === undefined) return { result: false };
+  return { ...flowsPatch(snap, flowsIn(snap)), result: true };
 });
+
+/** Change the list of flows (add, remove, reorder): fn(list) changes it; only what changed is written. */
+export async function updateFlows(fn) {
+  return mutateFlows((snap) => {
+    const list = structuredClone(flowsIn(snap));
+    const stored = new Set(list);
+    const result = fn(list);
+    // A flow added never replaces one stored: one whose id is taken (a list read before another sidebar added it)
+    // gets an id of its own.
+    const taken = new Set(list.filter((f) => stored.has(f)).map((f) => f.id));
+    for (const f of list) {
+      if (stored.has(f)) continue;
+      if (taken.has(f.id)) f.id = freshId(f.id, taken);
+      taken.add(f.id);
+    }
+    return { ...flowsPatch(snap, list), result };
+  });
+}
+
+/** Change one flow: only it is read and written (the flows are moved to their own keys first, if they aren't yet). */
+const MIGRATE = Symbol('flows under the old key');
+export async function updateFlow(id, fn) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const out = await mutateFlows((snap) => {
+      if (snap.flows !== undefined) return { result: MIGRATE };
+      if (!snap[flowKey(id)] || !(snap.flowIds || []).includes(id)) throw new Error('That flow is no longer on this computer');
+      const f = structuredClone(snap[flowKey(id)]);
+      const result = fn(f);
+      f.updated = new Date().toISOString();
+      // A flow made from a procedure keeps the date each of its routes was first grounded.
+      markGrounded(f, routesOfFlow(f), f.updated.slice(0, 10));
+      return { patch: { [flowKey(id)]: f }, result };
+    }, id);
+    if (out !== MIGRATE) return out;
+    await migrateFlows();
+  }
+  throw new Error('Storage is busy; please try again');
+}
 
 // ------------------------------------------------------------------ procedures on this computer (lib/procedures.js)
 

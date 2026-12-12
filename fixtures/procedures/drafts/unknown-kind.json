@@ -123,28 +123,13 @@
           "s8"
         ],
         "drafted": true
-      },
-      {
-        "id": "p-form",
-        "role": "output",
-        "name": "Form to fill",
-        "url": "",
-        "required": [],
-        "draft": null,
-        "step": {
-          "text": "",
-          "links": []
-        },
-        "procedure": [],
-        "drafted": true
       }
     ],
     "journey": [
       "p-s1",
       "p-s5",
       "p-s7",
-      "p-s8",
-      "p-form"
+      "p-s8"
     ],
     "timelines": [],
     "procedure": {
@@ -160,10 +145,6 @@
       "code": "email-who",
       "step": "s5",
       "text": "Step s5’s email goes to “the tenant”, as the procedure says, which isn’t one email address, so it is left out: put in the address, or the field that holds it (such as {email})"
-    },
-    {
-      "code": "no-fill",
-      "text": "The procedure has no step that fills in a form, so the draft has an empty form to fill, “Form to fill”: a flow needs one"
     }
   ]
 }

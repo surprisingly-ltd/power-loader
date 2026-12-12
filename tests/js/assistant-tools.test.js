@@ -3,7 +3,7 @@
 // that no tool sets a `scan` or `fetch` role, a selector or an address, changes an email, or removes the person's work.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bindValue, markSometimes, markTyped, mergePages, placeStep, Refusal, setCondition, setRule, splitPage, writeEmail, writeSteps, OPERATIONS } from '../../extension/lib/assistant/tools.js';
+import { bindValue, markSometimes, markTyped, mergePages, placeStep, Refusal, setCondition, setRule, splitPage, stepsOff, writeEmail, writeSteps, OPERATIONS } from '../../extension/lib/assistant/tools.js';
 import { DESCRIBED, coverage } from '../../extension/lib/procedures.js';
 import { JSDOM } from 'jsdom';
 import { buildRequest } from '../../extension/lib/ai/tasks.js';
@@ -16,6 +16,8 @@ import { draftOf, RSR } from './helpers/assistant.js';
 const refused = (fn, pattern) => assert.throws(fn, (e) => e instanceof Refusal && pattern.test(e.message), `refused with ${pattern}`);
 const placeOf = (flow, id) => coverage(flow, flow.procedure.doc).steps.find((s) => s.id === id).place;
 const made = (flow, id) => { pageOf(flow, id).draft = { kind: 'page', profile: { fields: {} } }; return flow; };
+// Made, with a value its template found.
+const found = (flow, id) => { pageOf(flow, id).draft = { kind: 'page', profile: { fields: { x: '#x' } }, picks: [{ key: 'x', selector: '#x', part: 'all' }] }; return flow; };
 
 test('place_step: onto an existing page, or a new one as its kind makes it; a page left empty goes', () => {
   const flow = draftOf();
@@ -66,7 +68,7 @@ test('merge_pages refuses: fewer than two; other systems or paths; a made page; 
   refused(() => mergePages(flow, { pages: ['p-s4', 'p-s1'] }), /different answers/);
   refused(() => mergePages(flow, { pages: ['p-s1', 'p-s2', 'p-nope'] }), /no page with that id/);
   refused(() => mergePages(flow, { pages: ['p-s9', 'p-s36'] }), /two roles/);
-  refused(() => mergePages(made(draftOf(), 'p-s36'), { pages: ['p-s34', 'p-s36'] }), /template made/);
+  refused(() => mergePages(found(draftOf(), 'p-s36'), { pages: ['p-s34', 'p-s36'] }), /template has found values/);
   const changed = draftOf();
   setStepWhen(pageOf(changed, 'p-s34'), null);
   refused(() => mergePages(changed, { pages: ['p-s34', 'p-s36'] }), /changed by the person/);
@@ -102,7 +104,9 @@ test('split_page refuses: an unknown page or step; a step not on it; a made page
   refused(() => splitPage(flow, { page: 'p-s9', steps: ['nope'] }), /no step/);
   refused(() => splitPage(flow, { page: 'p-s9', steps: ['s15'] }), /isn’t on `p-s9`/);
   refused(() => splitPage(flow, { page: 'p-s9', steps: ['s6', 's7', 's8', 's9'] }), /Leave at least one step/);
-  refused(() => splitPage(made(flow, 'p-s9'), { page: 'p-s9', steps: ['s9'] }), /a made page isn’t split/);
+  refused(() => splitPage(found(draftOf(), 'p-s9'), { page: 'p-s9', steps: ['s6'] }), /template has found values: a page is split before/);
+  // Made from the tab with no value found yet: the step it is made for stays on it.
+  refused(() => splitPage(made(draftOf(), 'p-s9'), { page: 'p-s9', steps: ['s9'] }), /made from the page in the tab as a page to clip: leave on it a step/);
   const changed = draftOf();
   renamePage(pageOf(changed, 'p-s9'), 'The case');
   refused(() => splitPage(changed, { page: 'p-s9', steps: ['s9'] }), /changed by the person: only pages as drafted can be split/);
@@ -592,7 +596,7 @@ test('write_email: the subject and body of an email on a flow whose steps the as
   setEmail(email, { body: 'My own words {rentArrears}' });
   delete email.drafted;
   assert.deepEqual(email.emailBy, { subject: 'ai' });
-  refused(() => writeEmail(flow, { page: email.id, body: 'Again' }), /The person wrote `p-s4`’s body: they change it in the flow builder/);
+  refused(() => writeEmail(flow, { page: email.id, body: 'Again' }), /The person wrote `p-s4`’s body: they change it in the Flow builder/);
   assert.match(writeEmail(flow, { page: email.id, subject: 'Arrears {clientId}' }), /subject is written/);
 });
 

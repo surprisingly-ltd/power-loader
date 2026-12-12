@@ -9,6 +9,7 @@ import '../../extension/lib/locators.js';
 import { registerStorageWriter } from '../../extension/lib/storage.js';
 import { agentOnDom } from './helpers/agent.js';
 import { indexLibrary } from '../../extension/lib/library.js';
+import { flowsOf, storeFlows } from './helpers/stored-flows.js';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 const dom = new JSDOM(read('extension/sidebar/sidebar.html'), { url: 'https://extension.invalid/sidebar/sidebar.html', pretendToBeVisual: true });
@@ -113,7 +114,7 @@ const go = async (file) => {
 };
 const type = (el, value, ev = 'change') => { el.value = value; el.dispatchEvent(new window.Event(ev, { bubbles: true })); };
 const pick = (selector, extra = {}) => Promise.all(runtime.listeners.map((fn) => fn({ type: 'powerloader:picked', selector, ...extra }, { tab: { id: 1 } })));
-const flow = () => local.flows[0];
+const flow = () => flowsOf(local)[0];
 // A form's box as the picker and describeForm name it (/2: by its label), and what a fill draft maps it to.
 const box = (label) => `page.getByLabel('${label}', { exact: true })`;
 const fills = (target) => (out().draft.profile.fields || []).find?.((f) => f.target === target)?.value;
@@ -471,7 +472,7 @@ test('Build: a step’s conditions in its editor: has no, has, a value’s optio
   byKey('mode-build').click();
   await until(() => doc.querySelector('.sb-head.mode-build'), 'Build');
   // A value with options, so "the case’s … is …" has something to offer.
-  await browser.storage.local.set({ flows: [{ ...flow(), fields: { ...flow().fields, urgency: { label: 'Urgency', options: ['Urgent', 'Routine'] } } }] });
+  await storeFlows(browser.storage.local, [{ ...flow(), fields: { ...flow().fields, urgency: { label: 'Urgency', options: ['Urgent', 'Routine'] } } }]);
   await until(() => flow().fields.urgency, 'field added');
   await go('index.html');
   const target = () => flow().pages.find((p) => p.id === flow().journey[1]);
@@ -521,7 +522,7 @@ test('Build: a step’s conditions in its editor: has no, has, a value’s optio
   await until(() => doc.activeElement === byKey('fl-when-add'), 'focus on Add');
   // With no value that has options, choosing one is an error that stays on the page.
   const { urgency, ...rest } = flow().fields; // eslint-disable-line no-unused-vars
-  await browser.storage.local.set({ flows: [{ ...flow(), fields: rest }] });
+  await storeFlows(browser.storage.local, [{ ...flow(), fields: rest }]);
   await until(() => /urgency \(not a value of this flow\)/.test(byKey('fl-when-field-0')?.selectedOptions[0]?.textContent), 'the field gone, and the condition says so');
   assert.match(byKey('fl-when-value-0').selectedOptions[0].textContent, /^Routine \(not one of its options\)$/);
   type(byKey('fl-when-is-1'), 'equals');

@@ -6,9 +6,10 @@ import { h, rerender, announce, describeError, plural, drafts, focusFallback, cl
 import { tabList, tabPanel } from '../ui/tabs.js';
 import {
   CaseEnded, caseLibrary, clipTab, confirmationFor, describeForm, hasPageAccess, libraryAt, pageLogInfo, pageTextOf,
-  profilesForTab, startFlowCase, toggleStar, updateCase, updateCaseFlow,
+  profilesForTab, readFlows, startFlowCase, toggleStar, updateCase, updateCaseFlow,
 } from '../lib/core.js';
 import { CASE_ENDED } from '../lib/teardown.js';
+import { FLOW_KEY } from '../lib/storage.js';
 import { caseLabel, conflictKeys, markSubmitted, setCaseRef } from '../lib/case.js';
 import { logBlocked, logEvent } from '../lib/activity.js';
 import { renderStart } from './start.js';
@@ -72,7 +73,8 @@ export const ui = {
 let data = { drafts: [], flows: [], starred: [] };
 
 async function load() {
-  const s = await browser.storage.local.get(['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'settings', 'cases', 'profiles', 'processLog', 'procedures', 'procedureSystems', 'assistantNotes']);
+  const s = await browser.storage.local.get(['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'flowIds', 'settings', 'cases', 'profiles', 'processLog', 'procedures', 'procedureSystems', 'assistantNotes']);
+  s.flows = await readFlows(s);
   const c = s.case && !s.teardown ? s.case : null;
   let caseLib = null;
   let caseError = null;
@@ -575,7 +577,7 @@ async function init() {
   browser.storage.onChanged.addListener((changes, area) => { if (area === 'session' && changes.pendingRegion?.newValue) void startPendingRegion(ctx()); });
   browser.storage.onChanged.addListener(async (changes, area) => {
     if (area !== 'local') return;
-    if (!['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'settings', 'cases', 'processLog', 'procedures', 'procedureSystems', 'assistantNotes'].some((k) => k in changes)) return;
+    if (!['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'flowIds', 'settings', 'cases', 'processLog', 'procedures', 'procedureSystems', 'assistantNotes'].some((k) => k in changes) && !Object.keys(changes).some((k) => k.startsWith(FLOW_KEY))) return;
     // The case ended here or elsewhere (a context never receives its own CASE_ENDED message).
     if ('case' in changes && changes.case.oldValue && !changes.case.newValue) resetCaseViews();
     // A case opened here or elsewhere: the assistant does nothing while one runs.

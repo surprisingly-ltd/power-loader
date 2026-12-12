@@ -15,6 +15,7 @@ import {
 import { emailErrors, emailFor, markStep, scanErrors, stepStatus, validateSteps, withRefField } from '../../extension/lib/journey.js';
 import { matchDocument, stepProfile } from '../../extension/lib/reader/match.js';
 import { drawBox } from './helpers/draw.js';
+import { flowsOf, flowsPatch } from './helpers/stored-flows.js';
 
 const { window } = new JSDOM('<!DOCTYPE html><body></body>', { url: 'https://extension.invalid/sidebar/sidebar.html' });
 Object.assign(globalThis, { window, document: window.document, Node: window.Node });
@@ -193,13 +194,14 @@ test('the Flows tab lists screenshots and emails, and their editors write the st
   addField(flow, { label: 'Landlord email', type: 'email' });
   const shot = addPage(flow, 'scan');
   const mail = addPage(flow, 'email');
-  local.flows = [flow];
-  const context = () => ({ data: { flows: local.flows, settings: {}, lib: null }, lib: null, ui: { page: { url: 'about:blank' }, tab: 'flows' }, act: { render: () => {}, refresh: () => {}, reload: async () => {} } });
+  delete flowsOf(local);
+  Object.assign(local, flowsPatch([flow]));
+  const context = () => ({ data: { flows: flowsOf(local), settings: {}, lib: null }, lib: null, ui: { page: { url: 'about:blank' }, tab: 'flows' }, act: { render: () => {}, refresh: () => {}, reload: async () => {} } });
   const render = () => drawBox(renderFlows(context()), document.body);
   const byKey = (k) => document.querySelector(`[data-key="${k}"]`);
   const change = (el, v) => { el.value = v; el.dispatchEvent(new window.Event('change', { bubbles: true })); };
   const settle = () => new Promise((r) => setTimeout(r, 20));
-  const pageNow = (id) => local.flows[0].pages.find((p) => p.id === id);
+  const pageNow = (id) => flowsOf(local)[0].pages.find((p) => p.id === id);
   Object.assign(flowUi, { open: flow.id, page: null });
   let body = render();
   assert.match(body.textContent, /4\. Screenshots to read/);

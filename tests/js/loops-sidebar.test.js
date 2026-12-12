@@ -11,6 +11,7 @@ import { registerStorageWriter } from '../../extension/lib/storage.js';
 import { BACK_NAME, addBackPage, addPage, isBackPage, journeyOf, newFlow } from '../../extension/lib/flows.js';
 import { MAX_ROUNDS, markStep } from '../../extension/lib/journey.js';
 import { canonical } from '../../extension/lib/hash.js';
+import { flowsOf } from './helpers/stored-flows.js';
 
 const B = 'http://localhost:8787/demo/';
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
@@ -78,7 +79,7 @@ const tick = () => new Promise((r) => setTimeout(r, 5));
 const until = async (fn, what = 'UI') => { for (let i = 0; i < 300; i++) { const v = fn(); if (v) return v; await tick(); } throw new Error(`${what} did not settle: ${doc.body.textContent.slice(0, 900)}`); };
 const byKey = (k) => doc.querySelector(`[data-key="${k}"]`);
 const text = (k) => byKey(k)?.textContent || '';
-const flow = () => local.flows.find((f) => f.id === chase.id);
+const flow = () => flowsOf(local).find((f) => f.id === chase.id);
 // The case with the steps before the back step done, and its answer No.
 const unpaid = async (c = structuredClone(local.case)) => {
   for (const id of [account.id, remind.id]) markStep(c, id, true);

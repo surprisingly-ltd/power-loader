@@ -51,7 +51,14 @@ export const OFF_PAGE = ['email', 'scan'];
 const NEEDED = ['output', 'input'];
 export const isListRequest = (r) => isObj(r?.each);
 export const hasListRequest = (flow) => flow.pages.some((p) => p.role === 'fetch' && requestsOf(p).some(isListRequest));
-const needed = (flow, role) => role === 'input' || !hasListRequest(flow);
+// What a flow ends with: a form it fills, or, with no online form, an email it sends or a note the caseworker writes
+// (a page to visit with instructions), or a list of links it fetches (an inbox triage, whose results are rows). A
+// flow made from a procedure ends with what the procedure does.
+const endsInWords = (flow) => flow.pages.some((p) => p.role === 'email' || (p.role === 'guide' && !isBackPage(p) && String(p.step?.text || '').trim()));
+const endsOffForm = (flow) => hasListRequest(flow) || isObj(flow.procedure) || endsInWords(flow);
+/** Whether a flow needs a page of this role: a form to fill unless it ends off a form; a page to clip unless it ends
+ *  with an email or a note (all its work done manually, say). */
+export const needed = (flow, role) => (role === 'input' ? !endsInWords(flow) : !endsOffForm(flow));
 const now = () => new Date().toISOString();
 const rid = (p) => `${p}-${randomDraftId().slice(2)}`;
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'page';
@@ -1695,9 +1702,14 @@ export function startable(flow, { access = null } = {}) {
   const unmade = flow.pages.filter((p) => ['input', 'output'].includes(p.role) && !todo.has(p.id) && (!p.draft || !keysOf(p).length)).map((p) => p.name);
   let reason = null;
   // A flow that fetches a list of links can start a case with no form: its results are rows. So can a flow made
-  // from a procedure: its forms may be on routes no case has taken yet, or the procedure fills none.
-  const noForms = !formIds.length && (!!routes || (lib.steps || []).some((s) => s.role === 'fetch' && (s.fetch?.requests || []).some((r) => r.each)));
+  // from a procedure: its forms may be on routes no case has taken yet, or the procedure fills none. So can a flow
+  // with no form to fill at all, whose end is an email or a note: it starts like any other and ends at its last step.
+  // (One with a form not made yet waits for it.)
+  const noForms = !formIds.length && (!!routes || (!pagesOf(flow, 'output').length && endsOffForm(flow)) || (lib.steps || []).some((s) => s.role === 'fetch' && (s.fetch?.requests || []).some((r) => r.each)));
+  const loose = flow.pages.find((p) => isBackPage(p) && (!p.back.to || !backTarget(flow, p)));
   if (lib.problems.length) reason = `${lib.problems[0].path}: ${lib.problems[0].errors[0]}`;
+  // A step that goes back has to have a step before it to go back to: a case would loop nowhere.
+  else if (loose) reason = `${loose.name}: choose the step to go back to first`;
   else if (!formIds.length && !noForms) reason = 'Make a form to fill first: a case starts from the forms it fills';
   // (A flow with no form has none for the rules to block: every([]) would say they all are.)
   else if (access && pagesOf(flow, 'output').some((p) => p.draft) && pagesOf(flow, 'output').filter((p) => p.draft).every((p) => [p.url, ...[p.draft.profile.match].flat()].filter(Boolean).some((a) => globVerdict(access, a, 'fill').verdict === 'blocked'))) {

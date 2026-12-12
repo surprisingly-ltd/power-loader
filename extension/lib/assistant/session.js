@@ -21,11 +21,11 @@ import { LEVEL_WORD, addressShape, procedureText, libraryFiles } from './view.js
 import { INDEX, changesOf, decisionFieldsOf, flowFiles, flowIndex, flowPathOf, pagePath, pageValues, routeMark, twinOf } from './flowfiles.js';
 import { closedBackend, filesBackend, norm, notesBackend } from './fs.js';
 import { noteProblem, otherNotes, systemNotePath } from './notes.js';
-import { OPERATIONS, Refusal, personalKinds, systemOf, tag, writeSteps } from './tools.js';
+import { OPERATIONS, Refusal, offPlan, personalKinds, stepsOff, systemOf, tag, writeSteps } from './tools.js';
 import { foreignIn, knownHosts } from './addresses.js';
 
 // A step that goes back to an earlier one (docs/plans/procedure-loops.md): the person's, with no page to open or make.
-const backWhy = (p) => `${tag(p.id)} goes back to an earlier step: it has no page to open, and the person makes and changes it in the flow builder`;
+const backWhy = (p) => `${tag(p.id)} goes back to an earlier step: it has no page to open, and the person makes and changes it in the Flow builder`;
 
 export { Refusal };
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -130,6 +130,29 @@ export async function ensureToolCalling(host, config) {
  * sidebar closed); the start says so, and that the draft holds what it changed. route: grounding one route with a
  * case (docs/plans/per-case-grounding.md), { answers: [{ field, value }], the case's answers so far, caseId }.
  */
+// "4", "4 and 14", "4, 14 and 15".
+const listed = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+// What a yes to a change question does, for the person, from offPlan(): a short line, and the steps in the
+// procedure's own words, the pages and the fields for under ⓘ. Shown on this computer only.
+export function changeShown(plan) {
+  const n = (xs, one, many) => (xs.length === 1 ? one : many);
+  const steps = plan.steps.filter((x) => !plan.already.includes(x.number));
+  const parts = plan.to === 'manually'
+    ? [`the caseworker does ${n(steps, 'step', 'steps')} ${listed(steps.map((x) => x.number))} manually, on ${n(plan.pages, 'a page', `${plan.pages.length} pages`)} to visit with no address`]
+    : [`${n(steps, 'step', 'steps')} ${listed(steps.map((x) => x.number))} ${n(steps, 'is', 'are')} left out`,
+      ...(plan.pages.length ? [`${n(plan.pages, '1 page goes', `${plan.pages.length} pages go`)}`] : []),
+      ...(plan.changed.length ? [`${n(plan.changed, '1 page changes', `${plan.changed.length} pages change`)}`] : []),
+      ...(plan.fields.length ? [`${n(plan.fields, '1 field goes', `${plan.fields.length} fields go`)}`] : [])];
+  return {
+    summary: `If you say yes, ${parts.join('; ')}.`,
+    steps: steps.map((x) => `${x.number}. ${x.text}`),
+    pages: [...plan.pages],
+    changed: [...plan.changed],
+    fields: [...plan.fields],
+    to: plan.to,
+  };
+}
+
 export function createSession({ bundle, host, flowId, systemPrompt, resumed = false, route = null }) {
   const { Type, defineTool, text, configureAgent, resetAgent, runTurn } = bundle;
   const ledger = createLedger();
@@ -304,9 +327,9 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
       Type.Object({ page: Type.String({ description: 'The drafted page’s id' }), request: Type.String() }, { additionalProperties: false }), openPage),
     tool('make_template', 'Make a page that is open in the tab, in one call: give it a name, bind its values, and make its template (the person checks the request, and the page is tested). name: a short, plain name in your own words. values: each value the procedure names that the page shows, by its key, with the page’s words next to it, exactly as you saw them (a value refused is said, and the others are still bound). You are told what was done, how many fields the template found and whether the test passed.',
       Type.Object({ page: Type.String(), name: Type.Optional(Type.String()), values: Type.Optional(Type.Record(Type.String(), Type.String())) }, { additionalProperties: false }), makePage),
-    tool('ask_user', `Ask the person something the procedure leaves out. options: answers to choose from (the person can always answer in their own words too). multiple: true when they may choose more than one. answerTo: where an email’s recipient goes, { page: an email page’s id, part: "to" or "cc" }, for a part the draft left empty: the person types the address, it stays on this computer and you are told only that it was set (no options with answerTo).${grounding.route ? ' decision: when grounding a route with a case, the key of a decision’s field, to ask which answer this case takes there: the person chooses one of its answers (give no options), it goes into the case, and the pages on the route follow from it.' : ''}`,
+    tool('ask_user', `Ask the person something the procedure leaves out. options: answers to choose from (the person can always answer in their own words too). multiple: true when they may choose more than one. answerTo: where an email’s recipient goes, { page: an email page’s id, part: "to" or "cc" }, for a part the draft left empty: the person types the address, it stays on this computer and you are told only that it was set (no options with answerTo). change: to ask the person's yes to take steps out of the flow's pages, { steps: step ids, to: "manually" (work away from the computer, or on a system with no page: its page becomes one the caseworker does manually and marks done) or "notNeeded" (left out: off their pages, which go when empty, and their fields) }: ask in one plain question naming the steps (give no options: the person answers yes or no; under it Power Loader shows them which steps, pages and fields a yes changes), and on yes it is done.${grounding.route ? ' decision: when grounding a route with a case, the key of a decision’s field, to ask which answer this case takes there: the person chooses one of its answers (give no options), it goes into the case, and the pages on the route follow from it.' : ''}`,
 
-      Type.Object({ question: Type.String(), options: Type.Optional(Type.Array(Type.String())), multiple: Type.Optional(Type.Boolean()), answerTo: Type.Optional(Type.Object({ page: Type.String(), part: Type.String() }, { additionalProperties: false })), ...(grounding.route ? { decision: Type.Optional(Type.String()) } : {}) }, { additionalProperties: false }), askUser),
+      Type.Object({ question: Type.String(), options: Type.Optional(Type.Array(Type.String())), multiple: Type.Optional(Type.Boolean()), answerTo: Type.Optional(Type.Object({ page: Type.String(), part: Type.String() }, { additionalProperties: false })), change: Type.Optional(Type.Object({ steps: Type.Array(Type.String()), to: Type.String() }, { additionalProperties: false })), ...(grounding.route ? { decision: Type.Optional(Type.String()) } : {}) }, { additionalProperties: false }), askUser),
   ];
 
   // The steps the assistant writes, for a flow with no procedure (tools.js writeSteps()): the flow drafted from them,
@@ -452,7 +475,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const p = pageOf(flow, page);
     if (!p) throw new Refusal('There is no page with that id in the flow');
     if (isBackPage(p)) throw new Refusal(backWhy(p));
-    if (!made && p.draft) throw new Refusal(`${tag(p.id)}’s template is made, and carries its name: leave the name as it is (the person can change it in the flow builder)`);
+    if (!made && p.draft) throw new Refusal(`${tag(p.id)}’s template is made, and carries its name: leave the name as it is (the person can change it in the Flow builder)`);
     const n = String(name).replace(/\s+/g, ' ').trim();
     if (placeholdersIn(n).length || /redacted:/i.test(n)) throw new Refusal('A page’s name holds no redacted value');
     if (n.length < 2 || n.length > 60) throw new Refusal('A page’s name is 2 to 60 characters: a few plain words');
@@ -514,10 +537,10 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const p = pageOf(flow, page);
     if (!p) throw new Refusal('There is no page with that id in the flow');
     if (isBackPage(p)) throw new Refusal(backWhy(p));
-    // Made and tested, and nothing new to bind: only a new name, which the person can give it in the flow builder.
+    // Made and tested, and nothing new to bind: only a new name, which the person can give it in the Flow builder.
     const has = ([k, v]) => (isObj(flow.fields[k]?.bound) && flow.fields[k].bound.page === p.id && flow.fields[k].bound.label === v) || (v !== 'typed' && keysOf(p).includes(k)) || (v === 'typed' && flow.fields[k]?.bound === 'typed');
     if (name !== undefined && p.draft && testCurrent(p.draft) && p.draft.tested?.ok && Object.entries(values || {}).every(has)) {
-      throw new Refusal(`${tag(p.id)} is made and tested, and its values are as they were: only its name would change. Leave the name as it is: the person can change it in the flow builder`);
+      throw new Refusal(`${tag(p.id)} is made and tested, and its values are as they were: only its name would change. Leave the name as it is: the person can change it in the Flow builder`);
     }
     if (grounding.locked.has(p.id)) throw new Refusal(lockedWhy(p.id));
     const said = [];
@@ -536,7 +559,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
         // that one holds a kept value too. The person's own name, or a bad length, is left as it is.
         if (/kept from you|redacted value/.test(why)) {
           named = !holdsKept(p.id, (pageOf(await host.flow(), p.id) || p).name);
-          if (named) notDone.push(`It keeps the name it had, and its template is made with it. Leave the name as it is: the person can change it in the flow builder`);
+          if (named) notDone.push(`It keeps the name it had, and its template is made with it. Leave the name as it is: the person can change it in the Flow builder`);
         }
       }
     }
@@ -662,11 +685,12 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     return [...named.map(tag), ...(others ? [`${others} other field${others === 1 ? '' : 's'}`] : [])].join(', ');
   }
 
-  async function askUser({ question, options, multiple = false, answerTo, decision }) {
+  async function askUser({ question, options, multiple = false, answerTo, decision, change: off }) {
     const q = ledger.restore(question);
     if (!q.ok) throw new Refusal('The question holds a placeholder this conversation didn’t issue');
     if (await elsewhere([q.value, ...(Array.isArray(options) ? options : [])], await host.flow())) throw new Refusal(ELSEWHERE);
     if (decision !== undefined) return askDecision(q.value, decision);
+    if (off !== undefined) return askChange(q.value, off, { answerTo, options });
     let target = null;
     if (answerTo !== undefined) {
       if (options?.length) throw new Refusal('An email’s recipient is typed by the person: ask with answerTo and no options');
@@ -710,6 +734,39 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     if (!payload) throw new Refusal('The person didn’t send their answer');
     told.push(words);
     return `${chose ? `${chose}, and answered` : 'The person answered'}: ${admitOne(payload, words, 'answer', 'Your answer')}`;
+  }
+
+  // Steps the caseworker does manually, or that aren't needed (tools.js stepsOff()): asked as one question with a yes
+  // and a no, and done only on the yes, as the person's own Not needed and Make it… are. Checked on a copy of the flow
+  // first, so a change that can't be made is never asked about.
+  async function askChange(question, off, { answerTo, options }) {
+    if (answerTo !== undefined || options?.length) throw new Refusal('With change, give only the question: the person answers yes or no');
+    const change = { steps: Array.isArray(off?.steps) ? off.steps.map(String) : [], to: off?.to };
+    // What a yes changes, from the change made on a copy: the person reads it, whatever the question's words.
+    const plan = offPlan(structuredClone(await host.flow()), change);
+    const numbers = plan.steps.filter((x) => !plan.already.includes(x.number)).map((x) => x.number);
+    const which = `${numbers.length === 1 ? 'step' : 'steps'} ${listed(numbers)}`;
+    const yes = change.to === 'manually' ? `Yes, the caseworker does ${which} manually` : `Yes, leave out ${which}`;
+    const no = 'No, keep it as it is';
+    const now = await host.flow().catch(() => ({}));
+    const shown = changeShown(plan);
+    const reply = await host.askUser({ question: plainWords(question, now, { pages: true }), options: [yes, no], multiple: false, change: shown });
+    const own = typeof reply?.answer === 'string' ? reply.answer.trim() : '';
+    const chosen = [...(Array.isArray(reply?.chosen) ? reply.chosen : []), own].find((x) => x === yes || x === no);
+    // The yes is to what was shown: if the flow changed meanwhile (the person in the Flow builder) so that the change
+    // would do something else, nothing is done.
+    if (chosen === yes) {
+      return `The person said yes. ${await apply('ask_user', (f) => {
+        if (JSON.stringify(changeShown(offPlan(structuredClone(f), change))) !== JSON.stringify(shown)) throw new Refusal('The flow changed while the question was open, so the change would no longer be what was shown: nothing changed. Ask again');
+        return stepsOff(f, change);
+      })}`;
+    }
+    if (chosen === no) return 'The person said no: nothing changed';
+    if (!own) throw new Refusal('The person didn’t answer');
+    const payload = await host.preview({ purpose: 'assistant-answer', title: 'Your answer, as the assistant will see it', parts: [{ id: 'answer', label: 'Your answer', kind: 'text', text: own }], compose: (s) => [{ role: 'user', content: s.answer }] });
+    if (!payload) throw new Refusal('The person didn’t send their answer');
+    told.push(own);
+    return `Nothing changed: the person answered in their own words: ${admitOne(payload, own, 'answer', 'Your answer')}`;
   }
 
   // Which answer the case takes at a decision on the route: the decision's own answers to choose from, never the

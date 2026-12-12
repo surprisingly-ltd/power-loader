@@ -403,9 +403,10 @@ pure: the same input always gives the same draft. `fields` are the connected lib
   nearest step before it at the same path (or after it, for a first step), never across a decision at that path;
   with neither, a page of its own. (A `note` after a decision still goes on the page before it, so its line can
   sit before the branches: acceptable, left as is.)
-- **What a flow must have.** A flow needs a form to fill and a page to clip (`flow-authoring.md`). If the
-  procedure has no `fill` step, the draft adds an empty form to fill named "Form to fill", and the panel says the
-  procedure has none; the same for pages to clip.
+- **What a flow must have.** A flow needs a page to clip, and a form to fill unless it ends with an email or a note
+  the caseworker writes (`flow-authoring.md`; such a flow starts like any other and ends at its last step). If the
+  procedure has no `fill`, `email` or `note` step, the draft adds an empty form to fill named "Form to fill", and the
+  panel says the procedure has none; the same for pages to clip.
 - **Required.** A field drafted from a `read` is required by the draft's forms; typed fields are not.
 - **Systems.** A page for a system in `systems` gets its address.
 - Every step ends up in exactly one place (a page, a field, a rule, or a page's instructions), recorded on that
@@ -478,8 +479,8 @@ The operations behind a write, by the front matter key it changes:
 | Key | Operation | Refused when |
 |---|---|---|
 | a page's `steps`, a step added (from a page with others on it, or none); a new page's file with steps on no page | `place_step`: Puts a step on a page (new or existing) | unknown step or page; the page's other steps are on a different path (a page can't mix branches); the page has a profile and the step's kind needs a different role |
-| a page's `steps`, every step of another drafted page added | `merge_pages`: Makes drafted pages one page, keeping the first's id | fewer than 2 pages; different systems or paths; any has a profile (made) or was changed by the person |
-| a new page's file (`/flow/pages/<any new id>.md`), its `steps` from one drafted page | `split_page`: Moves steps from a drafted page to a new page after it | unknown page or step; a step not on that page; the page has a profile |
+| a page's `steps`, every step of another drafted page added | `merge_pages`: Makes drafted pages one page, keeping the first's id (or the one made from the tab) | fewer than 2 pages; different systems or paths; any whose profile has found values, or two made from the tab; any changed by the person |
+| a new page's file (`/flow/pages/<any new id>.md`), its `steps` from one drafted page | `split_page`: Moves steps from a drafted page to a new page after it | unknown page or step; a step not on that page; the page's profile has found values; a page made from the tab left with no step it is for |
 | a page's `name` | `name_page`: Gives a drafted page a short name (2 to 60 characters) in place of the procedure's words it was named from; the page stays as drafted, so it can still be merged | unknown page; a placeholder in the name; the person named the page themselves (renaming it clears the assistant's mark); by a write, once its template is made (the template carries its name) |
 | a page's `values`, a value's label on it (several in one write; one refused is said and the rest still bound), or a field's `bound`: `{ "page", "label" }` | `bind_value`: Says which label on a page holds a value; the template request then finds its selector | unknown value or page; the label isn't in what the person let in from that page |
 | a page's `values` or a field's `bound`: `"typed"` | `mark_typed`: The caseworker types this value | unknown value |
@@ -487,7 +488,16 @@ The operations behind a write, by the front matter key it changes:
 | a page's `when` | `set_condition`: Proposes a step's condition (`missing`, `present`, `equals`, or a list of them), shown to the person as the assistant's change for them to review | unknown step; a condition `whenErrors()` refuses; the step already has a condition the person set |
 
 A write never takes a step off a page except by putting it on another, never takes a condition or a rule away,
-and never unbinds a value: the person does those in the flow builder. `/flow/flow.md`, and everything below a
+and never unbinds a value: the person does those in the flow builder. One question can: `ask_user` with
+`change: { steps, to: "manually" | "notNeeded" }` asks the person a yes or no, and only on yes (`stepsOff()`, as
+the person's own Not needed and Make it… do it) makes each step's own page one the caseworker does manually (a page
+to visit with no address or template, a value only it read typed), or takes the steps out (off their pages, a page
+left with none going, their fields too) and marks them not needed. A change it can't make, or one that would add a problem to the
+flow (a step that goes back with nowhere to go), is refused before it is asked; a page the person changed, or one
+whose template found values, stays theirs. Under the question, Power Loader says what a yes does, from the change
+itself and not the assistant's words (*If you say yes, steps 15 to 20 are left out; 3 pages go*), with the steps in the
+procedure's words, the pages and the fields under ⓘ, and the yes names the steps. Splitting an email page moves its
+email with the email step. `/flow/flow.md`, and everything below a
 file's front matter, are read-only. When its turn ends, the pane offers *Check the flow*, which opens the flow
 builder at the first page its checks name.
 

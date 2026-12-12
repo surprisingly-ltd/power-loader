@@ -7,7 +7,7 @@ import './lib/locators.js';
 import { mutateStorage, registerStorageWriter } from './lib/storage.js';
 import { clearCaseAtStart, clearExpiredCase, clearsAfter, clearsAt, completeTeardown } from './lib/teardown.js';
 import { registerPageRoutes } from './lib/pages.js';
-import { ask, caseLibrary, currentAccess, pruneBlockedOrigins, updateCase } from './lib/core.js';
+import { ask, caseLibrary, currentAccess, migrateFlows, pruneBlockedOrigins, updateCase } from './lib/core.js';
 import { libraryConfig, libraryOrigin, syncLibrary } from './lib/library-sync.js';
 import { endpointPattern } from './lib/ai/settings.js';
 import { visitEvent } from './lib/visits.js';
@@ -17,6 +17,8 @@ import { toolOn } from './lib/tools.js';
 import { watchFilterScripts } from './lib/filter-scripts.js';
 
 registerStorageWriter();
+// Flows kept under the single key of versions before 1.6 move to a key each.
+migrateFlows().catch((e) => console.warn('Power Loader could not move the flows to their own keys', e.name));
 registerPageRoutes({ ask });
 watchFilterScripts();
 

@@ -11,6 +11,7 @@ import '../../extension/lib/locators.js';
 import { registerStorageWriter } from '../../extension/lib/storage.js';
 import { addField, addPage, addRequest, bindPage, flowLib, mapPick, newFlow, pagesOf, removePage, setThen } from '../../extension/lib/flows.js';
 import { judgeFillTest, recordTest } from '../../extension/lib/drafts.js';
+import { flowsOf } from './helpers/stored-flows.js';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 const dom = new JSDOM(read('extension/sidebar/sidebar.html'), { url: 'https://extension.invalid/sidebar/sidebar.html', pretendToBeVisual: true });
@@ -110,7 +111,7 @@ const go = async (file) => {
   await tick(); await tick();
 };
 const type = (el, value, ev = 'change') => { el.value = value; el.dispatchEvent(new window.Event(ev, { bubbles: true })); };
-const flow = () => local.flows[0];
+const flow = () => flowsOf(local)[0];
 const jsonPage = () => flow().pages.find((p) => p.parent);
 const fieldKey = (label) => Object.entries(flow().fields).find(([, f]) => f.label === label)[0];
 

@@ -14,6 +14,7 @@ import { registerStorageWriter } from '../../extension/lib/storage.js';
 import { LIMITS, flattenSteps } from '../../extension/lib/procedures.js';
 import { exportFlow, importFlow } from '../../extension/lib/flows.js';
 import { newPageDraft, togglePick } from '../../extension/lib/drafts.js';
+import { flowsOf, storeFlows } from './helpers/stored-flows.js';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 const RSR = JSON.parse(read('demo/library/procedures/northshire-handbook/rent-support-review.json'));
@@ -84,7 +85,7 @@ const choose = async (files) => {
   Object.defineProperty(input, 'files', { value: files, configurable: true });
   input.dispatchEvent(new window.Event('change', { bubbles: true }));
 };
-const flowOf = () => local.flows.find((f) => f.procedure?.id === 'rent-support-review');
+const flowOf = () => flowsOf(local).find((f) => f.procedure?.id === 'rent-support-review');
 const stepCount = flattenSteps(RSR).length;
 
 test('the Procedures tab lists the library’s procedures, says which were skipped and which are already a flow', async () => {
@@ -262,8 +263,8 @@ test('Make a flow from this procedure drafts it by rule, keeps its notes, and op
   // A second flow from it gets an id of its own (then goes, so the rest is about the first).
   byKey('proc-open-library-rent-support-review').click();
   (await until(() => byKey('proc-make-by-rule'), 'the procedure')).click();
-  await until(() => local.flows.some((f) => f.id === 'f-rent-support-review-2'), 'a second flow');
-  await browser.storage.local.set({ flows: local.flows.filter((f) => f.id !== 'f-rent-support-review-2') });
+  await until(() => flowsOf(local).some((f) => f.id === 'f-rent-support-review-2'), 'a second flow');
+  await storeFlows(browser.storage.local, flowsOf(local).filter((f) => f.id !== 'f-rent-support-review-2'));
   tabNamed('Procedures').click();
   await until(() => byKey('proc-already-rent-support-review'), 'the list');
 });
@@ -542,7 +543,7 @@ test('a flow from a file keeps no copy: the panel says so, and the library’s c
   await until(() => byKey('proc-missing-only').getAttribute('aria-pressed') === 'true', 'only those not in the flow');
   const fromFile = importFlow(exportFlow(flowOf()));
   fromFile.name = 'From a file';
-  await browser.storage.local.set({ flows: [...local.flows, fromFile] });
+  await storeFlows(browser.storage.local, [...flowsOf(local), fromFile]);
   byKey('fl-back-list').click();
   await until(() => byKey(`fl-open-${fromFile.id}`), 'the list');
   assert.match(text(`fl-procedure-${fromFile.id}`), /From the procedure Rent support review/);
@@ -551,7 +552,7 @@ test('a flow from a file keeps no copy: the panel says so, and the library’s c
   assert.match(text('proc-newer'), /Your library has version 2026-12-09 of this procedure; this flow keeps no copy of it/);
   assert.equal(byKey('proc-changes'), null, 'nothing to compare');
   byKey('proc-use-version').click();
-  await until(() => local.flows.find((f) => f.id === fromFile.id).procedure.doc, 'the copy kept');
+  await until(() => flowsOf(local).find((f) => f.id === fromFile.id).procedure.doc, 'the copy kept');
   await until(() => byKey('proc-steps-title'), 'its steps');
   assert.equal(byKey('proc-missing-only').getAttribute('aria-pressed'), 'false', 'another flow: every step listed');
   byKey('fl-back-list').click();
@@ -576,7 +577,7 @@ test('the backup has the imported procedures and where their systems are', async
   const backup = JSON.parse(saved.at(-1).text);
   assert.deepEqual(backup.procedures.map((b) => b.id), ['claim-review', 'rough']);
   assert.deepEqual(backup.procedureSystems, local.procedureSystems);
-  assert.equal(backup.flows.length, local.flows.length);
+  assert.equal(backup.flows.length, flowsOf(local).length);
   assert.match(doc.querySelector('main').textContent, /Backups hold settings, starred flows, your flows, the procedures you imported and where their systems are/);
 });
 
@@ -673,7 +674,7 @@ test('a flow from a deep procedure, partly grounded: its routes, and pages not v
   tabNamed('Northshire Handbook')?.click();
   (await until(() => byKey('proc-open-library-arrears-recovery'), 'the procedure')).click();
   (await until(() => byKey('proc-make-by-rule'), 'Make it by rule')).click();
-  const ofArrears = () => local.flows.find((f) => f.procedure?.id === 'arrears-recovery');
+  const ofArrears = () => flowsOf(local).find((f) => f.procedure?.id === 'arrears-recovery');
   await until(() => ofArrears() && byKey('fl-routes'), 'the flow, with its routes');
   // Nothing grounded: every route not visited yet, and no problem for any page not made.
   assert.equal(doc.querySelector('[data-key="fl-routes"] > summary').textContent, 'Routes: 0 of 9 grounded');
@@ -711,5 +712,5 @@ test('a flow from a deep procedure, partly grounded: its routes, and pages not v
   await updateFlow(flow.id, (f) => { f.fields.clientId.manual = true; f.fields.employmentStatus.manual = true; });
   await until(() => pill().textContent === '✓ Ready for 6 of 9 routes', 'ready for the routes grounded');
   assert.equal(pill().className, 'pill', 'neither green nor a warning: three routes are still to ground');
-  await browser.storage.local.set({ flows: local.flows.filter((f) => f.procedure?.id !== 'arrears-recovery') });
+  await storeFlows(browser.storage.local, flowsOf(local).filter((f) => f.procedure?.id !== 'arrears-recovery'));
 });

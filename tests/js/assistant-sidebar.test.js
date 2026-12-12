@@ -12,10 +12,11 @@ import '../../extension/lib/extract.js';
 import '../../extension/lib/locators.js';
 import { demoSet } from './helpers/library.js';
 import { registerStorageWriter } from '../../extension/lib/storage.js';
-import { draftFromProcedure } from '../../extension/lib/procedures.js';
+import { draftFromProcedure, flattenSteps } from '../../extension/lib/procedures.js';
 import { newPageDraft } from '../../extension/lib/drafts.js';
 import { bindPage } from '../../extension/lib/flows.js';
 import { scriptedGateway } from '../tools/fake-gateway.mjs';
+import { flowsOf, storeFlows } from './helpers/stored-flows.js';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 const RSR = JSON.parse(read('demo/library/procedures/northshire-handbook/rent-support-review.json'));
@@ -100,7 +101,7 @@ const byKey = (k) => doc.querySelector(`[data-key="${k}"]`);
 const all = (sel) => [...doc.querySelectorAll(sel)];
 const tabNamed = (name) => all('[role=tab]').find((t) => t.textContent === name);
 const type = (el, value) => { el.value = value; el.dispatchEvent(new window.Event('input', { bubbles: true })); };
-const flowNow = () => local.flows.find((f) => f.id === drafted.id);
+const flowNow = () => flowsOf(local).find((f) => f.id === drafted.id);
 const setSettings = (patch) => browser.storage.local.set({ settings: { ...local.settings, ...patch } });
 async function openFlow() {
   (await until(() => tabNamed('Flows'), 'the sidebar')).click();
@@ -234,6 +235,36 @@ test('a conversation: the check, the start preview, a system’s first page open
   assert.equal(doc.activeElement, byKey('proc-assistant'));
 });
 
+test('a change question: Power Loader says what a yes does, from the change itself, and only a yes does it', async () => {
+  await setSettings({ toolCalling: { baseUrl: AI.baseUrl, model: AI.model, api: AI.api, ok: true, at: '2026-12-04T09:00:00.000Z' } });
+  const was = structuredClone(flowNow().pages.find((p) => p.id === 'p-s9'));
+  gateway = scriptedGateway([
+    { calls: [{ name: 'ask_user', args: { question: 'Is noting the case reference done on paper?', change: { steps: ['s9'], to: 'manually' } } }] },
+    { text: 'Done.' },
+  ]);
+  await openFlow();
+  (await until(() => byKey('proc-assistant'), 'offered')).click();
+  await startSent();
+  await until(() => byKey('as-change'), 'what a yes does');
+  assert.deepEqual(all('[data-key="as-pending"] input').map((i) => i.labels[0]?.textContent), ['Yes, the caseworker does step 9 manually', 'No, keep it as it is', 'Something else']);
+  assert.equal(byKey('as-change').querySelector('.as-change-text').textContent, 'If you say yes, the caseworker does step 9 manually, on a page to visit with no address.');
+  const info = byKey('as-change-info').textContent;
+  const words = flattenSteps(RSR).find(({ step }) => step.id === 's9').step.text;
+  assert.ok(info.includes(`9. ${words}`), 'the step in the procedure’s words, whole');
+  assert.ok(info.includes(was.name), 'the page');
+  assert.equal(flowNow().pages.find((p) => p.id === 'p-s9').role, was.role, 'nothing changed before the answer');
+  byKey('as-option-0').click();
+  byKey('as-answer-send').click();
+  await until(() => /Done\./.test(byKey('as-log').textContent), 'the conversation goes on');
+  assert.equal(flowNow().pages.find((p) => p.id === 'p-s9').role, 'guide');
+  assert.match(lastBody(1), /The person said yes\. .*is now a page to visit with no address/);
+  byKey('as-close').click();
+  await until(() => !byKey('as-pane'), 'closed');
+  const { updateFlow } = await import('../../extension/lib/core.js');
+  await updateFlow(drafted.id, (f) => { f.pages[f.pages.findIndex((p) => p.id === 'p-s9')] = was; });
+  if (byKey('fl-back')) { byKey('fl-back').click(); await until(() => byKey('proc-panel'), 'the overview'); }
+});
+
 test('make_template through the pane: the page’s editor opens and the pane stays, with the assistant’s question in it', async () => {
   const { updateFlow } = await import('../../extension/lib/core.js');
   await updateFlow(drafted.id, (f) => { f.pages.find((p) => p.id === 'p-s15').draft = newPageDraft({ url: page.url, title: 'Tenancy' }); });
@@ -364,6 +395,10 @@ test('the assistant asks for a page and waits: It’s open shows the person what
   assert.equal(bubbles[asked + 1][0], 'as-you', 'then the person’s answer, on their side');
   assert.match(bubbles[asked + 1][1], /^You: It’s open: Tenancy HH-10234\./);
   assert.equal(bubbles.at(-1)[0], 'as-them');
+  // Made from the tab for the assistant's request: still as drafted, so it can still be split or merged (E5-12).
+  const made = flowNow().pages.find((p) => p.id === 'p-s15');
+  assert.ok(made.draft, 'made from the tab');
+  assert.equal(made.drafted, true);
   byKey('as-close').click();
   await until(() => !byKey('as-pane'), 'closed');
 });
@@ -599,7 +634,7 @@ test('✦ Make a flow from this procedure: drafted, opened, and the assistant st
   // The start, sent without a preview; then the conversation, on the flow just made.
   assert.match(await startSent(), /# Change of circumstances/);
   await until(() => /Step 1 is on Case Manager/.test(byKey('as-log')?.textContent || ''), 'the assistant’s first message');
-  const made = local.flows.find((f) => f.procedure?.id === 'change-of-circumstances');
+  const made = flowsOf(local).find((f) => f.procedure?.id === 'change-of-circumstances');
   assert.ok(made && byKey('as-pane'), 'the new flow, open, with the assistant');
   assert.equal(byKey('fv-tab-assistant').getAttribute('aria-selected'), 'true', 'the assistant is the tab in view');
   byKey('fv-tab-manual').click();
@@ -608,7 +643,7 @@ test('✦ Make a flow from this procedure: drafted, opened, and the assistant st
   (await until(() => byKey('as-close'), 'the conversation again')).click();
   await until(() => byKey('fv-tab-manual')?.getAttribute('aria-selected') === 'true', 'closed: Build by hand in view');
   await until(() => !byKey('as-pane'), 'closed');
-  await browser.storage.local.set({ flows: local.flows.filter((f) => f !== made) });
+  await storeFlows(browser.storage.local, flowsOf(local).filter((f) => f !== made));
 });
 
 test('✦ Make a flow from this procedure says why when the assistant isn’t offered, and drafts without it', async () => {
@@ -668,11 +703,11 @@ test('New flow, step 1: the library’s procedures by source and its forms, to p
   byKey('fl-start-use-library-change-of-circumstances').click();
   assert.match(await startSent(), /# Change of circumstances/);
   await until(() => /Step 1 is on Case Manager/.test(byKey('as-log')?.textContent || ''), 'the assistant’s first message');
-  const made = local.flows.find((f) => f.procedure?.id === 'change-of-circumstances');
+  const made = flowsOf(local).find((f) => f.procedure?.id === 'change-of-circumstances');
   assert.ok(made && made.procedure.from === 'library');
   byKey('as-close').click();
   await until(() => !byKey('as-pane'), 'closed');
-  await browser.storage.local.set({ flows: local.flows.filter((f) => f !== made) });
+  await storeFlows(browser.storage.local, flowsOf(local).filter((f) => f !== made));
 });
 
 test('New flow, step 1: more than five procedures shown five at a time, Previous and Next', async () => {
@@ -767,7 +802,7 @@ test('New flow, skipped to the name, ✦ described: the flow made with the descr
   await until(() => /Where is Harbour Homes\?/.test(byKey('as-log')?.textContent || ''), 'the assistant’s first message');
   const refusal = JSON.stringify(gateway.requests[1].body.messages.at(-1));
   assert.match(refusal, /The steps can’t be used, so nothing changed: Step s4: notes must be a value id/);
-  const made = local.flows.find((f) => f.name === 'Arrears help');
+  const made = flowsOf(local).find((f) => f.name === 'Arrears help');
   assert.equal(made.guidance, description, 'the guidance is the person’s own words');
   assert.equal(made.procedure.from, 'described');
   assert.equal(made.procedure.id, 'described-arrears-help');
@@ -777,10 +812,10 @@ test('New flow, skipped to the name, ✦ described: the flow made with the descr
   assert.match(byKey('as-about').textContent, /build a flow from the steps from your description/);
   // Undo takes the steps back too.
   byKey('as-undo').click();
-  await until(() => !local.flows.find((f) => f.name === 'Arrears help').procedure, 'undone');
+  await until(() => !flowsOf(local).find((f) => f.name === 'Arrears help').procedure, 'undone');
   byKey('as-close').click();
   await until(() => !byKey('as-pane'), 'closed');
-  await browser.storage.local.set({ flows: local.flows.filter((f) => f.name !== 'Arrears help') });
+  await storeFlows(browser.storage.local, flowsOf(local).filter((f) => f.name !== 'Arrears help'));
 });
 
 test('New flow, Change and Cancel; built manually: an empty flow with the name typed, as before', async () => {
@@ -796,7 +831,7 @@ test('New flow, Change and Cancel; built manually: an empty flow with the name t
   type(await until(() => byKey('fl-start-name'), 'the name'), 'Manual');
   byKey('fl-start-manual').click();
   await until(() => byKey('fl-name')?.value === 'Manual', 'the new flow, named');
-  const made = local.flows.find((f) => f.name === 'Manual');
+  const made = flowsOf(local).find((f) => f.name === 'Manual');
   assert.ok(made && !made.procedure);
   // The assistant's tab is there on a flow built manually too, the flow builder chosen; started, it builds from
   // what the person tells it.
@@ -810,17 +845,17 @@ test('New flow, Change and Cancel; built manually: an empty flow with the name t
   await until(() => /How is the work done\?/.test(byKey('as-log')?.textContent || ''), 'its first message');
   byKey('as-close').click();
   await until(() => !byKey('as-pane'), 'closed');
-  await browser.storage.local.set({ flows: local.flows.filter((f) => f !== made) });
+  await storeFlows(browser.storage.local, flowsOf(local).filter((f) => f !== made));
 });
 
 test('New flow, step 1: a library form, copied with its templates, as Make a flow from a library form did', async () => {
   await newFlow();
   byKey('fl-start-use-form-dhp').click();
-  await until(() => byKey('fl-name') && local.flows.some((f) => f.name === 'Discretionary housing payment'), 'the flow, open');
-  const made = local.flows.find((f) => f.name === 'Discretionary housing payment');
+  await until(() => byKey('fl-name') && flowsOf(local).some((f) => f.name === 'Discretionary housing payment'), 'the flow, open');
+  const made = flowsOf(local).find((f) => f.name === 'Discretionary housing payment');
   assert.ok(made.pages.some((p) => p.role === 'output' && p.draft), 'the form, with its template');
   assert.equal(byKey('fl-lib-form'), null, 'no other place to do it');
-  await browser.storage.local.set({ flows: local.flows.filter((f) => f !== made) });
+  await storeFlows(browser.storage.local, flowsOf(local).filter((f) => f !== made));
 });
 
 test('It’s open for a page made but never tested, now open on another page (the notice, not the tenancy): made again from the tab; one tested OK stays', async () => {

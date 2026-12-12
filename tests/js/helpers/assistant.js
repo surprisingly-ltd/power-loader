@@ -34,6 +34,7 @@ export function makeHost({ flow = draftOf(), api = 'openai-completions', gateway
     modelReadyNow: true, keepNotes: true, confirmed: [], caseOpenNow: false,
     modelReady: async () => host.modelReadyNow,
     async confirmNote(path, text, { replaces = false } = {}) { host.confirmed.push({ path, text, replaces }); return host.keepNotes; },
+    async confirmWords(what, words) { host.confirmed.push({ what, words }); return host.keepNotes; },
     caseOpen: async () => host.caseOpenNow,
     get flowNow() { return current; },
     async config() {

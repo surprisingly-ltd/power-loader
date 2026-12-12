@@ -62,7 +62,10 @@ function checkDraft(bp, { fields: library = {}, systems = {} } = {}) {
     const rules = ruleList.filter((r) => r.rule.procedure === step.id);
     const viaValue = kind === 'note' && typeof step.notes === 'string' ? valueFields(step.notes) : [];
     const places = pages.length + own.length + (rules.length ? 1 : 0) + viaValue.length;
-    assert.equal(places, 1, `step ${step.id} is in ${places} places`);
+    // A note an answer goes back to is its field and a page of its own to go back to (docs/plans/procedure-loops.md).
+    const goneBackTo = kind === 'note' && flat.some(({ step: d }) => kindOf(d) === 'decide' && d.answers.some((a) => a?.back === step.id));
+    if (goneBackTo) assert.deepEqual([places, pages.length, pages[0]?.role], [2, 1, 'guide'], `note ${step.id}, gone back to, is its field and a page of its own`);
+    else assert.equal(places, 1, `step ${step.id} is in ${places} places`);
     if (kind === 'read') assert.equal(pages[0]?.role, 'input', `read ${step.id} is on a page to clip`);
     if (kind === 'fill') assert.equal(pages[0]?.role, 'output', `fill ${step.id} is a form to fill`);
     if (kind === 'email') {

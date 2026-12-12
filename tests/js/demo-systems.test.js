@@ -18,6 +18,8 @@ import { planRun, runFetchStep, runSummary } from '../../extension/lib/fetch-ste
 import { exportFlow, importFlow, pagesOf, requestsOf, validateFlow } from '../../extension/lib/flows.js';
 import { CASE_COUNT, FIRST_CASE, MESSAGES_PER_CLIENT, PAGE_SIZE, QUIRKS, REFERRALS, RENT_LIMIT, SEED, buildData, buildReferrals, trainingExamples, buildFiles, demoRoot, digest, ensureSystems, fictionProblems, inboxRows, buildRecovery, recoveryCases, recoveryRoute, RECOVERY_ROUTES, RECOVERY_EMAILS, COURT } from '../../tools/build-demo-systems.mjs';
 import { buildMailbox } from '../../tools/build-demo-mail.mjs';
+import { lettersOf, LETTERS_PAGE } from '../../tools/build-demo-records.mjs';
+import { scaleFiles } from '../../tools/build-demo-scale.mjs';
 import { handbookFiles, handbookProcedures, stepAddress } from '../../tools/build-demo-handbook.mjs';
 import { flattenSteps } from '../../extension/lib/procedures.js';
 import { casesDigest, readSample } from '../../tools/record-demo-values.mjs';
@@ -69,7 +71,23 @@ test('the generator is deterministic: the same seed gives the same files, anothe
   const mail = 6 + 2 * buildMailbox(cases, buildReferrals(cases)).length + 1;
   // The handbook: its home, and per procedure its contents and a page per step.
   const handbook = 1 + handbookProcedures().reduce((n, d) => n + 1 + flattenSteps(d).length, 0);
-  assert.equal(Object.keys(files).length, 4 + 1 + 3 + 3 * lists + inboxPages + CASE_COUNT * (6 + MESSAGES_PER_CLIENT) + REFERRALS.count + REFERRALS.enquiries + recoveryPages + mail + handbook);
+  // The Tenancy Support Log: its list, the award form and its confirmation, and per case a support record and its
+  // household contacts.
+  const support = 3 + 2 * CASE_COUNT;
+  // Tenancy Records: its list, and per case a record, its rent account's frame, its data and its letters' pages.
+  const records = 1 + cases.reduce((n, c) => n + 3 + Math.ceil(lettersOf(c).length / LETTERS_PAGE), 0);
+  // Council Tax Support: its start page, the form and its confirmation screen.
+  const cts = 3;
+  // The awkward-address systems (tools/build-demo-addresses.mjs): ten shared pages and data (the lists, the two
+  // apps' shells, the searches), and per case a ledger, a claim's data, a client's and a plan's page, credits, a
+  // statement, a council tax and an identity check's data.
+  const addresses = 10 + 8 * CASE_COUNT;
+  // The Hardship Fund: its list pages and what a form shows once sent, and per case a household, its form and a
+  // record for each person.
+  const hardship = lists + 1 + CASE_COUNT * 2 + cases.reduce((n, c) => n + c.household, 0);
+  // The pages and procedures for size (tools/build-demo-scale.mjs).
+  const scale = Object.keys(scaleFiles(cases)).length;
+  assert.equal(Object.keys(files).length, 4 + 1 + 3 + 3 * lists + inboxPages + CASE_COUNT * (6 + MESSAGES_PER_CLIENT) + REFERRALS.count + REFERRALS.enquiries + recoveryPages + mail + handbook + records + cts + addresses + hardship + scale + support);
   assert.equal(new Set(cases.map((c) => c.clientId)).size, CASE_COUNT);
   assert.ok(withChange('income').length > 20 && withChange('moving').length > 3 && cases.some((c) => !c.change), 'changes vary');
 });
@@ -458,7 +476,7 @@ test('done-marking is client-side only: the pages are static, the script keeps i
   assert.doesNotMatch(script, /fetch\(|XMLHttpRequest|sendBeacon|document\.cookie|WebSocket|\.submit\(/);
   for (const [rel, text] of Object.entries(files)) {
     assert.doesNotMatch(text, /tag done|<form[^>]*method="post"/i, `${rel} carries no done state and posts nothing`);
-    if (/<script/.test(text)) assert.ok(rel.startsWith('cm/queue') || rel.startsWith('cm/case-') || rel === 'cm/index.html' || rel.startsWith('harbour/tenancy-') || rel.startsWith('mail/'), `${rel} has a script`);
+    if (/<script/.test(text)) assert.ok(rel.startsWith('cm/queue') || rel.startsWith('cm/case-') || rel === 'cm/index.html' || rel.startsWith('harbour/tenancy-') || rel.startsWith('mail/') || rel.startsWith('records/record-') || rel.startsWith('cts/') || /^(claims|credits|ctax|verify)\//.test(rel), `${rel} has a script`);
   }
   const open = (rel, storage = {}) => {
     const dom = new JSDOM(files[rel], { url: `${B}${rel}`, runScripts: 'outside-only' });
@@ -638,7 +656,7 @@ test('hosted: the library moved to the site keeps its fetch rule, and the manife
 
 test('the Northshire Handbook: a page for every step of every demo procedure, at the address the step’s url gives', () => {
   const docs = handbookProcedures();
-  assert.deepEqual(docs.map((d) => d.id).sort(), ['arrears-chase', 'arrears-recovery', 'change-of-circumstances', 'rent-support-review']);
+  assert.deepEqual(docs.map((d) => d.id).sort(), ['arrears-chase', 'arrears-recovery', 'change-of-circumstances', 'council-tax-support', 'hardship-fund', 'housing-costs-check', 'rent-support-review', 'tenancy-records-check', 'tenancy-support-award', 'tenancy-sustainment']);
   for (const d of docs) {
     assert.ok(`handbook/${d.id}/index.html` in files, `${d.id} has its contents page`);
     assert.match(files['handbook/index.html'], new RegExp(`href="${d.id}/index\\.html">${d.name}<`));

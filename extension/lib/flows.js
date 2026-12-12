@@ -39,6 +39,7 @@ import { newerMessage, unreadableSchemas } from './schemas.js';
 import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, SHAPES, STEPS_SCHEMA, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, showErrors, emailErrors, fetchTemplateErrors, scanErrors, templateErrors, templateVars, whenErrors } from './journey.js';
 import {
   editDraft, editPicks, exportBody, newFillDraft, newPageDraft, picksOf, randomDraftId, rowPicksOf, SCHEMA as PROFILE_SCHEMA, SCHEMA_1, suggestPatterns,
+  elsewhereBoxes,
 } from './drafts.js';
 
 export const FLOW_SCHEMA = 'powerloader-flow/1';
@@ -115,7 +116,8 @@ const ROLE_ORDER = { guide: 0, fetch: 0, input: 1, scan: 1, output: 2, email: 3 
 export function journeyOf(flow) {
   const byId = new Map(flow.pages.filter((p) => !p.parent).map((p) => [p.id, p]));
   const placed = [...new Set(flow.journey || [])].filter((id) => byId.has(id));
-  const rest = [...byId.values()].filter((p) => !placed.includes(p.id)).sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role]);
+  const isPlaced = new Set(placed);
+  const rest = [...byId.values()].filter((p) => !isPlaced.has(p.id)).sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role]);
   return [...placed.map((id) => byId.get(id)), ...rest];
 }
 
@@ -576,6 +578,9 @@ export function guessType(label) {
   if (/e-?mail/.test(l)) return 'email';
   if (/phone|mobile|telephone/.test(l)) return 'phone';
   if (/\bdate\b|birth|\bdob\b|\bstart\b|\bend\b|\bfrom\b|\buntil\b/.test(l)) return 'date';
+  // A reference to something is its name, not an amount: "Award reference", "Payment ref" (but "Local reference
+  // rent" is rent).
+  if (/\b(references?|ref|id)\.?$/.test(l.trim()) && !/£/.test(l)) return 'text';
   // Whole words: "current employer" holds "rent" but isn't money.
   if (/\b(rents?|rental|income|arrears|amount|award|salary|wages?|pay|payment|balance|costs?)\b|£/.test(l)) return 'money';
   if (/address/.test(l)) return 'longtext';
@@ -717,8 +722,12 @@ const bareUrl = (url) => { const u = new URL(url); return `${u.origin}${u.pathna
 /**
  * Bind a page of the flow to the web page open now: its address, a name (unless it would hold a value from
  * the page) and an empty draft of the right kind. values: text on the page, which a name must not contain.
+ * known: the case's values read so far ({ key: value }, never kept), so a part of the address that is one of them
+ * is that value's {key} in a page to clip's link pattern, not {ref} (lib/drafts.js addressPattern()). Only the
+ * flow's own fields (and ref) count.
  */
-export function bindPage(flow, pageId, { url, title = '', values = [] }) {
+export function bindPage(flow, pageId, { url, title = '', values = [], known: given = null }) {
+  const known = given && Object.fromEntries(Object.entries(given).filter(([k]) => k === 'ref' || flow.fields?.[k]));
   const p = pageOf(flow, pageId);
   if (!p) throw new Error('That page is no longer in the flow');
   changed(p);
@@ -738,11 +747,11 @@ export function bindPage(flow, pageId, { url, title = '', values = [] }) {
     p.match = suggestPatterns(url).match;
     return p;
   }
-  p.url = p.role === 'output' ? bareUrl(url) : suggestPatterns(url).urlPattern;
+  p.url = p.role === 'output' ? bareUrl(url) : suggestPatterns(url, known, flow.fields).urlPattern;
   if (p.role === 'output') {
     p.draft = newFillDraft({ id: slug(p.name), name: p.name, version: 'v1' }, { url, from: 'you' });
   } else {
-    p.draft = newPageDraft({ url, title: p.name, from: 'you' });
+    p.draft = newPageDraft({ url, title: p.name, from: 'you', known, fields: flow.fields });
     p.draft.profile.name = p.name;
   }
   return p;
@@ -819,18 +828,55 @@ export function renamePage(page, name) {
 const KEY = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
 
 /**
+ * A form as a flow fills it (describeForm's): a flow's form fills boxes, never a list, so a box in a repeating table
+ * row is offered only as the box from the page that finds it alone ("Person 2: name" in the members table: its
+ * `page`). A table whose rows can't be told apart (the same or no labels in each row) offers none of its boxes, and
+ * says so (`apart: false`): they are filled manually. Each box offered keeps the row's own selector (`row`), so a box
+ * chosen before, as row.…, is still known. row.… is only for a library template's lists.
+ */
+export function flowForm(form) {
+  if (!form || !Array.isArray(form.groups) || form.forFlow) return form;
+  const groups = form.groups.map((g) => {
+    const all = Array.isArray(g.controls) ? g.controls : [];
+    const controls = all.filter((c) => typeof c?.page === 'string' && c.page).map((c) => ({ ...c, selector: c.page, row: c.selector }));
+    return { ...g, controls, apart: controls.length === all.length };
+  });
+  return { ...form, groups, forFlow: true };
+}
+
+/** A form's boxes, those in its table rows too, as a flow fills them (flowForm). */
+export const formBoxes = (form) => {
+  const f = flowForm(form);
+  return [...(f?.controls || []), ...(f?.groups || []).flatMap((g) => g.controls || [])];
+};
+
+/** Is this box the one a pick names: by its selector, or by its row's own (a pick made before, as row.…)? */
+export const isBox = (box, c) => !!c && (box === c.selector || (!!c.row && box === c.row));
+
+/** The tables of a form whose rows can't be told apart, so a flow fills them manually: each one's heading, or ''. */
+export const tablesNotApart = (form) => (flowForm(form)?.groups || []).filter((g) => g.apart === false).map((g) => g.heading || '');
+
+/**
  * Apply the AI's answer for an output page: the fields the form collects, and the box each goes in. Fields
  * join the contract (an existing one with the same key or label is reused); mappings the author made
- * themselves are kept. Returns { added, mapped, dropped }.
+ * themselves are kept. With newFields false, a box for a field the flow hasn't is left unmapped (left: { box, label }).
+ * Returns { added, mapped, dropped, left, kept: [the boxes kept from another page of the form] }.
  */
-export function applyFormAnswer(flow, pageId, answer, boxes) {
+// passed and url: the boxes tests of the template as it is now found, by address, and the address of this page
+// (lib/drafts.js passedFor()). A box not on this page that was found on another page of the form (a Continue away:
+// another address its match takes, which showed none of this page's boxes) is kept: made from that page, it isn't
+// in this answer. Any other box the AI made before is replaced.
+export function applyFormAnswer(flow, pageId, answer, boxes, { passed = {}, url = null, newFields = true } = {}) {
   const page = pageOf(flow, pageId);
   const known = new Map(boxes.map((b) => [b.selector, b]));
-  const mine = picksOf(page.draft).filter((p) => p.by === 'you');
+  const away = elsewhereBoxes(page.draft, passed, url, [...known.keys()]);
+  const elsewhere = (p) => p.box && !known.has(p.box) && away.has(p.box);
+  const mine = picksOf(page.draft).filter((p) => p.by === 'you' || elsewhere(p));
   const taken = new Set(mine.map((p) => p.box));
   let added = 0;
   const mapped = [];
   const dropped = [];
+  const left = [];
   for (const f of answer.fields || []) {
     const box = known.get(f.box);
     if (!box || taken.has(f.box) || !f.label) { dropped.push(f.box); continue; }
@@ -839,13 +885,18 @@ export function applyFormAnswer(flow, pageId, answer, boxes) {
       label: f.label, key: KEY.test(f.key || '') ? f.key : undefined, type: TYPES.includes(f.type) ? f.type : undefined,
       options: box.options?.length ? box.options.filter((o) => !/^(choose|select|please)/i.test(o)) : undefined, long: box.tag === 'textarea', manual: !!f.typed,
     });
-    if (Object.keys(flow.fields).length > before) added++;
+    if (Object.keys(flow.fields).length > before) {
+      // A box for no field the flow has, when only its own are wanted (a form made for a procedure's values):
+      // left for the caseworker, rather than a field no page gathers.
+      if (!newFields) { delete flow.fields[key]; left.push({ box: f.box, label: f.label }); continue; }
+      added++;
+    }
     taken.add(f.box);
     mapped.push({ box: f.box, key, required: f.required !== false });
   }
   editPicks(page.draft, (ps) => { ps.splice(0, ps.length, ...mine, ...mapped.map((m) => ({ box: m.box, key: m.key, by: 'ai', check: true }))); });
   page.required = [...new Set([...(page.required || []).filter((k) => mine.some((p) => p.key === k)), ...mapped.filter((m) => m.required).map((m) => m.key)])];
-  return { added, mapped: mapped.length, dropped };
+  return { added, mapped: mapped.length, dropped, left, kept: mine.filter(elsewhere).map((p) => p.box) };
 }
 
 /** Apply the AI's selectors for an input page; the author's own picks are kept. */
@@ -955,9 +1006,10 @@ export function validateFlow(flow, { access = null } = {}) {
   const todo = unvisited(flow, routesOfFlow(flow));
   const later = todoKeys(flow, todo);
   for (const e of defErrors) out.push(issue('error', 'field-def', e));
+  const first = journeyOf(flow)[0]?.id;
   for (const p of flow.pages) {
     const what = `${p.name}`;
-    stepIssues(flow, p, out);
+    stepIssues(flow, p, out, first);
     if (isBackPage(p)) {
       if (!p.back.to) out.push(issue('error', 'back-to', `${what}: choose the step to go back to`, { pageId: p.id }));
       else if (!backTarget(flow, p)) out.push(issue('error', 'back-to', `${what} goes back to ${pageOf(flow, p.back.to)?.name || 'a step the flow doesn’t have'}, which isn’t a step before it: choose another`, { pageId: p.id }));
@@ -1009,6 +1061,7 @@ export function validateFlow(flow, { access = null } = {}) {
   }
   const inputs = pagesOf(flow, 'input');
   const elsewhere = usedElsewhere(flow);
+  const toDecide = readToDecide(flow);
   for (const row of contract(flow)) {
     if (row.manual) continue;
     if (!row.gathered.length && row.needed.length) {
@@ -1017,9 +1070,12 @@ export function validateFlow(flow, { access = null } = {}) {
     }
     // A field a page not visited yet will gather or fill isn't unused: its route is still to ground.
     if (later.has(row.key)) continue;
-    if (row.gathered.length && !row.needed.length && !elsewhere.has(row.key)) out.push(issue('warn', 'not-used', `${row.label} is gathered, but no form uses it`, { key: row.key }));
+    if (row.gathered.length && !row.needed.length && !elsewhere.has(row.key)) {
+      out.push(issue('warn', 'not-used', `${row.label} is gathered, but no form uses it${toDecide.has(row.key) ? '. If you need it to decide, leave it.' : ''}`, { key: row.key }));
+    }
     if (!row.gathered.length && !row.needed.length && !elsewhere.has(row.key)) out.push(issue('warn', 'unused', `${row.label} isn’t used by any page`, { key: row.key }));
   }
+  gatheredLater(flow, out);
   timelineIssues(flow, out);
   // A flow made from a procedure: the steps of it the flow has nowhere yet (lib/procedures.js coverage()). A
   // warning, so a half-made flow can still be exported for someone else to finish.
@@ -1129,31 +1185,58 @@ function accessFlowIssues(flow, access, out) {
   }
 }
 
+// A procedure's steps by id, kept for each copy of a procedure (a flow's copy is never changed in place: a change is
+// a new copy), as the checks ask for them once a page, and a procedure has up to 1000 steps.
+const stepsKept = new WeakMap();
+function stepsById(doc) {
+  if (!stepsKept.has(doc)) stepsKept.set(doc, new Map(flattenSteps(doc).map(({ step }) => [step.id, step])));
+  return stepsKept.get(doc);
+}
+
 /**
  * A page to visit drafted from a procedure whose steps are on no system ("speak to your team leader", questions to
  * ask the client): words for the caseworker, shown in order, with no page of its own to open.
  */
 function instructionsOnly(flow, p) {
   if (!Array.isArray(p.procedure) || !isObj(flow.procedure?.doc)) return false;
-  const steps = new Map(flattenSteps(flow.procedure.doc).map(({ step }) => [step.id, step]));
+  const steps = stepsById(flow.procedure.doc);
   return p.procedure.every((id) => { const st = steps.get(id); return !st || !(Object.hasOwn(KINDS[kindOf(st)].keys, 'system') && st.system); });
 }
 
 // Fields used other than by a form: a timeline, a link, a fetch, an email, a note, a step's condition, or a check of
 // the procedure the flow was made from. Not reported as unused, nor as gathered for nothing.
+// The values a procedure reads for the caseworker's own judgement: the next step at the read's path, past visits and
+// others, is a decision or a note they make from it ("Note the employment status", then "Is the client working?").
+// No form uses them, and a flow can't work the decision out: its not-used warning says they may be read to decide from.
+function readToDecide(flow) {
+  const keys = new Set();
+  if (!isObj(flow.procedure?.doc)) return keys;
+  const flat = flattenSteps(flow.procedure.doc);
+  flat.forEach(({ step, path }, i) => {
+    if (kindOf(step) !== 'read' || !Array.isArray(step.reads)) return;
+    const same = (x) => JSON.stringify(x.path) === JSON.stringify(path);
+    const next = flat.slice(i + 1).find((x) => same(x) && !['visit', 'other'].includes(kindOf(x.step)));
+    if (next && ['decide', 'note'].includes(kindOf(next.step))) for (const v of step.reads) if (typeof v === 'string') keys.add(v);
+  });
+  return keys;
+}
+
 function usedElsewhere(flow) {
   const keys = new Set();
   for (const p of flow.pages) for (const w of conditionsOf(p.step?.when)) if (w.field !== 'ref') keys.add(w.field);
   if (isObj(flow.procedure?.doc)) for (const { step } of flattenSteps(flow.procedure.doc)) if (isObj(step.check) && typeof step.check.value === 'string') keys.add(step.check.value);
   for (const t of flow.timelines || []) for (const s of t.series) if (s.source.type === 'fields') ['start', 'end', 'at'].forEach((k) => s.source[k] && keys.add(s.source[k]));
   for (const p of flow.pages) for (const l of p.step?.links || []) templateVars(linkUrl(flow, l)).forEach((v) => keys.add(v));
+  // A value in another page's own address (a tenancy page keyed by the tenancy reference) opens that page for the case.
+  for (const p of flow.pages) templateVars(p.draft?.profile?.urlPattern || '').forEach((v) => keys.add(v));
   for (const p of pagesOf(flow, 'fetch')) for (const u of [...requestsOf(p).map((r) => requestUrl(flow, r)), thenUrl(flow, p)]) templateVars(u).forEach((v) => keys.add(v));
   for (const p of pagesOf(flow, 'email')) for (const v of Object.values(p.email || {})) templateVars(v).forEach((k) => keys.add(k));
   for (const p of flow.pages) for (const n of notesOf(p)) noteVars(n).forEach((k) => keys.add(k));
   return keys;
 }
 
-function stepIssues(flow, p, out) {
+// first: the id of the caseworker's first step (journeyOf()).
+function stepIssues(flow, p, out, first) {
   const list = conditionsOf(p.step?.when);
   const bad = [];
   list.forEach((w, i) => {
@@ -1170,7 +1253,7 @@ function stepIssues(flow, p, out) {
   out.push(...bad);
   if (list.length && !bad.length) {
     const fix = { pageId: p.id, fix: 'remove-when' };
-    if (journeyOf(flow)[0]?.id === p.id) out.push(issue('error', 'when-bad', `${p.name}: the first step can’t depend on the case: nothing has been looked at yet`, fix));
+    if (first === p.id) out.push(issue('error', 'when-bad', `${p.name}: the first step can’t depend on the case: nothing has been looked at yet`, fix));
     else if (choosesFrom(flow, p)) out.push(issue('error', 'when-bad', `${p.name}: the step that chooses the case is always needed`, fix));
   }
   for (const l of p.step?.links || []) {
@@ -1179,6 +1262,53 @@ function stepIssues(flow, p, out) {
     if (!url) { out.push(issue('error', 'link-empty', `${p.name}: the link “${name}” has no address`, { pageId: p.id, linkId: l.id })); continue; }
     for (const e of templateErrors(url, flow.fields)) out.push(issue('error', 'link-bad', `${p.name}: the link “${name}” ${e}`, { pageId: p.id, linkId: l.id }));
   }
+}
+
+// A form or an email that uses a value only a later page gathers (a written procedure that emails the arrears before
+// the step that reads them): when a case gets there, the value isn't in it yet. A page gathers a value its template
+// reads, its field is bound to, or its procedure steps read; one it fills or names in its email is one it uses. A
+// page that fetches pages may gather anything, so nothing after one is said to be early.
+function gatheredLater(flow, out) {
+  const doc = isObj(flow.procedure?.doc) ? flow.procedure.doc : null;
+  const steps = new Map(doc ? flattenSteps(doc).map(({ step }) => [step.id, step]) : []);
+  const ofSteps = (p, k) => (p.procedure || []).flatMap((id) => { const s = steps.get(id); return s && kindOf(s) === k && Array.isArray(s[`${k}s`]) ? s[`${k}s`] : []; });
+  const gathers = (p) => new Set(p.role === 'input' ? [...keysOf(p), ...ofSteps(p, 'read'), ...Object.entries(flow.fields).filter(([, f]) => isObj(f.bound) && f.bound.page === p.id).map(([k]) => k)] : scanKeys(p));
+  const uses = (p) => (p.role === 'output' ? [...keysOf(p), ...(p.required || []), ...ofSteps(p, 'fill')]
+    : p.role === 'email' ? Object.keys(EMAIL_PARTS).flatMap((k) => templateVars(p.email?.[k])) : []);
+  const order = journeyOf(flow);
+  // Whether two pages are on one route a case can take: from the procedure's routes; on a flow with none, pages
+  // with no condition are, and one with a condition may not be (null: can't tell).
+  const routes = flowRoutes(flow, () => true);
+  const conditioned = (p) => conditionsOf(p.step?.when).length > 0;
+  const together = (a, b) => (routes ? routes.some((r) => r.pages.includes(a.id) && r.pages.includes(b.id)) : !conditioned(a) && !conditioned(b) ? true : null);
+  order.forEach((p, i) => {
+    if (order.slice(0, i).some((q) => q.role === 'fetch')) return;
+    const before = new Set(order.slice(0, i).flatMap((q) => [...gathers(q)]));
+    const early = [...new Set(uses(p))].filter((k) => Object.hasOwn(flow.fields, k) && !flow.fields[k].manual && !before.has(k));
+    // The later page that gathers each: one on this page's route first.
+    const later = early.map((k) => {
+      const at = order.slice(i + 1).filter((q) => gathers(q).has(k));
+      return [k, at.find((q) => together(p, q) === true) || at.find((q) => together(p, q) === null) || at[0]];
+    }).filter(([, q]) => q);
+    if (!later.length) return;
+    // Said per value: where each is gathered, and whether that page is on this page's route.
+    const groups = new Map();
+    for (const [k, q] of later) {
+      const same = together(p, q);
+      const g = groups.get(same) || { labels: [], pages: [] };
+      g.labels.push(flow.fields[k].label || k);
+      if (!g.pages.includes(q.name)) g.pages.push(q.name);
+      groups.set(same, g);
+    }
+    const said = [true, null, false].filter((x) => groups.has(x)).map((same) => {
+      const { labels, pages } = groups.get(same);
+      const them = labels.length === 1 ? 'it' : 'them';
+      return same === true ? `${labels.join(', ')}, which only a later page gathers (${pages.join(', ')}): move it after ${pages.length === 1 ? 'that page' : 'those pages'}`
+        : same === false ? `${labels.join(', ')}, which only a page on another route gathers (${pages.join(', ')}): a case on this page’s route doesn’t have ${them}`
+          : `${labels.join(', ')}, which only a later page gathers (${pages.join(', ')}), maybe on another route: a case may not have ${them} here`;
+    });
+    out.push(issue('warn', 'gathered-later', `${p.name} uses ${said.join('; and ')}`, { pageId: p.id, keys: later.map(([k]) => k) }));
+  });
 }
 
 function timelineIssues(flow, out) {

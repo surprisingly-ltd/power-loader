@@ -77,6 +77,7 @@ test('field keys and types come from the name, and a field is defined once', () 
   assert.equal(fieldKey('Date of birth', { dateOfBirth: {} }), 'dateOfBirth2');
   assert.equal(fieldKey('2nd line'), 'f2ndLine');
   assert.deepEqual(['Date of birth', 'NI number', 'Monthly rent (£)', 'Postcode', 'Landlord', 'Current employer', 'Rent arrears', 'Weekly pay'].map(guessType), ['date', 'nino', 'money', 'postcode', 'text', 'text', 'money', 'money']);
+  assert.deepEqual(['Award reference', 'Payment ref', 'Award (£)', 'Local reference rent'].map(guessType), ['text', 'text', 'money', 'money'], 'a reference is no amount');
   const flow = newFlow();
   const a = addField(flow, { label: 'Landlord' });
   assert.equal(addField(flow, { label: 'landlord' }), a, 'the same label is the same field');
@@ -226,6 +227,42 @@ test('the AI’s answers: form fields join the contract, own picks stay, unknown
   assert.equal(inp.draft.profile.fields.landlord, "page.valueFor('Landlord')", 'the author’s pick stays');
   assert.equal(inp.draft.profile.fields.dob, "page.valueFor('Date of birth')");
   assert.ok(contract(flow).find((c) => c.key === 'dob').gathered.length);
+});
+
+test('a form’s next page mapped by the AI keeps the boxes made on the page before; parts of one value share its key', () => {
+  const { flow, out } = rentFlow();
+  const page1 = [{ selector: '#day', label: 'Day' }, { selector: '#month', label: 'Month' }];
+  applyFormAnswer(flow, out.id, { fields: [
+    { box: '#day', key: 'dob', label: 'Date of birth', type: 'date' }, { box: '#month', key: 'dob', label: 'Date of birth', type: 'date' },
+  ] }, page1);
+  assert.deepEqual(out.draft.picks.filter((p) => p.by === 'ai').map((p) => [p.box, p.key]), [['#day', 'dob'], ['#month', 'dob']]);
+  const employer = { fields: [{ box: '#employer', key: 'employer', label: 'Employer', type: 'text' }] };
+  const u1 = `${base}dhp.html?x=1`;
+  const u2 = `${base}dhp.html?x=1&page=2`;
+  const page2 = [{ selector: '#employer', label: 'Employer' }];
+  // Page 2 (after Continue, at another address) has other boxes. Page 1's were never found by a test: replaced.
+  let r = applyFormAnswer(flow, out.id, employer, page2, { url: u2 });
+  assert.deepEqual(out.draft.picks.filter((p) => p.by === 'ai').map((p) => p.box), ['#employer']);
+  assert.deepEqual(r.kept, []);
+  const remap = () => applyFormAnswer(flow, out.id, { fields: [{ box: '#day', key: 'dob', label: 'Date of birth', type: 'date' }, { box: '#month', key: 'dob', label: 'Date of birth', type: 'date' }] }, page1);
+  remap();
+  // Found by page 1's test (at u1, which the template's match takes, and which showed none of page 2's boxes): kept
+  // on page 2, and said so (their finds carry over).
+  r = applyFormAnswer(flow, out.id, employer, page2, { url: u2, passed: { [u1]: ['#day', '#month'] } });
+  assert.deepEqual(out.draft.picks.filter((p) => p.by === 'ai').map((p) => p.box), ['#day', '#month', '#employer']);
+  assert.deepEqual(r.kept, ['#day', '#month']);
+  // Found only on this same address: not another page of the form, so replaced.
+  remap();
+  r = applyFormAnswer(flow, out.id, employer, page2, { url: u1, passed: { [u1]: ['#day', '#month'] } });
+  assert.deepEqual(out.draft.picks.filter((p) => p.by === 'ai').map((p) => p.box), ['#employer']);
+  // Found on an address the template's match doesn't take (another page altogether): replaced.
+  remap();
+  r = applyFormAnswer(flow, out.id, employer, page2, { url: u2, passed: { [`${base}other.html`]: ['#day', '#month'] } });
+  assert.deepEqual(r.kept, []);
+  // Found at an address that also showed a box of this page (the same page, or another record of it): replaced.
+  remap();
+  r = applyFormAnswer(flow, out.id, employer, page2, { url: u2, passed: { [u1]: ['#day', '#month', '#employer'] } });
+  assert.deepEqual(r.kept, []);
 });
 
 test('✦ for a form to fill sends the guidance and the boxes, never typed values, and keeps only real boxes', async () => {

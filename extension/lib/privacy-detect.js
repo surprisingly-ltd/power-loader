@@ -5,11 +5,30 @@ import { CATEGORIES, DEFAULT_GROUPS, MODEL_LABELS, escapeRe, sameValue, unionCov
 import { display } from './fields.js';
 
 // Built-in patterns, used where the library's privacy.json doesn't define a category.
+// Written as people paste them too: an NI number in lower case after "NI" or "national insurance", a postcode in
+// lower case (not an ordinal: "B1 1st") or with every character spaced ("N S 2 1 A B"), a phone with +44 (0) or its
+// area code in brackets or in words from its first "oh" ("oh seven seven double oh, nine hundred…"), an email address
+// spelt out ("jo dot bloggs at example dot org"), and a house number and street on one line ("43 kiln close"), not
+// a count of something ("3 failed attempts close", "2 missed payments court action"). Every repeat is bounded, so no
+// pattern takes long on any text.
+const R = String.raw;
+const DIGIT_WORD = 'oh|zero|nought|one|two|three|four|five|six|seven|eight|nine|double|triple|hundred';
+const DOT = R`(?:dot|\[dot\]|\(dot\))`;
+const STREET = 'street|st|road|rd|lane|close|avenue|ave|drive|way|court|crescent|gardens|grove|terrace|mews|parade|quay|wharf';
+const NOT_STREET_WORD = 'of|the|to|a|an|in|on|and|or|then|for|at|by|is|was|so|days?|weeks?|months?|years?|hours?|minutes?|times?|attempts?|payments?|missed|failed|letters?|reminders?|calls?|visits?|people|children|adults|per|more|less|rent|arrears|east|west|north|south|wing';
+const BEFORE_COUNT = 'room|step|rule|section|page|para|paragraph|item|question|box|line|chapter|unit|week|day|year|over|after|within|wait|give|every|than|about|and|or|to';
+const AFTER_STREET = 'the|a|an|it|this|that|them|actions?|orders?|hearings?|cases?|fees?|costs?|dates?|claims?|papers|referral';
 export const DEFAULT_PATTERNS = [
-  { category: 'nino', pattern: '\\b[A-Z]{2}\\s?\\d{2}\\s?\\d{2}\\s?\\d{2}\\s?[A-D]\\b', score: 0.99 },
-  { category: 'postcode', pattern: '\\b[A-Z]{1,2}\\d[A-Z\\d]?\\s?\\d[A-Z]{2}\\b', score: 0.95 },
-  { category: 'phone', pattern: '(?:\\+44\\s?|\\b0)\\d{3,4}[\\s-]?\\d{3}[\\s-]?\\d{3,4}\\b', score: 0.9 },
-  { category: 'email', pattern: '[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+', score: 0.99 },
+  { category: 'nino', pattern: R`\b[A-Z]{2}\s?\d{2}\s?\d{2}\s?\d{2}\s?[A-D]\b`, score: 0.99 },
+  { category: 'nino', pattern: R`(?<=\b(?:ni|nino|n\.i\.|national insurance)\b[^\n]{0,24})\b[a-z]{2} ?\d{2} ?\d{2} ?\d{2} ?[a-d]\b`, score: 0.95, flags: 'i' },
+  { category: 'postcode', pattern: R`\b[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}\b`, score: 0.95 },
+  { category: 'postcode', pattern: R`\b[a-z]{1,2}\d[a-z\d]? ?(?!\d(?:st|nd|rd|th)\b)\d[abd-hjlnp-uw-z]{2}\b`, score: 0.9, flags: 'i' },
+  { category: 'postcode', pattern: R`\b[A-Z](?: [A-Z])? \d(?: [A-Z\d])? \d [A-Z] [A-Z]\b`, score: 0.8 },
+  { category: 'phone', pattern: R`(?:\+44\s?(?:\(0\)\s?)?|\b0|\(0)\d{3,4}\)?[\s-]?\d{3}[\s-]?\d{3,4}\b`, score: 0.9 },
+  { category: 'email', pattern: R`[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}`, score: 0.99 },
+  { category: 'email', pattern: R`\b(?!(?:us|me|him|her|them|we|you|it|is|are|was|were|be|been|work|home|least|most|all|once|first|last)\b)[\w+-]{1,64}(?: {1,3}${DOT} {1,3}[\w+-]{1,64}){0,4} {1,3}(?:at|\[at\]|\(at\)) {1,3}[\w-]{1,63}(?: {1,3}${DOT} {1,3}[\w-]{1,63}){0,4} {1,3}${DOT} {1,3}(?:com|org|net|uk|gov|io|co|info|biz|edu|ac|nhs|me|eu|us|ie|de|fr)\b`, score: 0.9, flags: 'i' },
+  { category: 'phone', pattern: R`\b(?:oh|zero|nought)(?:[ ,-]{1,3}(?:${DIGIT_WORD})){8,20}\b`, score: 0.85, flags: 'i' },
+  { category: 'address', pattern: R`(?<!\b(?:${BEFORE_COUNT}) )\b\d{1,4}[a-z]?,? {1,2}(?:(?!(?:${NOT_STREET_WORD})\b)[a-z][a-z'’-]{0,30} {1,2}){1,3}(?:${STREET})\b(?! {1,2}(?:${AFTER_STREET})\b)`, score: 0.85, flags: 'i' },
   { category: 'date', pattern: '\\b(?:\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4}|\\d{4}-\\d{2}-\\d{2}|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.?,?\\s+\\d{4})\\b', score: 0.9, flags: 'i' },
 ];
 
@@ -110,7 +129,14 @@ export function detect(text, { known = [], patterns = DEFAULT_PATTERNS, modelSpa
   const push = (m, category, score, by) => found.push({ start: m.index, end: m.index + m[0].length, category, score, by });
   // A date after a birth label is a date of birth, whichever finds it: the model's "date" outscores the pattern.
   const birth = (start) => DOB_CONTEXT.test(text.slice(Math.max(0, start - 300), start)) || birthColumn(text, start);
+  // A value is found only where its first word is, whatever its case: looked for first, so a page with thousands of
+  // values (each labelled value of a long table, when a template is asked for) isn't searched once for each. Only for
+  // a word of ASCII, where the text with its case folded finds all the 'iu' search below would (ſ folds to s; the
+  // Kelvin sign lower-cases to k).
+  const folded = text.toLowerCase().replaceAll('ſ', 's');
+  const absent = (v) => { const w = v.trim().split(/\s+/)[0].toLowerCase(); return /^[\x20-\x7e]+$/.test(w) && !folded.includes(w); };
   for (const { category, text: v } of known) {
+    if (absent(v)) continue;
     const re = new RegExp(`(?<![\\p{L}\\p{N}])${v.trim().split(/\s+/).map(escapeRe).join('\\s+')}(?![\\p{L}\\p{N}])`, 'giu');
     for (const m of text.matchAll(re)) push(m, category, 0.99, 'case');
   }

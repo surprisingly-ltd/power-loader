@@ -18,13 +18,15 @@ import { getPolicy } from '../lib/policy.js';
 import { approveUnseen, previewBeforeSend } from '../lib/ai/boundary.js';
 import { ASSISTANT_OFF_TEXT, aiAllowed, aiReady, assistantAllowed, assistantConfig, assistantOffered, getSettings, saveSettings, toolCallingCheck } from '../lib/ai/settings.js';
 import { DESCRIBED, coverage, flattenSteps, setSystemAddress, systemAddressFromTab } from '../lib/procedures.js';
-import { changedFlowFor, pageLabelledValues, pageTextOf, setProcedureSystem, updateCase, updateFlow } from '../lib/core.js';
+import { LABELLED_VALUE_MAX, changedFlowFor, pageLabelledValues, pageTextOf, setProcedureSystem, updateCase, updateFlow } from '../lib/core.js';
 import { setManual } from '../lib/case.js';
 import { validateFlow } from '../lib/flows.js';
 import { modelReady, scanText } from '../lib/privacy-client.js';
 import { createSession } from '../lib/assistant/session.js';
+import { foreignIn, knownHosts } from '../lib/assistant/addresses.js';
+import { libraryFiles } from '../lib/assistant/view.js';
 import { noteProblem, notesStore, otherNotes, writeNote } from '../lib/assistant/notes.js';
-import { boundaryContext } from './privacy.js';
+import { boundaryContext, scanStatus } from './privacy.js';
 import { libraryFlows, makePageHere, openFlowAt, pageToMakeHere, templateForAssistant } from './flows.js';
 import { Button, Info, Paragraph } from '../ui/components.js';
 import { lookCard, lookHeading, lookPresenter, onLookMessage } from './look.js';
@@ -166,6 +168,12 @@ function hostFor(start, flowId) {
       text: `${replaces ? 'It replaces the note kept there now, which the assistant didn’t write in this conversation.' : 'The on-device privacy model isn’t ready, so check it holds no one’s details.'}\n\n${text}`,
       confirm: 'Keep the note', cancel: 'Don’t keep it',
     }),
+    // A label or a page's name that may hold a name, while the on-device model isn't ready: shown before it is kept.
+    confirmWords: (what, words) => confirmDialog({
+      title: `Keep this ${what} in the flow?`,
+      text: `The on-device privacy model isn’t ready, so check it holds no one’s name.\n\n${words}`,
+      confirm: `Keep the ${what}`, cancel: 'Don’t keep it',
+    }),
     // The open case's id: the conversation runs while it is the one it grounds a route with, never another.
     caseOpen: async () => (await browser.storage.local.get('case')).case?.id || false,
     // The case's answer at a decision, as the person gave it to the assistant: put into the case as typed.
@@ -176,7 +184,7 @@ function hostFor(start, flowId) {
       // A page's values beside a label are treated as personal, as when a template is asked for while a flow is
       // authored; a title or body text is left to the detectors (the privacy model), and to the person.
       const values = (tab ? await pageLabelledValues(tab.id).catch(() => []) : []) || [];
-      const extraKnown = [...new Set(values.map((v) => String(v).trim()).filter((v) => v.length > 2 && v.length <= 200))].map((text) => ({ category: 'reference', text }));
+      const extraKnown = [...new Set(values.map((v) => String(v).trim()).filter((v) => v.length > 2 && v.length <= LABELLED_VALUE_MAX))].map((text) => ({ category: 'reference', text }));
       const ctx = await boundaryContext({ ...live(), extraKnown }, request.parts);
       if (!fromBrowser) return approveUnseen(request, ctx);
       // A page read from the tab is shown on the page itself, with the pane's card to decide (look.js).
@@ -451,6 +459,16 @@ function sendChoice(p) {
   p.resolve({ chosen, answer: own });
 }
 
+// The addresses in words that aren't one of the person's sites: the flow's pages, its systems here, its procedure's
+// step addresses when the organisation wrote it, and the organisation's words (the procedure, the library's files).
+function foreignFor(context) {
+  const flow = (context.data.flows || []).find((f) => f.id === asUi.flowId);
+  const own = flow?.procedure?.doc && flow.procedure.from !== DESCRIBED ? [JSON.stringify(flow.procedure.doc)] : [];
+  const lib = context.data.lib ? Object.values(libraryFiles(context.data.lib, libraryFlows(context))) : [];
+  const hosts = knownHosts(flow, { systems: context.data.procedureSystems || {}, orgText: [...own, ...lib] });
+  return (text) => foreignIn(text, hosts);
+}
+
 // One entry of the conversation: the person's and the assistant's words as speech bubbles, the assistant's changes
 // as lines between them, and what went wrong as a notice. The speaker is said, and shown where there's no bubble.
 function bubble(x, context) {
@@ -460,7 +478,8 @@ function bubble(x, context) {
     x.who === 'tool' ? h('span', { 'aria-hidden': 'true' }, '✓ ') : null,
     h(label ? 'span' : 'b', { class: label ? 'sr' : undefined }, `${WHO[x.who]}: `),
     // The assistant's words as Markdown, drawn as text nodes (ui/markdown.js): never HTML.
-    x.who === 'assistant' ? h('div', { class: 'as-md' }, markdown(x.text)) : h('span', { class: 'as-text' }, x.text));
+    // An address that isn't one of the person's sites is plain text, said so (lib/assistant/addresses.js).
+    x.who === 'assistant' ? h('div', { class: 'as-md' }, markdown(x.text, { foreign: foreignFor(context) })) : h('span', { class: 'as-text' }, x.text));
 }
 
 // When the assistant's turn has ended: a way to the flow builder, at the first page its checks name, to check the
@@ -561,7 +580,7 @@ export function assistantPane(context, flow) {
       h('ol', { class: 'plain as-log', 'aria-labelledby': 'as-log-title', 'data-key': 'as-log' }, logEntries(context, busy)),
       // While it works there is nothing to type: the message box gives way to what it is doing, and Stop.
       busy && !asUi.pending ? h('div', { class: 'as-working', 'data-key': 'as-working' },
-        Paragraph({ role: 'status' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), asUi.starting ? ' Starting…' : ' Working…'),
+        Paragraph({ role: 'status' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), scanStatus(asUi.starting ? 'Starting…' : 'Working…')),
         s ? stopButton(s) : null) : null),
     pendingCard(context),
     s?.started && !busy && !asUi.pending && asUi.log.length > 1 ? checkFlow(context, flow) : null,

@@ -14,8 +14,8 @@ import { contentHash } from '../lib/hash.js';
 import { exportPlaywright } from '../lib/playwright-export.js';
 import { convertProfile } from '../lib/convert-profile.js';
 import { zipFiles } from '../lib/zip.js';
-import { TYPES } from '../lib/fields.js';
-import { addRowField, guessKey, judgeFillTest, judgeTest, leaksIn, picksOf, recordTest, removeRowField, rowPicksOf, SCHEMA as PROFILE_SCHEMA, testedNow } from '../lib/drafts.js';
+import { TYPES, validateValue } from '../lib/fields.js';
+import { addRowField, addressNeeds, addressPattern, guessKey, carryPassed, judgeFillTest, judgeTest, leaksIn, notePassed, passedFor, picksOf, readdress, recordTest, removeRowField, rowPicksOf, SCHEMA as PROFILE_SCHEMA, testedNow } from '../lib/drafts.js';
 import {
   addField, addLink, addPage, addSeries, addTimeline, applyFormAnswer, applyPageAnswer, applyStepsAnswer, bindPage, contract, exportBlocked, exportedNow, exportFlow, flowFileName, flowLib,
   choosesFrom, setChoose, copyLibraryFlow, libraryFlow, flowFromLibrary, flowReady, flowSnapshot, guessType, importFlow, journeyOf, startable, keysOf, linkUrl, linkVars, mapPick, moveStep, newFlow, pageAddress, pageMatches, pageOf, pagesOf,
@@ -23,21 +23,21 @@ import {
   addRead, readsOf, removeRead, setEmail, setRead, addNote, notable, notesOf, removeNote, setNote, setAutoClipDelay,
   splitRowSelector, testCurrent, timelineOf, unmapKey, validateFlow, routesOfFlow,
   addRequest, addListRequest, isListRequest, linkLists, setShow, fetchedNow, recordFetchedTest, removeRequest, requestPreview, requestUrl, requestsOf, setRequest, setThen, stepPagesOf, thenUrl,
-  bindJsonPage, readsJson, addBackPage, backChoices, backTarget, isBackPage, roleName, setBack,
+  bindJsonPage, readsJson, addBackPage, backChoices, backTarget, isBackPage, roleName, setBack, flowForm, formBoxes, isBox, tablesNotApart,
 } from '../lib/flows.js';
 import { FETCH_LIMITS, FORMATS, failureText, formatOf, judgeDocument, judgeFetched, keyIsPersonal, listAddresses, planRequest } from '../lib/fetch-steps.js';
 import { jsonTree } from './json-tree.js';
 import { hostsLayer } from '../lib/access.js';
-import { addressFromSystem, confirmVisits, flattenSteps, pageSources, procedureGuidance } from '../lib/procedures.js';
+import { DESCRIBED, addressFromSystem, confirmVisits, flattenSteps, pageSources, procedureGuidance } from '../lib/procedures.js';
 import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_REQUESTS, SHAPES, WHEN_IS, caseVars, colourOf, conditionsOf, REF_LABEL, templateVars } from '../lib/journey.js';
 import { ANNOTATION_TYPES, STYLE_PRESETS } from '../lib/annotations.js';
 import { noteState } from './annotate.js';
 import { parseSnapshot } from '../lib/ai/snapshot.js';
 import {
-  ask, captureTab, changedFlowFor, currentAccess, describeForm, fetchFromTab, readListFromTab, pageValues, pageLabelledValues, pageTextOf, pickAnyElement, pickNoteTarget, probeTab, showPicked, startPicking, stopPickAny, stopPicking, updateFlow, updateFlows,
+  LABELLED_VALUE_MAX, ask, captureTab, changedFlowFor, currentAccess, describeForm, fetchFromTab, readListFromTab, pageValues, pageLabelledValues, pageTextOf, pickAnyElement, pickNoteTarget, probeTab, showPicked, startPicking, stopPickAny, stopPicking, updateFlow, updateFlows,
 } from '../lib/core.js';
 import { aiReady } from '../lib/ai/settings.js';
-import { runAi } from './privacy.js';
+import { runAi, scanStatus } from './privacy.js';
 import { blockedCard } from './caseview.js';
 import { openTemplate } from './templates.js';
 import { procedurePanel, emailNotes, showMissingSteps } from './procedures.js';
@@ -150,7 +150,7 @@ async function syncPicking(context) {
     Object.assign(flowUi, { picking: false, overriding: false, selected: null, target: null });
   }
   if (!want) return;
-  if (page.role === 'output' && flowUi.url !== ui.page.url) flowUi.form = await describeForm(want, { schema: PROFILE_SCHEMA }).catch(() => null);
+  if (page.role === 'output' && flowUi.url !== ui.page.url) flowUi.form = await describeForm(want, { schema: PROFILE_SCHEMA, pageBoxes: true }).then(flowForm).catch(() => null);
   if (!flowUi.picking) {
     // Picks are written as /2 locators (lib/agent.js); an old draft is converted when the first one is added.
     const out = await startPicking(want, selectorsOf(page), badgesOf(flow, page), page.role === 'output' ? 'controls' : 'values', PROFILE_SCHEMA).catch(() => null);
@@ -242,9 +242,9 @@ function suggestions(context, flow, page) {
   const out = new Map();
   for (const [key, f] of Object.entries(flow.fields)) if (!mapped.has(key) && !(page.role === 'input' && f.manual)) out.set(f.label.toLowerCase(), { label: f.label, key, from: 'flow' });
   if (page.role === 'output') {
-    for (const c of [...(flowUi.form?.controls || []), ...(flowUi.form?.groups || []).flatMap((g) => g.controls)]) {
+    for (const c of formBoxes(flowUi.form)) {
       const label = String(c.label || '').replace(/\s*\(£\)\s*$/, '').replace(/[:*?]+$/, '').trim();
-      if (label && !out.has(label.toLowerCase()) && !picksOf(page.draft).some((p) => p.box === c.selector)) out.set(label.toLowerCase(), { label, box: c.selector, from: 'form' });
+      if (label && !out.has(label.toLowerCase()) && !picksOf(page.draft).some((p) => isBox(p.box, c))) out.set(label.toLowerCase(), { label, box: c.selector, from: 'form' });
     }
     for (const [key, f] of Object.entries(context.data.lib?.fields || {})) if (!out.has(f.label.toLowerCase())) out.set(f.label.toLowerCase(), { label: f.label, key, def: f, from: 'library' });
   }
@@ -305,8 +305,9 @@ function aiUnavailable(context) {
  * Resolves how many fields the answer had, or null when nothing was sent or the answer wasn't used.
  */
 // presentFor(pageText): another way to show the request (the assistant's, on the page), given the page's text now.
-async function askAi(context, keys = flowUi.aiKeys, { presentFor = null } = {}) {
+async function askAi(context, keys = flowUi.aiKeys, { presentFor = null, newFields = true } = {}) {
   let found = null;
+  let left = [];
   const { ui, data } = context;
   const flow = currentFlow(data);
   const page = currentPage(data);
@@ -316,27 +317,35 @@ async function askAi(context, keys = flowUi.aiKeys, { presentFor = null } = {}) 
   // AI needs the page's layout and labels, never what it says about someone. A title or body text is left to the
   // detectors (the privacy model), and to the person, who can redact more in the preview.
   const values = (await pageLabelledValues(ui.page.id).catch(() => [])) || [];
-  const extraKnown = [...new Set(values.map((v) => String(v).trim()).filter((v) => v.length > 2 && v.length <= 200))].map((text) => ({ category: 'reference', text }));
+  const extraKnown = [...new Set(values.map((v) => String(v).trim()).filter((v) => v.length > 2 && v.length <= LABELLED_VALUE_MAX))].map((text) => ({ category: 'reference', text }));
   const ai = { ...context, lib, extraKnown };
   const present = presentFor ? presentFor((await pageTextOf(ui.page.id).catch(() => null))?.text ?? null) : null;
   if (page.role === 'output') {
-    const form = flowUi.form || await describeForm(ui.page.id, { schema: PROFILE_SCHEMA });
-    const boxes = [...(form.controls || []), ...(form.groups || []).flatMap((g) => g.controls)];
+    // The boxes the person can see, as the look shows them (lib/agent.js unseenIn()), each as a flow fills it.
+    const form = flowForm(await describeForm(ui.page.id, { schema: PROFILE_SCHEMA, pageBoxes: true, seen: true }));
+    const boxes = formBoxes(form);
     await runAi(ai, 'flowForm', { form, title: ui.page.title, url: ui.page.url, guidance: flow.guidance, procedure: procedureGuidance(flow, page) }, async (out) => {
+      const at = `${flow.id}:${page.id}`;
       const r = await updateFlow(flow.id, (f) => {
         const p = pageOf(f, page.id);
+        const passed = passedFor(boxesPassed.get(at), p.draft);
         if (out.name && /^Form to fill \d+$/.test(p.name)) renamePage(p, out.name);
-        return applyFormAnswer(f, page.id, out, boxes);
+        const res = applyFormAnswer(f, page.id, out, boxes, { passed, url: ui.page.url, newFields });
+        // The boxes kept from the form's other page keep what their test found there; the rest is tested again.
+        boxesPassed.set(at, carryPassed(passed, p.draft, res.kept));
+        return res;
       });
       flowUi.manual = true;
       found = r.mapped;
-      announce(`The AI found ${plural(r.mapped, 'field')} on this form${r.added ? `, ${r.added} new to the flow` : ''}${r.dropped.length ? `; ${r.dropped.length} suggestions weren’t boxes on it` : ''}. Check them, then test.`);
+      left = r.left.map((b) => b.label);
+      announce(`The AI found ${plural(r.mapped, 'field')} on this form${r.added ? `, ${r.added} new to the flow` : ''}${r.dropped.length ? `; ${r.dropped.length} suggestions weren’t boxes on it` : ''}${r.left.length ? `. Left empty, as no step has a value for ${r.left.length === 1 ? 'it' : 'them'}: ${r.left.slice(0, 5).map((b) => b.label).join(', ')}${r.left.length > 5 ? ` and ${r.left.length - 5} more` : ''}` : ''}. Check them, then test.`);
     }, { present });
-    return found;
+    return newFields ? found : { found, left };
   }
   const want = (keys?.length ? keys : Object.keys(flow.fields)).filter((k) => flow.fields[k] && !flow.fields[k].manual);
   if (!want.length) { announce('The flow has no fields to find yet. Make a form to fill first: its fields are what the pages gather.'); return null; }
-  const snap = await captureTab(ui.page.id);
+  // What the person can see, as the look shows them (lib/agent.js unseenIn()).
+  const snap = await captureTab(ui.page.id, { seen: true });
   const targets = pagesOf(flow, 'output').map((p) => p.name);
   await runAi(ai, 'profile', { html: snap.html, url: ui.page.url, title: ui.page.title, document, keys: want, targets, guidance: flow.guidance, procedure: procedureGuidance(flow, page) }, async (out) => {
     await updateFlow(flow.id, (f) => applyPageAnswer(pageOf(f, page.id), out.fields, { only: keys?.length ? keys : null }));
@@ -347,27 +356,116 @@ async function askAi(context, keys = flowUi.aiKeys, { presentFor = null } = {}) 
   return found;
 }
 
+// ------------------------------------------------------------------ the values read while a flow is made
+// Each page's values as its last test here read them, by flow and page: in this sidebar's memory only, never
+// stored (drafts outlive the case), and only the flow's own fields, as the case would store them. Forgotten when the
+// case open then ends (or another opens) and when the flow is deleted. A page made later uses them to tell which part
+// of its address is which value.
+const valuesRead = new Map();
+const caseNow = (context) => context.data.case?.id || null;
+/**
+ * Forget, at once, what was read while another case was open (the case ended, was discarded or changed) and what
+ * was read for a flow that's gone. Called whenever the sidebar loads what is stored (sidebar.js load()), and here.
+ */
+export function forgetValuesBut(caseId, flows = null) {
+  const ids = flows && new Set(flows.map((f) => f.id));
+  for (const [flowId, got] of valuesRead) if (got.caseId !== caseId || (ids && !ids.has(flowId))) valuesRead.delete(flowId);
+}
+const forgetStale = (context) => forgetValuesBut(caseNow(context), context.data.flows || null);
+export function forgetValues(flowId) { valuesRead.delete(flowId); }
+export function rememberValues(context, flow, pageId, probes) {
+  forgetStale(context);
+  const got = {};
+  for (const [k, p] of Object.entries(probes || {})) {
+    const def = flow.fields?.[k];
+    if (!def || p.rows || p.count !== 1 || typeof p.value !== 'string' || !p.value.trim()) continue;
+    // As a clip keeps it, and so as a link fills it: the value read, if it is one of its field's type.
+    if (validateValue(def, p.value).ok) got[k] = p.value;
+  }
+  if (!valuesRead.has(flow.id)) valuesRead.set(flow.id, Object.assign(new Map(), { caseId: caseNow(context) }));
+  valuesRead.get(flow.id).set(pageId, got);
+}
+// A case of this flow: started from it (its library is the flow's own, flow-<id>-<hash>).
+const caseOfFlow = (c, flow) => { const m = /^flow-(.+)-([^-]+)$/.exec(String(c?.library?.commit || '')); return !!m && m[1] === String(flow.id).replace(/^f-/, ''); };
+/**
+ * The values known while making a flow's page: those its other pages read when tested here, and the open case's if
+ * it is a case of this flow, with its reference as ref. Only the flow's own fields, and never one the page itself
+ * reads (a page can't be opened by a value found on it). { key: value }.
+ */
+export function knownValues(context, flowId, pageId) {
+  forgetStale(context);
+  const flow = (context.data.flows || []).find((f) => f.id === flowId);
+  if (!flow) return {};
+  const own = new Set(Object.keys(pageOf(flow, pageId)?.draft?.profile?.fields || {}));
+  const pages = new Set(flow.pages.map((p) => p.id));
+  const out = {};
+  for (const [id, got] of valuesRead.get(flowId) || []) if (id !== pageId && pages.has(id)) Object.assign(out, got);
+  const c = context.data.case;
+  const lib = context.data.caseLib;
+  if (caseOfFlow(c, flow) && lib) Object.assign(out, caseVars(c, lib));
+  for (const k of Object.keys(out)) if ((k !== 'ref' && !flow.fields?.[k]) || own.has(k)) delete out[k];
+  return out;
+}
+/**
+ * What a page's address means for a case, for the assistant: the fields it needs, whether part of it is no value
+ * known or more than one (left as the case reference), whether it is the same for every case, and the values found
+ * there only written another way (leading zeros). Field keys only, never a value.
+ */
+export function addressNote(context, flowId, page) {
+  const pattern = page?.draft?.profile?.urlPattern || '';
+  const needs = addressNeeds(pattern);
+  const url = page?.draft?.tested?.url;
+  const flow = (context.data.flows || []).find((f) => f.id === flowId);
+  const got = url ? addressPattern(url, knownValues(context, flowId, page.id), flow?.fields || {}) : null;
+  // An id the pattern left out (in the query or a route): not the same for every case, but none a case can give.
+  const unknown = !!got?.unknown?.length;
+  // shown: a saved address with a query or route, for the person to check it holds nobody's details; held: none
+  // saved, as the address held one of the case's values.
+  return { ...needs, same: needs.same && !unknown, unknown, padded: got?.padded || [], ambiguous: !!got?.ambiguous?.length, shown: /[?#]/.test(pattern), held: !!page?.draft && !pattern };
+}
+
 // ------------------------------------------------------------------ testing
+
+// The form boxes each form page's tests found, with where, for its template now, by flow and page (runTest,
+// lib/drafts.js notePassed()): kept while this sidebar is open.
+const boxesPassed = new Map();
 
 async function runTest(context) {
   const { ui, data } = context;
-  const flow = currentFlow(data);
-  const page = currentPage(data);
+  let flow = currentFlow(data);
+  let page = currentPage(data);
   if (!flow || !page?.draft) return;
+  // A page to clip made here: its address again, now more of the values in it may be known.
+  if (page.role === 'input' && !page.draft.base && isWeb(ui.page?.url)) {
+    const known = knownValues(context, flow.id, page.id);
+    const next = structuredClone(page.draft);
+    if (readdress(next, ui.page.url, known, flow.fields)) {
+      const saved = await updateFlow(flow.id, (f) => { const q = pageOf(f, page.id); if (q.url === q.draft.profile.urlPattern) q.url = next.profile.urlPattern; q.draft.profile.urlPattern = next.profile.urlPattern; return structuredClone(f); });
+      flow = saved || flow;
+      page = pageOf(flow, page.id) || page;
+    }
+  }
   const lib = flowLib(flow, data.lib);
   try {
     let test;
     if (page.role === 'output') {
       const boxes = Object.fromEntries(picksOf(page.draft).filter((p) => p.key).map((p) => [p.box, p.box]));
-      test = judgeFillTest(page.draft, await probeTab(ui.page.id, { schema: page.draft.profile.schema, fields: boxes }), { url: ui.page.url, lib });
+      // A form of two pages is tested on each, with its whole template: a box found on the other page passes here.
+      const memory = boxesPassed.get(`${flow.id}:${page.id}`) || {};
+      test = judgeFillTest(page.draft, await probeTab(ui.page.id, { schema: page.draft.profile.schema, fields: boxes }), { url: ui.page.url, lib, passed: passedFor(memory, page.draft) });
+      boxesPassed.set(`${flow.id}:${page.id}`, notePassed(memory, page.draft, test));
     } else {
-      const probes = await probeTab(ui.page.id, page.draft.profile);
+      // A value only some cases have is looked for only in the page itself: past it, the fallback could find another.
+      const probes = await probeTab(ui.page.id, page.draft.profile, { light: Object.keys(page.draft.profile.fields || {}).filter((k) => lib?.fields[k]?.sometimes) });
       flowUi.probes = probes;
+      rememberValues(context, flow, page.id, probes);
       test = judgeTest(page.draft, probes, { url: ui.page.url, lib, pageValues: await pageValues(ui.page.id).catch(() => []) });
     }
     await updateFlow(flow.id, (f) => { recordTest(pageOf(f, page.id).draft, test); boundChecked(f, page.id, test); });
     const failed = Object.values(test.fields).filter((x) => !x.ok).length;
-    announce(test.ok ? 'Test passed on this page.' : `Test failed: ${failed ? plural(failed, 'field') : test.leaks[0] || 'nothing found on the page'}`);
+    // A form's boxes missing from a page that has others of it: perhaps another page of the form at the same address.
+    const missing = page.role === 'output' && Object.values(test.fields).some((x) => x.ok && x.count) && Object.values(test.fields).some((x) => !x.ok && !x.count);
+    announce(test.ok ? 'Test passed on this page.' : `Test failed: ${failed ? plural(failed, 'field') : test.leaks[0] || 'nothing found on the page'}${missing ? '. A form whose next page keeps the same address can’t be tested across its pages: test each page’s boxes on that page, or fill them manually' : ''}`);
     context.act.refresh();
     return test;
   } catch (e) { announce(`Couldn’t test: ${describeError(e)}`, { error: true }); }
@@ -406,7 +504,7 @@ export async function makePageHere(context, flowId, pageId) {
   const values = await pageValues(ui.page.id).catch(() => []);
   await stopFlowPicking();
   try {
-    await updateFlow(flowId, (f) => bindPage(f, page.id, { url: ui.page.url, title: ui.page.title, values }));
+    await updateFlow(flowId, (f) => bindPage(f, page.id, { url: ui.page.url, title: ui.page.title, values, known: knownValues(context, flowId, page.id) }));
   } catch (e) { announce(describeError(e), { error: true }); return false; }
   announce(`${page.name}: using ${ui.page.title || ui.page.url}`);
   context.act.refresh();
@@ -444,8 +542,14 @@ export async function templateForAssistant(given, flowId, pageId, { presentFor =
   Object.assign(flowUi, { open: flowId, page: pageId });
   // What this page is for: the values bound to it and those its procedure steps read, never every field of the flow
   // (a tenancy page shows a phone number too, which the case already has from its own page).
-  const found = await askAi(context, page.role === 'input' ? pageKeys(flow, page) : null, { presentFor });
-  if (found === null) throw new Refusal('The person didn’t send the template request');
+  // A form of a flow made from an organisation's procedure is filled with its values: a box for anything else is
+  // left for the caseworker, not made a field no page gathers, which only the person could clear. On a flow whose
+  // steps the assistant wrote, or the person's own ✦ request, a box is a new field as before.
+  const fromProcedure = isObj(flow.procedure?.doc) && flow.procedure.from !== DESCRIBED;
+  const answer = await askAi(context, page.role === 'input' ? pageKeys(flow, page) : null, { presentFor, newFields: page.role !== 'output' || !fromProcedure });
+  if (answer === null || answer?.found === null) throw new Refusal('The person didn’t send the template request');
+  const found = typeof answer === 'number' ? answer : answer.found;
+  const left = typeof answer === 'number' ? [] : answer.left;
   // Tested as the request left it: the context's data is from before its fields were saved.
   const { flows: saved = [] } = await browser.storage.local.get('flows');
   const test = await runTest({ ...context, data: { ...context.data, flows: saved } });
@@ -460,7 +564,11 @@ export async function templateForAssistant(given, flowId, pageId, { presentFor =
   // Found where the template looks, but not a value of its type ("None requested" for a date): perhaps a value
   // this case hasn't.
   const misread = page.role === 'input' ? Object.entries(test.fields || {}).filter(([, f]) => !f.ok && f.count === 1).map(([k]) => k) : [];
-  return { found, test: { ok: !!test.ok, failed: failedKeys(now, pageOf(now, pageId), test), misread, leaks: leaked, inName } };
+  // What on the page may hide what it found nothing for (a tab not open, a part still loading…): kinds, never words.
+  const why = [...new Set(Object.values(test.fields || {}).filter((f) => !f.ok).flatMap((f) => f.why || []))];
+  // What its address needs for a case (field keys only), for the assistant to say plainly when a case can't open it.
+  const address = page.role === 'input' ? addressNote(context, flowId, pageOf(now, pageId)) : null;
+  return { found, ...(left.length ? { left } : {}), test: { ok: !!test.ok, failed: failedKeys(now, pageOf(now, pageId), test), misread, leaks: leaked, inName, why }, ...(address ? { address } : {}) };
 }
 
 // ------------------------------------------------------------------ problems and their fixes
@@ -866,6 +974,7 @@ function flowFoot(context, flow, issues) {
   const remove = async () => {
     if (!await confirmDialog({ title: `Delete ${flow.name || 'this flow'}?`, text: flow.exported ? 'You exported it, so a copy may already be with a maintainer.' : 'It hasn’t been exported.', confirm: 'Delete flow', danger: true })) return;
     await updateFlows((list) => { const i = list.findIndex((x) => x.id === flow.id); if (i >= 0) list.splice(i, 1); });
+    forgetValues(flow.id);
     await act.reload();
     await openAt(null);
     act.refresh();
@@ -919,7 +1028,7 @@ function whereCard(context, flow, page) {
   const bind = async () => {
     const values = await pageValues(ui.page.id).catch(() => []);
     await stopFlowPicking();
-    await change(context, (f) => bindPage(f, page.id, { url: ui.page.url, title: ui.page.title, values }), `${page.name}: using ${ui.page.title || ui.page.url}`);
+    await change(context, (f) => bindPage(f, page.id, { url: ui.page.url, title: ui.page.title, values, known: knownValues(context, flow.id, page.id) }), `${page.name}: using ${ui.page.title || ui.page.url}`);
   };
   // A page the site rules block can't be part of a flow: the button says why.
   const blocked = onWeb && ui.info?.blocked?.[page.role === 'output' ? 'fill' : 'read'];
@@ -990,7 +1099,7 @@ function fieldRows(context, flow, page) {
   const wanted = page.role === 'input'
     ? Object.entries(flow.fields).filter(([k, f]) => !f.manual && (pagesOf(flow, 'output').some((o) => keysOf(o).includes(k)) || picks.some((p) => p.key === k))).map(([k]) => k)
     : picks.map((p) => p.key);
-  const controls = [...(flowUi.form?.controls || []), ...(flowUi.form?.groups || []).flatMap((g) => g.controls)];
+  const controls = formBoxes(flowUi.form);
   return wanted.map((key) => {
     const f = flow.fields[key] || { label: key };
     const p = picks.find((x) => x.key === key);
@@ -998,7 +1107,7 @@ function fieldRows(context, flow, page) {
     const r = p ? res[page.role === 'output' ? p.box : key] : null;
     const cand = p && flowUi.candidates.find((c) => c.selector === (p.selector || p.box));
     const probe = flowUi.probes[key];
-    const box = p && page.role === 'output' ? controls.find((c) => c.selector === p.box) : null;
+    const box = p && page.role === 'output' ? controls.find((c) => isBox(p.box, c)) : null;
     const elsewhere = page.role === 'input' && !p ? pagesOf(flow, 'input').filter((x) => x.id !== page.id && keysOf(x).includes(key)).map((x) => x.name) : [];
     return h('div', { class: `stack drop${flowUi.target === key ? ' notice magic' : ''}`, 'data-field': key, style: 'gap:3px;border-top:1px solid var(--border);padding-top:6px', ...dropZone(context, key) },
       h('div', { class: 'row between', style: 'flex-wrap:nowrap' },
@@ -1018,9 +1127,12 @@ function fieldRows(context, flow, page) {
           h('input', { type: 'checkbox', 'data-key': `${id}-req`, checked: (page.required || []).includes(key), onchange: (e) => changePage(context, (fl, pg) => setRequired(pg, key, e.target.checked)) }), 'Required'),
         h('label', { class: 'row', style: 'flex-wrap:nowrap;gap:4px' },
           h('input', { type: 'checkbox', 'data-key': `${id}-manual`, checked: !!f.manual, onchange: (e) => change(context, (fl) => setField(fl, key, { manual: e.target.checked })) }), 'The caseworker types it')) : null,
-      r ? h('span', { class: `pill ${r.ok ? 'ok' : 'bad'}` }, r.ok ? (page.role === 'output' ? '✓ One box' : '✓ Found once, valid') : `✕ ${r.error}`) : null);
+      r ? h('span', { class: `pill ${r.ok ? 'ok' : 'bad'}` }, r.ok ? (page.role === 'output' ? '✓ One box' : `✓ Found once, valid${FROM[r.from] || ''}`) : `✕ ${r.error}`) : null);
   });
 }
+
+// A value the page itself doesn't have, read from inside a component or a frame of it (lib/locators.js).
+const FROM = { shadow: ', inside a component', frame: ', inside a frame' };
 
 function testLine(page) {
   const t = page.draft.tested;
@@ -1057,6 +1169,16 @@ function pageEditor(context, flow, page, issues) {
     pageEditorBody(context, flow, page, issues)];
 }
 
+// A page to clip's saved address, when it keeps more than a plain address (a query, an app's route), for the
+// person to check it holds nobody's details; or why none is saved.
+function savedAddressLine(page) {
+  if (page.role !== 'input' || !page.draft || page.draft.base) return null;
+  const pattern = page.draft.profile?.urlPattern || '';
+  if (!pattern) return Paragraph({ muted: true, 'data-key': 'fl-address' }, 'No address saved: it held this case’s details. The caseworker opens this page.');
+  if (!/[?#]/.test(pattern)) return null;
+  return Paragraph({ muted: true, 'data-key': 'fl-address' }, 'Saved address: ', h('code', {}, pattern), '. Check it holds nobody’s details.');
+}
+
 function pageEditorBody(context, flow, page, issues) {
   if (isBackPage(page)) return backEditor(context, flow, page, issues);
   if (page.role === 'guide') return guideEditor(context, flow, page, issues);
@@ -1072,7 +1194,7 @@ function pageEditorBody(context, flow, page, issues) {
   const showTool = here && (mapped || flowUi.manual);
   const aiKeys = flowUi.aiKeys?.length ? flowUi.aiKeys : null;
   const busy = context.aiBusy;
-  const aiLabel = busy ? [h('span', { class: 'spinner' }), ' Waiting for the AI…']
+  const aiLabel = busy ? [h('span', { class: 'spinner' }), scanStatus('Waiting for the AI…')]
     : aiKeys ? `✦ Find ${aiKeys.map((k) => flow.fields[k]?.label || k).join(', ')} with AI` : mapped ? '✦ Ask the AI again' : '✦ Make the template with AI';
   const t = page.draft?.tested;
   return [
@@ -1083,6 +1205,7 @@ function pageEditorBody(context, flow, page, issues) {
       h('label', { class: 'field' }, 'Name',
         h('input', { type: 'text', 'data-key': 'fl-page-name', value: page.name, onchange: (e) => changePage(context, (f, p) => renamePage(p, e.target.value)) })),
       whereCard(context, flow, page),
+      savedAddressLine(page),
       page.parent && !page.draft ? jsonChoice(context, flow, page) : null,
       here ? h('div', { class: 'stack', style: 'gap:6px' },
         Paragraph({}, page.role === 'output'
@@ -1103,6 +1226,8 @@ function pageEditorBody(context, flow, page, issues) {
         Button({ class: flowUi.overriding ? 'primary sm' : 'sm', 'data-key': 'fl-any', 'aria-pressed': String(flowUi.overriding), disabled: !flowUi.picking, style: 'align-self:flex-start', onclick: () => pickAnything(context) },
           flowUi.overriding ? 'Cancel picking' : 'Pick something that isn’t outlined'),
         h('div', { class: 'stack', style: 'gap:6px' }, fieldRows(context, flow, page)),
+        page.role === 'output' && tablesNotApart(flowUi.form).length
+          ? Paragraph({ muted: true, 'data-key': 'fl-rows-not-apart' }, `${tablesNotApart(flowUi.form).length === 1 ? 'This table’s rows' : 'These tables’ rows'} can’t be told apart: fill them manually.`) : null,
       ] : null,
       page.draft && mapped ? [
         testLine(page),
@@ -2078,7 +2203,7 @@ function stepsSection(context, flow, issues) {
         Button({ size: 's', class: 'icon', 'data-key': `fl-down-${p.id}`, 'aria-label': `Move ${p.name} later`, disabled: i === order.length - 1, onclick: () => change(context, (f) => moveStep(f, p.id, 1)) }, '↓'),
         Button({ icon: 'edit', size: 's', 'data-key': `fl-step-edit-${p.id}`, 'aria-label': `Edit the step ${p.name}`, onclick: async () => { await openAt(flow.id, p.id); context.act.refresh(); setTimeout(() => document.getElementById(`fl-step-${p.id}`)?.scrollIntoView({ block: 'center' }), 50); } }, 'Edit'))))),
     flow.guidance?.trim() ? h('div', { class: 'stack', style: 'gap:2px' },
-      Button({ variant: 'magic', size: 's', 'data-key': 'fl-steps-ai', style: 'align-self:flex-start', disabled: context.aiBusy, onclick: () => askSteps(context, flow) }, context.aiBusy ? [h('span', { class: 'spinner' }), ' Waiting for the AI…'] : '✦ Write the steps from the guidance'),
+      Button({ variant: 'magic', size: 's', 'data-key': 'fl-steps-ai', style: 'align-self:flex-start', disabled: context.aiBusy, onclick: () => askSteps(context, flow) }, context.aiBusy ? [h('span', { class: 'spinner' }), scanStatus('Waiting for the AI…')] : '✦ Write the steps from the guidance'),
       h('span', { class: 'muted' }, 'Sends your guidance and the pages’ names and link shapes. Steps you’ve written are kept.')) : null);
 }
 
@@ -2271,7 +2396,7 @@ async function addPageHere(context, flow, role) {
   const after = flowUi.addAfter;
   const made = await change(context, (f) => {
     const p = addPage(f, role);
-    bindPage(f, p.id, { url: ui.page.url, title: ui.page.title, values });
+    bindPage(f, p.id, { url: ui.page.url, title: ui.page.title, values, known: knownValues(context, flow.id, p.id) });
     // The new step goes after the one that was open, or at the end.
     const order = journeyOf(f).map((x) => x.id).filter((id) => id !== p.id);
     const at = after && order.includes(after) ? order.indexOf(after) + 1 : order.length;

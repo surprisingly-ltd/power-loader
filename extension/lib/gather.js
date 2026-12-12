@@ -88,16 +88,34 @@
     try {
       if (Array.isArray(spec)) return typeof spec[0] === 'string' ? E.locate(document, spec[0], opts).slice(0, MAX_ROWS) : [];
       if (typeof spec !== 'string' || spec.startsWith('=')) return [];
-      return E.locate(document, E.locatorOf(spec, opts), opts).slice(0, 1);
+      // A value on its own is found where a read finds it: inside a web component or an allowed frame when the
+      // page itself has nothing.
+      return E.locate(document, E.locatorOf(spec, opts), { ...opts, deep: true }).slice(0, 1);
     } catch { return []; }
   }
 
   // The value's own words where it has them, so a short value in a wide table cell is outlined, not the cell.
   function rectOf(el) {
+    const r = ownRectOf(el);
+    // In a frame: where the frame's page is drawn in this one.
+    let dx = 0;
+    let dy = 0;
+    for (let d = el.ownerDocument; d && d !== document;) {
+      const f = d.defaultView && d.defaultView.frameElement;
+      if (!f) break;
+      const b = f.getBoundingClientRect();
+      dx += b.left + (f.clientLeft || 0);
+      dy += b.top + (f.clientTop || 0);
+      d = f.ownerDocument;
+    }
+    return dx || dy ? { left: r.left + dx, top: r.top + dy, width: r.width, height: r.height, right: r.left + dx + r.width, bottom: r.top + dy + r.height } : r;
+  }
+
+  function ownRectOf(el) {
     let r = typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
     if (!/^(input|select|textarea|img)$/.test(el.localName) && typeof document.createRange === 'function') {
       try {
-        const range = document.createRange();
+        const range = el.ownerDocument.createRange();
         range.selectNodeContents(el);
         const t = typeof range.getBoundingClientRect === 'function' ? range.getBoundingClientRect() : null;
         if (t && t.width > 0 && t.height > 0) r = t;
@@ -662,12 +680,23 @@
     // As the agent does: the sidebar checked the site rules for atUrl, so a page that has moved on isn't drawn on.
     if (msg.type !== 'powerloader:clearValues' && noHash(msg.atUrl) !== noHash(location.href)) return Promise.reject(new Error('The page changed: try again.'));
     // The page as its site wrote it, when the real-time privacy filter is covering it (lib/filter-page.js).
+    // The frames the sidebar said may be read, as for a template's read (lib/core.js): what is outlined is what is read.
+    const L = root.PowerLoaderLocators;
+    const run = () => (L ? L.reading(L.framesAllowed(msg.frames), () => act(msg)) : act(msg));
     const filter = root.PowerLoaderFilter;
-    return filter ? filter.withOriginals(() => act(msg)) : act(msg);
+    return filter ? filter.withOriginals(run) : run();
   });
+  // The frames a message may read: other frames, other outlines.
+  let lastFrames = '';
+  function framesSeen(msg) {
+    const now = JSON.stringify(msg.frames || []);
+    if (now === lastFrames) return false;
+    lastFrames = now;
+    return true;
+  }
   function act(msg) {
     switch (msg.type) {
-      case 'powerloader:showValues': schema = msg.schema || null; return Promise.resolve(show(msg.fields, msg.state, { flags: msg.flags, reveal: msg.reveal }));
+      case 'powerloader:showValues': schema = msg.schema || null; if (framesSeen(msg)) shown = ''; return Promise.resolve(show(msg.fields, msg.state, { flags: msg.flags, reveal: msg.reveal }));
       case 'powerloader:gatherValues': if (msg.schema !== undefined) schema = msg.schema || null; return Promise.resolve(gather(msg.fields, msg.sidebar, msg.targets));
       case 'powerloader:pointValue': return Promise.resolve(point(msg.key, !!msg.scroll, !!msg.hold));
       case 'powerloader:clearValues': clear(); return Promise.resolve(true);

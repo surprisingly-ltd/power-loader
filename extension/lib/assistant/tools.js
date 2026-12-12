@@ -4,11 +4,14 @@
 // flow; lib/assistant/session.js saves it, registers what the model is told in the ledger, and keeps it for Undo,
 // under the operation's name. Never through the assistant: a page's role being `scan` or `fetch`, removing
 // anything the person made, selectors, addresses, and sending email: no operation takes any of them.
-import { DESCRIBED, coverage, draftFromProcedure, flattenSteps, kindOf, makeStep, pageNameFrom, procedureFromAnswer } from '../procedures.js';
+import { addressesIn, foreignIn } from './addresses.js';
+import { DESCRIBED, coverage, draftFromProcedure, flattenSteps, kindOf, makeStep, messWarnings, pageNameFrom, procedureFromAnswer } from '../procedures.js';
 import { EMAIL_PARTS, ROLES, cleanDef, isBackPage, journeyOf, keysOf, pageOf, setEmail } from '../flows.js';
 import { MAX_CONDITIONS, conditionsOf, whenErrors } from '../journey.js';
 import { typeOf } from '../fields.js';
 import { placeholdersIn } from './ledger.js';
+import { DEFAULT_PATTERNS, detect } from '../privacy-detect.js';
+import { CATEGORIES } from '../pii.js';
 
 /** A refusal the model is told about: a reason in plain words, never quoting what it refused. */
 export class Refusal extends Error {
@@ -26,6 +29,24 @@ const SYSTEM_KINDS = ['visit', 'read', 'fill'];
 const TEXT = 5000;
 const pathKey = (path) => JSON.stringify(path.map((p) => [p.step, p.answer]));
 const canon = (v) => JSON.stringify(v ?? null);
+
+// What the assistant writes into the flow (a label, an email's words, the steps) is kept in it, goes with it into a
+// library, and is used for every case: it holds no one's details. What the patterns find in it, by kind (a date is
+// left: a step may say "from 1 April 2026"). What the organisation wrote (known: its procedure, the library's files,
+// its context) is its own, not someone's: a team's phone number or mailbox written there is never refused. The
+// on-device model's check on names is the session's (session.js).
+const PERSONAL = DEFAULT_PATTERNS.filter((p) => p.category !== 'date');
+const flat = (t) => String(t).toLowerCase().replace(/\s+/g, ' ');
+export const personalKinds = (texts, known = []) => {
+  const theirs = known.length ? flat(known.filter((t) => typeof t === 'string').join('\n')) : '';
+  return [...new Set(texts.filter((t) => typeof t === 'string' && t).flatMap((t) => detect(t, { patterns: PERSONAL }))
+    .filter((f) => !theirs || !theirs.includes(flat(f.text)))
+    .map((f) => CATEGORIES[f.category].label.replace(/^[A-Z][a-z]/, (m) => m.toLowerCase())))];
+};
+const noPersonal = (texts, what, known) => {
+  const kinds = personalKinds(texts, known);
+  if (kinds.length) refuse(`${what} would hold what looks like someone’s details (${kinds.join(', ')}): the flow is used for every case and may be shared, so it holds none. Use {key} for a value from the case; an email address is the person’s to type (ask_user with answerTo)`);
+};
 
 function docOf(flow) {
   if (!isObj(flow.procedure?.doc)) refuse('This flow keeps no copy of its procedure, so the assistant can’t work on it');
@@ -231,7 +252,7 @@ export function splitPage(flow, { page, steps }) {
  * in from that page (its snapshot, /tab/<page>.txt). Refused for an unknown value or page; a value with no field; a label that isn't
  * in what the person let in from that page, or is a placeholder.
  */
-export function bindValue(flow, { value, page, label }, { lookedAt = new Map() } = {}) {
+export function bindValue(flow, { value, page, label }, { lookedAt = new Map(), known = [] } = {}) {
   const v = valueOf(flow, value);
   const p = pageNamed(flow, page);
   const key = fieldOfValue(flow, v.id);
@@ -239,6 +260,7 @@ export function bindValue(flow, { value, page, label }, { lookedAt = new Map() }
   const words = String(label ?? '').replace(/\s+/g, ' ').trim();
   if (!words || words.length > 80) refuse('A label is the words on the page next to the value, 1 to 80 characters');
   if (placeholdersIn(words).length || /redacted:/i.test(words)) refuse('A label is the page’s own words, never a redacted value');
+  if (personalKinds([words], known).length) refuse('That label holds what looks like someone’s details, which a template must not carry and no other case’s page has: bind the value by the words around it that every case’s page shows');
   const seen = lookedAt.get(p.id);
   if (!seen) refuse(`Open ${tag(p.id)} first (open_page), or read /tab/${p.id}.txt: a label must be in what the person let in from it`);
   if (!seen.replace(/\s+/g, ' ').toLowerCase().includes(words.toLowerCase())) refuse(`That label isn’t in what the person let in from ${tag(p.id)}`);
@@ -356,6 +378,46 @@ function keptFrom(was, now) {
   return lost;
 }
 
+// The words of a step that ends the route, in its last sentence: a sentence of its own ("Close the case.", "That ends
+// the review."), the end of one ("Advise them, then stop.") or an order opening one ("Stop: the fund can't help.",
+// "Stop here, the client is not eligible."). Never words that only mention an end ("Stop the direct debit", "the
+// nearest bus stop", "The process ends when they pay", "no further action letters"), or an end with work after it
+// ("Stop. Then email the client.").
+const ENDING = String.raw`(?:stop|stop here|stop there|end|end here|ends here|finish here|done|close the case(?: on the (?:system|\w+ system))?|end the (?:review|process|procedure|case|work)(?: here)?|go no further|do not (?:proceed|go on|continue)(?: further)?|don't (?:proceed|go on|continue)|nothing (?:more|else) to do|(?:take )?no further action(?: (?:is )?(?:needed|required))?|that ends the (?:review|process|procedure|case|work)|that is the end of the (?:review|process|procedure|work|route)|the (?:review|process|procedure|work|route) (?:ends|stops)(?: here)?|the (?:case|review) is (?:closed|finished|over|complete))`;
+const WHOLE = new RegExp(`^(?:then |and )?${ENDING}$`, 'i');
+const CLAUSE_END = new RegExp(`(?:,|;|\\bthen|\\band)\\s+${ENDING}$`, 'i');
+const OPENING = /^(?:stop|stop here|do not proceed|go no further)\s*[:\u2014\u2013-]|^stop here,(?!\s*(?:then|and)\b)/i;
+export const endsRoute = (text) => {
+  const last = String(text || '').split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).filter(Boolean).at(-1) || '';
+  const t = last.replace(/[.!?]+$/, '').trim();
+  return OPENING.test(last) || WHOLE.test(t) || CLAUSE_END.test(t);
+};
+// An answer whose last step reads like the route ends there, though steps still follow it (after its decision, at its
+// level or one it is under): a flow can't stop, so if it does end, the steps that go on belong in the other answers.
+function stopsFollowed(doc) {
+  const out = [];
+  const walk = (steps, more) => (steps || []).forEach((step, i) => {
+    const then = (steps || []).slice(i + 1).map((x) => x.id);
+    const follow = then.length ? then : more;
+    for (const a of step.answers || []) {
+      const last = (a.steps || []).at(-1);
+      if (!a.back && last && endsRoute(last.text) && follow.length) {
+        out.push(`${tag(last.id)} reads like the route ends, but ${follow.slice(0, 3).map(tag).join(', ')}${follow.length > 3 ? '…' : ''} still follow${follow.length === 1 ? 's' : ''} its answer “${a.answer}”`);
+      }
+      walk(a.steps, follow);
+    }
+  });
+  walk(doc.steps, []);
+  return out;
+}
+// Said after the steps are written, never a refusal: the assistant fixes it, or leaves it when the route goes on. Once
+// pages are made, the steps written before stay as they are (keptFrom()), so it can't nest them: the person can.
+const endsSaid = (doc, { made = false } = {}) => {
+  const stops = stopsFollowed(doc);
+  if (!stops.length) return '';
+  return `. ${stops.slice(0, 5).join('; ')}: ${made ? 'pages are made, so those steps stay where they are, and the route’s later steps still follow; tell the person, who can change it in the Flow builder' : 'if the route ends there, nest the steps that go on under the other answers and write the steps again'}`;
+};
+
 /**
  * write_steps({ summary?, intro?, systems?, values, steps }): the flow's steps, written by the assistant from what the
  * person said, for a flow that has no procedure (or steps it wrote before). Checked as an imported procedure is
@@ -365,25 +427,77 @@ function keptFrom(was, now) {
  * kept (keptFrom()), and the new ones are placed as any step not in the flow is (the check `procedure-missing`).
  * Refused for a flow made from a library's or a file's procedure: its steps are the organisation's.
  */
-export function writeSteps(flow, args, { systems = {}, fields = {} } = {}) {
+export function writeSteps(flow, args, { systems = {}, fields = {}, known = [], hosts = null } = {}) {
   if (flow.procedure && flow.procedure.from !== DESCRIBED) refuse('This flow is made from a procedure: its steps are the procedure’s, in /procedure/procedure.md, and the assistant can’t change them');
   const { doc, errors } = procedureFromAnswer(isObj(args) ? args : {}, { name: flow.name || 'New flow' });
-  if (errors.length) refuse(`The steps can’t be used, so nothing changed: ${errors.slice(0, 10).join('; ')}${errors.length > 10 ? `; and ${errors.length - 10} more` : ''}. Fix each and write them again`);
   const was = isObj(flow.procedure?.doc) ? flow.procedure.doc : null;
+  // What the checks say about how the steps are written (a value used before it is read, one value under two
+  // names, work weeks later…), only what is new since the steps were last written: the steps stand, and the
+  // assistant asks the person. Once pages are made the steps written before keep their order, so it doesn't write
+  // them again for that: it tells the person, whose moving a page is.
+  const before = new Set(was ? messWarnings(was) : []);
+  const fresh = errors.length ? [] : messWarnings(doc).filter((w) => !before.has(w));
+  const said = fresh.length ? `. The checks on the steps say: ${fresh.slice(0, 6).join('; ')}${fresh.length > 6 ? `; and ${fresh.length - 6} more` : ''}` : '';
+  const warnedUnmade = said ? `${said}. Ask the person about each, and write the steps again with what they say` : '';
+  const warnedMade = said ? `${said}. Pages are made, so steps written before keep their place: tell the person each, and that moving a page is theirs, in the flow builder` : '';
+  // An email's recipient the assistant writes is never an address (as write_email has it): {key} of a value that holds
+  // one (the client's own, from the case), or who it goes to in words, which the person checks. An address is the
+  // person's to type, so it stays on this computer.
+  const emails = errors.length ? [] : flattenSteps(doc).filter(({ step }) => kindOf(step) === 'email' && isObj(step.email));
+  for (const { step } of emails) {
+    for (const k of ['to', 'cc']) {
+      const v = String(step.email[k] ?? '');
+      if (/@/.test(v) || personalKinds([v]).length) refuse(`Step ${tag(step.id)}’s email ${k} is {key} of a value that holds an email address, such as the client’s, or who it goes to in words, never an address: an address is the person’s to type (ask_user with answerTo, once the steps are written). Nothing changed`);
+    }
+  }
+  if (!errors.length) {
+    const words = flattenSteps(doc).flatMap(({ step }) => [step.text, step.notes, ...(isObj(step.email) ? [step.email.subject, step.email.body] : []), ...(Array.isArray(step.answers) ? step.answers.map((a) => a?.answer) : [])]);
+    noPersonal([doc.summary, doc.intro, ...words, ...(doc.values || []).map((v) => v?.name)], 'The steps', known);
+    // A step's address, or one in its words, is a site of the person's: the flow's pages, its systems' addresses they
+    // set, the organisation's words, or one they named. Words on a page may ask for any other.
+    if (hosts) {
+      // Every word the steps hold (summary, intro, systems, values and their notes, each step's text, url, answers,
+      // email): a step's url first, by itself, then all the rest.
+      for (const { step } of flattenSteps(doc)) {
+        if (typeof step.url !== 'string') continue;
+        const at = addressesIn(step.url)[0] || { text: step.url, host: null };
+        if (!hosts.has(at.host)) refuse(`Step ${tag(step.id)} names ${at.text}, which isn’t one of the person’s sites. Ask the person (ask_user) whether it is one of theirs first; else leave it out. Nothing changed`);
+      }
+      const strings = [];
+      const walk = (v) => { if (typeof v === 'string') strings.push(v); else if (Array.isArray(v)) v.forEach(walk); else if (isObj(v)) Object.values(v).forEach(walk); };
+      walk(args);
+      const at = foreignIn(strings.join('\n'), hosts)[0];
+      if (at) refuse(`The steps name ${at.text}, which isn’t one of the person’s sites. Ask the person (ask_user) whether it is one of theirs first; else leave it out. Nothing changed`);
+    }
+  }
+  if (errors.length) refuse(`The steps can’t be used, so nothing changed: ${errors.slice(0, 10).join('; ')}${errors.length > 10 ? `; and ${errors.length - 10} more` : ''}. Fix each and write them again`);
   if (flow.pages.every(unmade)) {
     const { flow: drafted, notes } = draftFromProcedure(doc, { fields, systems, from: DESCRIBED, id: flow.id, at: flow.updated || '' });
     // The person's words for the work stay the flow's guidance; else the steps' intro is.
     const guidance = String(flow.guidance || '').trim() ? flow.guidance : drafted.guidance;
     Object.assign(flow, { fields: drafted.fields, pages: drafted.pages, journey: drafted.journey, guidance, procedure: { ...drafted.procedure, ...(notes.length ? { notes } : {}) } });
     const n = flattenSteps(doc).length;
-    return `${was ? 'The steps are written again' : 'The steps are written'} (${n} step${n === 1 ? '' : 's'}, /procedure/procedure.md), and the flow is drafted from them: ${flow.pages.length} page${flow.pages.length === 1 ? '' : 's'}, ${journeyOf(flow).map((p) => tag(p.id)).join(', ')}. Read /flow/flow.md, then ground the pages in order`;
+    return `${was ? 'The steps are written again' : 'The steps are written'} (${n} step${n === 1 ? '' : 's'}, /procedure/procedure.md), and the flow is drafted from them: ${flow.pages.length} page${flow.pages.length === 1 ? '' : 's'}, ${journeyOf(flow).map((p) => tag(p.id)).join(', ')}. Read /flow/flow.md, then ground the pages in order${endsSaid(doc)}${warnedUnmade}`;
   }
   const lost = was ? keptFrom(was, doc) : [];
   if (lost.length) refuse(`Pages of the flow are made, so the steps written before must stay as they are, with steps added: ${lost.slice(0, 8).join('; ')}`);
   const added = flattenSteps(doc).filter(({ step }) => !was || !flattenSteps(was).some((x) => x.step.id === step.id)).map(({ step }) => step.id);
-  if (was && !added.length && canon(was.values) === canon(doc.values)) return 'Nothing changed: the steps are as they were';
+  if (was && !added.length && canon(was.values) === canon(doc.values)) return 'Nothing changed: the steps are as they were (once pages are made, steps written before keep their place: moving a page is the person’s, in the flow builder)';
   flow.procedure = { ...(flow.procedure || { id: doc.id, version: '', name: doc.name, from: DESCRIBED, notNeeded: [] }), doc };
-  return `The steps are written (/procedure/procedure.md). Pages of the flow are made, so ${added.length ? `add the new steps, ${added.map(tag).join(', ')}, to the \`steps\` of the page each belongs on, or a new page’s file` : 'nothing else changed'}`;
+  return `The steps are written (/procedure/procedure.md). Pages of the flow are made, so ${added.length ? `add the new steps, ${added.map(tag).join(', ')}, to the \`steps\` of the page each belongs on, or a new page’s file` : 'nothing else changed'}${endsSaid(doc, { made: true })}${warnedMade}`;
+}
+
+/**
+ * Is p an email of a procedure's flow whose step gives it no words (“refer the case to the Income Team by email”),
+ * and the person hasn't written them either (its subject and body empty, or the assistant's)? Its subject and body
+ * are then the assistant's to write with the person: an email with no words can't be sent, and stops a case
+ * starting. Its recipients stay the procedure's or the person's.
+ */
+export function wordlessEmail(flow, p) {
+  if (p?.role !== 'email' || !isObj(flow.procedure?.doc) || flow.procedure.from === DESCRIBED) return false;
+  const steps = flattenSteps(flow.procedure.doc).filter(({ step }) => (p.procedure || []).includes(step.id) && kindOf(step) === 'email').map(({ step }) => step);
+  return steps.length > 0 && steps.every((st) => !['subject', 'body'].some((k) => typeof st.email?.[k] === 'string' && st.email[k].trim()))
+    && ['subject', 'body'].every((k) => !String(p.email?.[k] || '').trim() || p.emailBy?.[k] === 'ai');
 }
 
 /**
@@ -394,9 +508,10 @@ export function writeSteps(flow, args, { systems = {}, fields = {} } = {}) {
  * a flow from a procedure (its emails are the procedure's); a page that isn't an email; a part the person wrote;
  * a {name} that isn't the case reference or one of the flow's fields; a part too long, or nothing given.
  */
-export function writeEmail(flow, { page, to, cc, subject, body }) {
-  if (flow.procedure?.from !== DESCRIBED) refuse('This flow’s emails are its procedure’s: the person changes their words in the flow builder');
+export function writeEmail(flow, { page, to, cc, subject, body }, { known = [] } = {}) {
   const p = pageNamed(flow, page);
+  const fromProcedure = flow.procedure?.from !== DESCRIBED;
+  if (fromProcedure && !wordlessEmail(flow, p)) refuse('This flow’s emails are its procedure’s: the person changes their words in the flow builder');
   if (p.role !== 'email') refuse(`${tag(p.id)} isn’t an email`);
   const parts = Object.entries({ to, cc, subject, body }).filter(([, v]) => v !== undefined);
   if (!parts.length) refuse('Give the email’s subject, its body, or both');
@@ -408,10 +523,14 @@ export function writeEmail(flow, { page, to, cc, subject, body }) {
     if (typeof v !== 'string' || !v.trim()) refuse(`${k} is the email’s ${k === 'body' ? 'text' : 'subject'}, in words`);
     if (v.length > EMAIL_PARTS[k]) refuse(`The ${k} is over ${EMAIL_PARTS[k]} characters`);
     if (placeholdersIn(v).length || /redacted:/i.test(v)) refuse('An email’s words hold no redacted value: use {key} for a value from the case');
+    if (!['to', 'cc'].includes(k)) noPersonal([v], `The email’s ${k}`, known);
     const unknown = [...new Set([...v.matchAll(/\{([^{}\s]{1,60})\}/g)].map((m) => m[1]).filter((n) => n !== 'ref' && !Object.hasOwn(flow.fields, n)))];
     if (unknown.length) refuse(`${unknown.map((n) => `{${n}}`).join(', ')} ${unknown.length === 1 ? 'isn’t' : 'aren’t'} the case reference ({ref}) or a field of the flow: use the fields’ keys in /flow/flow.md`);
-    // A part the person wrote is theirs: written by the draft or by the assistant, or still empty, it is the assistant's.
-    const mine = !String(p.email?.[k] || '').trim() || p.drafted || p.emailBy?.[k] === 'ai';
+    // A recipient of a procedure's email is the procedure's or the person's: the assistant sets one only while it is empty.
+    if (fromProcedure && ['to', 'cc'].includes(k) && String(p.email?.[k] || '').trim()) refuse(`${tag(p.id)}’s ${k === 'to' ? 'recipient' : 'copy'} is the procedure’s or the person’s: write only its subject and body`);
+    // A part the person wrote is theirs: written by the assistant, or still empty, it is the assistant's; on a flow
+    // whose steps the assistant wrote, so is a part as drafted from them.
+    const mine = !String(p.email?.[k] || '').trim() || (!fromProcedure && p.drafted) || p.emailBy?.[k] === 'ai';
     if (!mine) refuse(`The person wrote ${tag(p.id)}’s ${k}: they change it in the flow builder`);
   }
   setEmail(p, Object.fromEntries(parts));

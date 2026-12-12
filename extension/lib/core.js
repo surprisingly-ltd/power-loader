@@ -156,7 +156,27 @@ export async function ask(tabId, msg, { layers = null } = {}) {
   const actions = messageActions(msg?.type);
   if (actions.length) checkAccess(rules, tab.url, actions);
   await ensureAgent(tabId, tab.url, rules);
-  return browser.tabs.sendMessage(tabId, actions.length ? { ...msg, atUrl: tab.url } : msg, { frameId: 0 });
+  const frames = FRAME_READS.has(msg?.type) ? await readableFrames(tabId, tab.url, rules, actions) : null;
+  return browser.tabs.sendMessage(tabId, actions.length ? { ...msg, atUrl: tab.url, ...(frames ? { frames } : {}) } : msg, { frameId: 0 });
+}
+
+// A template's read finds a value in a frame of the page only when nothing in the page itself has it
+// (lib/locators.js), and only in a frame whose own address the site rules let be read, on the page's own site
+// (compared by address). The agent says which frames it could reach; this says which of them may be read.
+// showValues and gatherValues outline what a read reads, so they are given the same frames. A fill never acts in a
+// frame (lib/agent.js says so for a box it finds only there).
+const FRAME_READS = new Set(['powerloader:extract', 'powerloader:probe', 'powerloader:applies', 'powerloader:showValues', 'powerloader:gatherValues']);
+const originOf = (u) => { try { const o = new URL(u).origin; return o && o !== 'null' ? o : null; } catch { return null; } };
+export async function readableFrames(tabId, url, rules, actions = ['read']) {
+  let urls;
+  try {
+    urls = await browser.tabs.sendMessage(tabId, { type: 'powerloader:frames', atUrl: url }, { frameId: 0 });
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(urls)) return [];
+  const site = originOf(url);
+  return [...new Set(urls.filter((u) => typeof u === 'string' && site && originOf(u) === site && actions.every((a) => allowed(rules, u, a).ok)))];
 }
 
 /**
@@ -181,9 +201,11 @@ export async function profilesForTab(tabId, url, lib) {
 }
 
 export const extractFromTab = (tabId, profile) => ask(tabId, { type: 'powerloader:extract', profile });
-export const captureTab = (tabId) => ask(tabId, { type: 'powerloader:capture' });
+// seen: only what the person can see on the page, for the AI.
+export const captureTab = (tabId, { seen = false } = {}) => ask(tabId, { type: 'powerloader:capture', seen });
 // schema: the template's (powerloader-profile/2 names boxes as locators); targets: its boxes, resolved to the form's.
-export const describeForm = (tabId, { schema = null, targets = null } = {}) => ask(tabId, { type: 'powerloader:describeForm', schema, targets });
+// seen: only the boxes and buttons the person can see, for the AI.
+export const describeForm = (tabId, { schema = null, targets = null, pageBoxes = false, seen = false } = {}) => ask(tabId, { type: 'powerloader:describeForm', schema, targets, seen, ...(pageBoxes ? { pageBoxes: true } : {}) });
 export const pageTextOf = (tabId) => ask(tabId, { type: 'powerloader:pageText' });
 
 // ------------------------------------------------------------------ the active case
@@ -432,9 +454,12 @@ export async function setProcedureSystem(systemId, address) {
   return mutateStorage(({ procedureSystems = {} }) => ({ patch: { procedureSystems: setSystemAddress(procedureSystems, systemId, address) } }), ['procedureSystems']);
 }
 
-export const probeTab = (tabId, profile) => ask(tabId, { type: 'powerloader:probe', profile });
+// light: the fields read only from the page itself, never inside a component or a frame (a value only some cases have).
+export const probeTab = (tabId, profile, { light = [] } = {}) => ask(tabId, { type: 'powerloader:probe', profile, ...(light.length ? { light } : {}) });
 export const pageValues = (tabId) => ask(tabId, { type: 'powerloader:values' });
 /** The page's values that sit beside a label: treated as personal while a flow is authored (no case to know them by). */
+// The longest value beside a label the in-page agent gives (lib/agent.js labelledValues), all treated as personal.
+export const LABELLED_VALUE_MAX = 2000;
 export const pageLabelledValues = (tabId) => ask(tabId, { type: 'powerloader:labelledValues' });
 export const pageLabels = (tabId, schema = null) => ask(tabId, { type: 'powerloader:labels', schema });
 export const startPicking = (tabId, selected, fields = {}, mode = 'values', schema = null) => ask(tabId, { type: 'powerloader:pickStart', selected, fields, mode, schema });

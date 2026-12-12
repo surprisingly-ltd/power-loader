@@ -8,7 +8,7 @@ import { announce, errorNotice, h, plural, time } from '../ui/dom.js';
 import { saveSettings } from '../lib/ai/settings.js';
 import { tallyLine, valueList, valueRows } from './gather-ui.js';
 import { logEvent } from '../lib/activity.js';
-import { MAX_ROUNDS, backRange, caseVars, conditionsOf, emailFor, fillTemplate, goBack, isBackStep, markStep, nextStepAction, notNeededWhy, openStep, nextStepAfter, roundOf, roundsFrom, stepAddress, stepForPage, stepNeeded, stepStatus, wantStep } from '../lib/journey.js';
+import { MAX_ROUNDS, backRange, caseVars, conditionsOf, emailFor, fillTemplate, goBack, isBackStep, markStep, nextStepAction, notNeededWhy, openStep, nextStepAfter, roundOf, roundsFrom, stepAddress, stepForPage, stepNeeded, sameForEveryCase, stepStatus, wantStep } from '../lib/journey.js';
 import { allowed } from '../lib/access.js';
 import { clipTally, clipValueState, fieldState, markNotInFlow, notInFlow, setManual, settled } from '../lib/case.js';
 import { changedFlowFor } from '../lib/core.js';
@@ -305,6 +305,9 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
       class: isMain('go') ? 'primary big' : 'sm', 'data-key': 'step-open', 'data-main': isMain('go') ? '' : undefined,
       onclick: () => (isMain('go') ? main.run() : open(own.url)),
     }, (s.links || []).find((l) => sameAddress(fillTemplate(l.url, vars).url, own.url))?.label || `Go to ${s.name}`));
+    // A page whose address names no case (a search, an app that keeps its place to itself): the caseworker finds
+    // the case there.
+    if (!cur.here && sameForEveryCase(lib, s)) parts.push(Paragraph({ muted: true, 'data-key': 'step-search' }, 'Same address for every case: find this case there, then clip it.'));
   }
   // The flow's own links from this step. A page to clip offers them once it is clipped: until then the one
   // thing to do is clip it. A link to the page in view, to the step's own address, or to the step Next goes

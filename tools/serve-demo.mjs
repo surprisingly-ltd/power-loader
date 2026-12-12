@@ -29,6 +29,9 @@ export async function serveDemo(req, res, { to = 8787 } = {}) {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname === '/demo') { res.writeHead(302, { Location: '/demo/' }); res.end(); return; }
   if (!url.pathname.startsWith('/demo/')) { res.writeHead(404); res.end(); return; }
+  // An encoded slash in a path is refused, as most web servers do by default (Apache's AllowEncodedSlashes Off):
+  // a link that put HSG/2026/1042 in one path part as HSG%2F2026%2F1042 doesn't open the case's folder.
+  if (/%2f/i.test(url.pathname)) { res.writeHead(404); res.end('Not found'); return; }
   try {
     const relative = decodeURIComponent(url.pathname.slice('/demo/'.length));
     let file = path.resolve(root, relative || 'index.html');

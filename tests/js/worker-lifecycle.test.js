@@ -1,7 +1,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
-import { loadModel, scanText, cancelScans, stopWorker, resumeModel, clearModelCache, model } from '../../extension/lib/privacy-client.js';
+import { loadModel, scanText, cancelScans, stopWorker, resumeModel, clearModelCache, model, onScanProgress, scanProgress, scanWords } from '../../extension/lib/privacy-client.js';
 
 const workers = [];
 const local = {};
@@ -18,6 +18,8 @@ globalThis.Worker = class {
     // A running inference kernel may complete after cancellation was requested.
     if (message.type === 'load') queueMicrotask(() => this.onmessage?.({ data: { id: message.id, type: 'done', result: { device: 'webgpu', ms: 1 } } }));
     if (message.type === 'clearCache') queueMicrotask(() => this.onmessage?.({ data: { id: message.id, type: 'done', result: {} } }));
+    // A long text is checked in parts, each said as it starts.
+    if (message.type === 'scan' && message.text.startsWith('long')) for (let i = 0; i < 3; i++) setTimeout(() => this.onmessage?.({ data: { id: message.id, type: 'progress', phase: 'scan', done: i, total: 3 } }), 2 + i);
     if (message.type === 'scan') setTimeout(() => this.onmessage?.({ data: { id: message.id, type: 'done', result: { spans: [] } } }), 15);
   }
   terminate() { this.terminated = true; }
@@ -92,4 +94,27 @@ test('a model that has been ready is loaded again as the next sidebar opens, unt
   stopWorker(); workers.length = 0;
   await resumeModel(SOURCE);
   assert.equal(workers.length, 0, 'not loaded again');
+});
+
+test('a long scan says how far it has got, 100% at the end, then nothing; the longest of two at once', async () => {
+  const seen = [];
+  const stop = onScanProgress((p) => seen.push(p));
+  await scanText('long synthetic text');
+  assert.deepEqual(seen, [{ done: 0, total: 3 }, { done: 1, total: 3 }, { done: 2, total: 3 }, { done: 3, total: 3 }]);
+  await new Promise((resolve) => setTimeout(resolve, 900));
+  stop();
+  assert.equal(seen.at(-1), null, 'gone a moment after');
+  assert.equal(scanProgress(), null);
+  assert.equal(scanWords(), null);
+  assert.equal(scanWords({ done: 2, total: 3 }), null, 'a short scan is just working');
+  assert.equal(scanWords({ done: 0, total: 206 }), 'Checking for personal details… 0%');
+  assert.equal(scanWords({ done: 103, total: 206 }), 'Checking for personal details… 50%');
+  assert.equal(scanWords({ done: 205, total: 206 }), 'Checking for personal details… 90%');
+  assert.equal(scanWords({ done: 206, total: 206 }), 'Checking for personal details… 100%');
+  // Two at once: the longer one's progress, not the two added up.
+  const both = [];
+  const stop2 = onScanProgress((p) => both.push(p && p.total));
+  await Promise.all([scanText('long synthetic text'), scanText('short synthetic text')]);
+  stop2();
+  assert.ok(both.filter(Boolean).every((t) => t === 3));
 });

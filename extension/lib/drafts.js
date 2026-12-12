@@ -25,27 +25,179 @@ const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(
 // have none), as pathShape() in lib/ai/snapshot.js reads it.
 const idLike = (seg) => (/\d/.test(seg) || seg.length > 24) && /^[\w.~%=-]+$/.test(seg);
 
+// A file name keeps its words: rent-account-1042.html → rent-account-*.html, so it doesn't match every page
+// in the folder (a form among them). Any other identifier-like part is a wildcard as a whole.
+const fileWild = (p, wild) => { const dot = p.lastIndexOf('.'); const stem = p.slice(0, dot); return /[A-Za-z]{2}/.test(stem) ? `${stem.replace(/\d+/g, wild)}${p.slice(dot)}` : `${wild}${p.slice(dot)}`; };
+const partWild = (p, wild) => (!idLike(p) ? p : p.includes('.') ? fileWild(p, wild) : wild);
+const pathDecode = (s) => { try { return decodeURIComponent(String(s)); } catch { return String(s); } };
+const queryDecode = (s) => pathDecode(String(s).replace(/\+/g, ' '));
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// A hash that is an app's route (#/claims/NC-1234, #!/…), not a place on the page.
+const ROUTE = /^#!?\//;
+const NINO = /^[A-Z]{2} ?\d{2} ?\d{2} ?\d{2} ?[A-D]$/;
+const NOT_ID = [
+  /^(19|20)\d\d$/, // a year
+  /^[£$€]?-?[\d,]*\.\d+$/, // money, a decimal
+  /^\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}$/, // a date
+  /^[A-Z]{1,2}\d[A-Z\d]?$/i, // a postcode district
+  /^[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}$/i, // a postcode
+];
+/**
+ * A value that can name one record in an address: an NI number, or 5 or more characters with a digit, or 4 or more
+ * mixing letters and digits; never a year, an amount, a date, a postcode or a count (which match by chance), nor
+ * any value of a number, money or date field (def: the field's definition, when known).
+ */
+export function idValue(v, def = null) {
+  if (['number', 'money', 'date', 'boolean'].includes(def?.type)) return false;
+  const s = String(v ?? '').trim();
+  if (NINO.test(s)) return true;
+  if (NOT_ID.some((re) => re.test(s))) return false;
+  return (s.length >= 5 && /\d/.test(s)) || (s.length >= 4 && /\d/.test(s) && /[A-Za-z]/.test(s));
+}
+// A text with spaces, hyphens and case ignored, for the last check that no value is left in a pattern.
+const squashed = (s) => String(s).toLowerCase().replace(/[\s\-_]+/g, '');
+
+/**
+ * A page address as a link pattern, with each part that is one of the flow's values as its {key} (values:
+ * { key: value }, each exactly as the case keeps it and a link fills it, one encoded part; fields: the flow's field
+ * definitions, for their types): a part equal to the value, or the value between separators in a part
+ * (tenancy-{tenancyRef}.html). A value with slashes is never matched (a link writes it as %2F, one part).
+ * Of the query, only the parameters whose value is a {key} are kept (record.html?id={nino}); a route after # only
+ * when a part of it is a {key}, its other route parts plain lower-case words and its own query only {key}s.
+ * When any identifier-like part (the query's too) is no value, or more than one, or a name repeats in the query, the
+ * pattern is the one made without values (each such part {ref}), so a case never opens a record by a guess.
+ * Last, if any value (3 or more characters, spaces and hyphens aside; not a choice's) is still in the pattern: the one made without
+ * values if that hasn't it, else none at all (urlPattern '', held: [key]) for the person to set.
+ * { urlPattern, unknown: [part], ambiguous: [part], padded: [key], held: [key] } (padded: a value found only with
+ * leading zeros or other letters around its digits).
+ */
+export function addressPattern(url, values = {}, fields = {}) {
+  const u = new URL(url);
+  const head = plainPattern(u);
+  const all = Object.entries(values || {}).filter(([k, v]) => /^[A-Za-z]\w*$/.test(k) && v != null && String(v).trim()).map(([k, v]) => [k, String(v)]);
+  const known = all.filter(([k, v]) => !v.includes('/') && idValue(v, fields?.[k]));
+  const unknown = [];
+  const ambiguous = [];
+  const padded = new Set();
+  // The keys whose value is exactly this text (as a link would write it).
+  const keysOf = (text) => [...new Set(known.filter(([, v]) => v === text).map(([k]) => k))];
+  const digits = (x) => x.replace(/\D/g, '').replace(/^0+/, '');
+  const note = (p) => { unknown.push(p); const d = digits(pathDecode(p)); const n = d && known.find(([, v]) => /\d{3}/.test(v) && digits(v) === d)?.[0]; if (n) padded.add(n); };
+  const exact = (text, part) => { const ks = keysOf(text); if (ks.length > 1) { ambiguous.push(part); return null; } return ks.length ? `{${ks[0]}}` : null; };
+  const around = (v) => new RegExp(`(^|[^A-Za-z0-9])${escRe(v)}(?=$|[^A-Za-z0-9])`, 'g');
+  // A path part: the whole of it a value; else values between separators in it (never two overlapping), the rest
+  // plain words; else, if identifier-like, nothing (null).
+  const one = (p) => {
+    if (!p) return p;
+    const whole = exact(pathDecode(p), p);
+    if (whole) return whole;
+    if (ambiguous.includes(p)) return null;
+    if (pathDecode(p) === p) {
+      const texts = [...new Set(known.filter(([, v]) => !/\s/.test(v)).map(([, v]) => v))];
+      const spans = [];
+      for (const v of texts) for (const m of p.matchAll(around(v))) { const at = m.index + m[1].length; spans.push([at, at + v.length, v]); }
+      if (spans.length) {
+        const overlap = spans.some(([a1, b1, v1], i) => spans.some(([a2, b2, v2], j) => i !== j && v1 !== v2 && a1 < b2 && a2 < b1));
+        if (overlap || texts.some((v) => spans.some(([, , x]) => x === v) && keysOf(v).length > 1)) { ambiguous.push(p); return null; }
+        let out = '';
+        let at = 0;
+        for (const [a1, b1, v] of spans.sort((x, y) => x[0] - y[0])) { out += `${p.slice(at, a1)}{${keysOf(v)[0]}}`; at = b1; }
+        out += p.slice(at);
+        if (/\d/.test(out.replace(/\{\w+\}/g, ''))) { note(p); return null; }
+        return out;
+      }
+    }
+    if (partWild(p, '{ref}') !== p) { note(p); return null; }
+    return p;
+  };
+  // The last check, on any pattern given: no value of the case's left in it as it is written (a choice's aside).
+  const left = (pattern) => { const rest = squashed(pathDecode(pattern.slice(u.origin.length).replace(/\{\w+\}/g, '/'))); return all.filter(([k, v]) => !['choice', 'boolean'].includes(fields?.[k]?.type) && squashed(v).length >= 3 && rest.includes(squashed(v))).map(([k]) => k); };
+  const failed = () => { const inHead = left(head); return { urlPattern: inHead.length ? '' : head, unknown, ambiguous: [...new Set(ambiguous)], padded: [...padded], held: inHead }; };
+  const parts = u.pathname.split('/').map(one);
+  if (parts.includes(null) || ambiguous.length) return failed();
+  // The query: only the parameters that are a value, as the value's {key}; any other (a page number, a session) left
+  // out. An id no value fills, or a name twice: the pattern made without values.
+  const params = [...u.searchParams.entries()];
+  if (new Set(params.map(([n]) => n)).size !== params.length) { unknown.push(u.search); return failed(); }
+  const query = [];
+  for (const [n, v] of params) {
+    const k = exact(queryDecode(v), v);
+    if (k) query.push(`${encodeURIComponent(n)}=${k}`);
+    else if (idValue(queryDecode(v))) note(v);
+  }
+  if (unknown.length || ambiguous.length) return failed();
+  // A route after #: its path parts each a {key} or a plain lower-case word, its own query only {key}s, and at least
+  // one {key}; else no route, as without values.
+  let hash = '';
+  if (ROUTE.test(u.hash)) {
+    const raw = u.hash.slice(1);
+    const q = raw.indexOf('?');
+    const route = (q < 0 ? raw : raw.slice(0, q)).split('/');
+    let keyed = false;
+    let ok = true;
+    const out = route.map((b, i) => {
+      if (!b || (i === 0 && b === '!')) return b;
+      const k = exact(queryDecode(b), b);
+      if (k) { keyed = true; return k; }
+      if (!/^[a-z]+$/.test(b)) { ok = false; if (idValue(queryDecode(b))) note(b); }
+      return b;
+    });
+    const hq = q < 0 ? [] : [...new URLSearchParams(raw.slice(q + 1)).entries()];
+    const kept = [];
+    for (const [n, v] of hq) { const k = exact(v, v); if (k) { keyed = true; kept.push(`${encodeURIComponent(n)}=${k}`); } else if (idValue(v)) note(v); }
+    if (keyed && ok && !ambiguous.length) hash = `#${out.join('/')}${kept.length ? `?${kept.join('&')}` : ''}`;
+  }
+  const urlPattern = `${u.origin}${parts.join('/')}${query.length ? `?${query.join('&')}` : ''}${hash}`;
+  // A value left in it: the pattern made without values, or none (failed()).
+  if (left(urlPattern).length) { unknown.push('(a value)'); return failed(); }
+  return { urlPattern, unknown, ambiguous: [], padded: [...padded], held: [] };
+}
+
+// The link pattern made without values: each identifier-like path part {ref}, the query and any hash left out.
+const plainPattern = (u) => `${u.origin}${u.pathname.split('/').map((p) => partWild(p, '{ref}')).join('/')}`;
+
 // A match pattern and an anonymised link pattern from a page address: identifier-like path parts become wildcards.
-export function suggestPatterns(url) {
+// With values, a part that is one of them is its {key} in the link pattern (addressPattern()).
+export function suggestPatterns(url, values = null, fields = {}) {
   const u = new URL(url);
   const parts = u.pathname.split('/');
-  // A file name keeps its words: rent-account-1042.html → rent-account-*.html, so it doesn't match every page
-  // in the folder (a form among them). Any other identifier-like part is a wildcard as a whole.
-  const file = (p, wild) => { const dot = p.lastIndexOf('.'); const stem = p.slice(0, dot); return /[A-Za-z]{2}/.test(stem) ? `${stem.replace(/\d+/g, wild)}${p.slice(dot)}` : `${wild}${p.slice(dot)}`; };
-  const part = (p, wild) => (!idLike(p) ? p : p.includes('.') ? file(p, wild) : wild);
-  const match = `${u.origin}${parts.map((p) => part(p, '*')).join('/')}${u.search ? '*' : ''}`;
-  const pattern = `${u.origin}${parts.map((p) => part(p, '{ref}')).join('/')}`;
+  const match = `${u.origin}${parts.map((p) => partWild(p, '*')).join('/')}${u.search ? '*' : ''}`;
+  const pattern = values ? addressPattern(url, values, fields).urlPattern : plainPattern(u);
   return { match: match.endsWith('*') ? match : `${match}*`, urlPattern: pattern };
 }
 
-export function newPageDraft({ url, title, from = 'you', targets = null }) {
+const named = (pattern) => templateNames(pattern).filter((k) => k !== 'ref').length;
+const templateNames = (pattern) => [...String(pattern || '').matchAll(/\{([A-Za-z]\w*)\}/g)].map((m) => m[1]);
+/**
+ * A new page draft's link pattern again, from the address it is tested on and the values known now: changed only
+ * when the draft is this computer's own (no base), the address is one its template matches, its pattern is still the
+ * one made without values (never changed by hand or before), and more of the address is the flow's values than
+ * before. true when it changed. A published template's address is its library's.
+ */
+export function readdress(d, url, known, fields = {}) {
+  if (d.base || d.kind !== 'extract' || !url) return false;
+  if (!globalThis.PowerLoaderExtract?.matchUrl(d.profile.match, url)) return false;
+  if (d.profile.urlPattern !== suggestPatterns(url).urlPattern) return false;
+  const next = suggestPatterns(url, known, fields).urlPattern;
+  if (!next || next === d.profile.urlPattern || named(next) <= named(d.profile.urlPattern)) return false;
+  d.profile.urlPattern = next;
+  return true;
+}
+
+/** What a page's link pattern means for a case: { vars: [key], ref: bool, same: bool } (same: no {name} at all). */
+export function addressNeeds(pattern) {
+  const names = templateNames(pattern);
+  return { vars: [...new Set(names.filter((k) => k !== 'ref'))], ref: names.includes('ref'), same: !!pattern && !names.length };
+}
+
+export function newPageDraft({ url, title, from = 'you', targets = null, known = null, fields = {} }) {
   const host = new URL(url).hostname.split('.')[0];
   const name = String(title || 'New page').split(/ [–|-] /)[0].trim().slice(0, 60) || 'New page';
-  const { match, urlPattern } = suggestPatterns(url);
+  const { match, urlPattern } = suggestPatterns(url, known, fields);
   return {
     id: randomDraftId(), kind: 'extract', base: null, from, created: now(), updated: now(), use: false, tested: null, second: null, exported: null, conflict: null,
     ...(targets ? { targets: [...targets] } : {}),
-    profile: { schema: SCHEMA, id: `${host}/${slug(name)}`, kind: 'extract', name, version: 'v1', match: [match], urlPattern, fields: {} },
+    profile: { schema: SCHEMA, id: `${host}/${slug(name)}`, kind: 'extract', name, version: 'v1', match: [match], ...(urlPattern ? { urlPattern } : {}), fields: {} },
   };
 }
 
@@ -100,7 +252,7 @@ export function newFillDraft(form, { url, from = 'you' } = {}) {
   const { match, urlPattern } = url ? suggestPatterns(url) : { match: form.url ? `${form.url}*` : '', urlPattern: form.url || '' };
   return {
     id: randomDraftId(), kind: 'fill', base: null, from, created: now(), updated: now(), use: false, tested: null, second: null, exported: null, conflict: null,
-    profile: { schema: SCHEMA, id: `fill/${form.id}`, kind: 'fill', name: form.name, version: 'v1', form: { id: form.id, version: form.version }, match: [match], urlPattern, fields: {} },
+    profile: { schema: SCHEMA, id: `fill/${form.id}`, kind: 'fill', name: form.name, version: 'v1', form: { id: form.id, version: form.version }, match: [match], ...(urlPattern ? { urlPattern } : {}), fields: {} },
   };
 }
 
@@ -227,16 +379,66 @@ export function guessKey(lib, label) {
 }
 
 /** Test a fill draft by a dry run: every mapped box must be exactly one control on the form page. */
-export function judgeFillTest(d, probes, { url, lib, at = now() }) {
+// A form of more than one page (Continue shows the next at another address): a box on another page of it isn't on
+// this one. It passes, marked elsewhere, only when a test of this same template found it on another page of the form
+// (passed, from passedFor(): elsewhereBoxes() says which), and this page has boxes of the form: a page with none of
+// them isn't the form. A test on a second record of a draft already tested (recordTest()'s second) never gives that
+// credit: there, every box must be on the page.
+export function judgeFillTest(d, probes, { url, lib, at = now(), passed = {} }) {
   const fields = {};
-  for (const p of picksOf(d).filter((x) => x.key)) {
+  const picks = picksOf(d).filter((x) => x.key);
+  const here = picks.filter((p) => (probes[p.box]?.count || 0) > 0).map((p) => p.box);
+  const secondRecord = testedNow(d) && d.tested.url !== url;
+  const away = here.length && !secondRecord ? elsewhereBoxes(d, passed, url, here) : new Set();
+  for (const p of picks) {
     const pr = probes[p.box] || { count: 0 };
+    if (!pr.count && away.has(p.box) && lib?.fields[p.key]) { fields[p.box] = { count: 0, ok: true, error: null, elsewhere: true }; continue; }
     const ok = pr.count === 1 && !!lib?.fields[p.key];
     fields[p.box] = { count: pr.count, ok, error: ok ? null : !lib?.fields[p.key] ? 'Choose a case field' : pr.count ? `Matches ${pr.count} elements, not one` : 'No such box on this page' };
   }
   const ok = Object.keys(fields).length > 0 && Object.values(fields).every((f) => f.ok);
   return { at, url, ok, fields, leaks: [], snapshot: canonical(d.profile) };
 }
+
+// Does the template's match take this address? (As lib/extract.js matchUrl(): * is anything.)
+export function templateMatches(d, url) {
+  const list = [].concat(d?.profile?.match || []).filter((m) => typeof m === 'string' && m);
+  const u = String(url || '').split('#')[0];
+  return !!u && list.some((m) => new RegExp(`^${m.split('*').map(reEsc).join('.*')}$`).test(u));
+}
+
+// The boxes found (passed: { url: [boxes] }) on another page of this form, from here (url, and here: the boxes of
+// the template on this page now). Another page of the form is another address the template's match takes, where
+// none of this page's boxes was found: an address that shares one is this page again, or another record of it.
+export function elsewhereBoxes(d, passed, url, here) {
+  const mine = new Set(here);
+  const out = new Set();
+  for (const [u, boxes] of Object.entries(passed || {})) {
+    if (u === url || !templateMatches(d, u) || boxes.some((b) => mine.has(b))) continue;
+    for (const b of boxes) out.add(b);
+  }
+  return out;
+}
+
+// The boxes a fill draft's tests found on the page (exactly once), by the address they were found at, for its
+// template as it is now: memory is kept by the caller, one per draft, and starts again whenever the template
+// changes. A box said to be elsewhere is never noted, so it never counts for the next test.
+export function notePassed(memory, d, test) {
+  const snap = canonical(d.profile);
+  if (memory.snapshot !== snap) { memory.snapshot = snap; memory.pages = {}; }
+  if (test.snapshot === snap) memory.pages[test.url] = Object.entries(test.fields).filter(([, f]) => f.ok && f.count === 1 && !f.elsewhere).map(([box]) => box);
+  return memory;
+}
+// The memory once the template has changed by keeping these boxes as they were (lib/flows.js applyFormAnswer()'s
+// kept: boxes found on another page of the form, made from that page): their finds carry over to the template now,
+// and nothing else does.
+export function carryPassed(passed, d, boxes) {
+  const keep = new Set(boxes);
+  const pages = Object.fromEntries(Object.entries(passed || {}).map(([u, bs]) => [u, bs.filter((b) => keep.has(b))]).filter(([, bs]) => bs.length));
+  return { snapshot: canonical(d.profile), pages };
+}
+// { url: [boxes] } from notePassed()'s memory, for the draft's template now ({} once it has changed).
+export const passedFor = (memory, d) => (memory && memory.snapshot === canonical(d.profile) ? Object.fromEntries(Object.entries(memory.pages || {}).map(([u, bs]) => [u, [...bs]])) : {});
 
 export const testedNow = (d) => !!(d.tested?.ok && d.tested.snapshot === canonical(d.profile));
 export const canUse = testedNow;
@@ -251,28 +453,42 @@ export function setUse(d, on) {
  * engine. Every field must match exactly one element (or at least one row for a row list) and read a
  * value that passes the field's validator. No value read on the page may appear in the profile.
  */
+// What on the page may be why a value isn't read (lib/agent.js pageHints()), as the person reads it.
+export const HINTS = {
+  busy: 'the page was still loading',
+  tabs: 'it may be on a tab that isn’t open: open it, then test again',
+  closed: 'it may be in a part that is closed (such as Show more): open it, then test again',
+  pages: 'the list goes on over other pages, and only the page open is read',
+  frame: 'part of the page is another site’s page shown inside it, which can’t be read',
+  filtered: 'part of the page is another page shown inside it, which isn’t read while the privacy filter is on',
+};
+const why = (p) => (p.why || []).filter((k) => HINTS[k]).map((k) => HINTS[k]).join('; ');
+const withWhy = (error, p) => (why(p) ? `${error}: ${why(p)}` : error);
+
 export function judgeTest(d, probes, { url, lib, pageValues = [], at = now() }) {
   const fields = {};
-  for (const [key, p] of Object.entries(probes)) {
+  for (const [key, found] of Object.entries(probes)) {
+    // A value only some cases have is never taken from inside a component or a frame: there it may be another's.
+    const p = found.from && lib?.fields[key]?.sometimes ? { count: 0, value: null, why: found.why } : found;
     let ok = true;
     let error = null;
     if (p.error) { ok = false; error = p.error; }
     else if (p.rows) {
       ok = p.count > 0 && !p.partial;
-      if (!p.count) error = 'Finds no rows';
+      if (!p.count) error = withWhy('Finds no rows', p);
       else if (p.partial) error = `Finds ${p.count} of the list’s ${p.partial} rows: the page draws only those in view, so the rest would be missed`;
     }
-    else if (p.count !== 1) { ok = false; error = p.count ? `Matches ${p.count} elements, not one` : 'Matches nothing on this page'; }
+    else if (p.count !== 1) { ok = false; error = p.count ? `Matches ${p.count} elements, not one` : withWhy('Matches nothing on this page', p); }
     // A value only some cases have: found where it would be, with nothing there or something else ("None
     // requested"), is this case not having it. Still one element: a template that finds nothing fails.
     else if (lib?.fields[key]?.sometimes && !validateValue(lib.fields[key], p.value).ok) { fields[key] = { count: p.count, ok: true, error: null, absent: true }; continue; }
-    else if (p.value == null || p.value === '') { ok = false; error = 'Reads nothing'; }
+    else if (p.value == null || p.value === '') { ok = false; error = withWhy('Reads nothing', p); }
     else if (lib?.fields[key]) {
       const check = validateValue(lib.fields[key], p.value);
       if (!check.ok) { ok = false; error = check.error; }
     } else if (key !== '@type') { ok = false; error = 'Choose a case field'; }
     // No page values are stored: drafts outlive the case.
-    fields[key] = { count: p.count, ok, error };
+    fields[key] = { count: p.count, ok, error, ...(p.from ? { from: p.from } : {}), ...(!ok && p.why?.length ? { why: p.why.filter((k) => HINTS[k]) } : {}) };
   }
   const values = [...pageValues, ...Object.values(probes).flatMap((p) => (p.rows ? p.sample || [] : [p.value]))].filter((v) => v != null).map(String);
   // Reported as a count only, for the same reason.

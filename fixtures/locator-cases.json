@@ -11,7 +11,8 @@
   "nested": "<html><body><div id=\"a\"><div id=\"b\"><span>one</span></div><span>two</span></div><article><h2>News</h2><p>Hello <em>world</em></p></article><article><h2>Sport</h2><p>Goodbye world</p></article></body></html>",
   "colspan": "<html><body><table><tr><th colspan=\"2\">Name</th><th>Balance</th></tr><tr><td>Jane</td><td>Doe</td><td>£10</td></tr></table></body></html>",
   "rowspan": "<html><body><table><thead><tr><th>Week</th><th>Day</th><th>Hours</th></tr></thead><tbody><tr><td rowspan=\"2\">1</td><td>Mon</td><td>7</td></tr><tr><td>Tue</td><td>8</td></tr><tr><td colspan=\"2\">Total</td><td>15</td></tr></tbody></table></body></html>",
-  "json": "@json"
+  "json": "@json",
+  "mergedHead": "<html><body><table><thead><tr><th rowspan=\"2\">Year</th><th rowspan=\"2\">Charge</th><th colspan=\"2\">Amount</th></tr><tr><th>Weekly</th><th>Monthly</th></tr></thead><tbody><tr><td rowspan=\"2\">2026/27</td><td>Rent</td><td>£147.42</td><td>£638.80</td></tr><tr><td>Service charge</td><td>£12.50</td><td>£54.17</td></tr><tr><td colspan=\"2\">Total</td><td>£159.92</td><td>£692.97</td></tr></tbody></table></body></html>"
  },
  "cases": [
   {
@@ -940,6 +941,34 @@
    "name": "cell colspan: a cell across two columns is under each",
    "page": "rowspan",
    "expr": "page.locator('tbody tr').last().cell({ column: 'Day' })",
+   "value": "Total",
+   "count": 1
+  },
+  {
+   "name": "cell two heading rows: a column in the second",
+   "page": "mergedHead",
+   "expr": "page.locator('tbody tr').filter({ hasText: 'Rent' }).cell({ column: 'Monthly' })",
+   "value": "£638.80",
+   "count": 1
+  },
+  {
+   "name": "cell two heading rows: the heading over both finds both",
+   "page": "mergedHead",
+   "expr": "page.locator('tbody tr').first().cell({ column: 'Amount' }).last()",
+   "value": "£638.80",
+   "count": 1
+  },
+  {
+   "name": "cell rowspan: a cell from the row above is this row's too",
+   "page": "mergedHead",
+   "expr": "page.locator('tbody tr').nth(1).cell({ column: 'Year' })",
+   "value": "2026/27",
+   "count": 1
+  },
+  {
+   "name": "cell rowspan: a rowspan doesn't reach past its rows",
+   "page": "mergedHead",
+   "expr": "page.locator('tbody tr').last().cell({ column: 'Year' })",
    "value": "Total",
    "count": 1
   },

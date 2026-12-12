@@ -119,7 +119,7 @@ test('what the assistant would read is drawn over the page, values covered by th
   assert.deepEqual(covers.map((c) => c.querySelector('b')?.textContent), ['Name 1', '[Email 1]'], 'text covered by its placeholder; a field by its value as sent');
   assert.ok(covers.every((c) => c.classList.contains('on')));
   assert.equal(layer.querySelectorAll('.plain').length, 1, 'sent as written: outlined');
-  assert.equal(layer.querySelectorAll('.field').length, a.doc.querySelectorAll('input[value]:not([type=checkbox]), textarea').length, 'each filled field read is outlined');
+  assert.equal(layer.querySelectorAll('.field').length, a.doc.querySelectorAll('input[value]:not([type=checkbox]), textarea, select').length, 'each filled field read is outlined (a list too, read with its options)');
   assert.match(layer.querySelector('.banner').textContent, /Highlighted: what the assistant will read/);
   // Only what can be switched answers a click; a page script's click is never trusted.
   assert.ok(covers[0].hasAttribute('data-toggle'));

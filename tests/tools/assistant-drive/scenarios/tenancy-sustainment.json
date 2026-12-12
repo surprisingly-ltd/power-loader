@@ -1,0 +1,128 @@
+{
+  "procedure": "tenancy-sustainment",
+  "facts": [
+    "You work in the Housing Support Team at Northshire Council and do tenancy sustainment referrals.",
+    "The written procedure is old (last reviewed in 2024) and messy; you know how the work is really done.",
+    "A case page in Case Manager has a Case summary and a Client section with Client ID, Title, First name, Last name, Date of birth, NI number, Telephone, Email, Address (the postcode is the last part of the Address line), Landlord and Landlord reference (HH-…). It links to the Rent account (Harbour Homes).",
+    "\"The client's details\" in the procedure means the first name, last name, date of birth, NI number, telephone, address and postcode on the case page. The procedure's \"NI number\" and \"National Insurance no.\" are the same thing: the NI number on the case page.",
+    "\"The account\" in the procedure is the client's rent account on Harbour Homes: the tenancy page, whose closed Rent account balance section holds the Arrears. The Landlord reference (Tenancy reference, HH-…) is at the top of the same page.",
+    "The Housing Register (HRS) was switched off in 2025. Nobody has it and it has no page: you no longer check for a previous transfer application, so that step of the procedure isn't needed.",
+    "In the procedure, step 9 is right and step 4 is out of date: you never email the landlord. The Landlord Liaison Officer contacts landlords; you only tell them about the case in person. There is no email to the landlord in the flow.",
+    "Phoning the tenant, waiting for them to call back, visiting the property, posting a copy of the referral and setting a calendar reminder are done away from the computer: none of them has a page. They are things the caseworker does by hand.",
+    "The TS1 consent form is a paper form: a PDF you print, which the client signs at the home visit. No system has a page for it. Whether the client consents (Yes or No) is your own answer, typed on the referral.",
+    "The Housing support referral form is its own page (Housing support referral, from the Housing Support Team's home page). It has Title, First name, Last name, Date of birth, National Insurance number, Telephone, Address, Postcode, a consent box, Risk level and Background and case notes. The risk level is your own judgement (Low, Medium or High). Updating the client's address in Case Manager is done by hand: there is no form for it.",
+    "The procedure's Part B, the review, is done six weeks later, as a separate piece of work. You would rather this flow did only Part A, the referral; if it has to keep Part B, the review reads the arrears again on the same Harbour Homes tenancy page. The Income Team's email address is income.team@example.org. The email to the Income Team says the arrears haven't gone down: its subject has the landlord reference, and its text the arrears now.",
+    "When you are asked whether to merge or split pages, agree when they are really one page (or really two) in the systems.",
+    "When the assistant cannot see a label because it was hidden from it, tell it the label's words from these facts.",
+    "When the assistant asks you to fix one of the flow's checks yourself, or to mark a step as not needed, say you will do it in the flow builder after it has finished."
+  ],
+  "pages": [
+    {
+      "url": "cm/queue.html",
+      "about": "Case Manager: the work queue"
+    },
+    {
+      "url": "cm/case-1004.html",
+      "about": "Case Manager: case HSG/2026/1004, with its Client section (client NC-7497, tenancy HH-37571)"
+    },
+    {
+      "url": "cm/notes-1004.html",
+      "about": "Case Manager: the case notes of HSG/2026/1004"
+    },
+    {
+      "url": "harbour/tenancy-HH-37571.html",
+      "about": "Harbour Homes: the tenancy HH-37571 (the client's rent account), with its Rent account balance section opened",
+      "then": [
+        "Rent account balance"
+      ]
+    },
+    {
+      "url": "referral.html",
+      "about": "The Housing support referral form"
+    }
+  ],
+  "case": {
+    "no": 1002,
+    "start": "cm/case-1002.html",
+    "clip": [
+      "cm/case-1002.html",
+      {
+        "url": "harbour/tenancy-HH-31972.html",
+        "then": [
+          "Rent account balance"
+        ]
+      }
+    ],
+    "expect": {
+      "firstName": "person.firstName",
+      "lastName": "person.lastName",
+      "dob": "person.dob",
+      "nino": "person.nino",
+      "phone": "person.phone",
+      "address": "person.address.line",
+      "postcode": "person.address.postcode",
+      "arrears": "tenancy.arrears",
+      "tenancyRef": "tenancy.ref"
+    },
+    "form": {
+      "from": "index.html",
+      "link": "Housing support referral",
+      "atLeast": 7,
+      "boxes": {
+        "First name": "firstName",
+        "Last name": "lastName",
+        "Date of birth": "dob",
+        "National Insurance number": "nino",
+        "Telephone": "phone",
+        "Address": "address",
+        "Postcode": "postcode"
+      }
+    }
+  },
+  "withoutProcedure": {
+    "name": "Tenancy sustainment",
+    "outline": "check the client's details and look at the account, ring them, do the referral",
+    "facts": [
+      "There is no written procedure for this work: you do it from experience, and the assistant knows only what you have told it. You typed a very rough outline and will answer its questions.",
+      "\"Look at the account\" means the client's rent account on Harbour Homes (the tenancy page), where you note the arrears and the landlord reference. A tenancy sustainment referral is only for arrears of more than £500: under that it is a money advice case and you stop, telling your senior by hand.",
+      "Ringing the client, and visiting them at home to get the paper consent form signed, are done away from the computer: no page."
+    ],
+    "case": {
+      "no": 1002,
+      "start": "cm/case-1002.html",
+      "clip": [
+        "cm/case-1002.html",
+        {
+          "url": "harbour/tenancy-HH-31972.html",
+          "then": [
+            "Rent account balance"
+          ]
+        }
+      ],
+      "expect": {
+        "firstName": "person.firstName",
+        "lastName": "person.lastName",
+        "dob": "person.dob",
+        "nino": "person.nino",
+        "phone": "person.phone",
+        "address": "person.address.line",
+        "postcode": "person.address.postcode",
+        "arrears": "tenancy.arrears"
+      },
+      "form": {
+        "from": "index.html",
+        "link": "Housing support referral",
+        "atLeast": 7,
+        "boxes": {
+          "First name": "firstName",
+          "Last name": "lastName",
+          "Date of birth": "dob",
+          "National Insurance number": "nino",
+          "Telephone": "phone",
+          "Address": "address",
+          "Postcode": "postcode"
+        }
+      }
+    }
+  }
+}

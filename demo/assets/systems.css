@@ -86,3 +86,21 @@ button:focus-visible, .button:focus-visible, input:focus-visible, select:focus-v
   details::details-content { content-visibility: visible; display: block; }
   .panel { break-inside: avoid; border: 0; }
 }
+/* Council Tax Support (demo/cts/): a form with GOV.UK-style questions. */
+.sys-cts .topbar { background: #4b2e5e; }
+.sys-cts .question { border: 0; padding: 0; margin: 0 0 20px; }
+.sys-cts .question > label, .sys-cts legend { display: block; font-weight: 700; margin-bottom: 4px; }
+.sys-cts .hint { color: #505a5f; margin: 0 0 6px; }
+.sys-cts .error { color: #d4351c; font-weight: 700; margin: 0 0 6px; }
+.sys-cts [aria-invalid="true"] { border: 2px solid #d4351c; }
+.sys-cts input:not([type=radio]):not([type=checkbox]):not([type=file]) { font: inherit; padding: 5px; border: 2px solid #0b0c0c; }
+.sys-cts .width-2 { width: 3.5em; } .sys-cts .width-4 { width: 5.5em; } .sys-cts .width-10 { width: 12em; }
+.sys-cts .date-input { display: flex; gap: 16px; } .sys-cts .date-input label { display: block; }
+.sys-cts .prefixed { display: flex; align-items: center; } .sys-cts .prefix { padding: 5px 8px; border: 2px solid #0b0c0c; border-right: 0; background: #f3f2f1; }
+.sys-cts .choice { margin: 4px 0; } .sys-cts .choice label { margin-left: 6px; }
+.sys-cts .combo { position: relative; }
+.sys-cts [role=listbox] { list-style: none; margin: 0; padding: 0; border: 2px solid #0b0c0c; border-top: 0; max-width: 24em; background: #fff; }
+.sys-cts [role=option] { padding: 6px 8px; cursor: pointer; } .sys-cts [role=option]:hover, .sys-cts [role=option][aria-selected=true] { background: #1d70b8; color: #fff; }
+.sys-cts .error-summary { border: 4px solid #d4351c; padding: 12px 16px; margin-bottom: 20px; }
+.sys-cts .step-of { color: #505a5f; margin: 0; }
+.sys-cts button.secondary { background: #f3f2f1; color: #0b0c0c; border-color: #929191; }

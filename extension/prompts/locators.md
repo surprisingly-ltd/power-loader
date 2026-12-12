@@ -49,7 +49,12 @@ A locator starts with `page` (the whole page) or, inside a list, `row` (the row 
 | `first()`, `last()`, `nth(n)` | one of the elements found (`nth(0)` is the first, `nth(-1)` the last) |
 | `or(locator)`, `and(locator)` | elements either finds, or both find |
 | `valueFor('Label')` | **Power Loader:** the value that sits next to a label on the page: `dt`→`dd`, a row's `th`→`td`, `<b>Name:</b> Jane Doe`, `<label for>`→its box. The **whole** label, as the page shows it: ignores case and a trailing `:` or `*`, but `valueFor('status')` doesn't find “Employment status”. |
-| `cell({ column: 'Heading' })` | **Power Loader:** in a table row, the cell under the column with this heading. Merged cells (`colspan`, `rowspan`) are laid out as the table shows them: a heading over two columns finds both cells (add `.first()` or `.nth(1)`). |
+| `cell({ column: 'Heading' })` | **Power Loader:** in a table row, the cell under the column with this heading. Merged cells (`colspan`, `rowspan`) are laid out as the table shows them: a heading over two columns finds both cells (add `.first()` or `.nth(1)`), a column under it is found in the heading's second row, and a cell spanning down from the row above is this row's too. |
+
+The page is read as it is shown: a web component's shadow root and a frame from the same site are part of it, so
+`page.valueFor('Arrears')` finds a label inside either, and `page.locator('#account').valueFor('Arrears')` one in the
+frame or component with that id. A CSS selector matches within one of them, never across its edge
+(`page.locator('tenancy-summary').locator('dd')`, not `page.locator('tenancy-summary dd')`).
 
 Text matching is as Playwright's: a string matches ignoring case, anywhere in the text; `{ exact: true }` needs the
 whole text, with its case; a `/regex/` (or `/regex/i`) tests the text. Strings are quoted with `'…'` or `"…"`.
@@ -99,5 +104,11 @@ After the locator, `| filter` changes the value, left to right:
 - A label you see only part of (a placeholder stands for some of its words) can't be used with `valueFor()`, which
   needs the whole label: read that value by the page's structure instead, such as
   `page.locator('#details dt:nth-of-type(4) + dd')`.
+- A value shown only in a tooltip or an accessible name (no text of its own on the page) is read from that
+  attribute: `page.valueFor('Age').locator('abbr').getAttribute('title') | regex:([0-9/]{10}) | date`,
+  `page.getByRole('button', { name: /^Call/ }).getAttribute('aria-label') | after:Call`.
+- A value with no label at all is found by the part of the page around it: a card's class a person chose
+  (`page.locator('.card--uc .ref')`), or its heading (`page.locator('li').filter({ has: page.getByRole('heading', { name: 'Universal Credit' }) })`).
+- A table with two heading rows (“Amount” over “Weekly” and “Monthly”) finds a column by either: `cell({ column: 'Monthly' })`.
 - Each field must find exactly one element. Narrow a locator that finds several, rather than taking `first()`,
   unless the first is really the one meant.

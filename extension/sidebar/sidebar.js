@@ -34,7 +34,7 @@ import { saveSettings, settingsUnderPolicy } from '../lib/ai/settings.js';
 import { closeNote, expiryNotice, guardClose, watchExpiry } from './close-warning.js';
 import { NOT_HERE, canBeGranted } from '../lib/build-hosts.js';
 import { fillProfileForCase } from '../lib/fill.js';
-import { arriveInBuild, fixInBuild, flowNotePreview, flowUi, loadFlowEditing, onFlowDragPick, onFlowPicked, renderFlows, startFromFlow, syncFlowPicking } from './flows.js';
+import { arriveInBuild, fixInBuild, flowNotePreview, flowUi, forgetValuesBut, loadFlowEditing, onFlowDragPick, onFlowPicked, renderFlows, startFromFlow, syncFlowPicking } from './flows.js';
 import { clearNotes, syncNotes } from './annotate.js';
 import { autoClipDelay, refOnArrival, stepForPage } from '../lib/journey.js';
 import { accessLayers, allowed, backgroundReading, blockedHere, originVerdict } from '../lib/access.js';
@@ -82,6 +82,8 @@ async function load() {
   const libraryCfg = await libraryConfig().catch(() => ({}));
   const policy = await getPolicy().catch(() => ({ values: {}, locked: new Set() }));
   const lib = s.library ? libraryAt(s.library, s.library.current) : null;
+  // Values read while making a flow, for its pages' addresses: forgotten as soon as their case ends or changes.
+  forgetValuesBut(c?.id || null, s.flows || []);
   data = {
     ...s, settings: settingsUnderPolicy(s.settings, policy), case: c, caseLib, caseError, flows: s.flows || [], starred: s.starred || [], libraryCfg, libraryForm: data.libraryForm, policy, aiForm: data.aiForm, aiStatus: data.aiStatus,
     lib, siteForm: data.siteForm,

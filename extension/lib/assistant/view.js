@@ -3,7 +3,7 @@
 // The flow's view is its structure only, the person's work: page names and roles, address shapes, field keys,
 // labels and types, which procedure steps are where, conditions and rules. Never an address's ids, an email's
 // recipients or words, a page's instructions or a template's selectors. Pure functions.
-import { coverage, flattenSteps, groupOf, kindOf, KINDS } from '../procedures.js';
+import { coverage, flattenSteps, groupOf, kindOf, KINDS, messWarnings } from '../procedures.js';
 import { ROLES, journeyOf, keysOf, validateFlow } from '../flows.js';
 import { conditionsOf } from '../journey.js';
 import { pathShape } from '../ai/snapshot.js';
@@ -30,6 +30,29 @@ export function addressShape(url) {
 }
 
 /**
+ * What an answer that goes back loses (procedure-loops.md, *A case*: newest wins): the values read again between the
+ * step gone back to and the answer's last step that a step after them fills, sends or checks. Going back to read a
+ * new balance is what it is for; going back for the next of several (each person in a household) keeps only the
+ * last. { values, by: step ids } or null. flat: flattenSteps(); i: the decision's index there.
+ */
+function newestOnly(flat, i, answer) {
+  const from = flat.findIndex((x) => x.step.id === answer.back);
+  if (from < 0) return null;
+  const branch = (x) => x.path.some((p) => p.step === flat[i].step.id && p.answer === answer.answer);
+  const last = Math.max(i, ...flat.map((x, j) => (branch(x) ? j : -1)));
+  const read = new Set(flat.slice(from, last + 1).flatMap((x) => (kindOf(x.step) === 'read' && Array.isArray(x.step.reads) ? x.step.reads : [])));
+  const values = new Set();
+  const by = new Set();
+  for (const { step } of flat.slice(last + 1)) {
+    const e = kindOf(step) === 'email' && isObj(step.email) ? `${step.email.subject || ''} ${step.email.body || ''}` : '';
+    const uses = [...(kindOf(step) === 'fill' && Array.isArray(step.fills) ? step.fills : []), ...[...e.matchAll(/\{(\w+)\}/g)].map((m) => m[1]),
+      ...(kindOf(step) === 'check' && isObj(step.check) ? [step.check.value] : [])].filter((v) => read.has(v));
+    for (const v of uses) { values.add(v); by.add(step.id); }
+  }
+  return values.size ? { values: [...values], by: [...by] } : null;
+}
+
+/**
  * The procedure as numbered text, with each step's id, kind, system and values, and the values with their types.
  * source: the name of the library's source it comes from (indexLibrary()), if it has one. group: its group, named
  * by the library (groupOf()), if it has one, with others: the library's other procedures in it, [{ id, name }].
@@ -50,7 +73,8 @@ export function procedureText(doc, { source = '', group = groupOf(doc), others =
     lines.push('');
   }
   lines.push('## Steps', '');
-  flattenSteps(doc).forEach(({ step, path }, i) => {
+  const flat = flattenSteps(doc);
+  flat.forEach(({ step, path }, i) => {
     const pad = '  '.repeat(path.length);
     const under = path.length ? ` [only when ${path.map((p) => `${p.step} is ${quote(p.answer)}`).join(' and ')}]` : '';
     const kind = kindOf(step);
@@ -65,7 +89,12 @@ export function procedureText(doc, { source = '', group = groupOf(doc), others =
     }
     if (kind === 'decide') {
       parts.push(`${pad}   answers: ${step.answers.map((a) => quote(a.answer)).join(', ')}`);
-      for (const a of step.answers) if (typeof a?.back === 'string') parts.push(`${pad}   ${quote(a.answer)} then goes back to ${a.back}, to do the steps from there again`);
+      for (const a of step.answers) {
+        if (typeof a?.back !== 'string') continue;
+        parts.push(`${pad}   ${quote(a.answer)} then goes back to ${a.back}, to do the steps from there again`);
+        const kept = newestOnly(flat, i, a);
+        if (kept) parts.push(`${pad}   each time, a case keeps only the newest of the values read again, ${kept.values.map(val).join(', ')}, and ${kept.by.join(', ')} later ${kept.by.length > 1 ? 'use' : 'uses'} only those`);
+      }
     }
     lines.push(...parts);
   });
@@ -73,6 +102,11 @@ export function procedureText(doc, { source = '', group = groupOf(doc), others =
     lines.push('', '## Values', '');
     for (const v of doc.values) lines.push(`- ${v.id}: ${v.name}${v.type ? ` (${v.type})` : ''}${v.note ? `. ${v.note}` : ''}`);
   }
+  // What the checks say about how the procedure is written (steps out of order, one value under two names, work away
+  // from the computer…): the procedure's own words, never a value of a case. Only those: the other checks' warnings
+  // (a value no step uses…) are the flow builder's to show.
+  const warnings = messWarnings(doc);
+  if (warnings.length) lines.push('', '## Warnings', '', 'What the checks on the procedure say. Ask the person about each before you ground the steps it names.', '', ...warnings.map((w) => `- ${w}`));
   return `${lines.join('\n')}\n`;
 }
 

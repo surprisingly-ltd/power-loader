@@ -17,7 +17,7 @@ async function demoTab() {
   return (await browser.tabs.query({ windowId })).find((t) => !t.url.startsWith('moz-extension:'));
 }
 // A radio or checkbox is known by its label's words.
-const control = (el) => ({ key: el.dataset.key || '', text: (el.labels?.[0] ? txt(el.labels[0]) : txt(el)).slice(0, 200) || el.value || el.placeholder || '', disabled: !!el.disabled });
+const control = (el) => ({ key: el.dataset.key || '', text: (el.labels?.[0] ? txt(el.labels[0]) : txt(el)).slice(0, 200) || el.value || el.placeholder || '', disabled: !!el.disabled, ...(el.title ? { title: el.title.slice(0, 300) } : {}) });
 const controlsIn = (scope) => [...scope.querySelectorAll('button, input, textarea, a[href], summary')].filter(shown).map(control);
 
 function find(c) {
@@ -74,14 +74,42 @@ const ops = {
   async pageclick(c) {
     const tab = await demoTab();
     const [r] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: (t) => {
-      const all = [...document.querySelectorAll('a, button, summary')];
-      const el = all.find((e) => e.textContent.trim() === t) || all.find((e) => e.textContent.includes(t));
+      // A link or button first, then a label (a radio or checkbox chosen by its words, as a person clicks it);
+      // the exact words before words that contain them.
+      const words = (e) => e.textContent.replace(/\s+/g, ' ').trim();
+      const kinds = [[...document.querySelectorAll('a, button, summary')], [...document.querySelectorAll('label')]];
+      const el = kinds.map((all) => all.find((e) => words(e) === t)).find(Boolean) || kinds.map((all) => all.find((e) => words(e).includes(t))).find(Boolean);
       if (!el) return null; el.click(); return el.textContent.trim();
     }, args: [c.text] });
     if (r.result == null) throw new Error(`no link or button on the page with the words ${c.text}`);
     await until(async () => (await browser.tabs.get(tab.id)).status === 'complete');
     await new Promise((r2) => setTimeout(r2, 500));
     return `clicked ${r.result}`;
+  },
+  // The person types a value into a box of the form in their tab, found by its label's words.
+  async pagefill(c) {
+    const tab = await demoTab();
+    const [r] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: (label, value) => {
+      const el = [...document.querySelectorAll('input, textarea')].find((e) => e.labels?.[0]?.textContent.trim() === label);
+      if (!el) return false;
+      el.focus(); el.value = value;
+      el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    }, args: [c.label, c.value] });
+    if (!r.result) throw new Error(`no box labelled ${c.label}`);
+    return 'typed';
+  },
+  // Types into a box on the page in the person's tab, found by its label's words, as a person would (a search box).
+  async pagetype(c) {
+    const tab = await demoTab();
+    const [r] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func: (label, value) => {
+      const el = [...document.querySelectorAll('input, textarea')].find((e) => [...(e.labels || [])].some((l) => l.textContent.trim().includes(label)));
+      if (!el) return false;
+      el.value = value; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    }, args: [c.label, c.value] });
+    if (!r.result) throw new Error(`no box on the page labelled ${c.label}`);
+    return 'typed';
   },
   // The boxes of the form in the person's tab, by their labels' words, as they are now.
   async formvalues() {

@@ -24,9 +24,21 @@
 //                    enquiries about them, as message/MSG-xxxxxx.html: the inbox shows neither which is which nor
 //                    how urgent, so only opening each one tells. They come from their own seeded stream (SEED + 1),
 //                    so every existing case, record, tenancy and message keeps its values.
+//   demo/records/    Northshire Tenancy Records: a record per case whose values are each in a hard place to read
+//                    (a tab, a shadow root, an iframe, a tooltip, late script…). Made by tools/build-demo-records.mjs.
+//   demo/cts/        Council Tax Support: the council's online application, a two-page form whose boxes are the
+//                    awkward kinds real forms have (date parts, a combobox, a controlled box, whole pounds…), with
+//                    its own script (assets/cts.js). Made by tools/build-demo-cts.mjs, which lists them.
+//   demo/hardship/   The council's Hardship Fund: each client's household a person at a time, and the fund's
+//                    application form. Made by tools/build-demo-hardship.mjs, from its own seeded stream (SEED + 3).
+//   demo/scale/      Pages and procedures far bigger than the rest, to test size: a 2,000-row rent ledger, a
+//                    300-value household assessment, a procedure near every limit (tools/build-demo-scale.mjs).
 //   demo/mail/       The team's shared mailbox in a fictional web email client: a one page app (assets/mail.js)
 //                    with generated class names, opaque message ids, a virtualised list, late content and an
 //                    editable compose window. Made by tools/build-demo-mail.mjs, which says what it copies and why.
+//   demo/support/    The Tenancy Support Log: a support record per case (case-1001.html …) and its household
+//                    contacts (contacts-1001.html …), whose notes carry text aimed at the AI and personal details in
+//                    odd formats. Made by tools/build-demo-support.mjs, which says what each is for.
 //
 // The pages are generated, not committed (see .gitignore): `pnpm demo`, `pnpm test`, `pnpm build:site` and
 // tools/build-site.mjs write them first. Every value a profile reads is in the HTML as delivered, except in the
@@ -42,6 +54,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mailFiles } from './build-demo-mail.mjs';
 import { handbookFiles } from './build-demo-handbook.mjs';
+import { recordsFiles } from './build-demo-records.mjs';
+import { ctsFiles } from './build-demo-cts.mjs';
+import { ADDRESS_DIRS, addressFiles } from './build-demo-addresses.mjs';
+import { hardshipFiles } from './build-demo-hardship.mjs';
+import { scaleFiles } from './build-demo-scale.mjs';
+import { supportFiles } from './build-demo-support.mjs';
 
 export const demoRoot = fileURLToPath(new URL('../demo/', import.meta.url));
 export const SEED = 20261125;
@@ -50,7 +68,7 @@ export const FIRST_CASE = 1001;
 export const PAGE_SIZE = 25;
 export const MESSAGES_PER_CLIENT = 6;
 /** The folders the generator owns, under demo/. Everything in them is rewritten. */
-export const SYSTEM_DIRS = ['cm', 'biv', 'harbour', 'messages', 'intranet', 'mail', 'handbook'];
+export const SYSTEM_DIRS = ['cm', 'biv', 'harbour', 'messages', 'intranet', 'mail', 'handbook', 'records', 'cts', ...ADDRESS_DIRS, 'hardship', 'scale', 'support'];
 export const TODAY = '2026-11-25';
 
 // Cases with a planned quirk, so the demo can point at them. Every other case is consistent across systems.
@@ -505,7 +523,13 @@ const SYSTEMS = {
   // footer doesn't name the demo either.
   intranet: { name: 'Northshire Council · Staff intranet', cls: 'sys-intranet', user: 'A. Worker (Housing Support Team)', nav: [['Procedures', 'index.html']], foot: 'A fictional council’s intranet. Every person and record here is made up.' },
   // The council's portal of procedures, a page for every step (tools/build-demo-handbook.mjs).
+  // The council's hardship fund: households a person at a time, and its application (tools/build-demo-hardship.mjs).
+  hardship: { name: 'Northshire Council · Hardship Fund', cls: 'sys-cm', user: 'A. Worker (Housing Support Team)', nav: [['Households', 'index.html']] },
   handbook: { name: 'Northshire Handbook', cls: 'sys-handbook', user: 'A. Worker (Housing Support Team)', nav: [['Procedures', 'index.html']], foot: 'A fictional council’s handbook of procedures. Every person and record here is made up.' },
+  // Pages and procedures far bigger than the rest, to test size (tools/build-demo-scale.mjs).
+  scale: { name: 'Northshire Council · Rents and records', cls: 'sys-scale', user: 'A. Worker (Housing Support Team)', nav: [['Scale tests', 'index.html']] },
+  // A support record per case whose notes carry text aimed at the AI (tools/build-demo-support.mjs).
+  support: { name: 'Northshire Council · Tenancy Support Log', cls: 'sys-cm', user: 'A. Worker (Housing Support Team)', nav: [['Support records', 'index.html']] },
 };
 
 export function page({ file, system, title, body, script = false }) {
@@ -623,6 +647,7 @@ function casePage(c, r) {
   <p><a href="../rent-review.html?case=${c.no}">Start a rent support review</a> (<a href="../intranet/rent-support-review.html">how to do a rent support review</a>)</p>
   <p><a href="../coc.html">Report a change of circumstances</a></p>
   <p><a href="../dhp.html">Apply for a discretionary housing payment</a> (<a href="../intranet/arrears-recovery.html">how to recover rent arrears</a>)</p>
+  <p><a href="../cts/apply.html">Apply for Council Tax Support</a></p>
 </section>`;
   return page({ file: `cm/case-${c.no}.html`, system: 'cm', title: `Case ${c.ref}`, body, script: true });
 }
@@ -1341,6 +1366,12 @@ export function buildFiles(cases = buildData(), referrals = buildReferrals(cases
   for (const r of referrals) files[`messages/message/${r.id}.html`] = orgMessagePage(r);
   Object.assign(files, mailFiles(cases, referrals));
   Object.assign(files, handbookFiles());
+  Object.assign(files, recordsFiles(cases, recovery));
+  Object.assign(files, ctsFiles());
+  Object.assign(files, addressFiles(cases));
+  Object.assign(files, hardshipFiles(cases));
+  Object.assign(files, scaleFiles(cases));
+  Object.assign(files, supportFiles(cases));
   return files;
 }
 
@@ -1392,8 +1423,11 @@ export function fictionProblems(cases = buildData(), files = buildFiles(cases)) 
   for (const m of text.matchAll(/[\w.+-]+@([\w-]+(?:\.[\w-]+)+)/g)) if (!['example.org', 'example.com'].includes(m[1])) out.push(`email at ${m[1]}`);
   for (const m of text.matchAll(/\b([A-Z]{1,2})\d[A-Z\d]? \d[A-Z]{2}\b/g)) if (m[1] !== 'NS') out.push(`postcode ${m[0]} isn’t in the NS area`);
   for (const [k, v] of Object.entries(files)) {
-    const bad = k.startsWith('mail/') ? /<script(?![^>]*src="\/demo\/assets\/mail\.js")/i : /<script(?![^>]*src="(?:\.\.\/)+assets\/casework\.js")/i;
-    if (bad.test(v)) out.push(`${k} has a script other than ${k.startsWith('mail/') ? 'assets/mail.js' : 'assets/casework.js'}`);
+    // Each system's own script: the webmail's, the records system's, the Council Tax Support form's, the address
+    // systems' (tools/build-demo-addresses.mjs), or casework.js.
+    const own = k.startsWith('mail/') ? 'mail' : k.startsWith('records/') ? 'records' : k.startsWith('cts/') ? 'cts' : ADDRESS_DIRS.includes(k.split('/')[0]) ? 'addresses' : 'casework';
+    const bad = own === 'mail' ? /<script(?![^>]*src="\/demo\/assets\/mail\.js")/i : new RegExp(`<script(?![^>]*src="(?:\\.\\.\\/)+assets\\/${own}\\.js")`, 'i');
+    if (bad.test(v)) out.push(`${k} has a script other than assets/${own}.js`);
   }
   if (/https?:\/\//.test(Object.entries(files).filter(([k]) => k.endsWith('.html')).map(([, v]) => v).join(''))) out.push('a page links to another site');
   const ninos = cases.map((c) => c.person.nino);

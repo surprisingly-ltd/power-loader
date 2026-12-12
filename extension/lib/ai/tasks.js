@@ -176,7 +176,8 @@ export function buildRequest(purpose, input, { lib, system, maxHtmlChars = 12000
   }
   if (purpose === 'profile') {
     const doc = parseSnapshot(input.html, input.document);
-    const cleaned = cleanHtml(doc, maxHtmlChars);
+    // A long page is shortened keeping what has a label of the values asked for (snapshot.js shortenRuns()).
+    const cleaned = cleanHtml(doc, maxHtmlChars, { keep: wanted(lib, input).map((k) => lib.fields[k].label) });
     return {
       purpose, title: PURPOSES.profile.title, doc,
       parts: [...procedurePart(input), ...guidancePart(input), meta, { id: 'html', label: 'Reduced page HTML (shown as it will be sent)', kind: 'html', text: cleaned.html }],

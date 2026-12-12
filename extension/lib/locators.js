@@ -459,7 +459,196 @@
     return { str: arg.value };
   }
 
-  // ---------------------------------------------------------------- Playwright's text rules
+  // ---------------------------------------------------------------- what is in the page, across its parts
+  //
+  // A page is read first as it always was: the top document's own tree. Only when a locator finds nothing there is
+  // it tried again into the page's web components (a shadow root: open, or closed where Firefox lets an extension
+  // see it, openOrClosedShadowRoot), and then into the frames the in-page agent was told it may read (setFrames: a
+  // frame of the same site, whose own address the site rules let be read). So a template that finds something in
+  // the page's own tree finds exactly what it found before (Playwright reads into open shadow roots at once; a
+  // frame only by frameLocator(), which a template doesn't have). Power Loader's own marks on the page (notes,
+  // outlines, the filter's banner) are never part of it.
+  let reach = 0; // 0: the top document's tree; 1: and its shadow roots; 2: and the frames allowed
+  let frameRule = null; // (frame's document, frame element) => whether it may be read; null: no frame is
+
+  /** Is el Power Loader's own, drawn on the page? */
+  function ours(el) {
+    return !!(el.hasAttribute && (el.hasAttribute('data-powerloader-ui') || el.hasAttribute('data-powerloader') || el.hasAttribute('data-powerloader-filter-ui')))
+      || /^powerloader-/.test(el.localName || '');
+  }
+
+  /** The shadow root an element hosts that Power Loader may read, or null: never one of its own. */
+  function shadowOf(el) {
+    if (!el || el.nodeType !== 1 || ours(el)) return null;
+    try {
+      return el.openOrClosedShadowRoot || el.shadowRoot || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  const originOf = (u) => {
+    try {
+      const o = new URL(u).origin;
+      return o && o !== 'null' ? o : null;
+    } catch (e) {
+      return null;
+    }
+  };
+
+  /**
+   * The document in a frame that may be read, or null: its address has the top page's origin (compared by address,
+   * never by what document.domain lets a script reach), and the frame rule allows it. No rule: none is read.
+   */
+  function frameDoc(el) {
+    if (!frameRule || !el || (el.localName !== 'iframe' && el.localName !== 'frame')) return null;
+    try {
+      const d = el.contentDocument;
+      if (!d || !d.documentElement) return null;
+      const top = el.ownerDocument;
+      const at = originOf(d.URL);
+      if (!at || at !== originOf(top && top.URL)) return null;
+      return frameRule(d, el) ? d : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /** Set which frames may be read (the agent sets it for each message; null: none). */
+  function setFrames(rule) {
+    frameRule = typeof rule === 'function' ? rule : null;
+  }
+
+  const shadowIn = (el) => (reach >= 1 ? shadowOf(el) : null);
+  const frameIn = (el) => (reach >= 2 ? frameDoc(el) : null);
+
+  /** What a node hangs from: its parent, a shadow root's host, a frame's document's frame. */
+  function upOf(n) {
+    if (n.nodeType === 11 && n.host) return n.host;
+    if (n.nodeType === 9) {
+      try {
+        return (n.defaultView && n.defaultView.frameElement) || null;
+      } catch (e) {
+        return null;
+      }
+    }
+    return n.parentNode;
+  }
+
+  /** An element's parent, or the host or frame it is in. */
+  function parentOf(el) {
+    if (el.parentElement) return el.parentElement;
+    const up = el.parentNode && upOf(el.parentNode);
+    return up && up.nodeType === 1 ? up : null;
+  }
+  // The parent as the locators read the page now: across a shadow root's or a frame's edge only when they reach in.
+  const upHere = (el) => (reach ? parentOf(el) : el.parentElement);
+
+  /**
+   * The nodes a node shows, in order, as the locators read the page now: a host's shadow root (whose slots show
+   * what is put in them, or their own content when nothing is), else its own children.
+   */
+  function shownKids(node) {
+    if (reach >= 1 && node.nodeType === 1) {
+      const sr = shadowOf(node);
+      if (sr) return sr.childNodes;
+      if (node.localName === 'slot' && typeof node.assignedNodes === 'function' && node.getRootNode && node.getRootNode().host) {
+        const put = node.assignedNodes();
+        if (put.length) return put;
+      }
+    }
+    return node.childNodes;
+  }
+
+  /**
+   * Run read with the page's own tree, and only when it finds nothing, again into shadow roots and then the frames
+   * allowed: { out, from } with from 'shadow' or 'frame' when what is returned was found there. A deep hit counts
+   * only when it is the one match in all of them (two components with the same label: nothing, never a guess).
+   * count(out): how many it found. Within a read already reaching in, as it is.
+   */
+  function reaching(doc, read, count) {
+    if (reach) return { out: read(), from: null };
+    const light = read();
+    if (count(light) || !doc) return { out: light, from: null };
+    const deep = deepParts(doc);
+    if (!deep.shadow && !deep.frame) return { out: light, from: null };
+    try {
+      let out = null;
+      let from = null;
+      if (deep.shadow) {
+        reach = 1;
+        const inShadow = read();
+        const n = count(inShadow);
+        if (n > 1) return { out: light, from: null };
+        if (n === 1) { out = inShadow; from = 'shadow'; }
+      }
+      if (deep.frame) {
+        reach = 2;
+        const everywhere = read();
+        if (count(everywhere) !== 1) return { out: light, from: null };
+        if (!from) { out = everywhere; from = 'frame'; }
+      }
+      return from ? { out, from } : { out: light, from: null };
+    } finally {
+      reach = 0;
+    }
+  }
+
+  // Whether a document has shadow roots or frames to read: looked for once per read of a message (reading()), or
+  // once per locator outside one.
+  let session = null; // document → { shadow, frame }, while a message is read
+  function deepParts(doc) {
+    const top = isDoc(doc) ? doc : doc.ownerDocument;
+    if (session && session.has(top)) return session.get(top);
+    const out = { shadow: false, frame: false };
+    if (!top || typeof top.querySelectorAll !== 'function') return out;
+    for (const el of top.querySelectorAll('*')) {
+      if (!out.shadow && shadowOf(el)) out.shadow = true;
+      if (!out.frame && frameRule && frameDoc(el)) out.frame = true;
+      if (out.shadow && (out.frame || !frameRule)) break;
+    }
+    if (session) session.set(top, out);
+    return out;
+  }
+
+  /** Run fn as one read of the page: with these frames allowed (a rule, or null), the page's parts looked for once. */
+  function reading(rule, fn) {
+    const was = [frameRule, session];
+    frameRule = typeof rule === 'function' ? rule : null;
+    session = new Map();
+    try {
+      return fn();
+    } finally {
+      [frameRule, session] = was;
+    }
+  }
+
+  /**
+   * The frame rule for the frames the sidebar said may be read (their addresses: lib/core.js readableFrames()). A
+   * frame shows placeholders while the real-time privacy filter runs in it (lib/filter-page.js runs in every frame,
+   * and its withOriginals() is that frame's own, out of reach here): it isn't read then.
+   */
+  const FILTER_STATE = 'data-powerloader-filter';
+  const noHashUrl = (u) => String(u).split('#')[0];
+  function frameFiltered(d) {
+    const st = d.documentElement.getAttribute(FILTER_STATE);
+    return st === 'on' || (!!(root.PowerLoaderFilter && root.PowerLoaderFilter.filtering) && st !== 'off');
+  }
+  function framesAllowed(urls) {
+    const set = Array.isArray(urls) ? new Set(urls.map(noHashUrl)) : null;
+    if (!set || !set.size) return null;
+    return (d) => set.has(noHashUrl(d.URL)) && !frameFiltered(d);
+  }
+
+  // A chain that picks by place (first(), last(), nth()): what it picks would shift if more were found, so it is
+  // never read past the page's own tree.
+  function byPlace(ast) {
+    try {
+      return /"name":"(first|last|nth)"/.test(JSON.stringify(ast));
+    } catch (e) {
+      return true;
+    }
+  }
 
   const normWs = (s) => String(s).replace(/\u200b/g, '').trim().replace(/\s+/g, ' ');
 
@@ -480,7 +669,7 @@
         const val = el.value || '';
         v = { full: val, normalized: normWs(val) };
       } else {
-        for (let c = el.firstChild; c; c = c.nextSibling) {
+        for (const c of shownKids(el)) {
           if (c.nodeType === 3) v.full += c.nodeValue || '';
           else if (c.nodeType === 1) v.full += elementText(cache, c).full;
         }
@@ -503,7 +692,7 @@
   function matchesText(cache, el, m) {
     if (skipForText(el)) return 'none';
     if (!m.fn(elementText(cache, el))) return 'none';
-    for (let c = el.firstChild; c; c = c.nextSibling) {
+    for (const c of shownKids(el)) {
       if (c.nodeType === 1 && !skipForText(c) && m.fn(elementText(cache, c))) return 'selfAndChildren';
     }
     return 'self';
@@ -567,7 +756,8 @@
     let h = ctx.hidden.get(el);
     if (h !== undefined) return h;
     h = styleOf(el, ctx).display === 'none' || (el.getAttribute('aria-hidden') || '').toLowerCase() === 'true';
-    if (!h && el.parentElement) h = displayNoneOrAriaHidden(el.parentElement, ctx);
+    const up = !h && upHere(el);
+    if (up) h = displayNoneOrAriaHidden(up, ctx);
     ctx.hidden.set(el, h);
     return h;
   }
@@ -583,7 +773,7 @@
   }
 
   function displayNone(el, ctx) {
-    for (let e = el; e; e = e.parentElement) if (styleOf(e, ctx).display === 'none') return true;
+    for (let e = el; e; e = upHere(e)) if (styleOf(e, ctx).display === 'none') return true;
     return false;
   }
 
@@ -1007,9 +1197,72 @@
     return !!(r && /^j-/.test(r.localName));
   }
 
-  function descendants(scope) {
+  // Every element under scope, in the order the page shows them: as the locators read the page now (reach), a
+  // host's shadow root, then a frame's document, before its own children. querySelectorAll('*') when there is
+  // neither, which is most pages. r: how far in, for the agent (lib/agent.js), which reads shadow roots only.
+  function descendants(scope, r = reach) {
     if (scope instanceof TextHit) return [];
-    return Array.from(scope.querySelectorAll('*'));
+    const flat = scope.querySelectorAll('*');
+    if (!r) return Array.from(flat);
+    const sIn = (el) => shadowOf(el);
+    const fIn = (el) => (r >= 2 ? frameDoc(el) : null);
+    let deep = isEl(scope) && !!(sIn(scope) || fIn(scope));
+    if (!deep) for (const el of flat) if (sIn(el) || fIn(el)) { deep = true; break; }
+    if (!deep) return Array.from(flat);
+    const out = [];
+    const inside = (el) => {
+      const sr = sIn(el);
+      if (sr) walk(sr);
+      const fd = fIn(el);
+      if (fd) walk(fd);
+    };
+    const walk = (node) => {
+      for (let c = node.firstElementChild; c; c = c.nextElementSibling) {
+        out.push(c);
+        inside(c);
+        walk(c);
+      }
+    };
+    if (isEl(scope)) inside(scope);
+    walk(scope);
+    return out;
+  }
+
+  // The shadow roots and frames' documents under scope, each once: where CSS is matched too.
+  function innerRoots(scope) {
+    const out = [];
+    if (!reach) return out;
+    for (const el of isEl(scope) ? [scope, ...descendants(scope)] : descendants(scope)) {
+      const sr = shadowIn(el);
+      if (sr) out.push(sr);
+      const fd = frameIn(el);
+      if (fd) out.push(fd);
+    }
+    return out;
+  }
+
+  const pathUp = (n) => {
+    const p = [];
+    for (let x = n; x; x = upOf(x)) p.unshift(x);
+    return p;
+  };
+  // Is a before b in the page? Across shadow roots and frames: the host's shadow root and a frame's document come
+  // before the host's own children, as descendants() walks them.
+  function before(a, b) {
+    if (a.getRootNode && a.getRootNode() === b.getRootNode()) {
+      // eslint-disable-next-line no-bitwise
+      return !!(a.compareDocumentPosition(b) & 4);
+    }
+    const pa = pathUp(a);
+    const pb = pathUp(b);
+    let i = 0;
+    while (i < pa.length && i < pb.length && pa[i] === pb[i]) i++;
+    if (i === pa.length) return true;
+    if (i === pb.length) return false;
+    const inner = (n) => n.nodeType === 11 || n.nodeType === 9;
+    if (inner(pa[i]) !== inner(pb[i])) return inner(pa[i]);
+    // eslint-disable-next-line no-bitwise
+    return !!(pa[i].compareDocumentPosition(pb[i]) & 4);
   }
 
   function sortDocOrder(list) {
@@ -1017,8 +1270,7 @@
       const x = a instanceof TextHit ? a.el : a;
       const y = b instanceof TextHit ? b.el : b;
       if (x === y) return 0;
-      // eslint-disable-next-line no-bitwise
-      return x.compareDocumentPosition(y) & 4 ? -1 : 1;
+      return before(x, y) ? -1 : 1;
     });
   }
 
@@ -1038,7 +1290,9 @@
     if (scope instanceof TextHit) return [];
     if (css.trim() === '..') return isEl(scope) && scope.parentElement ? [scope.parentElement] : [];
     try {
-      return Array.from(scope.querySelectorAll(css));
+      const inner = innerRoots(scope);
+      if (!inner.length) return Array.from(scope.querySelectorAll(css));
+      return sortDocOrder([scope, ...inner].flatMap((r) => Array.from(r.querySelectorAll(css))));
     } catch (e) {
       throw new LocatorError(`"${css}" isn’t a CSS selector this browser can read`);
     }
@@ -1101,7 +1355,7 @@
     if (!target) return [];
     const scopeEl = isDoc(scope) ? scope.documentElement : scope;
     if (!scopeEl) return [];
-    const els = Array.from(scopeEl.querySelectorAll('*')).filter((el) => !LABEL_SKIP.has(el.localName));
+    const els = descendants(scopeEl).filter((el) => !LABEL_SKIP.has(el.localName));
     const limit = nonWs(target) + 10;
     const hits = [];
     for (const el of els) {
@@ -1175,22 +1429,25 @@
     return hits;
   }
 
-  // cell({ column }): the row's cells under the column with that heading. The header row is the table's first
-  // row with a <th>; the column is its first cell whose text (whitespace normalised) contains the column (any
-  // case), or equals it with exact. Merged cells count as a table lays them out: each cell takes the columns
-  // its colspan gives, from the first column a cell above it (rowspan) doesn't hold. A row's cell is under the
-  // column when their columns overlap, so a heading over two columns finds two cells (add .first() or .nth()),
-  // and a cell across two columns is under each. The exported script runs this same code in the page (pl.cell).
+  // cell({ column }): the row's cells under the column with that heading. The heading rows are the table's first
+  // row with a <th> and those under it in its <thead> (or made only of <th>); the column is the first of their
+  // cells whose text (whitespace normalised) contains the column (any case), or equals it with exact. Merged cells
+  // count as a table lays them out: each cell takes the columns its colspan gives, from the first column a cell
+  // above it (rowspan) doesn't hold, and a cell whose rowspan reaches down into a row is that row's too. A row's
+  // cell is under the column when their columns overlap, so a heading over two columns finds two cells (add
+  // .first() or .nth()), and a cell across two columns is under each. The exported script runs this same code in
+  // the page (pl.cell).
   function tableRows(table) {
     return Array.from(table.querySelectorAll(':scope > tr, :scope > * > tr')).filter((r) => r.closest('table') === table);
   }
 
-  // Each cell's columns, [start, end), as a table lays them out. A rowspan reaches only within its row group.
-  function cellColumns(table) {
+  // Each cell's place as a table lays it out: its columns [start, end) and its rows [first, end), counted over
+  // the whole table. A rowspan reaches only within its row group.
+  function cellLayout(table) {
     const out = new Map();
     const held = []; // held[column] = rows still held there by a rowspan from above
     let group = null;
-    for (const row of tableRows(table)) {
+    tableRows(table).forEach((row, ri) => {
       if (row.parentElement !== group) {
         group = row.parentElement;
         held.length = 0;
@@ -1200,33 +1457,116 @@
         while (held[col] > 0) col++;
         const span = Math.max(1, Math.min(1000, parseInt(c.getAttribute('colspan'), 10) || 1));
         const down = Math.max(1, Math.min(65534, parseInt(c.getAttribute('rowspan'), 10) || 1));
-        out.set(c, [col, col + span]);
+        out.set(c, { cols: [col, col + span], rows: [ri, ri + down], group });
         for (let k = col; k < col + span; k++) held[k] = Math.max(held[k] || 0, down);
         col += span;
       }
       for (let k = 0; k < held.length; k++) if (held[k] > 0) held[k]--;
+    });
+    return out;
+  }
+
+  // The heading rows: the table's first row with a <th>, and the rows after it in the same group (a <thead> of
+  // two rows: "Amount" over "Weekly" and "Monthly"), or made only of <th>.
+  function headRows(table) {
+    const rows = tableRows(table);
+    const i = rows.findIndex((r) => Array.from(r.children).some((c) => c.localName === 'th'));
+    if (i < 0) return [];
+    const out = [rows[i]];
+    for (let k = i + 1; k < rows.length; k++) {
+      const cells = Array.from(rows[k].children).filter((c) => c.localName === 'td' || c.localName === 'th');
+      const inHead = rows[k].parentElement === rows[i].parentElement && rows[i].parentElement.localName === 'thead';
+      if (!inHead && !(cells.length && cells.every((c) => c.localName === 'th'))) break;
+      out.push(rows[k]);
     }
     return out;
   }
 
-  function cellHits(scope, column, exact) {
+  // A table's layout (cellLayout), heading rows and rows, kept while the page is unchanged: cell() is asked once for
+  // each row of a list, and laying out a 2,000-row table again for each row took seconds. Dropped when the page
+  // changes (a filled box whose page redraws its rows, between two items of one fill), seen at once with
+  // takeRecords(), and once the task that asked is done.
+  let tablesKept = null;
+  function tableLayout(table) {
+    const doc = table.ownerDocument;
+    if (tablesKept && (tablesKept.doc !== doc || (tablesKept.watch && tablesKept.watch.takeRecords().length))) dropTables();
+    if (!tablesKept) {
+      const MO = doc.defaultView && doc.defaultView.MutationObserver;
+      const watch = MO ? new MO(() => {}) : null;
+      if (watch) watch.observe(doc, { subtree: true, childList: true, attributes: true, attributeFilter: ['colspan', 'rowspan'] });
+      tablesKept = { doc, watch, tables: new WeakMap(), roots: new Set() };
+      queueMicrotask(dropTables);
+    }
+    // A table in a component's shadow root: the document's watch doesn't see into it, so its root is watched too.
+    const root = table.getRootNode();
+    if (tablesKept.watch && root && root.nodeType === 11 && !tablesKept.roots.has(root)) {
+      tablesKept.roots.add(root);
+      tablesKept.watch.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['colspan', 'rowspan'] });
+    }
+    const kept = tablesKept.tables.get(table);
+    // With nothing to watch the page with, a layout is kept only while its first heading row is still in the table.
+    if (kept && (tablesKept.watch || !kept.heads[0] || (kept.heads[0].isConnected && kept.heads[0].closest('table') === table))) return kept;
+    const rows = tableRows(table);
+    const layout = cellLayout(table);
+    // The cells a rowspan carries down past their own row, by row group, in the page's order.
+    const spans = new Map();
+    for (const [c, at] of layout) {
+      if (at.rows[1] - at.rows[0] < 2) continue;
+      if (!spans.has(at.group)) spans.set(at.group, []);
+      spans.get(at.group).push(c);
+    }
+    const fresh = { layout, heads: headRows(table), index: new Map(rows.map((r, i) => [r, i])), spans };
+    tablesKept.tables.set(table, fresh);
+    return fresh;
+  }
+  function dropTables() {
+    if (tablesKept && tablesKept.watch) tablesKept.watch.disconnect();
+    tablesKept = null;
+  }
+
+  function cellHits(scope, column, exact, again = false) {
     if (!isEl(scope) || scope.localName !== 'tr') return [];
     const table = scope.closest('table');
     if (!table) return [];
     const isCell = (c) => c.localName === 'td' || c.localName === 'th';
-    const header = tableRows(table).find((r) => Array.from(r.children).some((c) => c.localName === 'th'));
-    if (!header) return [];
     const ns = (t) => String(t).replace(/[ \t\r\n]+/g, ' ').trim();
     const col = ns(column);
     const test = exact ? (t) => ns(t) === col : (t) => ns(t).toLowerCase().includes(col.toLowerCase());
-    const head = Array.from(header.children).find((c) => isCell(c) && test(c.textContent));
+    const { layout, heads, index, spans } = tableLayout(table);
+    // A row laid out before it was put in the table (no page watcher to say so): laid out again.
+    if (!again && (!index.has(scope) || Array.from(scope.children).some((c) => isCell(c) && !layout.has(c)))) { dropTables(); return cellHits(scope, column, exact, true); }
+    const cellsUnder = (head, rowCells) => {
+      const at0 = layout.get(head);
+      if (!at0) return [];
+      const [a, b] = at0.cols;
+      return rowCells.filter((c) => {
+        const at = isCell(c) && layout.get(c);
+        return at && at.cols[0] < b && a < at.cols[1];
+      });
+    };
+    // As it always was: the column in the first heading row, the row's own cells under it. Only when that finds
+    // nothing: the column in a heading row under it, and a cell from a row above that reaches down (rowspan).
+    const first = heads[0] && Array.from(heads[0].children).find((c) => isCell(c) && test(c.textContent));
+    const own = first ? cellsUnder(first, Array.from(scope.children)) : [];
+    if (own.length) return own;
+    let head = first;
+    for (const r of heads.slice(1)) {
+      if (head) break;
+      head = Array.from(r.children).find((c) => isCell(c) && test(c.textContent));
+    }
     if (!head) return [];
-    const cols = cellColumns(table);
-    const [a, b] = cols.get(head);
-    return Array.from(scope.children).filter((c) => {
-      const r = isCell(c) && cols.get(c);
-      return r && r[0] < b && a < r[1];
-    });
+    const ri = index.has(scope) ? index.get(scope) : -1;
+    // The cells that reach this row, in the page's order: those carried down from rows above it, then its own.
+    const reaching = [];
+    for (const c of spans.get(scope.parentElement) || []) {
+      const at = layout.get(c);
+      if (at.rows[0] < ri && ri < at.rows[1]) reaching.push(c);
+    }
+    for (const c of Array.from(scope.children)) {
+      const at = isCell(c) && layout.get(c);
+      if (at && at.group === scope.parentElement && at.rows[0] === ri) reaching.push(c);
+    }
+    return cellsUnder(head, reaching);
   }
 
   // pl.cell() runs this in the page: it marks each cell cell() finds with data-pl-cell, as markValueFor does.
@@ -1348,6 +1688,18 @@
 
   // ---------------------------------------------------------------- reading values
 
+  // A hit's value; one found inside a shadow root (deep) is read as the page shows it, its slots filled.
+  function readHit(hit, terminal, deep) {
+    if (!deep) return readTerminal(hit, terminal);
+    const was = reach;
+    reach = 1;
+    try {
+      return readTerminal(hit, terminal);
+    } finally {
+      reach = was;
+    }
+  }
+
   function readTerminal(hit, terminal) {
     const { elementValue, attrValue } = I();
     if (hit instanceof TextHit) {
@@ -1355,12 +1707,13 @@
       throw new LocatorError(`${terminal.name}() needs an element, and valueFor() found text`);
     }
     if (isDoc(hit)) hit = hit.documentElement;
-    if (!terminal) return elementValue(hit);
+    const kids = reach ? shownKids : undefined;
+    if (!terminal) return elementValue(hit, kids);
     switch (terminal.name) {
       case 'textContent':
         return hit.textContent;
       case 'innerText':
-        return X().getText(hit);
+        return X().getText(hit, kids);
       case 'inputValue': {
         if (!['input', 'textarea', 'select'].includes(hit.localName)) throw new LocatorError('inputValue() needs an input, select or textarea');
         return hit.value;
@@ -1394,9 +1747,15 @@
     const fctx = { baseUrl: (opts && opts.baseUrl) || null, diagnostics: [] };
     try {
       const start = rootsFor(chain, node, opts);
-      const hits = evalChain(chain, start, ctx, docOf(start instanceof TextHit ? start.el : start));
+      const qroot = docOf(start instanceof TextHit ? start.el : start);
+      // The page's own tree first; its shadow roots and the frames allowed only when that finds nothing, and only
+      // for a value read on its own (opts.deep: never a row of a list, a page check, or a pick by place).
+      const deep = !!(opts && opts.deep) && !(opts && opts.row) && chain.root !== 'row' && !byPlace(chain);
+      const found = deep ? reaching(qroot, () => evalChain(chain, start, reach ? newCtx(opts) : ctx, qroot), (h) => h.length) : { out: evalChain(chain, start, ctx, qroot), from: null };
+      const hits = found.out;
+      const from = found.from ? { from: found.from } : {};
       if (hits.length > 1 && !(opts && opts.strict === false)) return { value: null, count: hits.length, matched: true, error: tooMany(hits.length).message };
-      let value = hits.length ? readTerminal(hits[0], terminal) : null;
+      let value = hits.length ? readHit(hits[0], terminal, !!found.from) : null;
       value = value == null ? null : X().cleanText(value) || null;
       const { applyFilter, parseFilter } = I();
       // As in /1, filters run on nothing found too: | default:… gives its value.
@@ -1404,8 +1763,8 @@
         const { name, arg } = parseFilter(f);
         value = applyFilter(value, name, arg, fctx);
       }
-      if (value == null) return { value, count: hits.length, matched: !!hits.length, warning: hits.length ? 'Matched an element but it has no value' : 'Selector matched nothing' };
-      return { value, count: hits.length, matched: !!hits.length };
+      if (value == null) return { value, count: hits.length, matched: !!hits.length, ...from, warning: hits.length ? 'Matched an element but it has no value' : 'Selector matched nothing' };
+      return { value, count: hits.length, matched: !!hits.length, ...from };
     } catch (e) {
       if (e instanceof LocatorError || e instanceof I().ExtractError) return { value: null, count: 0, matched: false, error: e.message };
       throw e;
@@ -1419,7 +1778,12 @@
     const ctx = opts && opts.ctx ? opts.ctx : newCtx(opts);
     try {
       const start = rootsFor(parsed.ast.chain, node, opts);
-      return { hits: evalChain(parsed.ast.chain, start, ctx, docOf(start instanceof TextHit ? start.el : start)) };
+      const qroot = docOf(start instanceof TextHit ? start.el : start);
+      const chain = parsed.ast.chain;
+      const deep = !!(opts && opts.deep) && !(opts && opts.row) && chain.root !== 'row' && !byPlace(chain);
+      if (!deep) return { hits: evalChain(chain, start, ctx, qroot) };
+      const found = reaching(qroot, () => evalChain(chain, start, reach ? newCtx(opts) : ctx, qroot), (h) => h.length);
+      return { hits: found.out, ...(found.from ? { from: found.from } : {}) };
     } catch (e) {
       if (e instanceof LocatorError) return { hits: [], error: e.message };
       throw e;
@@ -1429,7 +1793,8 @@
   /** The value of one hit, after the expression's terminal and filters: list items. */
   function valueOf(hit, ast, opts) {
     const fctx = { baseUrl: (opts && opts.baseUrl) || null, diagnostics: [] };
-    let value = readTerminal(hit, ast.terminal);
+    const el = hit instanceof TextHit ? hit.el : hit;
+    let value = readHit(hit, ast.terminal, !!(el && el.getRootNode && el.getRootNode().host));
     value = value == null ? null : X().cleanText(value) || null;
     const { applyFilter, parseFilter } = I();
     for (const f of ast.filters) {
@@ -1873,6 +2238,16 @@
     isVisible: (el) => visible(el, newCtx()),
     TextHit,
     ROLES,
+    // The page across its shadow roots and same-site frames, for the in-page agent (lib/agent.js, lib/capture.js).
+    descendants,
+    shadowOf,
+    frameDoc,
+    parentOf,
+    setFrames,
+    reading,
+    framesAllowed,
+    frameFiltered,
+    ours,
     // used in the page by the exported script (powerloader.ts)
     markValueFor,
     markCell,

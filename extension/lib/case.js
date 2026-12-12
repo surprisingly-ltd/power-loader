@@ -240,7 +240,7 @@ export function addClip(c, lib, clip) {
  * (normalised when valid, kept as read when not, so they show as "needs fixing"). Lists of rows become
  * records for the tools; anything else is kept as extra and never used.
  */
-export function clipFromExtract(lib, profile, { data, url, title }, { kind = 'page', capturedAt = new Date().toISOString(), quotes, via } = {}) {
+export function clipFromExtract(lib, profile, { data, url, title, from = {} }, { kind = 'page', capturedAt = new Date().toISOString(), quotes, via } = {}) {
   const values = {};
   const extra = {};
   const records = [];
@@ -252,6 +252,9 @@ export function clipFromExtract(lib, profile, { data, url, title }, { kind = 'pa
     }
     if (typeof v === 'object') { extra[key] = v; continue; }
     if (!lib.fields[key]) { extra[key] = v; continue; }
+    // A value only some cases have is never taken from inside a component or a frame (lib/locators.js): there it
+    // may be another thing's.
+    if (lib.fields[key].sometimes && from && from[key]) continue;
     const check = validateValue(lib.fields[key], v);
     // A value only some cases have, and this one hasn't: what the page shows in its place isn't kept.
     if (!check.ok && lib.fields[key].sometimes) continue;

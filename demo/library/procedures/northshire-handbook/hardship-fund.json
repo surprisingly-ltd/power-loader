@@ -1,0 +1,489 @@
+{
+  "schema": "powerloader-procedure/1",
+  "id": "hardship-fund",
+  "name": "Hardship fund award",
+  "version": "2026-12-11",
+  "summary": "Decide whether a Harbour Homes tenant in arrears can get help from the council’s hardship fund, apply for them, and check the rent account after 14 days",
+  "tags": [
+    "housing",
+    "rent",
+    "arrears",
+    "hardship"
+  ],
+  "source": {
+    "updated": "2026-12-11"
+  },
+  "systems": [
+    {
+      "id": "cm",
+      "name": "Case Manager"
+    },
+    {
+      "id": "harbourHomes",
+      "name": "Harbour Homes partner portal",
+      "hint": "Open the Rent account link on the case"
+    },
+    {
+      "id": "biv",
+      "name": "Benefits and Income Verification",
+      "hint": "Open the Employment and income link on the case"
+    },
+    {
+      "id": "hardship",
+      "name": "Hardship Fund",
+      "hint": "Households are listed by client ID"
+    }
+  ],
+  "intro": "The hardship fund pays off part of a tenant’s rent arrears when their household can’t. It is for arrears over £500, for clients under State Pension age who aren’t working or who get Universal Credit, in a household whose weekly income, everyone added up, is under £700.\n\nWho this applies to: every caseworker in the Housing Support Team with an arrears case in their work queue.\n\nWhat you need: access to Case Manager, the Harbour Homes partner portal, Benefits and Income Verification and the Hardship Fund, and a calculator.",
+  "values": [
+    {
+      "id": "caseRef",
+      "name": "Case reference"
+    },
+    {
+      "id": "clientId",
+      "name": "Client ID"
+    },
+    {
+      "id": "firstName",
+      "name": "First name"
+    },
+    {
+      "id": "lastName",
+      "name": "Last name"
+    },
+    {
+      "id": "dob",
+      "name": "Date of birth",
+      "type": "date"
+    },
+    {
+      "id": "email",
+      "name": "Email address",
+      "type": "email"
+    },
+    {
+      "id": "householdSize",
+      "name": "People in household",
+      "type": "number"
+    },
+    {
+      "id": "tenancyRef",
+      "name": "Landlord reference",
+      "note": "The Harbour Homes tenancy reference, which starts HH-"
+    },
+    {
+      "id": "arrears",
+      "name": "Arrears",
+      "type": "money",
+      "note": "The Rent account balance when you apply, exactly as shown"
+    },
+    {
+      "id": "age",
+      "name": "Age today",
+      "type": "number",
+      "note": "In whole years, worked out from the date of birth"
+    },
+    {
+      "id": "employmentStatus",
+      "name": "Employment status"
+    },
+    {
+      "id": "weeklyIncome",
+      "name": "Weekly income",
+      "type": "money"
+    },
+    {
+      "id": "universalCredit",
+      "name": "Universal Credit",
+      "note": "Whether the client gets it, as the income record says"
+    },
+    {
+      "id": "memberName",
+      "name": "Name of a person in the household",
+      "note": "One for each person in the household, the client first"
+    },
+    {
+      "id": "memberIncome",
+      "name": "Weekly income of a person in the household",
+      "type": "money",
+      "note": "One for each person in the household, the client first"
+    },
+    {
+      "id": "householdIncome",
+      "name": "Household weekly income",
+      "type": "money",
+      "note": "Everyone in the household added up, the client included"
+    },
+    {
+      "id": "noticeServed",
+      "name": "Date the notice was served",
+      "type": "date"
+    },
+    {
+      "id": "reviewDue",
+      "name": "Review due",
+      "type": "date",
+      "note": "28 days after the notice was served, or 28 days from today when there is no notice"
+    },
+    {
+      "id": "reason",
+      "name": "Why help is needed",
+      "type": "longtext"
+    },
+    {
+      "id": "arrearsNow",
+      "name": "Arrears now",
+      "type": "money",
+      "note": "The Rent account balance 14 days after applying"
+    },
+    {
+      "id": "outcome",
+      "name": "What you told or agreed with the client",
+      "type": "longtext"
+    }
+  ],
+  "steps": [
+    {
+      "id": "h1",
+      "kind": "visit",
+      "text": "Open the case from your work queue.",
+      "system": "cm",
+      "url": "http://localhost:8787/demo/handbook/hardship-fund/h1.html"
+    },
+    {
+      "id": "h2",
+      "kind": "read",
+      "text": "On the case page, note the case reference from Case summary, and from Client: the client ID, the name, the date of birth, the email address, the people in household and the landlord reference.",
+      "system": "cm",
+      "reads": [
+        "caseRef",
+        "clientId",
+        "firstName",
+        "lastName",
+        "dob",
+        "email",
+        "householdSize",
+        "tenancyRef"
+      ],
+      "url": "http://localhost:8787/demo/handbook/hardship-fund/h2.html"
+    },
+    {
+      "id": "h3",
+      "kind": "visit",
+      "text": "Open the Rent account link on the case.",
+      "system": "harbourHomes",
+      "url": "http://localhost:8787/demo/handbook/hardship-fund/h3.html"
+    },
+    {
+      "id": "h4",
+      "kind": "read",
+      "text": "Note the arrears: open Rent account balance.",
+      "system": "harbourHomes",
+      "reads": [
+        "arrears"
+      ],
+      "url": "http://localhost:8787/demo/handbook/hardship-fund/h4.html"
+    },
+    {
+      "id": "h5",
+      "kind": "decide",
+      "text": "Are the arrears over £500?",
+      "answers": [
+        {
+          "answer": "No, £500 or less",
+          "steps": [
+            {
+              "id": "h6",
+              "kind": "note",
+              "text": "The fund doesn’t help with arrears of £500 or less. Give the client advice on paying what they owe, and write down what you told them.",
+              "notes": "outcome",
+              "url": "http://localhost:8787/demo/handbook/hardship-fund/h6.html"
+            }
+          ]
+        },
+        {
+          "answer": "Yes, over £500",
+          "steps": [
+            {
+              "id": "h7",
+              "kind": "note",
+              "text": "Work out the client’s age today from their date of birth, in whole years.",
+              "notes": "age",
+              "url": "http://localhost:8787/demo/handbook/hardship-fund/h7.html"
+            },
+            {
+              "id": "h8",
+              "kind": "decide",
+              "text": "Is the client over State Pension age, 66 or older?",
+              "answers": [
+                {
+                  "answer": "Yes, 66 or older",
+                  "steps": [
+                    {
+                      "id": "h9",
+                      "kind": "email",
+                      "text": "Pass the case to the Pension Support Team, who handle hardship for older clients.",
+                      "email": {
+                        "to": "pension.support@example.org",
+                        "subject": "Hardship fund: case {caseRef}",
+                        "body": "Please take on case {caseRef}: the client is {age} and has rent arrears of £{arrears} on tenancy {tenancyRef}.\n\nHousing Support Team, Northshire Council"
+                      },
+                      "url": "http://localhost:8787/demo/handbook/hardship-fund/h9.html"
+                    }
+                  ]
+                },
+                {
+                  "answer": "No, under 66",
+                  "steps": [
+                    {
+                      "id": "h10",
+                      "kind": "visit",
+                      "text": "Open the Employment and income link on the case.",
+                      "system": "biv",
+                      "url": "http://localhost:8787/demo/handbook/hardship-fund/h10.html"
+                    },
+                    {
+                      "id": "h11",
+                      "kind": "read",
+                      "text": "Note the employment status, the weekly income and whether they get Universal Credit.",
+                      "system": "biv",
+                      "reads": [
+                        "employmentStatus",
+                        "weeklyIncome",
+                        "universalCredit"
+                      ],
+                      "url": "http://localhost:8787/demo/handbook/hardship-fund/h11.html"
+                    },
+                    {
+                      "id": "h12",
+                      "kind": "decide",
+                      "text": "Is the client either not working, or getting Universal Credit (or both)?",
+                      "answers": [
+                        {
+                          "answer": "No: working, and no Universal Credit",
+                          "steps": [
+                            {
+                              "id": "h13",
+                              "kind": "note",
+                              "text": "The fund can only help a client who isn’t working or who gets Universal Credit. Write down that you told the client so.",
+                              "notes": "outcome",
+                              "url": "http://localhost:8787/demo/handbook/hardship-fund/h13.html"
+                            }
+                          ]
+                        },
+                        {
+                          "answer": "Yes",
+                          "steps": [
+                            {
+                              "id": "h14",
+                              "kind": "visit",
+                              "text": "In the Hardship Fund, find the client’s household by their client ID.",
+                              "system": "hardship",
+                              "url": "http://localhost:8787/demo/handbook/hardship-fund/h14.html"
+                            },
+                            {
+                              "id": "h15",
+                              "kind": "visit",
+                              "text": "Open the record of the next person in the household you haven’t noted yet, starting with the client.",
+                              "system": "hardship",
+                              "url": "http://localhost:8787/demo/handbook/hardship-fund/h15.html"
+                            },
+                            {
+                              "id": "h16",
+                              "kind": "read",
+                              "text": "Note the person’s name and weekly income.",
+                              "system": "hardship",
+                              "reads": [
+                                "memberName",
+                                "memberIncome"
+                              ],
+                              "url": "http://localhost:8787/demo/handbook/hardship-fund/h16.html"
+                            },
+                            {
+                              "id": "h17",
+                              "kind": "note",
+                              "text": "Add their weekly income to the household’s total so far.",
+                              "notes": "householdIncome",
+                              "url": "http://localhost:8787/demo/handbook/hardship-fund/h17.html"
+                            },
+                            {
+                              "id": "h18",
+                              "kind": "decide",
+                              "text": "Is there anyone else in the household you haven’t noted yet?",
+                              "answers": [
+                                {
+                                  "answer": "Yes",
+                                  "back": "h15"
+                                },
+                                {
+                                  "answer": "No"
+                                }
+                              ],
+                              "url": "http://localhost:8787/demo/handbook/hardship-fund/h18.html"
+                            },
+                            {
+                              "id": "h19",
+                              "kind": "check",
+                              "text": "The household’s weekly income, everyone added up, must be under £700. If it is £700 or more, the fund can’t help: write a case note and stop.",
+                              "check": {
+                                "value": "householdIncome",
+                                "below": 700
+                              },
+                              "url": "http://localhost:8787/demo/handbook/hardship-fund/h19.html"
+                            },
+                            {
+                              "id": "h20",
+                              "kind": "decide",
+                              "text": "Has Harbour Homes served a notice of seeking possession? See Legal action on the rent account.",
+                              "answers": [
+                                {
+                                  "answer": "Yes",
+                                  "steps": [
+                                    {
+                                      "id": "h21",
+                                      "kind": "visit",
+                                      "text": "Open the notice from Legal action.",
+                                      "system": "harbourHomes",
+                                      "url": "http://localhost:8787/demo/handbook/hardship-fund/h21.html"
+                                    },
+                                    {
+                                      "id": "h22",
+                                      "kind": "read",
+                                      "text": "Note the date the notice was served.",
+                                      "system": "harbourHomes",
+                                      "reads": [
+                                        "noticeServed"
+                                      ],
+                                      "url": "http://localhost:8787/demo/handbook/hardship-fund/h22.html"
+                                    },
+                                    {
+                                      "id": "h23",
+                                      "kind": "note",
+                                      "text": "The review is due 28 days after the date the notice was served: work out that date.",
+                                      "notes": "reviewDue",
+                                      "url": "http://localhost:8787/demo/handbook/hardship-fund/h23.html"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "answer": "No",
+                                  "steps": [
+                                    {
+                                      "id": "h24",
+                                      "kind": "note",
+                                      "text": "The review is due 28 days from today: work out that date.",
+                                      "notes": "reviewDue",
+                                      "url": "http://localhost:8787/demo/handbook/hardship-fund/h24.html"
+                                    }
+                                  ]
+                                }
+                              ],
+                              "url": "http://localhost:8787/demo/handbook/hardship-fund/h20.html"
+                            },
+                            {
+                              "id": "h25",
+                              "kind": "note",
+                              "text": "Write down why help is needed, in your own words.",
+                              "notes": "reason",
+                              "url": "http://localhost:8787/demo/handbook/hardship-fund/h25.html"
+                            },
+                            {
+                              "id": "h26",
+                              "kind": "visit",
+                              "text": "Open Apply to the hardship fund from the household page.",
+                              "system": "hardship",
+                              "url": "http://localhost:8787/demo/handbook/hardship-fund/h26.html"
+                            },
+                            {
+                              "id": "h27",
+                              "kind": "fill",
+                              "text": "Fill in the client’s details, their age today, the landlord reference and the arrears, the people in the household with each person’s name and weekly income, the household’s weekly income, when the review is due and why help is needed. Then send the application.",
+                              "system": "hardship",
+                              "fills": [
+                                "clientId",
+                                "firstName",
+                                "lastName",
+                                "dob",
+                                "age",
+                                "tenancyRef",
+                                "arrears",
+                                "householdSize",
+                                "memberName",
+                                "memberIncome",
+                                "householdIncome",
+                                "reviewDue",
+                                "reason"
+                              ],
+                              "url": "http://localhost:8787/demo/handbook/hardship-fund/h27.html"
+                            },
+                            {
+                              "id": "h28",
+                              "kind": "other",
+                              "text": "Wait 14 days.",
+                              "url": "http://localhost:8787/demo/handbook/hardship-fund/h28.html"
+                            },
+                            {
+                              "id": "h29",
+                              "kind": "visit",
+                              "text": "Open the Rent account link on the case again.",
+                              "system": "harbourHomes",
+                              "url": "http://localhost:8787/demo/handbook/hardship-fund/h29.html"
+                            },
+                            {
+                              "id": "h30",
+                              "kind": "read",
+                              "text": "Note the arrears now.",
+                              "system": "harbourHomes",
+                              "reads": [
+                                "arrearsNow"
+                              ],
+                              "url": "http://localhost:8787/demo/handbook/hardship-fund/h30.html"
+                            },
+                            {
+                              "id": "h31",
+                              "kind": "decide",
+                              "text": "Are the arrears now less than when you applied?",
+                              "answers": [
+                                {
+                                  "answer": "Yes",
+                                  "steps": [
+                                    {
+                                      "id": "h32",
+                                      "kind": "note",
+                                      "text": "Write down what the client has paid since.",
+                                      "notes": "outcome",
+                                      "url": "http://localhost:8787/demo/handbook/hardship-fund/h32.html"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "answer": "No",
+                                  "back": "h28"
+                                }
+                              ],
+                              "url": "http://localhost:8787/demo/handbook/hardship-fund/h31.html"
+                            }
+                          ]
+                        }
+                      ],
+                      "url": "http://localhost:8787/demo/handbook/hardship-fund/h12.html"
+                    }
+                  ]
+                }
+              ],
+              "url": "http://localhost:8787/demo/handbook/hardship-fund/h8.html"
+            }
+          ]
+        }
+      ],
+      "url": "http://localhost:8787/demo/handbook/hardship-fund/h5.html"
+    },
+    {
+      "id": "h33",
+      "kind": "other",
+      "text": "Write a case note of what you did and why, in your own words.",
+      "url": "http://localhost:8787/demo/handbook/hardship-fund/h33.html"
+    }
+  ]
+}

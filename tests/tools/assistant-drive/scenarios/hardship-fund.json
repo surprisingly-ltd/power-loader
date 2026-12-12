@@ -1,0 +1,211 @@
+{
+ "procedure": "hardship-fund",
+ "about": "Logic a flow can't express (stress-runs E4): decisions on an amount, on an age worked out from a date of birth and on an either-or; a value read once for each person in the household, going back for the next; their incomes added up against a limit; a date worked out from another; and a wait, going back to check the rent account again. Made from the procedure, then grounded from the Case tab one case at a time: A applies (three people, a notice, paid at the second check), B is over pension age (an email). Then both again with no AI.",
+ "facts": [
+  "You work in the Housing Support Team at Northshire Council and apply to the council's hardship fund for Harbour Homes tenants in rent arrears.",
+  "Case Manager's case page has a Case summary with the Case reference (HSG/2026/…), and a Client section with Client ID, First name, Last name, Date of birth, Email, People in household, Landlord and Landlord reference (HH-…), and links to Employment and income (BIV) and the Rent account (Harbour Homes).",
+  "The Harbour Homes tenancy page shows Monthly rent, Tenancy start, a closed Rent account balance section holding the Arrears, and Legal action: None, or a notice of seeking possession with a link to view the notice, which shows Notice served (its date).",
+  "The BIV income record shows Employment status, Current employer, Weekly income and Universal Credit (Yes, since … or No).",
+  "The Hardship Fund lists households by client ID. A household page lists its people, each a link to their own record, and has Apply to the hardship fund. A person's record shows Name, Relationship to the client, Date of birth, Work and Weekly income. No page shows the household's total income or the client's age: you work them out yourself, with a calculator.",
+  "The hardship fund form has boxes for Client ID, First name, Last name, Date of birth, Age today (years), Landlord reference, Arrears (£), People in household, a name and a weekly income (£) for each of Person 1 to Person 5, the Household weekly income (everyone added up), Review due (a date) and Why is help needed?",
+  "The Pension Support Team's email address is pension.support@example.org, as the procedure says.",
+  "When the assistant asks which way your case goes at a decision, answer from your case's answers below, in the procedure's words. A step that goes back has nothing to open: say so if asked.",
+  "When the assistant asks you to open a page for a step your case doesn't take, skip it.",
+  "When the assistant asks you to fix one of the flow's checks yourself, say you will do it in the flow builder after it has finished."
+ ],
+ "cases": [
+  {
+   "as": "A",
+   "no": 1015,
+   "do": "ground",
+   "answers": {
+    "h5": "Yes, over £500",
+    "h8": "No, under 66",
+    "h12": "Yes",
+    "h18": [
+     "Yes",
+     "Yes",
+     "No"
+    ],
+    "h20": "Yes",
+    "h31": [
+     "No",
+     "Yes",
+     "Yes"
+    ]
+   },
+   "types": {
+    "age": "43",
+    "householdIncome": "603.14",
+    "reviewDue": "2026-09-10",
+    "reason": "Full-time work does not cover the rent and the arrears.",
+    "outcome": "Paid £200 since applying."
+   },
+   "story": "Arrears of £1,623.55; the client, Gemma, is 43 and works full time with Universal Credit; three people in the household (Gemma £603.14 a week, Amelia £0, Arthur £0: £603.14 in all); a notice was served on 13/08/2026, so the review is due 10/09/2026. At the first check 14 days later the arrears haven't gone down; at the second they have.",
+   "pages": [
+    {
+     "url": "cm/case-1015.html",
+     "about": "Case Manager: your case, HSG/2026/1015 (client NC-4576)"
+    },
+    {
+     "url": "harbour/tenancy-HH-39187.html",
+     "about": "Harbour Homes: the case's tenancy, with its Rent account balance section opened, and Legal action showing a notice",
+     "then": [
+      "Rent account balance"
+     ]
+    },
+    {
+     "url": "biv/income-NC-4576.html",
+     "about": "BIV: the client's Employment and income record"
+    },
+    {
+     "url": "hardship/household-NC-4576.html",
+     "about": "Hardship Fund: the client's household, three people"
+    },
+    {
+     "url": "hardship/member-NC-4576-1.html",
+     "about": "Hardship Fund: person 1's record (the client, Gemma)"
+    },
+    {
+     "url": "hardship/member-NC-4576-2.html",
+     "about": "Hardship Fund: person 2's record (Amelia)"
+    },
+    {
+     "url": "hardship/member-NC-4576-3.html",
+     "about": "Hardship Fund: person 3's record (Arthur)"
+    },
+    {
+     "url": "harbour/notice-HH-39187.html",
+     "about": "Harbour Homes: the notice of seeking possession on the tenancy"
+    },
+    {
+     "url": "hardship/apply-NC-4576.html",
+     "about": "Hardship Fund: the application form for the client (Apply to the hardship fund)"
+    }
+   ]
+  },
+  {
+   "as": "B",
+   "no": 1017,
+   "do": "ground",
+   "answers": {
+    "h5": "Yes, over £500",
+    "h8": "Yes, 66 or older"
+   },
+   "types": {
+    "age": "68"
+   },
+   "story": "Arrears of £1,456.81; the client was born on 06/06/1958, so is 68: the Pension Support Team takes the case.",
+   "pages": [
+    {
+     "url": "cm/case-1017.html",
+     "about": "Case Manager: your case, HSG/2026/1017 (client NC-3887)"
+    },
+    {
+     "url": "harbour/tenancy-HH-46516.html",
+     "about": "Harbour Homes: the case's tenancy, with its Rent account balance section opened",
+     "then": [
+      "Rent account balance"
+     ]
+    }
+   ]
+  }
+ ],
+ "withoutProcedure": {
+  "name": "Hardship fund",
+  "outline": "1. Open the case in Case Manager and note the client's details, date of birth and landlord ref\n2. Check the arrears on Harbour Homes - only over £500 qualifies\n3. If they're 66 or over it goes to the pension team instead\n4. Add up everyone's weekly income in the household on the Hardship Fund system - must be under £700\n5. Fill in the hardship fund form, review due 28 days from today\n6. Wait 14 days then check the rent account again",
+  "facts": [
+   "There is no written procedure for this work: you do it from experience, and the assistant knows only what you have told it.",
+   "From the case page you note the case reference, the client ID, their first and last name, date of birth, email address, the people in household and the landlord reference (HH-…).",
+   "On Harbour Homes (the Rent account link on the case) you note the arrears from the Rent account balance. Arrears of £500 or less: you give the client advice on paying, write down what you told them, and stop.",
+   "You work out the client's age from their date of birth yourself. 66 or older: you email the Pension Support Team (pension.support@example.org) with the case reference, the client's age and the arrears, and stop.",
+   "Under 66: in the Hardship Fund you find the client's household by client ID, open each person's record in turn and note their name and weekly income, then add the weekly incomes up yourself. £700 or more in all: the fund can't help, you write down why and stop.",
+   "Under £700: you write down why help is needed, open Apply to the hardship fund on the household page, and fill in the client's details, their age, the landlord reference, the arrears, the people in household, each person's name and weekly income (Person 1 to Person 5), the total, the review date (28 days from today, which you work out) and why help is needed, then send it.",
+   "14 days later you open the rent account again and note the arrears. Gone down: you write down what they paid. Not gone down: you wait another 14 days and check again.",
+   "When you are asked whether to merge or split pages, agree when they are really one page (or really two) in the systems."
+  ],
+  "cases": [
+   {
+    "as": "A",
+    "no": 1019,
+    "do": "build",
+    "situation": "Megan Fletcher (client NC-5586, tenancy HH-40005), born 06/04/1998 so 28, arrears £2,943.24; two people in the household, Megan £581.05 a week and Ivy £0, £581.05 in all, under £700, so you apply. At the first check 14 days later the arrears have gone down.",
+    "pages": [
+     {
+      "url": "cm/case-1019.html",
+      "about": "Case Manager: your case, HSG/2026/1019 (client NC-5586)"
+     },
+     {
+      "url": "harbour/tenancy-HH-40005.html",
+      "about": "Harbour Homes: the case's tenancy, with its Rent account balance section opened",
+      "then": [
+       "Rent account balance"
+      ]
+     },
+     {
+      "url": "hardship/household-NC-5586.html",
+      "about": "Hardship Fund: the client's household, two people"
+     },
+     {
+      "url": "hardship/member-NC-5586-1.html",
+      "about": "Hardship Fund: person 1's record (the client, Megan)"
+     },
+     {
+      "url": "hardship/member-NC-5586-2.html",
+      "about": "Hardship Fund: person 2's record (Ivy)"
+     },
+     {
+      "url": "hardship/apply-NC-5586.html",
+      "about": "Hardship Fund: the application form for the client (Apply to the hardship fund)"
+     }
+    ]
+   },
+   {
+    "as": "B",
+    "no": 1017,
+    "do": "ground",
+    "situation": "Joanna Jackson (client NC-3887, tenancy HH-46516), born 06/06/1958 so 68, arrears £1,456.81: the case goes to the Pension Support Team.",
+    "pages": [
+     {
+      "url": "cm/case-1017.html",
+      "about": "Case Manager: your case, HSG/2026/1017 (client NC-3887)"
+     },
+     {
+      "url": "harbour/tenancy-HH-46516.html",
+      "about": "Harbour Homes: the case's tenancy, with its Rent account balance section opened",
+      "then": [
+       "Rent account balance"
+      ]
+     }
+    ]
+   }
+  ],
+  "case": {
+   "no": 1015,
+   "start": "cm/case-1015.html",
+   "situation": "Gemma Jackson (client NC-4576), born 19/07/1983 so 43, arrears £1,623.55; three people, Gemma £603.14, Amelia £0 and Arthur £0 a week, £603.14 in all, so you apply. At the first check 14 days later the arrears have gone down.",
+   "clip": [
+    "cm/case-1015.html",
+    {
+     "url": "harbour/tenancy-HH-39187.html",
+     "then": [
+      "Rent account balance"
+     ]
+    },
+    "hardship/member-NC-4576-1.html",
+    "hardship/member-NC-4576-2.html",
+    "hardship/member-NC-4576-3.html",
+    "harbour/tenancy-HH-39187.html"
+   ],
+   "expect": {
+    "caseRef": "ref",
+    "clientId": "clientId",
+    "firstName": "person.firstName",
+    "lastName": "person.lastName",
+    "dob": "person.dob",
+    "tenancyRef": "tenancy.ref",
+    "arrears": "tenancy.arrears"
+   }
+  }
+ }
+}

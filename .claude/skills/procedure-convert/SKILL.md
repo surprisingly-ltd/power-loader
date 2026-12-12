@@ -97,7 +97,10 @@ Do these in order, for each procedure.
    it to the caseworker on the step the flow made from it, and in Visualise. Steps split from one numbered item
    share its address. Never make an address up; with none, leave `url` out.
 4. **Give each step a kind** from the table above. When unsure, `other`: a rough procedure is fine, and a wrong
-   kind is worse than `other`.
+   kind is worse than `other`. `visit`, `read` and `fill` are for a page on a system: work away from the computer
+   (a phone call, a letter to post, a visit to a home, waiting for a call back, a reminder, a paper form or a PDF
+   to print and have signed) is `other`, or a `note` of what the caseworker writes down from it (the client's
+   answer, whether they signed).
 5. **Find decisions and their branches, and nest them.** A question or an "if … otherwise …" with different steps
    for each case is a `decide` with an answer for each case and that case's steps under it ("Yes" and "No" for a
    yes/no question; an answer with nothing to do has no steps). After the decision the procedure carries on with
@@ -128,6 +131,17 @@ Do these in order, for each procedure.
    ```sh
    node tools/check-procedures.mjs <the folder you wrote to>
    ```
+
+   Written procedures are often messy, and the checker warns about some of it. Never fix the procedure's meaning
+   yourself: keep its words and its order, and put each of these under *Unsure* for the procedure's owner:
+   - a step that names no value or system ("check the client's details", "look at the account"): what it means;
+   - two steps that contradict each other ("email the landlord" and "never contact the landlord directly");
+   - a value used before the step that reads it (the checker: *uses … before any step reads*);
+   - a system named once that may be gone;
+   - one value under two names ("NI number", "National Insurance no."): make it one value, under *Values merged*
+     (the checker: *look like the same value*);
+   - work that starts days or weeks later (a review six weeks after a referral): a case is worked one at a time,
+     so offer to make the later part a procedure of its own (the checker: *starts work later*).
 
 10. **Write the conversion report** beside each file, as `<id>.report.md` (below). It maps every step number the
    written procedure cites ("go to step 11", "continue from step 4", "(step 2)") to the step's id in the file: the

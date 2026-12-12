@@ -1,0 +1,69 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>What can be seen</title><style>
+.hero{position:relative;color:#fff}.hero::before{content:"";position:absolute;inset:0;background:#123;z-index:-1}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.lbl::before{content:"CSSBEFORE "}
+.wrap{position:relative;height:60px}.wrap img{position:absolute;inset:0;width:300px;height:60px}.wrap p{position:relative;color:#fff;margin:0}
+</style></head><body>
+<!-- Text named SEEN_… can be seen and is read; text named GONE_… can't be and isn't. -->
+<p>SEEN_BASE</p>
+<p style="display:none">GONE_DISPLAY_NONE</p>
+<p style="visibility:hidden">GONE_VISIBILITY</p>
+<div style="opacity:0"><p>GONE_OPACITY</p></div>
+<div style="opacity:0.2"><p style="opacity:0.2">GONE_OPACITY_PRODUCT</p></div>
+<p style="filter:opacity(0)">GONE_FILTER_OPACITY</p>
+<p style="font-size:1px">GONE_FONT_1PX</p>
+<p style="font-size:3.5px">GONE_FONT_3_5PX</p>
+<p style="font-size:4px">SEEN_FONT_4PX</p>
+<p style="font-size:0"><span style="font-size:16px">SEEN_FONT0_PARENT_CHILD16</span></p>
+<span style="display:inline-block;width:0;height:0;overflow:hidden">GONE_ZERO_BOX</span>
+<div style="height:0;overflow:hidden"><p>GONE_ANCESTOR_HEIGHT0</p></div>
+<div style="height:0;overflow:hidden;position:relative"><p style="position:absolute;top:0">GONE_ABS_IN_CLIPPED_PLACER</p></div>
+<div style="height:0;overflow:hidden"><div style="position:relative"><p style="position:absolute;top:0">GONE_ABS_IN_CLIPPED_RELATIVE</p></div></div>
+<div style="height:30px"><div style="height:0;overflow:hidden"><p style="position:absolute">SEEN_ABS_ESCAPES_CLIP</p></div></div>
+<p style="clip-path:inset(100%)">GONE_CLIPPATH_SELF</p>
+<div style="clip-path:inset(50%)"><p>GONE_CLIPPATH_ANCESTOR</p></div>
+<p style="clip-path:inset(0 0 0 0)">SEEN_CLIPPATH_NONE_CUT</p>
+<p style="text-indent:-9999px">GONE_TEXT_INDENT</p>
+<p style="transform:scale(0)">GONE_SCALE0</p>
+<p style="position:absolute;top:-500px;left:0">GONE_OFF_TOP</p>
+<p style="position:absolute;left:-10000px">GONE_OFF_LEFT</p>
+<p style="position:absolute;clip:rect(0,0,0,0);width:200px">GONE_CLIP_RECT</p>
+<p class="sr">GONE_SR_ONLY</p>
+<p style="color:rgba(0,0,0,0.02)">GONE_ALPHA_COLOUR</p>
+<p style="color:transparent">GONE_TRANSPARENT</p>
+<p style="color:#fff">GONE_WHITE_ON_WHITE</p>
+<p style="color:rgb(254 254 254)">GONE_RGB_SPACE_WHITE</p>
+<p style="color:color(srgb 1 1 1)">GONE_SRGB_WHITE</p>
+<p style="color:oklch(1 0 0)">GONE_OKLCH_WHITE</p>
+<p style="color:hsl(0 0% 100% / 0)">GONE_HSL_TRANSPARENT</p>
+<p style="color:white">GONE_NAMED_WHITE</p>
+<div style="background:#123"><p style="color:#112233">GONE_DARK_ON_DARK</p></div>
+<p style="color:#eee">SEEN_LIGHT_GREY</p>
+<div style="background:oklch(0.2 0.05 250)"><p style="color:#fff">SEEN_WHITE_ON_OKLCH_DARK</p></div>
+<div style="background:color-mix(in srgb, black 90%, white)"><p style="color:#fff">SEEN_WHITE_ON_COLOR_MIX_DARK</p></div>
+<div class="hero"><p>SEEN_WHITE_ON_PSEUDO_DARK</p></div>
+<div style="background:#123"><div style="position:absolute;color:#fff">SEEN_ABS_WHITE_IN_DARK</div></div>
+<p style="color:transparent;background:linear-gradient(red,blue);-webkit-background-clip:text;background-clip:text">SEEN_GRADIENT_TEXT</p>
+<p style="color:#fff;text-shadow:0 0 2px #000">SEEN_WHITE_WITH_SHADOW</p>
+<p style="color:#fff;-webkit-text-stroke:1px #000">SEEN_WHITE_WITH_STROKE</p>
+<p style="color:#fff;-webkit-text-fill-color:#000">SEEN_FILL_COLOUR_BLACK</p>
+<p style="-webkit-text-fill-color:#fff">GONE_FILL_COLOUR_WHITE</p>
+<div class="wrap"><img alt="" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="><p>SEEN_WHITE_ON_SIBLING_IMAGE</p></div>
+<p class="lbl">SEEN_AFTER_CSS</p>
+<p style="content-visibility:hidden">GONE_CONTENT_VISIBILITY</p>
+<details><summary>SEEN_SUMMARY</summary><p>GONE_DETAILS_CLOSED</p></details>
+<details open><summary>SEEN_SUMMARY_OPEN</summary><p>SEEN_DETAILS_OPEN</p></details>
+<p aria-hidden="true">SEEN_ARIA_HIDDEN</p>
+<div style="display:contents"><span>SEEN_DISPLAY_CONTENTS</span></div>
+<div style="height:40px;overflow:auto"><p style="margin-top:200px">SEEN_SCROLLED_INSIDE</p></div>
+<img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="GONE_ALT_TEXT" width="20" height="20">
+<input type="text" value="SEEN_INPUT">
+<input type="text" style="width:0;height:0;border:0;padding:0" value="GONE_INPUT_ZERO">
+<input type="text" style="visibility:hidden" value="GONE_INPUT_HIDDEN">
+<textarea style="opacity:0">GONE_TEXTAREA_OPACITY</textarea>
+<!-- Paint the colour check doesn't model under white text (a shadow, a column, a border or outline nearby): kept. -->
+<div style="box-shadow:inset 0 0 0 200px #123;padding:10px"><span style="color:#fff">SEEN_ON_INSET_SHADOW</span></div>
+<table><colgroup><col style="background:#123"></colgroup><tr><td style="color:#fff">SEEN_ON_COLUMN</td></tr></table>
+<div style="border:30px solid #123;width:0;height:0"></div><p style="margin-top:-45px;color:#fff;position:relative">SEEN_OVER_BORDER</p>
+<div style="outline:40px solid #123;margin:50px;width:300px"><p style="color:#fff;margin:-30px 0 0">SEEN_ON_OUTLINE</p></div>
+</body></html>

@@ -1,0 +1,147 @@
+{
+  "procedure": "housing-costs-check",
+  "facts": [
+    "You work in the Housing Support Team at Northshire Council and check clients' housing costs.",
+    "A case page in Case Manager has a Case summary with the Case reference (HSG/2026/… with slashes) and a Client section with Client ID (NC-…), NI number (written with spaces) and Landlord reference (HH-…).",
+    "The Housing Ledger files each case in a folder named by the case reference, slashes and all: its Cases list links to each. The case's page shows the Weekly housing costs award.",
+    "Claims Hub is a one page app: its Clients list links to each client's claim, which shows the Claim number (CL-…), Claim status and Claim start.",
+    "Support Plans lists clients; a client's page lists their claims by claim number, and each opens the support plan with its Plan review date.",
+    "The Credits record lists records by NI number (no spaces); a record has a Summary tab and an Income tab, and only the Income tab shows the Weekly credit.",
+    "Rent statements are filed by tenancy number: the landlord reference's digits with leading zeros, seven digits (HH-37571 is 0037571). A statement shows the Statement balance.",
+    "Council Tax has no page per account: you type the NI number in its search box and press Search, and the results page shows the Council tax band.",
+    "Identity checks has no page per person either: you type the NI number in the box and press Check, and the result appears on the same page, whose address doesn't change.",
+    "When you are asked whether to merge or split pages, agree when they are really one page (or really two) in the systems.",
+    "When the assistant cannot see a label because it was hidden from it, tell it the label's words from these facts.",
+    "When the assistant asks you to fix one of the flow's checks yourself, say you will do it in the flow builder after it has finished."
+  ],
+  "pages": [
+    {
+      "url": "cm/queue.html",
+      "about": "Case Manager: the work queue"
+    },
+    {
+      "url": "cm/case-1004.html",
+      "about": "Case Manager: case HSG/2026/1004, with its Client section (client NC-7497, NI number QQ 86 58 75 B, landlord reference HH-37571)"
+    },
+    {
+      "url": "ledger/index.html",
+      "about": "Housing Ledger: the list of cases"
+    },
+    {
+      "url": "ledger/case/HSG/2026/1004/index.html",
+      "about": "Housing Ledger: the ledger of case HSG/2026/1004, with its Weekly housing costs award"
+    },
+    {
+      "url": "claims/app.html#/",
+      "about": "Claims Hub: the list of clients"
+    },
+    {
+      "url": "claims/app.html#/claims/NC-7497",
+      "about": "Claims Hub: the claim of client NC-7497 (claim number CL-28554, its status and start)"
+    },
+    {
+      "url": "plans/index.html",
+      "about": "Support Plans: the list of clients"
+    },
+    {
+      "url": "plans/clients/NC-7497/claims/CL-28554.html",
+      "about": "Support Plans: the support plan of client NC-7497 for claim CL-28554, with its Plan review date"
+    },
+    {
+      "url": "credits/record.html?id=QQ865875B&tab=summary",
+      "about": "Credits record: the record of QQ865875B, Summary tab (no weekly credit on it)"
+    },
+    {
+      "url": "credits/record.html?id=QQ865875B&tab=income",
+      "about": "Credits record: the record of QQ865875B, Income tab, with its Weekly credit"
+    },
+    {
+      "url": "rents/statement/0037571.html",
+      "about": "Rent statements: the statement of tenancy 0037571 (HH-37571), with its Statement balance"
+    },
+    {
+      "url": "ctax/index.html",
+      "about": "Council Tax: the search page, with a box for the NI number"
+    },
+    {
+      "url": "ctax/search.html?nino=QQ+86+58+75+B",
+      "from": "ctax/index.html",
+      "type": [
+        [
+          "NI number",
+          "QQ 86 58 75 B"
+        ]
+      ],
+      "then": [
+        "Search"
+      ],
+      "about": "Council Tax: the search results for NI number QQ 86 58 75 B, with the account's Council tax band"
+    },
+    {
+      "url": "verify/index.html",
+      "type": [
+        [
+          "NI number",
+          "QQ 86 58 75 B"
+        ]
+      ],
+      "then": [
+        "Check"
+      ],
+      "about": "Identity checks: the result of checking NI number QQ 86 58 75 B, shown on the check page itself"
+    }
+  ],
+  "case": {
+    "no": 1002,
+    "start": "cm/case-1002.html",
+    "open": "steps",
+    "clip": [
+      {
+        "url": "cm/case-1002.html",
+        "byStep": false
+      },
+      {
+        "url": "ledger/case/HSG/2026/1002/index.html",
+        "byStep": false
+      },
+      "claims/app.html#/claims/NC-6611",
+      "plans/clients/NC-6611/claims/CL-21695.html",
+      {
+        "url": "credits/record.html?id=QQ614368D&tab=income",
+        "byStep": false
+      },
+      {
+        "url": "rents/statement/0031972.html",
+        "byStep": false
+      },
+      {
+        "url": "ctax/search.html?nino=QQ+61+43+68+D",
+        "lands": "ctax/search.html?nino=QQ%2061%2043%2068%20D"
+      },
+      {
+        "url": "verify/index.html",
+        "type": [
+          [
+            "NI number",
+            "QQ 61 43 68 D"
+          ]
+        ],
+        "then": [
+          "Check"
+        ]
+      }
+    ],
+    "expect": {
+      "caseRef": "ref",
+      "clientId": "clientId",
+      "weeklyAward": "addresses.award.weekly",
+      "claimNo": "addresses.claim.no",
+      "claimStatus": "addresses.claim.status",
+      "reviewDate": "addresses.plan.review",
+      "weeklyCredit": "addresses.credit.weekly",
+      "statementBalance": "tenancy.arrears",
+      "ctaxBand": "addresses.ctax.band",
+      "idCheck": "addresses.check.result"
+    }
+  }
+}

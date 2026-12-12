@@ -36,6 +36,13 @@ test('the plan fills settled valid values and lists everything it leaves empty, 
   const items = approvedItems(plan);
   assert.ok(items.every((i) => plan.rows.find((r) => r.target === i.target).status === 'fill'));
   assert.ok(!items.some((i) => i.target === "page.locator('#d-last')"));
+  // Each item says its field's type, label and key, so the page puts it in the shape its box asks for, and put: the
+  // value the plan shows, the only one the page fills the box with (here, as the case holds it: no shapeFill yet).
+  assert.deepEqual(items.find((i) => i.target === "page.locator('#d-dob')"), { target: "page.locator('#d-dob')", value: '1986-07-14', type: 'date', field: 'Date of birth', key: 'dob', put: '1986-07-14' });
+  // Boxes not on the page now (another page of the form), when describeForm says which are.
+  const later = buildFillPlan(c, lib, 'dhp', profile, [], {}, { present: ["page.locator('#d-first')"], files: ['Proof of income'] });
+  assert.deepEqual(later.rows.filter((r) => r.here).map((r) => r.key), ['firstName']);
+  assert.deepEqual(later.files, ['Proof of income']);
 });
 
 test('filling sets values only: it clicks nothing, and refuses buttons and ambiguous boxes', async () => {

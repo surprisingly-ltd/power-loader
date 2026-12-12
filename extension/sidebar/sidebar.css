@@ -323,6 +323,7 @@ div.fcard.proc-grp-head { cursor: default; }
 .as-md code { font-size: 16px; background: rgba(0, 0, 0, .06); padding: 0 3px; border-radius: 3px; }
 .as-md .md-code { white-space: pre-wrap; background: rgba(0, 0, 0, .06); padding: 6px 8px; border-radius: 6px; font-size: 16px; }
 .as-md .md-code code { background: none; padding: 0; }
+.as-md .md-foreign { color: var(--muted); }
 .as-md .md-quote { border-left: 3px solid var(--border); padding-left: 8px; white-space: pre-wrap; }
 .as-md a { color: inherit; }
 

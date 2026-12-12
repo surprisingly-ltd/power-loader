@@ -125,7 +125,11 @@ const draftRead = (step, d) => {
 const draftNote = (step, d) => {
   if (typeof step.notes === 'string') d.value(step.notes);
   else d.field({ label: nameFrom(step.text, LABEL), type: 'longtext', manual: true });
-  d.later('lines', () => d.line(d.pageBefore(), step.text));
+  // Gone back to (docs/plans/procedure-loops.md): a page of its own, carrying the step, so it shows each round, no
+  // form is filled again, and the Go back is tied to it. Its field still places it (a flow drafted before had the
+  // page with no steps).
+  if (d.goneBackTo) d.join(d.newPage('guide'));
+  else d.later('lines', () => d.line(d.pageBefore(), step.text));
 };
 // The rule a check is drafted as: its value's field, below, above or equal to its constant. null for a check with none.
 const checkRule = (step) => {
@@ -195,8 +199,10 @@ const draftEmail = (step, d) => {
 };
 // A line in the instructions of the page of the nearest step before it at its path, or after it, with no decision
 // at its path between (its answers' pages come between); with neither, a page to visit of its own, so a branch's
-// words show only on that branch.
-const draftOther = (step, d) => d.later('others', () => d.join(d.samePath(-1) || d.samePath(1) || d.newPage('guide')));
+// words show only on that branch. A step an answer goes back to ("Wait 14 days", then check again) is a line on the
+// page after it first: going back to the page before would do that page's steps again (send a form again).
+// Gone back to (a wait, "check again after 14 days"): a page of its own, as a note gone back to is.
+const draftOther = (step, d) => (d.goneBackTo ? d.join(d.newPage('guide')) : d.later('others', () => d.join(d.samePath(-1) || d.samePath(1) || d.newPage('guide'))));
 
 /**
  * The kinds of step this version knows: the words the panel uses, the step's own keys with their checks, the
@@ -390,7 +396,120 @@ export function validateProcedure(doc) {
   const about = personalIn([doc.name, doc.summary, doc.intro, ...(Array.isArray(doc.tags) ? doc.tags : []),
     ...[...values.values()].flatMap((v) => [v.name, v.note]), ...(Array.isArray(doc.systems) ? doc.systems.flatMap((x) => (isObj(x) ? [x.name, x.hint] : [])) : [])]);
   if (about.length) warnings.push(personalWarning('The procedure’s name, summary, intro, tags, values or systems', about));
+  if (!errors.length) warnings.push(...messWarnings(doc));
   return { errors, warnings };
+}
+
+// ------------------------------------------------------------------ what a written procedure often gets wrong
+
+// Words that make a step work away from the computer (a call, a letter, a home visit, a paper form to print or
+// sign): on a step of a kind that needs a page on a system, the flow would wait for a page no system has. Each
+// warning is a question for the person, so each pattern is work done, not a word about it: a call to a person said
+// first in its clause ("Phone the tenant", not "Call the API" or "(phone the tenant / letter)"); a letter or the
+// post (not a payment posted to an account); a visit to a person or their home (not "the visit record" or "Visit the
+// tenant record"); a form printed or a PDF filled (not the PDF viewer, or print preview); someone signing (not a
+// signature recorded, or a declaration signed on screen); meeting in person (not "the in person verification flag").
+const PERSON = '(?:the (?:client|tenant|landlord|applicant|customer|claimant)(?![’\'])|them|him|her)';
+const AWAY = new RegExp([
+  `(?:^|[.;:!?]\\s+|\\b(?:then|and)\\s+)(?:phone|ring|call|telephone) ${PERSON}`,
+  '\\b(?:by|in the) (?:post|phone|telephone|letter)\\b|\\b(?:on|over) the (?:phone|telephone)\\b',
+  `\\bwrite to ${PERSON}|\\b(?:send|post) (?:a|the) letter\\b|\\bpost(?:ed)? (?:${PERSON} )?(?:it|them|a|the) (?:letter|form|copy|pack)\\b|\\bpost (?:it|them) (?:out|back|to)\\b|\\bpost it\\b(?![\\w ]{0,12}\\b(?:on|to) the (?:account|system|record))`,
+  '\\bprint (?:it|them|out|off|the (?:[\\w-]+ )?(?:form|letter|copy|pack|declaration))\\b',
+  '\\b(?:a|the|this) (?:[\\w-]+ )?PDF\\b(?! (?:viewer|reader|preview))|\\bPDF form\\b|\\bpaper (?:form|copy)\\b',
+  `\\bvisit (?:the|their) (?:property|home|house)\\b|\\bvisit ${PERSON}(?! (?:record|file|page|account|details|notes|screen))\\b|\\bat (?:their )?home\\b`,
+  '\\b(?:at|do|make|book|arrange|carry out|during) (?:a|the) home visit\\b',
+  `\\b(?:get|ask) ${PERSON} to sign\\b|\\bhave ${PERSON} sign\\b|\\bwet signature\\b`,
+  `\\bwait for ${PERSON} to (?:call|ring|phone|reply|write)\\b|\\bmeet ${PERSON}`,
+  '\\bin person\\b(?! (?:verification|check|flag|id\\b))',
+].join('|'), 'i');
+// A value's name as words to compare: synonyms and abbreviations made the same ("NI number", "NINO" and "National
+// Insurance no."; "Tel", "Phone number" and "Telephone"; "Post code"; "E-mail"; "Surname"), and a possessive made
+// plain. A role word that tells two people apart stays ("Tenant phone" isn't "Client phone"), except before an
+// identifier only one person has here: "Client's NI number" is the NI number. "No" or "Ref" alone are left alone.
+const SAME_WORDS = [
+  [/\be-?mail address\b|\be-mail\b/g, 'email'], [/\bnino\b/g, 'national insurance number'], [/\bn\.?\s?i\.?(?=\s|$)/g, 'national insurance'],
+  [/\bref\.?(?=\s+(?:no|num|nr|number)\b)/g, 'reference'], [/(?<=\S\s+)(?:no|num|nr)\.?(?=\s|$)/g, 'number'], [/\bd\.?o\.?b\.?(?=\s|$)/g, 'date of birth'],
+  [/(?<=\S\s+)ref\.?(?=\s|$)/g, 'reference'], [/\b(?:telephone|tel)\b/g, 'phone'], [/\bphone number\b/g, 'phone'], [/\bpost code\b/g, 'postcode'],
+  [/\bsurname\b|\bfamily name\b/g, 'last name'], [/\bforename\b|\bgiven name\b/g, 'first name'],
+];
+const ONLY_ONE = /^(?:client|tenant|customer|applicant|claimant) (national insurance number|date of birth)$/;
+const nameWords = (name) => {
+  const plain = String(name).toLowerCase().replace(/[’']s\b/g, '').replace(/[^a-z0-9. -]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const w = SAME_WORDS.reduce((t, [re, to]) => t.replace(re, to), plain).replace(/[.-]/g, ' ').replace(/\s+/g, ' ').trim();
+  return w.replace(ONLY_ONE, '$1');
+};
+// Words that start work days or weeks later (a review six weeks after a referral, a reminder to chase in two weeks):
+// a case is worked one at a time, so a flow can't wait weeks for its next step. Each sentence on its own; one about
+// a date ("the date 14 days after the claim", "the 28 days after notice served date") is a value, not a wait.
+const N = '(?:\\d+|a|an|one|a few|few|two|three|four|five|six|seven|eight|nine|ten|twelve)';
+const SPAN = `${N} (?:working )?(?:days?|weeks?|months?)`;
+const LATER = new RegExp([
+  `\\b${SPAN} later\\b`,
+  `(?:^|\\b(?:then|and)\\s+)${SPAN} (?:after|on)\\b`,
+  `\\b(?:after|in|wait|waiting) ${SPAN}\\b`,
+  `\\bno (?:reply|answer|response|payment|contact)\\b[^.;:!?]{0,40}\\bwithin ${SPAN}\\b`,
+].join('|'), 'i');
+const laterIn = (text) => {
+  for (const part of String(text).split(/[.;:!?]\s+|,\s*/)) {
+    if (/\bdate\b/i.test(part)) continue;
+    const m = LATER.exec(part.trim());
+    if (m) return m[0];
+  }
+  return null;
+};
+const listIds = (ids) => (ids.length === 1 ? ids[0] : `${ids.slice(0, -1).join(', ')} and ${ids.at(-1)}`);
+
+/**
+ * Warnings for what written procedures often get wrong, on a valid procedure: a value used (filled, checked or put
+ * in an email) before any step reads it or writes it down; two values that are one under different names ("NI
+ * number", "National Insurance no."); an email naming a {value} the procedure doesn't have; a step on a system
+ * whose words are work away from the computer (a phone call, a letter, a paper form); the first step that starts
+ * work days or weeks later (a procedure that is really two).
+ */
+export function messWarnings(doc) {
+  const out = [];
+  const flat = flattenSteps(doc);
+  const ids = new Set((doc.values || []).map((v) => v.id));
+  const gotAt = new Map(); // value id → the first step that reads it or writes it down
+  flat.forEach(({ step }) => {
+    const kind = kindOf(step);
+    for (const vid of [...(kind === 'read' && Array.isArray(step.reads) ? step.reads : []), ...(kind === 'note' && typeof step.notes === 'string' ? [step.notes] : [])]) if (!gotAt.has(vid)) gotAt.set(vid, step.id);
+  });
+  const seen = new Set();
+  let laterSaid = false;
+  // A wait inside work done again until something holds (an answer going back to an earlier step, such as a reminder
+  // every 14 days until they pay) is how the procedure repeats, not a procedure of its own.
+  const at = new Map(flat.map(({ step }, i) => [step.id, i]));
+  const loops = flat.flatMap(({ step }, i) => (kindOf(step) === 'decide' && Array.isArray(step.answers) ? step.answers.filter((a) => isText(a?.back) && at.has(a.back)).map((a) => [at.get(a.back), i]) : []));
+  const inLoop = (id) => loops.some(([from, to]) => at.get(id) >= from && at.get(id) <= to);
+  flat.forEach(({ step }) => {
+    const kind = kindOf(step);
+    const uses = [];
+    if (kind === 'fill' && Array.isArray(step.fills)) uses.push(...step.fills);
+    if (kind === 'check' && isObj(step.check)) uses.push(step.check.value);
+    const named = kind === 'email' && isObj(step.email) ? [step.email.subject, step.email.body, step.email.to, step.email.cc].flatMap((t) => templateVars(typeof t === 'string' ? t : '')) : [];
+    uses.push(...named.filter((k) => ids.has(k)));
+    const early = [...new Set(uses)].filter((vid) => gotAt.has(vid) && !seen.has(gotAt.get(vid)));
+    if (early.length) out.push(`Step ${step.id} uses ${listIds(early)} before any step reads ${early.length === 1 ? 'it' : 'them'} (step ${listIds([...new Set(early.map((v) => gotAt.get(v)))])}, later): put the steps in the order they are done`);
+    const unknown = [...new Set(named.filter((k) => !ids.has(k) && k !== 'ref'))];
+    if (unknown.length) out.push(`Step ${step.id}’s email has ${unknown.map((k) => `{${k}}`).join(', ')}, which ${unknown.length === 1 ? 'isn’t one' : 'aren’t'} of the procedure’s values: it is sent as it is`);
+    const away = (kind === 'visit' ? isText(step.system) : ['read', 'fill'].includes(kind)) && typeof step.text === 'string' ? AWAY.exec(step.text) : null;
+    if (away) out.push(`Step ${step.id} reads like work away from the computer (“${away[0].replace(/^[.;:!?\s]*(?:(?:then|and)\s+)?/i, '')}”): as a ${kind} step it waits for a page on a system, so make it other if no system has a page for it`);
+    const later = typeof step.text === 'string' && !inLoop(step.id) ? laterIn(step.text) : null;
+    if (later && !laterSaid) {
+      laterSaid = true;
+      out.push(`Step ${step.id} starts work later (“${later.replace(/^(?:then|and)\s+/i, '')}”): a case is worked one at a time, so the steps from here may be a procedure of their own`);
+    }
+    seen.add(step.id);
+  });
+  const byWords = new Map();
+  for (const v of doc.values || []) {
+    const w = nameWords(v.name);
+    if (!w) continue;
+    if (byWords.has(w)) out.push(`Values ${byWords.get(w).id} (“${byWords.get(w).name}”) and ${v.id} (“${v.name}”) look like the same value: make them one if they are`);
+    else byWords.set(w, v);
+  }
+  return out;
 }
 
 /**
@@ -471,7 +590,7 @@ const valueField = (v, how = new Set(), library = {}) => {
   let def = { label: nameFrom(v.name, LABEL), type, ...(typed ? { manual: true } : {}) };
   let clash = null;
   if (Object.hasOwn(library, v.id) && isObj(library[v.id])) {
-    if (typeOf(library[v.id]) !== type) clash = `${v.name} (${v.id}) is ${type} in the procedure but ${typeOf(library[v.id])} in the library’s fields: the library’s field is used`;
+    if (typeOf(library[v.id]) !== type) clash = `${v.name} (${v.id}) ${v.type ? `is ${type} in the procedure but` : `looks like ${type} by its name but is`} ${typeOf(library[v.id])} in the library’s fields: the library’s field is used`;
     def = { ...libraryDef(library[v.id]), ...(typed ? { manual: true } : {}) };
   }
   return { def: cleanDef({ ...def, procedure: v.id, drafted: true }), clash };
@@ -555,11 +674,13 @@ export function draftFromProcedure(procedure, { fields: library = {}, systems = 
     }
     return start;
   };
+  // The steps an answer goes back to.
+  const goneBackTo = goneBackIds(procedure);
   const ctx = (i) => {
     const { step } = flat[i];
     const sibling = (j) => (j >= 0 && j < flat.length && keys[j] === keys[i] ? { step: flat[j].step, index: j } : null);
     return {
-      index: i, first: i === 0, fields: flow.fields, valueIds: new Set((procedure.values || []).map((v) => v?.id)),
+      index: i, first: i === 0, goneBackTo: goneBackTo.has(step.id), fields: flow.fields, valueIds: new Set((procedure.values || []).map((v) => v?.id)),
       value, field: (def) => field(def, step.id),
       gathered: (vid) => !!uses.get(vid)?.has('reads'),
       fillers: (vid) => fillers.get(vid) || [],
@@ -657,7 +778,11 @@ function draftBacks(flat, keys, entries, { placed, held, page, notes }) {
       const made = (p) => entries.find((e) => e.page === p);
       const before = (p) => !!p && made(p)?.index < i && pathKey(made(p).path) === keys[ti];
       const at = (from, to) => entries.filter((e) => e.index > from && e.index < to && pathKey(e.path) === keys[ti]).sort((x, y) => x.index - y.index);
-      const target = [placed.get(ti), held.get(ti)].find(before) || at(ti, i)[0]?.page || at(-Infinity, ti).at(-1)?.page || null;
+      // A step that is a line in an earlier step's page (a note, a check, a step of another kind) is gone back to on
+      // the first page after it, so the earlier page's steps aren't done again; failing that, on the page it is on.
+      const line = !PAGE_ROLE[kindOf(flat[ti].step)];
+      const its = [placed.get(ti), held.get(ti)].find((p) => before(p) && !(line && made(p).index < ti));
+      const target = its || at(ti, i)[0]?.page || [placed.get(ti), held.get(ti)].find(before) || at(-Infinity, ti).at(-1)?.page || null;
       // Named Go back: the step it goes back to is named as it is when the flow is compiled (flows.js stepName()).
       const p = page('guide', BACK_NAME, `p-back-${step.id}-${n + 1}`, last + 0.5, branch);
       delete p.match;
@@ -667,6 +792,9 @@ function draftBacks(flat, keys, entries, { placed, held, page, notes }) {
   });
 }
 
+// The ids of the steps an answer goes back to.
+const goneBackIds = (procedure) => new Set(flattenSteps(procedure).flatMap(({ step }) => (kindOf(step) === 'decide' ? (step.answers || []).map((a) => a?.back) : [])).filter((x) => typeof x === 'string'));
+
 // The kinds whose step is a page of a role of its own; any other step on a page is a line in its instructions.
 const PAGE_ROLE = { visit: 'guide', read: 'input', fill: 'output', email: 'email' };
 // The field drafted for a value, if the flow still has it: keyed by the value's id, with that id as its procedure.
@@ -674,6 +802,13 @@ const fieldFor = (flow, vid) => (Object.hasOwn(flow.fields, vid) && flow.fields[
 // The field drafted for a step (a decision, a yes/no), if the flow still has it. A step and a value may share an
 // id; a step's own field never has a value's id as its key, so the value's field is not the step's.
 const stepFieldFor = (flow, procedure, sid) => Object.keys(flow.fields).find((k) => flow.fields[k].procedure === sid && !(k === sid && (procedure.values || []).some((v) => v.id === sid))) || null;
+// stepFieldFor() for every step, from one pass over the fields: (step id) → its field's key, or null.
+const stepFields = (flow, procedure) => {
+  const values = new Set((procedure.values || []).map((v) => v.id));
+  const by = new Map();
+  for (const [k, f] of Object.entries(flow.fields)) if (typeof f?.procedure === 'string' && !(k === f.procedure && values.has(k)) && !by.has(f.procedure)) by.set(f.procedure, k);
+  return (sid) => by.get(sid) ?? null;
+};
 
 // Is a step's own page conditioned as its path says, a condition on each decision's field it is under for its
 // answer? null when it is; 'lost' when a decision's field is gone; 'changed' when the field is there but the page's
@@ -696,10 +831,14 @@ const conditionOf = (flow, procedure, page, path) => {
  */
 export function coverage(flow, procedure) {
   const notNeeded = flow.procedure?.notNeeded || [];
+  // The first page each step is on, and each step's own field: looked up once, not for every step.
+  const pageOfStep = new Map();
+  for (const p of flow.pages) for (const id of Array.isArray(p.procedure) ? p.procedure : []) if (!pageOfStep.has(id)) pageOfStep.set(id, p);
+  const own = stepFields(flow, procedure);
   const steps = flattenSteps(procedure).map(({ step, path }) => {
     const kind = kindOf(step);
-    const page = flow.pages.find((p) => Array.isArray(p.procedure) && p.procedure.includes(step.id));
-    const key = kind === 'note' && typeof step.notes === 'string' ? fieldFor(flow, step.notes) : stepFieldFor(flow, procedure, step.id);
+    const page = pageOfStep.get(step.id);
+    const key = kind === 'note' && typeof step.notes === 'string' ? fieldFor(flow, step.notes) : own(step.id);
     const rules = flow.pages.filter((p) => (p.form?.rules || []).some((r) => r?.procedure === step.id));
     let place = null;
     const condition = page && PAGE_ROLE[kind] === page.role ? conditionOf(flow, procedure, page, path) : null;
@@ -1079,7 +1218,13 @@ export function procedureGuidance(flow, page) {
   const used = [...new Set(steps.flatMap((s) => [...(kindOf(s) === 'read' ? s.reads || [] : []), ...(kindOf(s) === 'fill' ? s.fills || [] : [])]))];
   // A value bound to a label on this page (by the assistant, from what the person let it see) says where
   // it is, so the template request finds it there.
-  const near = (key) => { const b = flow.fields[key]?.bound; return isObj(b) && b.page === page.id && b.label ? `, next to “${b.label}”` : ''; };
+  // A label bound by its end ("’s weekly income"), its start a name the person kept back: the words before it differ
+  // from case to case, so the template finds it by the part of the page it is in. ("* Date of birth" is whole.)
+  const near = (key) => {
+    const b = flow.fields[key]?.bound;
+    if (!isObj(b) || b.page !== page.id || !b.label) return '';
+    return /^['’]s\s/.test(b.label) ? `, next to a label that ends “${b.label}” (the words before it differ from case to case: find it by the part of the page it is in, never with valueFor())` : `, next to “${b.label}”`;
+  };
   const boundHere = Object.keys(flow.fields).filter((k) => near(k) && !used.some((vid) => fieldFor(flow, vid) === k));
   const rows = [
     ...used.map((vid) => [vid, fieldFor(flow, vid)]).filter(([, key]) => key).map(([vid, key]) => `- ${names.get(vid)}: key ${key}, ${typeOf(flow.fields[key])}${near(key)}`),

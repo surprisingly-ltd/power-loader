@@ -93,12 +93,52 @@ export async function loadModel(source) {
   return model;
 }
 
+// The scans in progress, each { done, total } in parts of 2,000 characters (lib/pii.js chunkText()): a long page or
+// procedure is hundreds of parts, and can take minutes, so the sidebar says how far the check has got.
+const scans = new Map();
+const scanListeners = new Set();
+/**
+ * How far the longest scan in progress has got: { done, total }, or null when none is running. One scan's, not all
+ * of them added up: a short one alongside doesn't move it.
+ */
+export function scanProgress() {
+  let longest = null;
+  for (const p of scans.values()) if (!longest || p.total > longest.total) longest = p;
+  return longest && { ...longest };
+}
+export const onScanProgress = (fn) => { scanListeners.add(fn); return () => scanListeners.delete(fn); };
+const scanMoved = () => { const p = scanProgress(); scanListeners.forEach((fn) => fn(p)); };
+/**
+ * What to say while a long scan runs (5 parts or more): how far it has got, in tens so a screen reader isn't told
+ * every part, and 100% once the last part is checked. Null for a short one, or none.
+ */
+export function scanWords(p = scanProgress()) {
+  return p && p.total >= 5 ? `Checking for personal details… ${10 * Math.floor((10 * p.done) / p.total)}%` : null;
+}
+
 /** Spans in text: [{ start, end, label, score, text }]. Empty when the model isn't ready. */
 export async function scanText(text, { signal } = {}) {
   if (!modelReady() || !text) return [];
-  const r = await call({ type: 'scan', text }, { signal });
+  const key = {};
+  // The worker says which part it starts on: done counts the parts before it.
+  const onProgress = (p) => { if (p.phase === 'scan') { scans.set(key, { done: p.done, total: p.total }); scanMoved(); } };
+  let r;
+  try {
+    r = await call({ type: 'scan', text }, { signal, onProgress });
+  } catch (e) {
+    if (scans.delete(key)) scanMoved();
+    throw e;
+  }
+  // All checked: 100% for a moment, then gone.
+  const p = scans.get(key);
+  if (p) {
+    p.done = p.total;
+    scanMoved();
+    setTimeout(() => { if (scans.delete(key)) scanMoved(); }, DONE_SHOWN_MS);
+  }
   return r.spans;
 }
+const DONE_SHOWN_MS = 800;
 
 /**
  * Sidebar start: load the model again when it has been ready before on this computer (or tools/try-local.sh says

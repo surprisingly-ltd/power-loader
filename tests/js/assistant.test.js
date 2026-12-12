@@ -143,6 +143,52 @@ test('a page’s snapshot read before it was opened is taken from the tab then, 
   assert.match(told(gw, 5), /no page with that id/);
 });
 
+test('a page opened again at the same address, another of its tabs showing: the labels of both views can be bound; at another address it starts again', async () => {
+  const flow = draftOf(RSR, { harbourHomes: HARBOUR });
+  const summary = { ...tab, text: 'Tenancy HH-10234\nSummary\nMonthly rent (£) 850.00' };
+  const identity = { ...tab, url: `${tab.url}#identity`, text: 'Tenancy HH-10234\nIdentity\nArrears (£) 120.00' };
+  const other = { ...tab, url: `${HARBOUR}tenancy-HH-99.html`, text: 'Tenancy HH-99\nIdentity\nArrears (£) 7.00' };
+  let page = summary;
+  const script = [
+    { calls: [call('open_page', { page: 'p-s15', request: 'Open a tenancy.' })] },
+    { calls: [call('open_page', { page: 'p-s15', request: 'Click its Identity tab.' })] },
+    { calls: [bindWrite('monthlyRent', 'p-s15', 'Monthly rent (£)'), bindWrite('arrears', 'p-s15', 'Arrears (£)')] },
+    { calls: [call('open_page', { page: 'p-s15', request: 'Open another tenancy.' })] },
+    { calls: [bindWrite('arrears', 'p-s15', 'Summary')] },
+    { text: 'OK' },
+  ];
+  const { gw, host, session } = conversation('openai-completions', script, { flow, answers: [true, true, true] });
+  host.tab = async () => page;
+  host.pageText = async (t) => ({ text: t.text, url: t.url, title: t.title });
+  const opened = [identity, other];
+  const ask = host.askOpen;
+  host.askOpen = async (r) => { const out = await ask(r); if (host.asked.length > 1) page = opened.shift() || page; return out; };
+  assert.equal((await session.start()).ok, true);
+  assert.deepEqual(host.flowNow.fields.arrears.bound, { page: 'p-s15', label: 'Arrears (£)', by: 'ai' }, 'a label in the second view');
+  assert.ok(!/isn’t in what the person let in/.test(told(gw, 3)), 'and the first view’s too');
+  assert.match(told(gw, 5), /isn’t in what the person let in/, 'another tenancy: only what it shows');
+});
+
+test('views of one page: the one now first, the one before it below a line that says so, at most two; the line count and offsets are the file’s', async () => {
+  const flow = draftOf(RSR, { harbourHomes: HARBOUR });
+  const views = ['Summary\nMonthly rent (£) 850.00', 'Identity\nArrears (£) 120.00', 'Contact\nEmail on file'].map((text, i) => ({ ...tab, url: `${tab.url}#v${i}`, text }));
+  let page = views[0];
+  const script = [0, 1, 2].map((i) => ({ calls: [call('open_page', { page: 'p-s15', request: `View ${i}` })] }));
+  const { gw, host, session } = conversation('openai-completions', [...script, { calls: [call('read_file', { file_path: '/tab/p-s15.txt' })] }, { text: 'OK' }], { flow, answers: [true, true, true] });
+  host.tab = async () => page;
+  host.pageText = async (t) => ({ text: t.text, url: t.url, title: t.title });
+  const ask = host.askOpen;
+  host.askOpen = async (r) => { const out = await ask(r); page = views[host.asked.length - 1]; return out; };
+  assert.equal((await session.start()).ok, true);
+  const file = session.lookedAt.get('p-s15');
+  assert.ok(file.indexOf('Email on file') < file.indexOf('Arrears (£)'), 'the view now first');
+  assert.match(file, /--- Above: the page as it is now\. Below: how it looked before/);
+  assert.ok(!file.includes('Monthly rent'), 'two views at most');
+  const lines = file.split('\n').length;
+  assert.match(told(gw, 3), new RegExp(`kept as /tab/p-s15\\.txt \\(${lines} lines\\)`), 'the count is the file’s');
+  assert.ok(told(gw, 3).includes('Contact\\nEmail on file'));
+});
+
 test('a model calling tools and writing files with nonsense, 500 times, leaves the flow valid and the person’s work unchanged', async () => {
   const flow = draftOf();
   renamePage(pageOf(flow, 'p-s9'), 'The case page');
@@ -338,11 +384,11 @@ test('a long page: open_page gives its first lines and read_file the rest, witho
     { calls: [call('open_page', { page: 'p-s15', request: 'Open it again.' })] },
     { text: 'That’s the tenancy page.' },
   ];
-  const { gw, host, session } = conversation('openai-completions', script, { flow: draftOf(RSR, {}), tab, answers: [{ address: HARBOUR }, true], limits: { context: 1000, page: 10 } });
+  const { gw, host, session } = conversation('openai-completions', script, { flow: draftOf(RSR, {}), tab, answers: [{ address: HARBOUR }, true], limits: { context: 1000, page: 20 } });
   assert.equal((await session.start()).ok, true);
   assert.deepEqual(host.previews.map((p) => p.purpose).filter((x) => x !== 'assistant-flow'), ['assistant-start', 'assistant-system', 'assistant-look'], 'the page is let in once, whole');
   assert.match(host.previews.find((p) => p.purpose === 'assistant-look').parts[0].text, /Monthly rent \(£\) 850\.00[\s\S]*Type Assured/, 'the whole page in the preview');
-  assert.match(told(gw, 1), /kept as \/tab\/p-s15\.txt \(8 lines; lines 1 to \d+ here: read the rest with read_file, offset \d+\)/);
+  assert.match(told(gw, 1), /kept as \/tab\/p-s15\.txt \(8 lines; lines 1 to (\d+) here: find what you need in \/tab\/p-s15\.txt with grep, or read the rest with read_file, offset \1\)/, "the offset is the first line not given: read_file counts from 0");
   assert.doesNotMatch(told(gw, 1), /Type Assured/, 'not the whole page in the result');
   assert.match(told(gw, 2), /Type Assured/, 'the rest from its file');
   // Measured: the first answer's usage passed the limit, so the read made before the page was opened again is
@@ -568,6 +614,14 @@ test('the flow’s index lists its checks, as the flow builder does, without wor
   assert.ok(!flowView(flow).includes('Edwards'));
 });
 
+test('make_template names the form’s boxes left empty, for no value of the steps, by labels the person let in from the tab; the others counted', async () => {
+  const script = [{ calls: [call('read_file', { file_path: '/tab/p-s15.txt' })] }, { calls: [call('make_template', { page: 'p-s15' })] }, { text: 'Done.' }];
+  const { gw, session } = conversation('openai-completions', script, { tab, template: () => ({ found: 9, left: ['Monthly rent (£)', 'Type', 'Something not on the page'], test: { ok: true, failed: [] } }) });
+  assert.equal((await session.start()).ok, true);
+  assert.match(told(gw, 2), /Template made for `p-s15`: 9 fields found[^.]*\. “Monthly rent \(£\)”, “Type”, 1 other: boxes of the form for no value of the steps, left empty for the caseworker\. The test passed\./);
+  assert.doesNotMatch(told(gw, 2), /Something not on the page/);
+});
+
 test('make_template says when words from the page are in the template, and how the assistant clears it', async () => {
   for (const [test, said] of [
     [{ ok: false, failed: [], leaks: true, inName: true }, /The test failed\. Words on the page are in `p-s15`’s name, which its template carries and must not: make_template again with a name of other words \(not the page’s heading or anything it shows\)\./],
@@ -577,4 +631,24 @@ test('make_template says when words from the page are in the template, and how t
     assert.equal((await session.start()).ok, true);
     assert.match(told(gw, 1), said);
   }
+});
+
+test('make_template says plainly when a case can’t open the page by itself: the same address for every case, an id read nowhere before it, or one written another way', async () => {
+  for (const [address, said] of [
+    [{ vars: [], ref: false, same: true, padded: [] }, /Its address is the same for every case: a case opens it there, and the caseworker finds the record \(a search\)\./],
+    [{ vars: [], ref: true, same: false, padded: [] }, /Part of its address is none of the values the pages before it read, so a case can’t open it by itself\. If a page before it shows that id, bind it there/],
+    [{ vars: [], ref: true, same: false, padded: ['tenancyRef'] }, /Its address writes `tenancyRef` another way \(with leading zeros or without its letters\), which a flow can’t/],
+    [{ vars: [], ref: true, same: false, padded: [], ambiguous: true }, /Part of its address is more than one of the values the pages before it read/],
+    [{ vars: [], ref: false, same: false, unknown: true, padded: [] }, /Part of its address is none of the values the pages before it read/],
+    [{ vars: [], ref: false, same: false, padded: [], held: true }, /Its address holds one of the case’s values, so none is saved/],
+    [{ vars: ['nino'], ref: false, same: false, padded: [], shown: true }, /Its saved address keeps part of the page’s query or route: tell the person, in a line, to check it/],
+  ]) {
+    const { gw, session } = conversation('openai-completions', [{ calls: [call('make_template', { page: 'p-s15' })] }, { text: 'Done.' }], { tab, template: () => ({ found: 2, test: { ok: true, failed: [] }, address }) });
+    assert.equal((await session.start()).ok, true);
+    assert.match(told(gw, 1), said);
+  }
+  // An address a case fills from its values: nothing more said.
+  const { gw, session } = conversation('openai-completions', [{ calls: [call('make_template', { page: 'p-s15' })] }, { text: 'Done.' }], { tab, template: () => ({ found: 2, test: { ok: true, failed: [] }, address: { vars: ['tenancyRef'], ref: false, same: false, padded: [] } }) });
+  assert.equal((await session.start()).ok, true);
+  assert.doesNotMatch(told(gw, 1), /Its address|Part of its address/);
 });

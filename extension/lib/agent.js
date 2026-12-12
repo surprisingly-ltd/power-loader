@@ -45,10 +45,24 @@
   // summary, a person's details).
   const ariaName = (el) => { const a = clean(el.getAttribute && el.getAttribute('aria-label')); return a && a.length <= 40 && !/\d/.test(a) ? a : null; };
 
+  // An element's words. While describeForm describes the page for the AI (seen), only the words the person can see
+  // (unseenIn()): a label's, legend's, heading's or button's hidden part is never sent.
+  let shownOnly = null;
+  // A list's options; while describing for the AI, not those hidden from its list (hidden, display: none).
+  const choicesOf = (el, seen = !!shownOnly) => Array.from(el.options).filter((o) => !seen || !(o.hidden || getComputedStyle(o).display === 'none'));
+  const textOf = (el, skip = null) => {
+    if (!shownOnly && !skip) return el.textContent;
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let out = '';
+    for (let t = w.nextNode(); t; t = w.nextNode()) {
+      if (skip && t.parentElement?.closest(skip) && el.contains(t.parentElement.closest(skip))) continue;
+      if (!shownOnly || !shownOnly(t)) out += t.nodeValue;
+    }
+    return out;
+  };
+
   function ownText(labelEl) {
-    const copy = labelEl.cloneNode(true);
-    copy.querySelectorAll('input, select, textarea, button').forEach((n) => n.remove());
-    return clean(copy.textContent);
+    return clean(textOf(labelEl, 'input, select, textarea, button'));
   }
 
   function labelFor(el) {
@@ -62,14 +76,14 @@
     if (aria) return clean(aria);
     const by = el.getAttribute('aria-labelledby');
     if (by) {
-      const t = by.split(/\s+/).map((id) => document.getElementById(id)).filter(Boolean).map((n) => clean(n.textContent)).join(' ');
+      const t = by.split(/\s+/).map((id) => document.getElementById(id)).filter(Boolean).map((n) => clean(textOf(n))).filter(Boolean).join(' ');
       if (t) return t;
     }
     const cell = el.closest('td');
     const table = cell && cell.closest('table');
     if (cell && table) {
       const th = table.querySelectorAll('thead th')[cell.cellIndex];
-      if (th && clean(th.textContent)) return clean(th.textContent);
+      if (th && clean(textOf(th))) return clean(textOf(th));
     }
     if (el.getAttribute('placeholder')) return clean(el.getAttribute('placeholder'));
     if (el.getAttribute('title')) return clean(el.getAttribute('title'));
@@ -155,14 +169,15 @@
   function nearestHeading(el) {
     const fs = el.closest('fieldset');
     const legend = fs && fs.querySelector(':scope > legend');
-    if (legend && clean(legend.textContent)) return clean(legend.textContent);
+    if (legend && clean(textOf(legend))) return clean(textOf(legend));
     let cur = el;
     for (let depth = 0; cur && depth < 6; depth++, cur = cur.parentElement) {
       let sib = cur.previousElementSibling;
       for (let n = 0; sib && n < 15; n++, sib = sib.previousElementSibling) {
-        if (/^h[1-6]$/.test(sib.localName)) return clean(sib.textContent).replace(/^\d+[.)]\s*/, '');
+        // A heading the person can't see is passed over, for the one before it.
+        if (/^h[1-6]$/.test(sib.localName)) { const t = clean(textOf(sib)); if (t) return t.replace(/^\d+[.)]\s*/, ''); continue; }
         const inner = sib.querySelector && sib.querySelector('h1, h2, h3, h4, h5, h6');
-        if (inner && !sib.querySelector('input, select, textarea')) return clean(inner.textContent).replace(/^\d+[.)]\s*/, '');
+        if (inner && clean(textOf(inner)) && !sib.querySelector('input, select, textarea')) return clean(textOf(inner)).replace(/^\d+[.)]\s*/, '');
       }
     }
     return null;
@@ -176,7 +191,7 @@
       type: isEditable(el) ? (el.getAttribute('aria-multiline') === 'true' ? 'textarea' : 'text') : el.localName === 'input' ? (el.getAttribute('type') || 'text').toLowerCase() : el.localName,
     };
     if (isEditable(el)) d.editable = true;
-    if (el.localName === 'select') d.options = Array.from(el.options).map((o) => clean(o.text)).filter(Boolean).slice(0, 40);
+    if (el.localName === 'select') d.options = choicesOf(el).map((o) => clean(o.text)).filter(Boolean).slice(0, 40);
     if (el.required) d.required = true;
     if (d.type === 'radio' && el.name) d.name = el.name;
     const section = scope === document ? nearestHeading(el) : null;
@@ -190,48 +205,103 @@
   // schema: the template's, so boxes are named as it names them. targets: a template's boxes, each resolved to the
   // selector describeForm gives the box it finds (exactly one), so a template written another way still labels its
   // rows and the boxes it covers.
-  function describeForm({ schema = null, targets = null } = {}) {
+  // pageBoxes: for a flow's form, each box in a table row also as a box from the page, where it is one (its `page`).
+  // seen: for the AI, only the boxes and buttons the person can see (lib/agent.js unseenIn()), as the look shows them:
+  // a hidden box's label, options and placeholder are never sent.
+  function describeForm({ schema = null, targets = null, pageBoxes = false, seen = false } = {}) {
+    if (!seen) return describeAll({ schema, targets, pageBoxes, seen });
+    const unseen = unseenIn();
+    shownOnly = unseen;
+    try { return describeAll({ schema, targets, pageBoxes, seen, hidden: boxUnseenIn(unseen) }); } finally { shownOnly = null; }
+  }
+  function describeAll({ schema, targets, pageBoxes, seen, hidden = () => false }) {
     const controls = [];
     const groups = new Map();
+    const labelCounts = new Map();
     const byEl = new Map();
     for (const el of document.querySelectorAll('input, select, textarea, [contenteditable]')) {
       if (!isBox(el) || el.closest('[data-powerloader-ui]')) continue;
+      const unseenBox = hidden(el);
       const tr = el.closest('tbody tr, table > tr');
+      // A hidden box isn't described, but one in a table row still counts for the labels below: a page locator by
+      // its label would find it too (a hidden template row's "Name").
+      if (unseenBox && !(pageBoxes && tr && tr.parentElement)) continue;
       if (tr && tr.parentElement) {
         const body = tr.parentElement;
         const css = `${selectorFor(body, document)} > tr`;
         const key = isV2(schema) ? `page.locator(${L().str(css)})` : css;
+        // Its label as the page has it, hidden or not, for a hidden one.
+        const was = shownOnly;
+        if (unseenBox) shownOnly = null;
+        let d;
+        try { d = describeControl(el, tr, schema); } finally { shownOnly = was; }
+        // Every box's label in the table, each row's: a box from the page is offered only for a label no other has.
+        if (pageBoxes) { const n = labelCounts.get(key) || new Map(); n.set(d.label || '', (n.get(d.label || '') || 0) + 1); labelCounts.set(key, n); }
+        if (unseenBox) continue;
         if (!groups.has(key)) {
           const heading = nearestHeading(body.closest('table') || body);
           groups.set(key, { rows: key, rowCount: body.querySelectorAll(':scope > tr').length, controls: [], ...(heading ? { heading } : {}) });
         }
         const g = groups.get(key);
-        const d = describeControl(el, tr, schema);
-        if (!g.controls.some((c) => c.selector === d.selector)) g.controls.push(d);
+        const same = g.controls.find((c) => c.selector === d.selector);
+        if (same) same.twice = true;
+        else g.controls.push(d);
         continue;
       }
       const d = describeControl(el, document, schema);
       byEl.set(el, d.selector);
       controls.push(d);
     }
+    // Asked for a flow's form (which fills boxes, never a list): each box in a table row found by its label, as rows
+    // labelled apart ("Person 2: name") are, also as the box from the page, through its rows, when no other box in the
+    // table, in any row, has that label. A box found another way (its place in the row) may be in every row: none.
+    // One count, no search of the page.
+    for (const g of groups.values()) {
+      for (const c of g.controls) {
+        const byLabel = isV2(schema) && c.label && (c.selector.startsWith('row.getByLabel(') || c.selector.startsWith('row.getByRole('));
+        if (pageBoxes && byLabel && !c.twice && labelCounts.get(g.rows)?.get(c.label) === 1) c.page = `${g.rows}${c.selector.slice(3)}`;
+        delete c.twice;
+      }
+    }
     const resolved = {};
+    const present = [];
     for (const t of Array.isArray(targets) ? targets : []) {
       let els = null;
       if (isV2(schema)) els = hitsOf(String(t));
       else { try { els = Array.from(document.querySelectorAll(String(t))); } catch { els = null; } }
+      if (els && els.length) present.push(String(t));
       if (els && els.length === 1 && byEl.has(els[0])) resolved[t] = byEl.get(els[0]);
     }
+    // File uploads: never filled (a file is the person's to attach), said by their labels.
+    // Seen: a hidden one is left out, as a hidden box is.
+    const files = Array.from(document.querySelectorAll('input[type=file]')).filter((el) => !el.closest('[data-powerloader-ui]') && !el.disabled && !hidden(el)).map((el) => labelFor(el)).slice(0, 20);
     const buttons = Array.from(document.querySelectorAll('button, input[type=button], input[type=submit], [role=button]'))
-      .map((b) => ({ selector: selectorFor(b, document), text: clean(b.textContent || b.value || b.getAttribute('aria-label') || b.title) }))
+      .filter((b) => !hidden(b))
+      .map((b) => ({ selector: selectorFor(b, document), text: clean(clean(textOf(b)) || b.value || b.getAttribute('aria-label') || b.title) }))
       .filter((b) => b.text)
       .slice(0, 40);
-    return { url: location.href, title: document.title, documentId: root.__powerloaderDocumentId, controls, groups: Array.from(groups.values()), buttons, resolved };
+    return { url: location.href, title: document.title, documentId: root.__powerloaderDocumentId, controls, groups: Array.from(groups.values()), buttons, resolved, ...(targets ? { present } : {}), files };
   }
 
   // ---------------------------------------------------------------- filling
 
   const TRUE = /^(true|yes|y|1|on|checked|ticked)$/i;
   const FALSE = /^(false|no|n|0|off|unchecked|none)$/i;
+  // A yes with when it started, as a record writes it: "Yes, since 8 Feb 2025", "Yes (from March 2024)". Any other
+  // words after a yes or no (until, ended, but, no longer…) change what it means: never read as a plain yes or no.
+  const SINCE = /^yes\s*[,;:(–-]?\s*(?:since|from)\s+([^()]+?)\)?$/i;
+  const DATE_WORDS = /^(\d{1,2}(st|nd|rd|th)?\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?\s+\d{4}$|^\d{4}(-\d{2}(-\d{2})?)?$|^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/i;
+  // { on, note? } for a plain yes or no or a yes since a date, { refuse } for a yes or no with other words, else null.
+  function yesNo(value) {
+    if (value === true || value === false) return { on: value };
+    const t = clean(String(value));
+    if (TRUE.test(t)) return { on: true };
+    if (FALSE.test(t)) return { on: false };
+    const since = SINCE.exec(t);
+    if (since && DATE_WORDS.test(since[1].trim())) return { on: true, note: `a yes: ${t}` };
+    if (/^(yes|no)\b/i.test(t)) return { refuse: 'The value says more than yes or no' };
+    return null;
+  }
 
   function fire(el) {
     el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -242,6 +312,194 @@
     el.style.outline = '2px solid #5fa777';
     el.style.outlineOffset = '1px';
     el.dataset.powerloaderFilled = '1';
+  }
+
+  // The value as the browser's own setter puts it, as typing would: a site's framework (React, say) that keeps the
+  // box's value in its own state and tracks what a script set sees it as a change, and doesn't put its old value back.
+  function setNative(el, v) {
+    const proto = el.localName === 'textarea' ? root.HTMLTextAreaElement.prototype : el.localName === 'select' ? root.HTMLSelectElement.prototype : root.HTMLInputElement.prototype;
+    const d = Object.getOwnPropertyDescriptor(proto, 'value');
+    if (d && d.set) d.set.call(el, v); else el.value = v;
+  }
+  function setChecked(el, on) {
+    const d = Object.getOwnPropertyDescriptor(root.HTMLInputElement.prototype, 'checked');
+    if (d && d.set) d.set.call(el, on); else el.checked = on;
+  }
+  // Text typed into a box, as the browser says it: an input event that carries what was inserted.
+  function fireTyped(el, text) {
+    let e;
+    try { e = new root.InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: text }); } catch { e = new Event('input', { bubbles: true }); }
+    el.dispatchEvent(e);
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  // ---- a value in the shape its box asks for
+  // A case holds a value once, in one shape (dates as 2026-04-06, money as 813.05, a whole name). A form's box may
+  // ask for part of it, or another shape. Only what the box says plainly counts (its label, autocomplete, hint,
+  // placeholder, pattern, size): a value is shaped only when the box says how, and a box whose wants aren't clear
+  // is left for the person, with the reason, rather than filled with a guess. shape() returns { value, note } (note:
+  // exactly what was done, for the person) or { refuse } (why it is theirs to fill).
+  const TEXTY = /^(text|search|tel|number|)$/;
+  const words = (el) => {
+    const hint = (el.getAttribute('aria-describedby') || '').split(/\s+/).map((id) => id && document.getElementById(id)).filter(Boolean).map((n) => clean(n.textContent)).join(' ');
+    return { label: labelFor(el).toLowerCase(), keys: `${el.getAttribute('name') || ''} ${el.id || ''}`.toLowerCase().split(/\s+/).filter(Boolean), auto: (el.getAttribute('autocomplete') || '').toLowerCase(), hint: `${hint} ${el.getAttribute('placeholder') || ''} ${el.getAttribute('title') || ''}`.toLowerCase() };
+  };
+  // A label without what marks it required or optional: "First name(s) *" is "first name(s)".
+  const bare = (label) => label.replace(/(\s*(\*|:|\((required|optional)\)))+\s*$/, '').trim();
+  // Does the box's pattern attribute take this text? (No pattern: yes.) As the browser checks it, whole.
+  // As browsers do: a number box has no pattern, and a pattern that isn't valid (with the v flag) is ignored.
+  function patternTakes(el, text) {
+    const p = el.getAttribute('pattern');
+    if (!p || (el.getAttribute('type') || '').toLowerCase() === 'number') return true;
+    try { return new RegExp(`^(?:${p})$`, 'v').test(text); } catch { return true; }
+  }
+
+  // A date's part: a box labelled just Day, Month or Year, or autocompleted as a birth date's part. Never by a
+  // name or id (a tax-year box isn't a year of a date).
+  function datePart(w) {
+    for (const part of ['day', 'month', 'year']) if (w.auto === `bday-${part}` || bare(w.label) === part) return part;
+    return null;
+  }
+  const FORMATS = [
+    ['DD/MM/YYYY', (y, m, d) => `${d}/${m}/${y}`], ['DD-MM-YYYY', (y, m, d) => `${d}-${m}-${y}`], ['DD.MM.YYYY', (y, m, d) => `${d}.${m}.${y}`],
+    ['DD/MM/YY', (y, m, d) => `${d}/${m}/${y.slice(2)}`], ['MM/DD/YYYY', (y, m, d) => `${m}/${d}/${y}`], ['YYYY-MM-DD', (y, m, d) => `${y}-${m}-${d}`],
+  ];
+  // The format a box says it takes a whole date in, and how it says so: written in its words, shown by an example
+  // date that can only be read one way (31/12/1980, 12/31/1980), or the only one its pattern takes. null: it
+  // doesn't say.
+  function dateFormat(el, w, y, m, d) {
+    const said = `${w.hint} ${w.label}`;
+    const named = FORMATS.map(([f, fn]) => ({ f, fn, at: said.search(new RegExp(`(^|[^a-z])${f.toLowerCase().replace(/[./]/g, '\\$&')}([^a-z]|$)`)) })).filter((x) => x.at >= 0).sort((a, b) => a.at - b.at);
+    if (named.length) return { ...named[0], how: 'as its hint says' };
+    const ex = /\b(\d{1,2})([/.-])(\d{1,2})\2(\d{4})\b/.exec(said);
+    if (ex) {
+      const [a, sep, b] = [Number(ex[1]), ex[2], Number(ex[3])];
+      const f = a > 12 && b <= 12 ? `DD${sep}MM${sep}YYYY` : b > 12 && a <= 12 && sep === '/' ? 'MM/DD/YYYY' : null;
+      const hit = f && FORMATS.find(([g]) => g === f);
+      if (hit) return { f, fn: hit[1], how: 'as its example date shows' };
+    }
+    if (/\b\d{4}-\d{2}-\d{2}\b/.test(said)) return { f: 'YYYY-MM-DD', fn: FORMATS[5][1], how: 'as its example date shows' };
+    if (el.getAttribute('pattern')) {
+      const takes = FORMATS.filter(([, fn]) => patternTakes(el, fn(y, m, d)));
+      if (takes.length === 1) return { f: takes[0][0], fn: takes[0][1], how: 'the only way its pattern takes' };
+    }
+    return null;
+  }
+
+  // A box for a part of a person's name, by its label, autocomplete or name: 'first', 'last', 'other' (a middle
+  // name, initials, or signs that disagree), or null.
+  const FIRST_LABEL = /^((your|their|the|applicant['’]?s|client['’]?s) )?((first|given|christian) ?names?|forenames?)(\(s\))?$/;
+  const LAST_LABEL = /^((your|their|the|applicant['’]?s|client['’]?s) )?((last|family) ?names?|surnames?)(\(s\))?$/;
+  const FIRST_KEY = /^(first|given|fore)[-_ ]?names?$|^fname$/;
+  const LAST_KEY = /^(last|family|sur)[-_ ]?names?$|^lname$/;
+  function namePart(w) {
+    const label = bare(w.label);
+    if (/middle ?names?|^initials?$/.test(label) || w.auto === 'additional-name') return 'other';
+    const said = new Set();
+    if (FIRST_LABEL.test(label) || w.auto === 'given-name' || w.keys.some((k) => FIRST_KEY.test(k))) said.add('first');
+    if (LAST_LABEL.test(label) || w.auto === 'family-name' || w.keys.some((k) => LAST_KEY.test(k))) said.add('last');
+    return said.size > 1 ? 'other' : said.size ? [...said][0] : null;
+  }
+  // The case field is a person's whole name: its label or key says name, and nothing says it's an organisation's.
+  const ORG = /landlord|company|organi[sz]ation|employer|business|agen(t|cy)|provider|council|association|trust|school|bank|firm|ltd|limited|charity|housing|supplier|practice|surgery|lender|insurer/i;
+  const personName = (field, key) => (/\bname\b/i.test(field) || /name/i.test(key)) && !ORG.test(`${field} ${key}`);
+  const TITLE = /^(mr|mrs|ms|miss|mx|dr|prof|professor|sir|dame|lady|lord|rev|revd|reverend|master)\.?(\s|$)/i;
+  // A case field that is itself a part of a name (First name, Surname): never split again.
+  const NAME_PART_FIELD = /\b(first|last|given|family|middle|christian)\s*names?\b|\b(surnames?|forenames?)\b/i;
+  // Kinds of value written with spaces a short box may leave out (QQ 12 34 56 C, NS1 4AB, 07700 900123).
+  const SPACED = new Set(['nino', 'postcode', 'phone']);
+
+  function shape(el, value, { type = null, field = '', key = '' } = {}) {
+    const text = typeof value === 'string' ? value : String(value);
+    const kind = el.localName === 'input' ? (el.getAttribute('type') || 'text').toLowerCase() : el.localName;
+    if (kind === 'checkbox' || kind === 'radio') {
+      // A radio whose own value or words are the value is chosen as it is; otherwise only a plain yes or no.
+      if (kind === 'radio' && radioFor(el, text)) return { value: text };
+      const yn = yesNo(value);
+      if (yn?.refuse) return { refuse: yn.refuse };
+      if (yn?.note) return { value: yn.on ? 'Yes' : 'No', note: yn.note };
+      return { value: text };
+    }
+    if (el.localName === 'select') {
+      // The choice it will get, by its words, shown in the plan: the one whose value or words are the value, else the
+      // only one whose words start with it.
+      const o = optionFor(el, text);
+      if (o.refuse) return o;
+      const words2 = clean(o.hit.text);
+      return words2 === text ? { value: text } : { value: words2, note: `the choice “${words2}” for ${clean(text)}` };
+    }
+    if (el.localName !== 'input' || !TEXTY.test(kind)) return { value: text };
+    const w = words(el);
+    const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+    let out = text;
+    let note = null;
+    if (type === 'date' && iso) {
+      const [, y, m, d] = iso;
+      const part = datePart(w);
+      if (part) { out = { day: d, month: m, year: y }[part]; note = `the ${part} from ${text}`; } else {
+        // A whole date in a text box: in the format the box says, else as the case holds it.
+        const f = dateFormat(el, w, y, m, d);
+        if (f && f.fn(y, m, d) !== text) { out = f.fn(y, m, d); note = `${text} written as ${f.f}, ${f.how}`; }
+      }
+    } else if (type === 'money' && /^-?\d+(\.\d+)?$/.test(text)) {
+      const said = `${w.hint} ${w.label}`;
+      if (/\bin pence\b|\bpence only\b|\((pence|p)\)/.test(said)) return { refuse: 'This box takes pence' };
+      // Whole pounds: the box says so in words, or its pattern takes no pence and its words are about pounds. Never
+      // rounded: a value with pence is the person's to decide.
+      const exact = /nearest penny|decimal places|pounds and pence/.test(said);
+      const wholeWords = /whole pounds|pounds only|no pence|without pence|nearest (whole )?pound\b/.test(said);
+      const patternWhole = !!el.getAttribute('pattern') && !patternTakes(el, '1.50') && patternTakes(el, '1') && /pound|£/.test(said);
+      if (!exact && (wholeWords || patternWhole)) {
+        const n = Number(text);
+        if (!Number.isInteger(n)) return { refuse: 'This box takes whole pounds, and the value has pence' };
+        if (String(n) !== text) { out = String(n); note = `${text} as whole pounds`; }
+      }
+    } else if (!['date', 'money', 'number', 'boolean', 'choice'].includes(type) && !NAME_PART_FIELD.test(field)) {
+      // A whole name in the case, and a box for one part of it: split only a plain two-word name of a person.
+      const part = namePart(w);
+      if (part) {
+        const name = clean(text);
+        const ws = name.split(' ');
+        if (part === 'other') return { refuse: 'This box takes part of a name' };
+        if (!personName(field, key)) return { refuse: `This box takes a ${part} name, and ${field || 'the value'} isn’t a person’s name` };
+        if (name.includes(',')) return { refuse: 'The name has a comma, so which part is which isn’t clear' };
+        if (TITLE.test(name)) return { refuse: 'The name starts with a title' };
+        if (ws.length === 1) return { refuse: 'The name is one word: whether it is a first or last name isn’t clear' };
+        if (ws.length > 2) return { refuse: `The name is ${ws.length} words: which are the ${part} name isn’t clear` };
+        if (ws.some((x) => /\p{Lu}{2}/u.test(x) && x === x.toUpperCase())) return { refuse: 'A word of the name is in capitals, as a surname written first is: which is the first name isn’t clear' };
+        out = part === 'first' ? ws[0] : ws[1];
+        note = `the ${part} name from ${name}`;
+      }
+    }
+    // A value that doesn't fit the box: written without its spaces when that is how such a value can be written and
+    // the box takes it so; else the person's.
+    const max = el.maxLength;
+    const tight = out.replace(/\s+/g, '');
+    if (((max > 0 && out.length > max) || !patternTakes(el, out)) && SPACED.has(type) && tight !== out && (!(max > 0) || tight.length <= max) && patternTakes(el, tight)) {
+      note = `${note ? `${note}; ` : ''}written without spaces, as the box takes it`;
+      out = tight;
+    }
+    if (max > 0 && out.length > max) return { refuse: `Too long for the box (it takes ${max} characters)` };
+    if (!patternTakes(el, out)) return { refuse: 'The box’s pattern doesn’t take this value' };
+    return { value: out, ...(note ? { note } : {}) };
+  }
+
+  // A drop-down's option for a value: { hit } or { refuse }.
+  function optionFor(el, text) {
+    const want = clean(text).toLowerCase();
+    const opts = Array.from(el.options).filter((o) => !o.disabled);
+    const exact = opts.find((o) => (o.value && o.value.toLowerCase() === want) || clean(o.text).toLowerCase() === want);
+    if (exact) return { hit: exact };
+    const starts = want ? opts.filter((o) => clean(o.text).toLowerCase().startsWith(want)) : [];
+    if (starts.length === 1) return { hit: starts[0] };
+    return { refuse: starts.length ? 'More than one of its choices starts with this value' : 'None of its choices is this value' };
+  }
+
+  // The radio of el's group whose value or words are the text, if any.
+  function radioFor(el, text) {
+    const group = el.name ? Array.from((el.form || document).querySelectorAll(`input[type=radio][name=${quoted(el.name)}]`)) : [el];
+    const want = clean(text).toLowerCase();
+    return group.find((r) => r.value.toLowerCase() === want || labelFor(r).toLowerCase() === want) || null;
   }
 
   // Returns true if the value was put into the control.
@@ -266,61 +524,203 @@
     return true;
   }
 
+  // Returns { ok: true, changed? } when the value was put into the control (changed: what the form made of it, when
+  // that isn't what was put), or { ok: false, reason }.
   function setControl(el, value) {
-    if (isEditable(el)) return setEditable(el, typeof value === 'string' ? value : String(value));
+    if (isEditable(el)) return { ok: setEditable(el, typeof value === 'string' ? value : String(value)) };
     const tag = el.localName;
     const type = tag === 'input' ? (el.getAttribute('type') || 'text').toLowerCase() : tag;
     const text = typeof value === 'string' ? value : String(value);
     if (type === 'checkbox') {
-      const want = value === true || TRUE.test(text) ? true : value === false || FALSE.test(text) ? false : null;
-      if (want === null) return false;
-      el.checked = want;
+      const yn = yesNo(value);
+      if (!yn || yn.refuse) return { ok: false, reason: yn?.refuse && `Fill it yourself: ${yn.refuse.toLowerCase()}` };
+      setChecked(el, yn.on);
     } else if (type === 'radio') {
-      const group = el.name ? Array.from((el.form || document).querySelectorAll(`input[type=radio][name=${quoted(el.name)}]`)) : [el];
-      const want = text.trim().toLowerCase();
-      const hit = group.find((r) => r.value.toLowerCase() === want || labelFor(r).toLowerCase() === want);
-      if (!hit) return false;
-      hit.checked = true;
+      let hit = radioFor(el, text);
+      if (!hit) {
+        const yn = yesNo(value);
+        if (yn?.refuse) return { ok: false, reason: `Fill it yourself: ${yn.refuse.toLowerCase()}` };
+        if (yn) hit = radioFor(el, yn.on ? 'yes' : 'no');
+      }
+      if (!hit) return { ok: false };
+      setChecked(hit, true);
       fire(hit);
       highlight(hit);
-      return true;
+      return { ok: true };
     } else if (tag === 'select') {
-      const want = text.trim().toLowerCase();
-      const opts = Array.from(el.options);
-      const hit = opts.find((o) => o.value.toLowerCase() === want || clean(o.text).toLowerCase() === want)
-        || opts.find((o) => want && clean(o.text).toLowerCase().startsWith(want))
-        || opts.find((o) => want && o.value && want.startsWith(clean(o.text).toLowerCase()) && clean(o.text));
-      if (!hit) return false;
-      el.value = hit.value;
+      // The choice shape() resolved, by its words exactly.
+      const hit = Array.from(el.options).find((o) => !o.disabled && clean(o.text) === clean(text));
+      if (!hit) return { ok: false };
+      setNative(el, hit.value);
     } else if (type === 'date') {
       const iso = /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : root.PowerLoaderExtract.parseDate(text);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
-      el.value = iso;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return { ok: false };
+      setNative(el, iso);
     } else {
-      el.value = text;
+      const before = el.value;
+      setNative(el, text);
+      fireTyped(el, text);
+      // The page put its old value back (a framework's state that didn't take the change), or emptied the box.
+      if (el.value !== text && (!el.value || el.value === before)) return { ok: false, reason: el.value ? 'The form put its old value back' : 'The form didn’t keep the value' };
+      highlight(el);
+      // The page wrote it its own way (capitals, spaces, or digits only): said, for the person to check.
+      return el.value !== text ? { ok: true, changed: el.value } : { ok: true };
     }
     fire(el);
     highlight(el);
-    return true;
+    return { ok: true };
+  }
+
+  // ---- a box that offers suggestions to choose from (an ARIA combobox): typing only offers them, and a value counts
+  // once one is chosen. Only an option of the box's own list whose words are exactly the value is chosen, as a person
+  // would click it, and only when clicking it can do nothing else: never a link, a button or a form's control, nor
+  // anything inside one. Otherwise the typed words stay and the person chooses.
+  const isCombo = (el) => el.getAttribute('role') === 'combobox' || /^(list|both)$/.test(el.getAttribute('aria-autocomplete') || '');
+  // The box's own list: the listbox it names (aria-controls, aria-owns), or the listboxes inside what it names.
+  function listsOf(el) {
+    const ids = `${el.getAttribute('aria-controls') || ''} ${el.getAttribute('aria-owns') || ''}`.split(/\s+/).filter(Boolean);
+    return ids.map((id) => document.getElementById(id)).filter(Boolean)
+      .flatMap((n) => (n.getAttribute('role') === 'listbox' ? [n] : Array.from(n.querySelectorAll('[role=listbox]'))));
+  }
+  const optionsOf = (el) => listsOf(el).flatMap((l) => Array.from(l.querySelectorAll('[role=option]')))
+    .filter((o) => o.getClientRects().length && o.getAttribute('aria-disabled') !== 'true');
+  const listNow = (el) => listsOf(el).map((l) => l.textContent).join('\u0001');
+  const PRESSES = 'a[href], button, input, select, textarea, summary, label, [role=button], [role=link], [onclick], [type=submit]';
+  const plainOption = (o) => !o.closest(PRESSES) && !o.querySelector(PRESSES);
+  // before: the list's words before the value was typed. A list that hasn't changed since is waited on (it may still
+  // show the last search's suggestions) for up to a second.
+  async function pickSuggestion(el, text, before) {
+    const want = clean(text).toLowerCase();
+    let opts = [];
+    for (let t = 0; t < 30; t++) {
+      await settle(100);
+      if (t < 10 && listNow(el) === before) continue;
+      opts = optionsOf(el);
+      const hits = opts.filter((o) => clean(o.textContent).toLowerCase() === want);
+      if (hits.length > 1) return { ok: false, reason: 'More than one of its suggestions is this value: choose it from the list yourself' };
+      if (!hits.length) continue;
+      if (!plainOption(hits[0])) return { ok: false, reason: 'Its suggestion is a link or button, not a plain choice: choose it from the list yourself' };
+      for (const type of ['mousedown', 'mouseup']) hits[0].dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
+      hits[0].click();
+      return { ok: true, picked: clean(hits[0].textContent) };
+    }
+    if (!listsOf(el).length) return { ok: false, reason: 'It shows no list to choose from, so the box may not keep it as filled: check it' };
+    return { ok: false, reason: opts.length ? 'None of its suggestions is exactly this value: choose it from the list yourself' : 'It offered no suggestions: choose it from the list yourself' };
+  }
+
+  // ---- what the form itself says is wrong with a box once it is filled: its own error message, or the browser's.
+  // wasInvalid: the box was marked invalid before it was filled, so that mark isn't about this value.
+  function formSaysWrong(el, wasInvalid = false) {
+    if (el.getAttribute('aria-invalid') === 'true' && !wasInvalid) {
+      const ids = `${el.getAttribute('aria-errormessage') || ''} ${el.getAttribute('aria-describedby') || ''}`.split(/\s+/).filter(Boolean);
+      const msg = ids.map((id) => document.getElementById(id)).filter((n) => n && n.getClientRects().length && !n.hidden && /error|invalid/i.test(`${n.id} ${n.className}`)).map((n) => clean(n.textContent)).find(Boolean);
+      return msg || 'The form says this value is wrong';
+    }
+    const v = el.validity;
+    if (v && (v.patternMismatch || v.typeMismatch || v.tooLong || v.rangeOverflow || v.rangeUnderflow || v.stepMismatch || v.badInput)) return el.validationMessage || 'The form says this value is wrong';
+    return null;
+  }
+
+  // An item as the sidebar sends it: its field's type, label and key are words from the library, never a value.
+  // put: the value the person saw in the plan for this box (shapeFill), which is the only value it may be filled with.
+  const word = (x, n) => (typeof x === 'string' ? x.slice(0, n) : '');
+  const planOf = (msg) => ({
+    schema: msg.plan?.schema || null,
+    items: (msg.plan?.items || []).map(({ target, value, type, field, key, put }) => ({ target: String(target), value, type: typeof type === 'string' ? type : null, field: word(field, 120), key: word(key, 60), ...(put !== undefined ? { put: String(put) } : {}) })),
+  });
+  const findTargets = (target, schema) => {
+    if (isV2(schema)) return hitsOf(target) || [];
+    try { return Array.from(document.querySelectorAll(target)); } catch (e) { return []; }
+  };
+  const settle = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // The value each item would be put in its box as (shape()), for the plan the person sees before filling:
+  // { target: { value, note } | { refuse } }, for the boxes found on the page now.
+  function shapeItems(plan) {
+    const out = {};
+    for (const { target, value, type, field, key } of plan.items || []) {
+      const els = findTargets(target, plan.schema);
+      if (els.length === 1) out[target] = shape(els[0], value, { type, field, key });
+    }
+    return out;
+  }
+
+  // Whether a box a fill doesn't find on the page is in one of its frames: said, never filled there.
+  function inFrame(target, schema) {
+    for (const { doc } of frameDocs()) {
+      try {
+        const n = isV2(schema) ? root.PowerLoaderLocators.all(String(target), doc, {}).hits.length : doc.querySelectorAll(target).length;
+        if (n) return true;
+      } catch { /* not a locator this page reads */ }
+    }
+    return false;
   }
 
   /**
-   * Apply an approved fill plan: { items: [{ target, value }] }. Values only: nothing is clicked, and each
-   * target must be exactly one form control that takes a value (never a button, submit, reset or link).
-   * Returns { filled: [{ target, label }], failed: [{ target, label, reason }] }.
+   * Apply an approved fill plan: { items: [{ target, value, type?, field?, key?, put? }] } (type, field, key: the
+   * case field's, so a value is put in the shape its box asks for; put: the value the plan showed for the box).
+   * Values only: no button, submit, reset or link is ever pressed; a box that offers suggestions has the one that is
+   * exactly its value chosen from its own list. A box is filled only with the value the person saw: one that would
+   * now take another shape (a box not on the page when the plan was shown, say) is left, to fill again where it is.
+   * A box that appears only once another is answered (or a moment later) is waited for, briefly; one on another
+   * page of the form is said to be not on this page.
+   * Returns { filled: [{ target, label, put?, note? }], failed: [{ target, label, reason }], notHere: [{ target }] }.
    */
-  function fill(plan) {
-    const report = { filled: [], failed: [] };
-    for (const { target, value } of plan.items || []) {
-      let els = [];
-      if (isV2(plan.schema)) els = hitsOf(target) || [];
-      else { try { els = Array.from(document.querySelectorAll(target)); } catch (e) { els = []; } }
-      if (els.length !== 1) { report.failed.push({ target, label: target, reason: els.length ? `${els.length} boxes match` : 'Not on this page' }); continue; }
+  async function fill(plan) {
+    const report = { filled: [], failed: [], notHere: [] };
+    const done = [];
+    const one = async ({ target, value, type, field, key, put }, els) => {
+      if (els.length !== 1) { report.failed.push({ target, label: target, reason: `${els.length} boxes match` }); return; }
       const el = els[0];
       const label = labelFor(el);
-      if (!isBox(el) || el.disabled || el.readOnly) { report.failed.push({ target, label, reason: 'Not a box Power Loader can fill' }); continue; }
-      if (setControl(el, value)) report.filled.push({ target, label });
-      else report.failed.push({ target, label, reason: 'The box doesn’t accept this value' });
+      if (el.localName === 'input' && (el.getAttribute('type') || '').toLowerCase() === 'file') { report.failed.push({ target, label, reason: 'A file: attach it yourself' }); return; }
+      if (!isBox(el) || el.disabled || el.readOnly) { report.failed.push({ target, label, reason: 'Not a box Power Loader can fill' }); return; }
+      const s = shape(el, value, { type, field, key });
+      if (s.refuse) { report.failed.push({ target, label, reason: `Fill it yourself: ${s.refuse[0].toLowerCase()}${s.refuse.slice(1)}` }); return; }
+      if (put !== undefined && s.value !== put) { report.failed.push({ target, label, reason: 'This box takes the value written another way than the plan showed: choose Fill again on this page to see it first' }); return; }
+      const wasInvalid = el.getAttribute('aria-invalid') === 'true';
+      const before = isCombo(el) ? listNow(el) : null;
+      const r = setControl(el, s.value);
+      if (!r.ok) { report.failed.push({ target, label, reason: r.reason || 'The box doesn’t accept this value' }); return; }
+      let picked = null;
+      if (isCombo(el)) {
+        const p = await pickSuggestion(el, s.value, before);
+        if (!p.ok) { report.failed.push({ target, label, reason: p.reason }); return; }
+        picked = p.picked;
+      }
+      if (r.changed !== undefined) { report.failed.push({ target, label, reason: `The form changed it to “${r.changed}”: check it` }); return; }
+      const note = [s.note, picked && picked !== s.value ? `chose “${picked}” from its list` : null].filter(Boolean).join('; ');
+      report.filled.push({ target, label, ...(s.value !== String(value) ? { put: s.value } : {}), ...(note ? { note } : {}) });
+      done.push({ target, el, label, wasInvalid });
+    };
+    let waiting = [];
+    for (const item of plan.items || []) {
+      const els = findTargets(item.target, plan.schema);
+      if (!els.length) waiting.push(item); else await one(item, els);
+    }
+    // Boxes not there yet: one that appears once another is answered is drawn a moment later. Waited for briefly,
+    // filled as each appears; the rest are on another page of the form (a Continue away), or not on this form.
+    for (let t = 0; waiting.length && done.length && t < 15; t++) {
+      await settle(100);
+      const still = [];
+      for (const item of waiting) {
+        const els = findTargets(item.target, plan.schema);
+        if (!els.length) still.push(item); else await one(item, els);
+      }
+      waiting = still;
+    }
+    // A box in one of the page's frames is said, never filled there.
+    for (const item of waiting) {
+      if (inFrame(item.target, plan.schema)) report.failed.push({ target: item.target, label: item.target, reason: 'In a part of the page shown from another page (a frame): Power Loader fills only the page itself, so fill this box manually' });
+      else report.notHere.push({ target: item.target });
+    }
+    // What the form says once it has seen the values: a box it marks wrong failed, with its own words.
+    if (done.length) await settle(200);
+    for (const d of done) {
+      const wrong = d.el.isConnected ? formSaysWrong(d.el, d.wasInvalid) : null;
+      if (!wrong) continue;
+      report.filled = report.filled.filter((f) => f.target !== d.target);
+      report.failed.push({ target: d.target, label: d.label, reason: `The form says: ${wrong}` });
     }
     return report;
   }
@@ -330,35 +730,417 @@
   // Visible text and form field values in reading order, with a line break wherever the
   // enclosing block changes. Offsets into this text are what the privacy model's spans refer to.
   const PII_SKIP = 'script, style, noscript, template, textarea, select, svg';
-  const PII_FIELDS = 'textarea, input:not([type]), input[type="text"], input[type="email"], input[type="tel"], input[type="url"], input[type="search"], input[type="date"], input[type="number"]';
+  // A list to choose from is shown with its choice, then all its options, as a snapshot sent to the AI holds them.
+  // A picture that didn't load shows its alt text in its place.
+  const fieldText = (el) => {
+    if (el.localName === 'img') return el.complete && !el.naturalWidth ? el.alt || '' : '';
+    if (el.localName !== 'select') return el.value;
+    const all = choicesOf(el, true).map((o) => clean(o.text)).filter(Boolean);
+    const chosen = [...el.selectedOptions].map((o) => clean(o.text)).filter(Boolean).join(', ');
+    return all.length ? `${chosen}${chosen ? ' ' : ''}(options: ${all.join(', ')})` : '';
+  };
+  const FIELD_NAMES = new Set(['img', 'select', 'textarea', 'input']);
+  const PII_FIELDS = 'img[alt], select, textarea, input:not([type]), input[type="text"], input[type="email"], input[type="tel"], input[type="url"], input[type="search"], input[type="date"], input[type="number"]';
   const PII_ATTR = 'data-powerloader-pii';
   const PII_FIELD_ATTR = 'data-powerloader-pii-field';
 
+  // Whether a piece of text (a text node, or a box's value) can't be seen on the page. A look is shown to the person
+  // on the page itself, and what is sent to the AI must be what they were shown there: words they can't see (written
+  // for the AI, say) are never sent. Text is left out only when it is sure not to be seen; when unsure it is kept, so
+  // it is both shown and sent. Left out: no box (display none, a closed details), hidden (visibility,
+  // content-visibility), see-through (opacity, filter: opacity()), a font under 4px, a box of 1px or less (scale(0),
+  // a zero-sized box), clipped away (overflow hidden or clip by the box it is in, clip-path: inset(), clip: rect()),
+  // off the page where no scrolling reaches (text-indent, left: -9999px), or the colour of a plain background behind
+  // it. Not checked: text covered by another box (the person may scroll it out from under a fixed header) and text
+  // made tiny by a transform. Without layout (a test's DOM) only the styles count. One call's answers are cached;
+  // capture.js uses the same function, so the snapshot holds what the look holds.
+  const RGBA = /^rgba?\(\s*([\d.]+)(?:\s*,\s*|\s+)([\d.]+)(?:\s*,\s*|\s+)([\d.]+)(?:\s*[,/]\s*([\d.]+)(%?))?\s*\)$/;
+  const HEX = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i;
+  const parseColour = (c) => {
+    const m = RGBA.exec(c);
+    if (m) return [+m[1], +m[2], +m[3], m[4] === undefined ? 1 : m[5] ? m[4] / 100 : +m[4]];
+    const h = HEX.exec(c);
+    return h ? [0, 2, 4].map((i) => parseInt(h[1].slice(i, i + 2), 16)).concat(h[2] ? parseInt(h[2], 16) / 255 : 1) : null;
+  };
+  const CLIPS = /^(hidden|clip)$/;
+  // A box draws its own background and value: its colours are never a reason to leave it out.
+  const FIELD_TAG = /^(input|textarea|select|button)$/;
+  function unseenIn() {
+    const doc = document;
+    // The box an element or text is in, across a shadow root's edge to its host: a component's text is read (pageText),
+    // so it is judged in the boxes it is drawn in.
+    const up = (n) => n.assignedSlot || n.parentElement || (n.parentNode && n.parentNode.nodeType === 11 ? n.parentNode.host : null);
+    const top = doc.documentElement;
+    const laidOut = top.clientWidth > 0;
+    const styles = new Map();
+    const css = (el) => { let s = styles.get(el); if (!s) { s = getComputedStyle(el); styles.set(el, s); } return s; };
+    const prop = (s, name) => s.getPropertyValue(name);
+    // A style a test's DOM doesn't give is as if it were none.
+    const none = (v) => !v || v === 'none';
+    const memo = (fn) => { const m = new Map(); return (el) => { if (!m.has(el)) m.set(el, fn(el)); return m.get(el); }; };
+
+    // Any CSS colour as [r, g, b, a]: the browser's own colour parser (a canvas) for oklch(), color(), color-mix()
+    // and the rest. A canvas that answers with noise (fingerprinting protection) isn't used; an unknown colour is null.
+    const colours = new Map();
+    let ctx;
+    let pixels;
+    const canvasColour = (c) => {
+      if (ctx === undefined) { try { ctx = laidOut ? doc.createElement('canvas').getContext('2d', { willReadFrequently: true }) : null; } catch { ctx = null; } }
+      if (!ctx) return null;
+      ctx.fillStyle = '#010203';
+      ctx.fillStyle = c;
+      const said = parseColour(ctx.fillStyle);
+      if (said) return ctx.fillStyle === '#010203' && !/^#010203$/i.test(c) ? null : said;
+      const read = (x) => { ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = x; ctx.fillRect(0, 0, 1, 1); const d = ctx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+      try {
+        if (pixels === undefined) pixels = read('rgb(10, 200, 30)').join() === '10,200,30,1';
+        return pixels ? read(c) : null;
+      } catch { pixels = false; return null; }
+    };
+    const colour = (c) => {
+      let v = colours.get(c);
+      if (v === undefined) { const t = String(c || '').trim(); v = parseColour(t) || canvasColour(t); colours.set(c, v); }
+      return v;
+    };
+    // Forced colours or a dark scheme: what is painted isn't what the styles say, so colour never hides text.
+    const darkOk = !/dark/.test(prop(css(top), 'color-scheme')) && !doc.querySelector('meta[name="color-scheme" i][content*="dark" i]');
+    const colourCounts = darkOk && !globalThis.matchMedia?.('(forced-colors: active)')?.matches;
+
+    const filterOpacity = (f) => { let o = 1; for (const m of String(f).matchAll(/opacity\(\s*([\d.]+)(%?)\s*\)/g)) o *= m[2] ? m[1] / 100 : +m[1]; return o; };
+
+    // Where an element's content can be seen at all, in the window's coordinates: the boxes it is in that cut off
+    // what overflows them, and clip-path and clip. null: nothing cuts it. Overflow cuts only what is laid out in
+    // the box: a positioned element escapes the boxes between it and the one it is placed by.
+    const cut = (a, l, t, r, b) => (a ? { l: Math.max(a.l, l), t: Math.max(a.t, t), r: Math.min(a.r, r), b: Math.min(a.b, b) } : { l, t, r, b });
+    const lengths = (v, size) => (/%$/.test(v) ? parseFloat(v) / 100 * size : parseFloat(v) || 0);
+    const holdsFixed = (s) => !none(s.transform) || !none(s.filter) || !none(s.perspective) || /paint|layout|strict|content/.test(s.contain || '') || /transform|perspective|filter/.test(s.willChange || '');
+    const viewportClips = (axis) => {
+      const v = prop(css(top), `overflow-${axis}`);
+      return CLIPS.test(v === 'visible' && doc.body ? prop(css(doc.body), `overflow-${axis}`) : v);
+    };
+    // Cuts an element makes to what is drawn of it and all it holds (clip-path: inset(), clip: rect()).
+    const drawnCut = (e, s, area) => {
+      let box = null;
+      const rect = () => (box ||= e.getBoundingClientRect());
+      const inset = /^inset\(([^)]*)\)/.exec(s.clipPath || '');
+      if (inset) {
+        const r = rect();
+        const v = inset[1].split(/\s+round\s+/)[0].trim().split(/\s+/);
+        const [it, ir, ib, il] = [v[0], v[1] ?? v[0], v[2] ?? v[0], v[3] ?? v[1] ?? v[0]];
+        area = cut(area, r.left + lengths(il, r.width), r.top + lengths(it, r.height), r.right - lengths(ir, r.width), r.bottom - lengths(ib, r.height));
+      }
+      const clip = /^rect\(([^)]*)\)/.exec(s.clip || '');
+      if (clip && (s.position === 'absolute' || s.position === 'fixed')) {
+        const r = rect();
+        const [ct, cr, cb, cl] = clip[1].split(/\s*,\s*|\s+/);
+        const at = (v, from, auto) => (v === 'auto' ? auto : from + parseFloat(v));
+        area = cut(area, at(cl, r.left, r.left), at(ct, r.top, r.top), at(cr, r.left, r.right), at(cb, r.top, r.bottom));
+      }
+      return area;
+    };
+    const both = (a, b) => (!a ? b : !b ? a : cut(a, b.l, b.t, b.r, b.b));
+
+    // One record for each element, made from the record of the one it is in (each element's styles read once):
+    //   op        how see-through it is drawn, with all it is in (opacity, filter: opacity())
+    //   skipped   its box isn't drawn: in a closed details (but its summary) or a content-visibility: hidden box
+    //   bare      text right in it isn't drawn: skipped, or it is itself such a box
+    //   box       where its own box can be seen (the boxes it is in, its own clip-path and clip); null: anywhere
+    //   area      where what is laid out in it can be seen: box, cut by its own overflow
+    //   scrolls   it is in a box that scrolls on its own, which may hold it further down or right
+    const infos = new Map();
+    const TOP = { pinned: false, op: 1, skipped: false, closed: false, hides: false, area: null, scrolls: false };
+    const info = (el) => {
+      let i = infos.get(el);
+      if (i) return i;
+      const parent = up(el);
+      const p = parent ? info(parent) : TOP;
+      const s = css(el);
+      const o = s.opacity === '' ? 1 : +s.opacity;
+      const f = s.filter;
+      const op = p.op * (o >= 0 ? o : 1) * (f === 'none' || !f ? 1 : filterOpacity(f));
+      const skipped = p.hides || (p.closed && el.localName !== 'summary');
+      const pos = s.position;
+      // Fixed or sticky, or in a box that is: where it is drawn follows the window as the page scrolls.
+      const pinned = p.pinned || pos === 'fixed' || pos === 'sticky';
+      const closed = el.localName === 'details' && !el.open;
+      const hides = skipped || s.contentVisibility === 'hidden';
+      i = { s, display: s.display, pinned, op, skipped, closed, hides, bare: hides || closed, box: null, area: null, scrolls: p.scrolls, bg: undefined, hid: undefined };
+      if (laidOut) {
+        let box = pos === 'absolute' || pos === 'fixed' ? escaped(el, pos) : p.area;
+        const cp = s.clipPath;
+        if ((cp && cp !== 'none') || ((pos === 'absolute' || pos === 'fixed') && s.clip !== 'auto')) box = drawnCut(el, s, box);
+        let area = box;
+        // overflow first: one read for the most usual, visible.
+        const ov = s.overflow;
+        const ox = ov === 'visible' ? ov : s.overflowX;
+        const oy = ov === 'visible' ? ov : s.overflowY;
+        const x = ox === 'hidden' || ox === 'clip';
+        const y = oy === 'hidden' || oy === 'clip';
+        const own = el !== top && el !== doc.body;
+        if ((x || y) && own) {
+          const r = el.getBoundingClientRect();
+          const scaled = !none(s.transform);
+          const l = scaled ? r.left : r.left + el.clientLeft;
+          const t = scaled ? r.top : r.top + el.clientTop;
+          area = cut(area, x ? l : -Infinity, y ? t : -Infinity, x ? (scaled ? r.right : l + el.clientWidth) : Infinity, y ? (scaled ? r.bottom : t + el.clientHeight) : Infinity);
+        }
+        i.box = box;
+        i.area = area;
+        if (own && !p.scrolls && (ox === 'auto' || ox === 'scroll' || oy === 'auto' || oy === 'scroll')) i.scrolls = el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth;
+      }
+      infos.set(el, i);
+      return i;
+    };
+    // Where a positioned element's box can be seen: the clip-path and clip of the boxes between it and the one it
+    // is placed by, and what that one's content area allows.
+    const escaped = (el, pos) => {
+      const placedBy = pos === 'absolute' ? (q) => css(q).position !== 'static' || holdsFixed(css(q)) : (q) => holdsFixed(css(q));
+      let area = null;
+      let q = up(el);
+      for (; q && !placedBy(q); q = up(q)) area = drawnCut(q, css(q), area);
+      return q ? both(area, info(q).area) : area;
+    };
+
+    // The colour behind an element's text, or null when that isn't sure: a picture, a gradient or a pseudo-element
+    // painted behind it, a part see-through background, text clipped to its background, or a box placed over others.
+    // The page's own background is white unless it may be dark.
+    const pseudoPaints = (el) => anyPseudos() && ['::before', '::after'].some((p) => {
+      const s = getComputedStyle(el, p);
+      if (s.content === 'none' || s.content === 'normal') return false;
+      const bg = colour(s.backgroundColor);
+      return !bg || bg[3] > 0 || !none(s.backgroundImage) || !none(s.boxShadow) || lined(s);
+    });
+    // A border, outline or shadow drawn by a box: what it paints isn't modelled, so text near it is never left out
+    // for its colour.
+    const lined = (s) => !none(s.boxShadow) || (!none(s.outlineStyle) && parseFloat(s.outlineWidth) > 0) || !none(s.borderImageSource)
+      || ['Top', 'Right', 'Bottom', 'Left'].some((side) => !none(s[`border${side}Style`]) && parseFloat(s[`border${side}Width`]) > 0 && (colour(s[`border${side}Color`])?.[3] ?? 1) > 0);
+    // A table's columns paint their backgrounds under its cells.
+    const columnsPaint = memo((table) => [...table.children].filter((c) => c.localName === 'colgroup' || c.localName === 'col').flatMap((c) => [c, ...c.children]).some((c) => {
+      const s = css(c);
+      return !none(s.backgroundImage) || (colour(s.backgroundColor)?.[3] ?? 1) > 0;
+    }));
+    // The colour behind an element's text, from the nearest opaque background; null when that isn't sure.
+    const WHITE = [255, 255, 255, 1];
+    const behind = (el) => {
+      if (!el || el.nodeType !== 1) return WHITE;
+      const i = info(el);
+      if (i.bg === undefined) i.bg = backOf(el);
+      return i.bg;
+    };
+    const backOf = (el) => {
+      const s = css(el);
+      const c = s.backgroundColor;
+      // Most boxes have no background: transparent, and nothing to read but where it is placed.
+      if (c === 'rgba(0, 0, 0, 0)' && s.backgroundImage === 'none') return s.position === 'absolute' || s.position === 'fixed' || s.position === 'sticky' ? null : behind(up(el));
+      if (!none(s.backgroundImage)) return null;
+      const bg = colour(c);
+      if (!bg || (bg[3] > 0.01 && bg[3] < 0.99)) return null;
+      if (bg[3] >= 0.99) return bg;
+      return s.position === 'absolute' || s.position === 'fixed' || s.position === 'sticky' ? null : behind(up(el));
+    };
+    // Up to where its background comes from, no box draws a border, outline or shadow, a table's columns paint
+    // nothing, and nothing is clipped to text.
+    const plainUnder = memo((e) => {
+      if (!e || e.nodeType !== 1) return true;
+      const s = css(e);
+      if (lined(s) || (e.localName === 'table' && columnsPaint(e)) || /text/.test(prop(s, 'background-clip') + prop(s, '-webkit-background-clip'))) return false;
+      return (colour(s.backgroundColor)?.[3] ?? 1) >= 0.99 || plainUnder(up(e));
+    });
+    // Painted as the styles say: no filter but opacity, no blending, no outline or shadow on the letters.
+    const plain = memo((el) => {
+      if (!el || el.nodeType !== 1) return true;
+      const s = css(el);
+      if (!none(s.filter) && !/^(\s*opacity\([^)]*\))+$/.test(s.filter)) return false;
+      if (s.mixBlendMode && s.mixBlendMode !== 'normal') return false;
+      if (/text/.test(prop(s, 'background-clip') + prop(s, '-webkit-background-clip'))) return false;
+      return plain(up(el));
+    });
+    // Other boxes that paint where the text is (a picture, a coloured box, a border or shadow, a pseudo-element),
+    // other than those it is in: only looked for when the colour alone would leave the text out. Indexed once by
+    // where they are on the page, in squares of 256px, so each text looks only at those near it.
+    const CELL = 256;
+    let grid = null;
+    const reach = (s) => {
+      let n = 0;
+      for (const m of `${s.boxShadow} ${s.outlineWidth} ${s.outlineOffset}`.matchAll(/-?[\d.]+px/g)) n += Math.abs(parseFloat(m[0]));
+      return n;
+    };
+    const cellsOf = (l, t, r, b, fn) => {
+      for (let y = Math.floor(t / CELL); y <= Math.floor(b / CELL); y++) for (let x = Math.floor(l / CELL); x <= Math.floor(r / CELL); x++) fn(`${x},${y}`);
+    };
+    const painters = () => {
+      grid = { cells: new Map(), wide: [] };
+      // The page's own boxes and its components' (a shadow root's), as the text read is from both.
+      for (const e of [doc.body, ...roots().filter((r) => r !== doc)].flatMap((r) => Array.from(r.querySelectorAll('*')))) {
+        const s = css(e);
+        const bg = colour(s.backgroundColor);
+        const own = /^(img|video|canvas|svg|picture|iframe|object|embed|input|select|textarea|button)$/.test(e.localName)
+          || !none(s.backgroundImage) || !bg || bg[3] > 0 || lined(s);
+        const pseudo = !own && pseudoPaints(e);
+        if (!own && !pseudo) continue;
+        // A box pinned to the window may be under any text as the page scrolls.
+        if (info(e).pinned) { grid.wide.push({ e, l: -Infinity, t: -Infinity, r: Infinity, b: Infinity }); continue; }
+        const b = e.getBoundingClientRect();
+        // A shadow or outline reaches out of its box by what the styles say; a pseudo-element may be placed a little
+        // way out of it (64px).
+        const m = reach(s) + (pseudo ? 64 : 0);
+        const box = { e, l: b.left + sx - m, t: b.top + sy - m, r: b.right + sx + m, b: b.bottom + sy + m };
+        if ((box.r - box.l) * (box.b - box.t) > 64 * CELL * CELL) { grid.wide.push(box); continue; }
+        cellsOf(box.l, box.t, box.r, box.b, (k) => { if (!grid.cells.has(k)) grid.cells.set(k, []); grid.cells.get(k).push(box); });
+      }
+    };
+    const painted = (el, r) => {
+      if (!grid) painters();
+      const l = r.left + sx;
+      const t = r.top + sy;
+      const rt = r.right + sx;
+      const bt = r.bottom + sy;
+      // A box it is in, across shadow roots' edges, is behind it, not over it.
+      const holds = (e) => { for (let q = el; q; q = up(q)) if (q === e) return true; return false; };
+      const hit = (p) => p.l < rt && p.r > l && p.t < bt && p.b > t && !holds(p.e);
+      if (grid.wide.some(hit)) return true;
+      let found = false;
+      cellsOf(l, t, rt, bt, (k) => { if (!found && grid.cells.get(k)?.some(hit)) found = true; });
+      return found;
+    };
+    const looksLike = (fg, bg) => {
+      if (!fg) return false;
+      if (!bg) return fg[3] < 0.05;
+      const mix = [0, 1, 2].map((i) => fg[i] * fg[3] + bg[i] * (1 - fg[3]));
+      return Math.abs(mix[0] - bg[0]) + Math.abs(mix[1] - bg[1]) + Math.abs(mix[2] - bg[2]) < 24;
+    };
+    // Whether text in an element is the colour of what is behind it, for sure. The cheap test (its fill colour on the
+    // nearest opaque background) first; only then all that could paint something else under it.
+    const colourHides = (el) => {
+      const i = info(el);
+      if (i.hid === undefined) i.hid = colourOf(el);
+      return i.hid;
+    };
+    const colourOf = (el) => {
+      if (!colourCounts || FIELD_TAG.test(el.localName)) return false;
+      const s = css(el);
+      // The letters are painted in their fill colour (most often the colour itself).
+      if (!looksLike(colour(s.webkitTextFillColor || s.color), behind(el))) return false;
+      return none(s.textShadow) && !(parseFloat(prop(s, '-webkit-text-stroke-width')) > 0) && plain(el) && plainUnder(el);
+    };
+    // A pseudo-element painting under the text, in it or any box it is in.
+    // Pseudo-elements come only from style sheets: none that say ::before or ::after (and all readable) means none.
+    let pseudos;
+    const anyPseudos = () => {
+      if (pseudos !== undefined) return pseudos;
+      const said = (rules) => [...rules].some((r) => (r.cssRules && said(r.cssRules)) || /:(before|after)\b/i.test(r.selectorText || ''));
+      pseudos = [...doc.styleSheets, ...(doc.adoptedStyleSheets || [])].some((sheet) => { try { return said(sheet.cssRules); } catch { return true; } });
+      return pseudos;
+    };
+    const pseudoUnder = memo((el) => !!el && el.nodeType === 1 && (pseudoPaints(el) || pseudoUnder(up(el))));
+
+    const range = laidOut ? doc.createRange() : null;
+    const sx = window.scrollX;
+    const sy = window.scrollY;
+    const wide = viewportClips('x') ? sx + top.clientWidth : Math.max(top.scrollWidth, doc.body?.scrollWidth || 0);
+    const tall = viewportClips('y') ? sy + top.clientHeight : Math.max(top.scrollHeight, doc.body?.scrollHeight || 0);
+    const unseen = (node) => {
+      const field = node.nodeType === Node.ELEMENT_NODE;
+      let el = field ? node : up(node);
+      if (!el) return true;
+      let i = info(el);
+      while (el !== top && i.display === 'contents') { el = up(el); i = info(el); }
+      const s = i.s;
+      if (s.visibility === 'hidden' || s.visibility === 'collapse' || i.op < 0.05 || (field ? i.skipped : i.bare)) return true;
+      if (s.fontSize.endsWith('px') && parseFloat(s.fontSize) < 4) return true;
+      if (!laidOut) return !el.getClientRects().length || colourHides(el);
+      let r;
+      if (field) r = node.getBoundingClientRect();
+      else { range.selectNodeContents(node); r = range.getBoundingClientRect(); }
+      if (r.width <= 1 || r.height <= 1) return true;
+      // Off the page where no scrolling reaches; a box that scrolls on its own may hold it further down or right.
+      if (r.right + sx <= 0 || r.bottom + sy <= 0 || (!i.scrolls && (r.left + sx >= wide || r.top + sy >= tall))) return true;
+      // A text is cut by the box it is in; a box itself (a field, a picture) by the boxes it is in, not by its own overflow.
+      const area = field ? i.box : i.area;
+      // What is left of it once cut: a sliver under 4px across or down shows nothing that can be read.
+      if (area && (Math.min(area.r, r.right) - Math.max(area.l, r.left) < 4 || Math.min(area.b, r.bottom) - Math.max(area.t, r.top) < 4)) return true;
+      return colourHides(el) && !pseudoUnder(el) && !painted(el, r);
+    };
+    // How an element is laid out (display), as it read it: for the caller's blocks (pageText).
+    unseen.display = (el) => info(el).display;
+    return unseen;
+  }
+
+  // Whether an element can't be seen as a box (lib/agent.js unseenIn() on the element itself). A checkbox, radio or
+  // file box drawn by its label instead (made see-through, its label styled) is seen when its label's words are.
+  function boxUnseenIn(unseen = unseenIn()) {
+    const wordsSeen = (el) => {
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let t = w.nextNode(); t; t = w.nextNode()) if (t.nodeValue.trim() && !unseen(t)) return true;
+      return false;
+    };
+    return (el) => {
+      if (!unseen(el)) return false;
+      if (el.localName === 'input' && /^(checkbox|radio|file)$/i.test(el.type) && el.labels?.length) return ![...el.labels].some(wordsSeen);
+      return true;
+    };
+  }
+
   const cellOf = (el) => el.closest?.('td, th');
   const sameRow = (a, b) => { const x = cellOf(a); const y = cellOf(b); return !!x && !!y && x !== y && x.parentElement === y.parentElement; };
+  // The page as the person sees it: a web component's shadow root is part of it (lib/locators.js reads it too),
+  // never one of Power Loader's own. A frame isn't: what is read of the page to be sent anywhere (the assistant,
+  // a template request) is what the preview can show on the page, and it can't show a frame's text in its place.
+  // Without lib/locators.js, the page's own tree.
+  const Lx = () => root.PowerLoaderLocators || null;
+  const shadowOf = (el) => (Lx() ? Lx().shadowOf(el) : null);
+  const upOf = (el) => el.parentElement || (el.parentNode && el.parentNode.nodeType === 11 ? el.parentNode.host : null) || null;
+  // closest() across shadow roots' edges: an element in a component inside a <nav> is in the nav.
+  const closestDeep = (el, sel) => {
+    for (let e = el; e;) {
+      const hit = e.closest(sel);
+      if (hit) return hit;
+      const r = e.getRootNode();
+      e = r && r.nodeType === 11 ? r.host : null;
+    }
+    return null;
+  };
+  // Every node under node, in reading order: a host's shadow root (its slots showing what is put in them, or their
+  // own content when nothing is) in place of its children.
+  function deepNodes(node, out = []) {
+    const kids = (n) => {
+      const sr = n.nodeType === 1 && shadowOf(n);
+      if (sr) return sr.childNodes;
+      if (n.localName === 'slot' && n.assignedNodes && n.getRootNode().host) {
+        const put = n.assignedNodes();
+        if (put.length) return put;
+      }
+      return n.childNodes;
+    };
+    for (const c of kids(node)) {
+      out.push(c);
+      if (c.nodeType === 1) deepNodes(c, out);
+    }
+    return out;
+  }
   function pageText() {
     const nodes = [];
     let text = '';
     let lastBlock = null;
+    // What the person can't see is left out (unseenIn()), in a component's shadow root too.
+    const unseen = unseenIn();
     const blocks = new Map();
     const blockOf = (el) => {
-      for (let e = el; e && e !== document.body; e = e.parentElement) {
-        if (!blocks.has(e)) blocks.set(e, !getComputedStyle(e).display.startsWith('inline'));
+      for (let e = el; e && e !== document.body; e = upOf(e)) {
+        if (!blocks.has(e)) blocks.set(e, !unseen.display(e).startsWith('inline'));
         if (blocks.get(e)) return e;
       }
       return document.body;
     };
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
-      acceptNode(n) {
-        if (n.nodeType === Node.ELEMENT_NODE) {
-          return n.matches(PII_FIELDS) && n.value.trim() && n.getClientRects().length ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
-        }
-        const p = n.parentElement;
-        if (!n.nodeValue.trim() || !p || p.closest(PII_SKIP) || !p.getClientRects().length) return NodeFilter.FILTER_REJECT;
-        return NodeFilter.FILTER_ACCEPT;
-      },
-    });
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const accept = (n) => {
+      if (n.nodeType === Node.ELEMENT_NODE) return FIELD_NAMES.has(n.localName) && n.matches(PII_FIELDS) && fieldText(n).trim() && !unseen(n);
+      if (n.nodeType !== Node.TEXT_NODE) return false;
+      const p = n.parentElement;
+      return !!(n.nodeValue.trim() && p && !closestDeep(p, PII_SKIP) && !unseen(n));
+    };
+    // Text in a field (a textarea's own text) is read as its value, never twice.
+    for (const n of deepNodes(document.body)) {
+      if (!accept(n) || (n.nodeType === Node.TEXT_NODE && closestDeep(n.parentElement, PII_FIELDS))) continue;
       const field = n.nodeType === Node.ELEMENT_NODE;
       // A field is its own block, so its value never runs into the label text.
       const block = field ? n : blockOf(n.parentElement);
@@ -366,21 +1148,36 @@
       // then in its heading's column (a date of birth in a Date of birth column, privacy-detect.js).
       if (lastBlock && block !== lastBlock) text += sameRow(lastBlock, block) ? '\t' : '\n';
       lastBlock = block;
-      const value = field ? n.value : n.nodeValue;
+      const value = field ? fieldText(n) : n.nodeValue;
       nodes.push({ node: n, start: text.length, length: value.length, field });
       text += value;
     }
     return { text, nodes };
   }
 
+  // The document and the shadow roots in it Power Loader reads (highlights may be in any of them).
+  function allRoots() {
+    const out = [document];
+    if (!Lx()) return out;
+    for (let i = 0; i < out.length; i++) {
+      for (const el of out[i].querySelectorAll('*')) { const sr = shadowOf(el); if (sr) out.push(sr); }
+    }
+    return out;
+  }
+  // Worked out once for each message, and again after a change only on a page that has shadow roots: a busy page
+  // is looked at every 50 ms while it settles.
+  let rootsNow = null;
+  const roots = () => rootsNow || (rootsNow = allRoots());
+  const inRoots = (sel) => roots().flatMap((r) => Array.from(r.querySelectorAll(sel)));
+
   function clearHighlights() {
     const parents = new Set();
-    document.querySelectorAll(`mark[${PII_ATTR}]`).forEach((m) => {
+    inRoots(`mark[${PII_ATTR}]`).forEach((m) => {
       parents.add(m.parentNode);
       m.replaceWith(document.createTextNode(m.textContent));
     });
     parents.forEach((p) => p.normalize());
-    document.querySelectorAll(`[${PII_FIELD_ATTR}]`).forEach((f) => {
+    inRoots(`[${PII_FIELD_ATTR}]`).forEach((f) => {
       f.removeAttribute(PII_FIELD_ATTR);
       f.style.removeProperty('box-shadow');
     });
@@ -401,17 +1198,15 @@
     // Form fields cannot contain markup, so a field holding any finding gets a coloured ring instead.
     const pieces = [];
     spans.forEach((s, idx) => {
-      nodes.forEach(({ node, start, length, field }, ni) => {
-        const end = start + length;
-        if (end <= s.start || start >= s.end) return;
+      for (const { node, ni, from, to, field } of piecesOf(nodes, s.start, s.end)) {
         if (field) {
           const ids = node.getAttribute(PII_FIELD_ATTR);
           node.setAttribute(PII_FIELD_ATTR, ids ? `${ids} ${idx}` : String(idx));
           node.style.setProperty('box-shadow', `0 0 0 3px ${s.color}`, 'important');
-          return;
+          continue;
         }
-        pieces.push({ node, ni, from: Math.max(s.start, start) - start, to: Math.min(s.end, end) - start, idx, s });
-      });
+        pieces.push({ node, ni, from, to, idx, s });
+      }
     });
     pieces.sort((a, b) => a.ni - b.ni || b.from - a.from);
     for (const p of pieces) {
@@ -428,7 +1223,7 @@
   }
 
   function focusHighlight(idx) {
-    const marks = document.querySelectorAll(`mark[${PII_ATTR}="${Number(idx)}"], [${PII_FIELD_ATTR}~="${Number(idx)}"]`);
+    const marks = inRoots(`mark[${PII_ATTR}="${Number(idx)}"], [${PII_FIELD_ATTR}~="${Number(idx)}"]`);
     if (!marks.length) return false;
     marks[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
     marks.forEach((m) => m.classList.add('powerloader-flash'));
@@ -494,7 +1289,7 @@
   // The elements whose overflow can hide part of what's inside them: a value scrolled out of a box isn't drawn.
   function clippersOf(el) {
     const out = [];
-    for (let e = el; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+    for (let e = el; e && e !== document.body && e !== document.documentElement; e = upOf(e)) {
       const s = getComputedStyle(e);
       if (s.overflowX !== 'visible' || s.overflowY !== 'visible') out.push(e);
     }
@@ -512,12 +1307,18 @@
   const rangeOf = (node, from, to) => { const r = document.createRange(); r.setStart(node, from); r.setEnd(node, to); return r; };
 
   // The pieces of a stretch of the page's text: [{ node, from, to, field }], from pageText()'s nodes.
+  // The nodes are in the text's order, so the first that reaches the stretch is found by halving, and only those in
+  // it are looked at: a long page has thousands of nodes and of findings. ni: the node's index.
   function piecesOf(nodes, start, end) {
     const out = [];
-    for (const n of nodes) {
+    let lo = 0;
+    let hi = nodes.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (nodes[m].start + nodes[m].length <= start) lo = m + 1; else hi = m; }
+    for (let ni = lo; ni < nodes.length && nodes[ni].start < end; ni++) {
+      const n = nodes[ni];
       const nEnd = n.start + n.length;
-      if (nEnd <= start || n.start >= end) continue;
-      out.push({ node: n.node, from: Math.max(start, n.start) - n.start, to: Math.min(end, nEnd) - n.start, field: n.field });
+      if (nEnd <= start) continue;
+      out.push({ node: n.node, ni, from: Math.max(start, n.start) - n.start, to: Math.min(end, nEnd) - n.start, field: n.field });
     }
     return out;
   }
@@ -620,7 +1421,12 @@
 
   // The tint over the page's text: a CSS highlight, which changes nothing in the page. Where highlights can't
   // be set, boxes in the overlay, up to a limit. Returns how it was drawn.
-  function startTint(p, ranges) {
+  function startTint(p, all) {
+    // Text in a shadow root: the document's ::highlight style doesn't reach it, so it is tinted with boxes.
+    const inShadow = (r) => r.range.startContainer.getRootNode() !== document;
+    const ranges = all.filter((r) => !inShadow(r));
+    const shadowed = all.filter(inShadow).slice(0, MAX_READ_BOXES);
+    p.readBoxes = shadowed.length ? shadowed.map((r) => ({ kind: 'read', range: r.range, clippers: clippersOf(r.range.startContainer.parentElement) })) : null;
     try {
       const H = root.Highlight;
       const registry = root.CSS?.highlights;
@@ -640,8 +1446,8 @@
       document.getElementById(PREVIEW_STYLE)?.remove();
       try { root.CSS?.highlights?.delete(PREVIEW_HL); } catch { /* none set */ }
       p.highlight = null;
-      if (ranges.length > MAX_READ_BOXES) return 'none';
-      p.readBoxes = ranges.map((r) => ({ kind: 'read', range: r.range, clippers: clippersOf(r.range.startContainer.parentElement) }));
+      if (all.length > MAX_READ_BOXES) { p.readBoxes = null; return 'none'; }
+      p.readBoxes = all.map((r) => ({ kind: 'read', range: r.range, clippers: clippersOf(r.range.startContainer.parentElement) }));
       return 'boxes';
     }
   }
@@ -701,11 +1507,21 @@
 
   // Text the person selects on the page can be redacted too: a button by the selection asks the sidebar to add it.
   // One line, a few characters to 200, and only on the page's own text: never Power Loader's.
+  // In the page's body, or in a shadow root of it Power Loader reads (never one of its own).
+  const inPage = (node) => {
+    for (let n = node; n;) {
+      if (document.body.contains(n)) return true;
+      const r = n.getRootNode();
+      if (!r || r.nodeType !== 11 || !r.host || shadowOf(r.host) !== r) return false;
+      n = r.host;
+    }
+    return false;
+  };
   function selectedText() {
     const sel = root.getSelection?.();
     if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
     const range = sel.getRangeAt(0);
-    if (!document.body.contains(range.commonAncestorContainer)) return null;
+    if (!document.body.contains(range.commonAncestorContainer) && !inPage(range.commonAncestorContainer)) return null;
     const text = sel.toString().replace(/\s+/g, ' ').trim();
     return text.length >= 2 && text.length <= 200 ? { text, range } : null;
   }
@@ -752,7 +1568,7 @@
   function clickedText(e) {
     const pos = document.caretPositionFromPoint?.(e.clientX, e.clientY);
     const node = pos?.offsetNode;
-    if (!node || node.nodeType !== 3 || !document.body.contains(node)) return '';
+    if (!node || node.nodeType !== 3 || !inPage(node)) return '';
     if (node.parentElement?.closest('input,textarea,select,option,button')) return '';
     const text = node.data.replace(/\s+/g, ' ').trim();
     return text.length >= 2 && text.length <= 200 ? text : '';
@@ -872,7 +1688,8 @@
         clearTimeout(p.checkTimer);
         p.checkTimer = setTimeout(() => { if (preview === p && pageText().text !== p.text) previewChanged(p); }, 300);
       });
-      p.observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['style', 'class', 'hidden', 'value'] });
+      const what = { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['style', 'class', 'hidden', 'value'] };
+      for (const r of roots()) p.observer.observe(r === document ? document.body : r, what);
     }
     // A single-page app that moves to another address: the site rules may block it, so nothing is left drawn.
     p.watch = setInterval(() => { if (noHash(location.href) !== p.at) previewChanged(p, true); }, 400);
@@ -1023,7 +1840,7 @@
       if (part && !part.css) {
         // Its place within that part, by tags alone: the part's own name holds it, never a generated one.
         const path = [];
-        for (let cur = el; cur && cur !== part.el; cur = cur.parentElement) {
+        for (let cur = el; cur && cur.parentElement && cur !== part.el; cur = cur.parentElement) {
           const same = Array.from(cur.parentElement.children).filter((c) => c.localName === cur.localName);
           path.unshift(same.length > 1 ? `${cur.localName}:nth-of-type(${same.indexOf(cur) + 1})` : cur.localName);
         }
@@ -1036,7 +1853,7 @@
     const parts = [];
     let cur = el;
     const stop = scope ? document.querySelector(scope) : document.body;
-    while (cur && cur !== stop && cur !== document.body) {
+    while (cur && cur.parentElement && cur !== stop && cur !== document.body) {
       const same = Array.from(cur.parentElement.children).filter((c) => c.localName === cur.localName);
       parts.unshift(same.length > 1 ? `${cur.localName}:nth-of-type(${same.indexOf(cur) + 1})` : cur.localName);
       cur = cur.parentElement;
@@ -1046,6 +1863,43 @@
 
   // What a person would read as this value's label, and whether it sits in a repeating row (a household
   // member, a note) rather than being the record's own value.
+  // What describeValue() asks of a table, or of a parent's children, kept while the page is unchanged: it is asked
+  // for every cell of a table, and a 2,000-row table asked again for each cell took seconds. Dropped when the page
+  // changes (seen at once with takeRecords(), so a box filled earlier in the same task that redrew the page counts),
+  // and once the task that asked is done.
+  let kept = null;
+  function keep(el, what, fn) {
+    const doc = el.ownerDocument;
+    if (kept && (kept.doc !== doc || (kept.watch && kept.watch.takeRecords().length))) dropKept();
+    if (!kept) {
+      const MO = doc.defaultView && doc.defaultView.MutationObserver;
+      const watch = MO ? new MO(() => {}) : null;
+      if (watch) watch.observe(doc, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+      kept = { doc, watch, by: new Map(), roots: new Set() };
+      queueMicrotask(dropKept);
+    }
+    // With nothing to watch the page with, nothing is kept.
+    if (!kept.watch) return fn();
+    // An element in a component's shadow root: the document's watch doesn't see into it, so its root is watched too.
+    const root = el.getRootNode();
+    if (root && root.nodeType === 11 && !kept.roots.has(root)) {
+      kept.roots.add(root);
+      kept.watch.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+    }
+    if (!kept.by.has(what)) kept.by.set(what, new WeakMap());
+    const m = kept.by.get(what);
+    if (!m.has(el)) m.set(el, fn());
+    return m.get(el);
+  }
+  function dropKept() {
+    if (kept && kept.watch) kept.watch.disconnect();
+    kept = null;
+  }
+
+  // An element's className when it is text. An SVG element's is an object, never equal to another's, so an SVG
+  // element is a kind of its own (null): counted as itself alone.
+  const classOf = (el) => (typeof el.className === 'string' ? el.className : null);
+
   function describeValue(el) {
     if (isControl(el)) return { label: labelFor(el), repeat: false };
     const dd = el.closest('dd');
@@ -1055,8 +1909,8 @@
       const rowHead = td.parentElement.querySelector(':scope > th');
       if (rowHead) return { label: quoteLabel(rowHead.textContent), repeat: false };
       const table = td.closest('table');
-      const th = table && table.querySelectorAll('thead th')[td.cellIndex];
-      const rows = table ? table.querySelectorAll('tbody > tr').length : 0;
+      const th = table && keep(table, 'heads', () => table.querySelectorAll('thead th'))[td.cellIndex];
+      const rows = table ? keep(table, 'rows', () => table.querySelectorAll('tbody > tr').length) : 0;
       return { label: th ? quoteLabel(th.textContent) : null, repeat: rows > 1 };
     }
     const lead = Array.from(el.children).find((c) => /:\s*$/.test(c.textContent) && c.nextSibling?.nodeType === 3 && c.nextSibling.data.trim());
@@ -1065,9 +1919,19 @@
     if (aria) return { label: clean(aria), repeat: false };
     // Three or more siblings with the same tag and class: a list of things, not one value.
     const p = el.parentElement;
-    const kin = p ? Array.from(p.children).filter((c) => c.localName === el.localName && c.className === el.className).length : 0;
+    // The children of a parent counted by tag and class, and by class alone.
+    const kinds = (parent) => keep(parent, 'kinds', () => {
+      const n = new Map();
+      for (const c of parent.children) {
+        if (classOf(c) === null) continue;
+        for (const k of [`${c.localName} ${classOf(c)}`, ` ${classOf(c)}`]) n.set(k, (n.get(k) || 0) + 1);
+      }
+      return n;
+    });
+    const count = (parent, key, x) => (classOf(x) === null ? 1 : kinds(parent).get(key) || 0);
+    const kin = p ? count(p, `${el.localName} ${classOf(el)}`, el) : 0;
     const host = el.closest('li, .note, article');
-    return { label: null, repeat: kin >= 3 || !!(host && host.parentElement && Array.from(host.parentElement.children).filter((c) => c.className === host.className).length >= 2) };
+    return { label: null, repeat: kin >= 3 || !!(host && host.parentElement && count(host.parentElement, ` ${classOf(host)}`, host) >= 2) };
   }
 
   // A short, readable path to the element, for the model: main/table.details/tr[3]/td.
@@ -1096,13 +1960,13 @@
   // treated as personal (and so redacted) when a template is asked for, and out of a template test's leak check.
   // A page's main heading stays a value: it is often whose record it is ("Ioana Green", "Case HSG/2026/1001").
   const PAGE_WORDS = 'h2, h3, h4, h5, h6, th, dt, label, legend, caption, summary, button, a[href^="#"]';
-  function candidates() {
+  function candidates(max = 200) {
     const out = [];
-    for (const el of document.body.querySelectorAll('*')) {
-      if (el.closest(PICK_SKIP) || !el.getClientRects().length) continue;
+    for (const el of (Lx() ? Lx().descendants(document.body, 1) : document.body.querySelectorAll('*'))) {
+      if (closestDeep(el, PICK_SKIP) || !el.getClientRects().length) continue;
       if (isControl(el)) { if (el.value && el.type !== 'checkbox' && el.type !== 'radio') out.push(el); continue; }
       const t = directText(el);
-      if (t && t.length <= 200 && !/^[:·|•-]+$/.test(t)) out.push(el);
+      if (t && t.length <= max && !/^[:·|•-]+$/.test(t)) out.push(el);
     }
     return out;
   }
@@ -1159,7 +2023,9 @@
   // mode 'controls' outlines a form's boxes (for mapping a form to fill); otherwise the values on the page.
   function pickStart(selected, fields, mode, schema = null) {
     pickStop();
-    const els = mode === 'controls' ? controlCandidates() : candidates();
+    // Only the page's own tree is offered to pick: a value inside a component is found by place only from the page
+    // (never a pick by place past its own tree, lib/locators.js), and is read, and said to be, by its label alone.
+    const els = (mode === 'controls' ? controlCandidates() : candidates()).filter((el) => el.getRootNode() === document);
     picking = { els: [], sel: new Map(), tabindex: new Map(), draggable: new Map(), mode, schema };
     if (!document.getElementById('powerloader-pick-style')) {
       const style = document.createElement('style');
@@ -1540,33 +2406,154 @@
 
   // With the real-time privacy filter on (lib/filter-page.js) the page shows placeholders or made-up values.
   // Everything here reads the page as its site wrote it, so a case is never given one of those.
-  const QUIET = new Set(['powerloader:ping', 'powerloader:scroll', 'powerloader:scrollTo', 'powerloader:filterWake']);
+  const QUIET = new Set(['powerloader:ping', 'powerloader:frames', 'powerloader:scroll', 'powerloader:scrollTo', 'powerloader:filterWake']);
   // ---------------------------------------------------------------- waiting for the page to settle
   // A web app draws a page after it has loaded, and again with no page load (a message opened in the reading
   // pane): its content arrives late, with aria-busy or a progress bar while it does. Reading, testing and filling
   // wait, as Playwright does, until the page says it's no longer busy and nothing has changed for a moment, for
-  // at most SETTLE_MAX: a page that never stops changing is read as it is then.
+  // at most SETTLE_MAX: a page that never stops changing is read as it is then. A part of the page that says it is
+  // loading (aria-busy) is waited for longer, up to SETTLE_BUSY_MAX: a record that takes a few seconds to draw
+  // its figures. A progress bar alone isn't (it is often a form's "step 2 of 4").
   const SETTLE_QUIET = 250;
   const SETTLE_MAX = 4000;
+  const SETTLE_BUSY_MAX = 10000;
   let lastChange = 0;
-  if (root.MutationObserver) {
-    new MutationObserver((records) => {
-      if (records.some((r) => !(r.target.closest ? r.target : r.target.parentElement)?.closest?.('[data-powerloader-ui], [data-powerloader-filter-ui]'))) lastChange = Date.now();
-    }).observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['aria-busy', 'hidden'] });
+  // A change in the page, or in a shadow root in it (each observed once it is seen), that isn't Power Loader's own.
+  const watched = new WeakSet();
+  const onChange = (records) => {
+    if (records.some((r) => !closestDeep(r.target.nodeType === 1 ? r.target : r.target.parentElement || r.target.host || document.documentElement, '[data-powerloader-ui], [data-powerloader-filter-ui], [data-powerloader]'))) {
+      lastChange = Date.now();
+      if (rootsNow && rootsNow.length > 1) rootsNow = null;
+    }
+  };
+  const OBSERVE = { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['aria-busy', 'hidden'] };
+  const changes = root.MutationObserver ? new MutationObserver(onChange) : null;
+  changes?.observe(document.documentElement, OBSERVE);
+  function watchShadows() {
+    if (!changes) return;
+    for (const r of roots()) if (r !== document && !watched.has(r)) { watched.add(r); changes.observe(r, OBSERVE); }
   }
-  const busy = () => document.readyState === 'loading'
-    || Array.from(document.querySelectorAll('[aria-busy="true"], [role="progressbar"]')).some((el) => !el.closest('[data-powerloader-ui]') && el.getClientRects().length);
-  async function settled() {
+
+  // The page's main content: inside its <main> when it has one, and never its navigation or menus.
+  const MAIN = 'main, [role="main"]';
+  const AROUND = 'nav, [role="navigation"], [role="menu"], [role="menubar"], [role="menuitem"], [role="tree"]';
+  const inMain = (el) => (!document.querySelector(MAIN) || !!closestDeep(el, MAIN)) && !closestDeep(el, AROUND);
+  const seenEl = (el) => !closestDeep(el, '[data-powerloader-ui], [data-powerloader]') && el.getClientRects().length > 0;
+  const deepAll = (sel) => inRoots(sel);
+  const shown = (sel) => deepAll(sel).some(seenEl);
+  const busy = () => document.readyState === 'loading' || shown('[aria-busy="true"], [role="progressbar"]');
+  const busyMain = () => deepAll('[aria-busy="true"]').some((el) => seenEl(el) && inMain(el));
+  // long: a read, which waits longer for a part of the main content still loading; filling keeps to SETTLE_MAX.
+  async function settled(long = true) {
+    watchShadows();
     const start = Date.now();
-    while (Date.now() - start < SETTLE_MAX && (busy() || Date.now() - lastChange < SETTLE_QUIET)) await new Promise((r) => setTimeout(r, 50));
+    const waiting = () => {
+      const t = Date.now() - start;
+      if (t < SETTLE_MAX) return busy() || Date.now() - lastChange < SETTLE_QUIET;
+      return long && t < SETTLE_BUSY_MAX && busyMain();
+    };
+    while (waiting()) await new Promise((r) => setTimeout(r, 50));
   }
-  const SETTLES = new Set(['applies', 'extract', 'capture', 'describeForm', 'probe', 'values', 'labelledValues', 'labels', 'pageText', 'fill'].map((t) => `powerloader:${t}`));
+
+  // ---------------------------------------------------------------- frames
+  // The frames of the page the agent can reach (their own addresses on the page's own site): the sidebar checks
+  // each against the site rules (lib/core.js) and says, with each read, which may be read.
+  const originOf = (u) => { try { const o = new URL(u).origin; return o && o !== 'null' ? o : null; } catch { return null; } };
+  function frameDocs() {
+    const out = [];
+    const site = originOf(location.href);
+    const look = (doc) => {
+      for (const f of doc.querySelectorAll('iframe, frame')) {
+        let d = null;
+        try { d = f.contentDocument; } catch { d = null; }
+        if (d && d.documentElement && site && originOf(d.URL) === site) { out.push({ frame: f, doc: d }); look(d); }
+      }
+    };
+    look(document);
+    return out;
+  }
+  const filtered = (d) => (Lx() ? Lx().frameFiltered(d) : true);
+
+  // ---------------------------------------------------------------- why a value may not be read
+  // What on the page may hide a value a template finds nothing for: never the page's words, only what kind of
+  // thing it is, and only in the page's main content. busy: still loading; tabs: a tab not open; closed: a part
+  // closed behind a button (that says which part it opens) or a <details>; pages: a list that goes on over other
+  // pages; frame: another site's page shown inside this one; filtered: a frame not read while the real-time
+  // privacy filter is on.
+  function pageHints() {
+    const L = Lx();
+    const els = L ? L.descendants(document.body, 1) : Array.from(document.body.querySelectorAll('*'));
+    const main = (el) => seenEl(el) && inMain(el);
+    const out = [];
+    if (busy()) out.push('busy');
+    if (els.some((el) => el.getAttribute('role') === 'tab' && el.getAttribute('aria-selected') === 'false' && main(el))) out.push('tabs');
+    const opens = (el) => {
+      if (el.localName === 'details') return !el.open && main(el);
+      if (el.getAttribute('aria-expanded') !== 'false' || el.getAttribute('role') === 'combobox' || !main(el)) return false;
+      const ids = (el.getAttribute('aria-controls') || '').split(/\s+/).filter(Boolean);
+      const rootOf = el.getRootNode();
+      return ids.some((id) => { const r = rootOf.getElementById ? rootOf.getElementById(id) : document.getElementById(id); return r && inMain(r); });
+    };
+    if (els.some(opens)) out.push('closed');
+    if (els.some((el) => (el.matches('a[rel~="next"], [aria-label*="pagination" i], nav[aria-label*="page" i]')) && seenEl(el) && !closestDeep(el, '[role="menu"], [role="menubar"]'))) out.push('pages');
+    const frames = els.filter((el) => (el.localName === 'iframe' || el.localName === 'frame') && main(el) && (() => { const r = el.getBoundingClientRect(); return r.width >= 120 && r.height >= 60; })());
+    const site = originOf(location.href);
+    const docOf = (f) => { try { return f.contentDocument; } catch { return null; } };
+    if (frames.some((f) => { const d = docOf(f); return !(d && d.documentElement && originOf(d.URL) === site); })) out.push('frame');
+    if (frames.some((f) => { const d = docOf(f); return d && d.documentElement && originOf(d.URL) === site && filtered(d); })) out.push('filtered');
+    return out;
+  }
+  // A probe that found nothing, or read nothing, says what on the page may be why.
+  function withHints(probes) {
+    let hints = null;
+    for (const p of Object.values(probes)) {
+      if (p && !p.error && (p.count === 0 || (p.count === 1 && (p.value == null || p.value === '')))) p.why = hints ||= pageHints();
+    }
+    return probes;
+  }
+  // frames: listed once the page has settled, so a frame still loading is listed with the rest.
+  const SETTLES = new Set(['applies', 'extract', 'capture', 'describeForm', 'probe', 'values', 'labelledValues', 'labels', 'pageText', 'fill', 'shapeFill', 'frames'].map((t) => `powerloader:${t}`));
+
+  // A page just loaded may draw a value a moment later into a place already there and empty (a script's timer, a
+  // late request, with nothing saying it is coming). A read or a test that finds such a place empty while the page
+  // is in its first LATE_MAX reads again if the page changes within LATE_WAIT, each time, until it has it: a value
+  // that is empty for good (one only some cases have) costs at most LATE_WAIT, and nothing on a page open longer.
+  // A value not found at all isn't waited for, and a part still loading (aria-busy) was waited for already.
+  const LATE_MAX = 6000;
+  const LATE_WAIT = 1000;
+  const LATE = new Set(['powerloader:extract', 'powerloader:probe']);
+  function missing(type, out) {
+    if (!out || typeof out !== 'object') return false;
+    if (type === 'powerloader:probe') return Object.values(out).some((p) => p && !p.error && !p.rows && p.count === 1 && (p.value == null || p.value === ''));
+    return (out.diagnostics || []).some((d) => d.message === 'Matched an element but it has no value');
+  }
+  async function readLate(type, first, run) {
+    let out = first;
+    while (missing(type, out) && performance.now() < LATE_MAX) {
+      watchShadows();
+      const seen = lastChange;
+      const until = Math.min(Date.now() + LATE_WAIT, Date.now() + LATE_MAX - performance.now());
+      while (lastChange === seen && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+      if (lastChange === seen) break;
+      await settled();
+      out = await run();
+    }
+    return out;
+  }
 
   browser.runtime.onMessage.addListener((msg) => {
     if (!msg || typeof msg.type !== 'string' || !msg.type.startsWith('powerloader:')) return undefined;
+    rootsNow = null;
     const filter = root.PowerLoaderFilter;
-    const run = () => (filter && !QUIET.has(msg.type) ? filter.withOriginals(() => handle(msg)) : handle(msg));
-    return SETTLES.has(msg.type) ? settled().then(run) : run();
+    // One read of the page: the frames this message may read (none unless the sidebar said), the page's parts
+    // looked for once.
+    const read = () => {
+      const L = Lx();
+      return L ? L.reading(L.framesAllowed(msg.frames), () => handle(msg)) : handle(msg);
+    };
+    const run = () => (filter && !QUIET.has(msg.type) ? filter.withOriginals(read) : read());
+    if (LATE.has(msg.type)) return settled().then(run).then((out) => readLate(msg.type, out, run));
+    return SETTLES.has(msg.type) ? settled(msg.type !== 'powerloader:fill' && msg.type !== 'powerloader:shapeFill').then(run) : run();
   });
 
   function handle(msg) {
@@ -1577,21 +2564,24 @@
     switch (msg.type) {
       case 'powerloader:ping':
         return Promise.resolve(true);
+      case 'powerloader:frames':
+        return Promise.resolve(frameDocs().map((f) => f.doc.URL));
       case 'powerloader:applies':
         return Promise.resolve(msg.profiles.map((p) => E.profileApplies(p, location.href, document)));
       case 'powerloader:extract':
         return Promise.resolve({
-          ...E.extract(document, msg.profile, { baseUrl: location.href, url: location.href, vars: msg.vars }),
+          ...E.extract(document, msg.profile, { baseUrl: location.href, url: location.href, vars: msg.vars, light: msg.light }),
           url: location.href,
           title: document.title,
         });
       case 'powerloader:capture':
-        return Promise.resolve(root.PowerLoaderCapture());
+        // For the AI (msg.seen), without what the person can't see on the page, as the look leaves it out.
+        return Promise.resolve(root.PowerLoaderCapture(msg.seen ? (() => { const unseen = unseenIn(); return { unseen, box: boxUnseenIn(unseen), skip: PII_SKIP }; })() : {}));
       case 'powerloader:describeForm':
-        return Promise.resolve(describeForm({ schema: msg.schema || null, targets: msg.targets || null }));
+        return Promise.resolve(describeForm({ schema: msg.schema || null, targets: msg.targets || null, pageBoxes: msg.pageBoxes === true, seen: !!msg.seen }));
       case 'powerloader:probe':
-        return Promise.resolve(Object.fromEntries(Object.entries(msg.profile.fields || {}).filter(([k]) => !k.startsWith('@'))
-          .map(([k, spec]) => [k, E.probe(document, spec, { baseUrl: location.href, profile: msg.profile })])));
+        return Promise.resolve(withHints(Object.fromEntries(Object.entries(msg.profile.fields || {}).filter(([k]) => !k.startsWith('@'))
+          .map(([k, spec]) => [k, E.probe(document, spec, { baseUrl: location.href, profile: msg.profile, light: (msg.light || []).includes(k) })]))));
       case 'powerloader:pickStart':
         return Promise.resolve(pickStart(msg.selected, msg.fields, msg.mode, msg.schema || null));
       case 'powerloader:pickSelected':
@@ -1615,7 +2605,10 @@
       // Only the values beside a label (a filled box, a cell by its heading, a dd by its dt, text after "Label:"):
       // what is treated as personal while a flow is authored. A title or body text is left to the detectors.
       case 'powerloader:labelledValues':
-        return Promise.resolve(candidates().filter((el) => isControl(el) || (!el.closest(PAGE_WORDS) && describeValue(el).label)).map((el) => (isControl(el) ? el.value : clean(el.textContent)).slice(0, 200)));
+        // A long text beside a label (a note, a pasted email) is a value too, whole, up to 2,000 characters
+        // (LABELLED_VALUE_MAX, lib/core.js): never its first 200 characters, which were redacted alone and the rest
+        // sent as written.
+        return Promise.resolve(candidates(2000).filter((el) => isControl(el) || (!el.closest(PAGE_WORDS) && describeValue(el).label)).map((el) => (isControl(el) ? el.value : clean(el.textContent))).filter((t) => t.length <= 2000));
       case 'powerloader:labels':
         return Promise.resolve(pageLabels(msg.schema || null));
       case 'powerloader:pageText':
@@ -1650,7 +2643,10 @@
         return pickTarget();
       case 'powerloader:fill':
         if ((msg.documentId && msg.documentId !== root.__powerloaderDocumentId) || (msg.url && msg.url !== location.href)) return Promise.reject(new Error('The page changed before filling; try again'));
-        return Promise.resolve(fill({ schema: msg.plan?.schema || null, items: (msg.plan?.items || []).map(({ target, value }) => ({ target: String(target), value })) }));
+        return fill(planOf(msg));
+      case 'powerloader:shapeFill':
+        if ((msg.documentId && msg.documentId !== root.__powerloaderDocumentId) || (msg.url && msg.url !== location.href)) return Promise.reject(new Error('The page changed before the plan was made; try again'));
+        return Promise.resolve(shapeItems(planOf(msg)));
       default:
         return undefined;
     }

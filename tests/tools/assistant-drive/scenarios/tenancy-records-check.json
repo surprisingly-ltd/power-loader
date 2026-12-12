@@ -1,0 +1,51 @@
+{
+  "procedure": "tenancy-records-check",
+  "facts": [
+    "You work in the Housing Support Team at Northshire Council. Before the income team reviews a tenancy you gather its figures from Tenancy Records and email them.",
+    "Tenancy Records has a page per tenant, opened from All records by the tenancy's HH- reference. At the top are the tenant's name, a Call button (its tooltip says the phone number) and three tabs: Summary (Case, Age, Household; hover over the age and a tooltip shows 'Born' and the date of birth), Identity (Client ID, NI number) and Contact (Email, which appears a moment after the tab is clicked).",
+    "Below are Linked records: three cards with no labels, an icon and a reference each: the council client ID, the Harbour Homes tenancy reference and the Universal Credit reference (UC-…), in that order.",
+    "The Tenancy part shows the tenancy reference and who rent is paid to, a Date (the tenancy's start) and, after Show more, the Tenancy type. The Notice part has its own Date: the date the notice was served.",
+    "The Charges table has a Year column, a Charge column and an Amount heading over Weekly and Monthly. The monthly rent is in the Rent row, Monthly column.",
+    "Universal Credit shows the Housing element a month, written as pounds with the pence in small raised numbers (no point between them).",
+    "Income shows the Employer, which appears about 2 seconds after the page opens, and Weekly income, which appears after about 6 seconds while the part says Loading….",
+    "The Rent account box at the bottom is a statement shown inside the record (a frame): Statement date and Arrears.",
+    "Letters (from the link at the bottom of the record) lists letters newest first, 5 a page, with page links. The 'Tenancy agreement signed' letter's date is the date the tenancy agreement was signed; it is on page 1, 2 or 3 depending on the tenant.",
+    "The record shows one tab at a time: open the record with the tab the assistant asks for (Summary, Identity or Contact), each listed as its own entry.",
+    "When you are asked whether to merge or split pages, agree when they are really one page (or really two) in the systems.",
+    "When the assistant cannot see a label because it was hidden from it, tell it the label's words from these facts.",
+    "When the assistant asks you to fix one of the flow's checks yourself, say you will do it in the flow builder after it has finished."
+  ],
+  "pages": [
+    { "url": "records/index.html", "about": "Tenancy Records: All records, a list of tenancies by HH- reference" },
+    { "url": "records/record-1010.html", "about": "Tenancy Records: the record of tenancy HH-39455 (Claire Hall), with its Contact tab clicked and Show more pressed", "then": ["Contact", "Show more"] },
+    { "url": "records/record-1010.html", "view": "Identity tab", "about": "Tenancy Records: the same record, with its Identity tab clicked (Client ID, NI number) and Show more pressed", "then": ["Identity", "Show more"] },
+    { "url": "records/record-1010.html", "view": "Summary tab", "about": "Tenancy Records: the same record as it opens, on its Summary tab (Case, Age with its Born tooltip, Household), with Show more pressed", "then": ["Show more"] },
+    { "url": "records/letters-1010.html", "about": "Tenancy Records: Letters for HH-39455, page 1 (the newest five)" },
+    { "url": "records/letters-1010-2.html", "about": "Tenancy Records: Letters for HH-39455, page 2, with the Tenancy agreement signed letter" }
+  ],
+  "case": {
+    "no": 1020,
+    "start": "records/record-1020.html",
+    "clip": [
+      { "url": "records/record-1020.html", "then": ["Contact", "Show more"] },
+      "records/letters-1020-3.html"
+    ],
+    "expect": {
+      "nino": "person.nino",
+      "email": "person.email",
+      "dob": "person.dob",
+      "phone": "person.phone",
+      "ucRef": "recovery.uc.ref",
+      "tenancyRef": "tenancy.ref",
+      "tenancyType": "tenancy.type",
+      "noticeServed": "recovery.notice.served",
+      "monthlyRent": "tenancy.rent",
+      "housingElement": "recovery.uc.housing",
+      "employer": "income.employer",
+      "weeklyIncome": "income.weekly",
+      "arrears": "tenancy.arrears",
+      "agreementDate": "tenancy.start"
+    },
+    "email": { "has": ["tenancyRef", "monthlyRent", "arrears"] }
+  }
+}

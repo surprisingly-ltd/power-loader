@@ -77,16 +77,24 @@ test('the demo procedures are valid, each with its report kept out of the librar
   const dir = `${root}demo/library/procedures/northshire-handbook/`;
   const reports = `${root}fixtures/procedures/demo/`;
   const files = readdirSync(dir).sort();
-  assert.deepEqual(files, ['arrears-chase.json', 'arrears-recovery.json', 'change-of-circumstances.json', 'rent-support-review.json']);
-  assert.deepEqual(readdirSync(reports).sort(), ['arrears-chase.report.md', 'arrears-recovery.report.md', 'change-of-circumstances.report.md', 'change-of-circumstances.txt', 'rent-support-review.report.md']);
+  assert.deepEqual(files, ['arrears-chase.json', 'arrears-recovery.json', 'change-of-circumstances.json', 'council-tax-support.json', 'hardship-fund.json', 'housing-costs-check.json', 'rent-support-review.json', 'tenancy-records-check.json', 'tenancy-support-award.json', 'tenancy-sustainment.json']);
+  assert.deepEqual(readdirSync(reports).sort(), ['arrears-chase.report.md', 'arrears-recovery.report.md', 'change-of-circumstances.report.md', 'change-of-circumstances.txt', 'council-tax-support.report.md', 'hardship-fund.report.md', 'housing-costs-check.report.md', 'rent-support-review.report.md', 'tenancy-records-check.report.md', 'tenancy-support-award.report.md', 'tenancy-sustainment.report.md', 'tenancy-sustainment.txt']);
   const docs = files.map((f) => {
     const { doc, errors, warnings } = readProcedure(readFileSync(dir + f, 'utf8'));
-    assert.deepEqual({ errors, warnings }, { errors: [], warnings: [] }, f);
+    // Tenancy sustainment is messy on purpose, and its report says why each warning stands (tests/js/messy-procedure.test.js).
+    assert.deepEqual({ errors, warnings: f === 'tenancy-sustainment.json' ? [] : warnings }, { errors: [], warnings: [] }, f);
     assert.ok(existsSync(reports + f.replace(/\.json$/, '.report.md')), f);
     return doc;
   });
   const ids = (d) => d.systems.map((s) => s.id);
-  assert.ok(docs.every((d) => ids(d).includes('harbourHomes')), 'the landlord portal is one system in each');
+  // The landlord portal is one system in each that uses it, by one id (Tenancy records check uses only Tenancy Records).
+  // The housing costs check is about the other systems' addresses, and has no landlord portal; the tenancy support
+  // award uses only the Tenancy Support Log.
+  assert.ok(docs.filter((d) => !['tenancy-records-check', 'housing-costs-check', 'tenancy-support-award'].includes(d.id)).every((d) => ids(d).includes('harbourHomes')), 'the landlord portal is one system in each');
+  const portals = docs.flatMap((d) => d.systems.filter((s) => /Harbour Homes/.test(s.name)));
+  assert.ok(portals.length >= 4 && portals.every((s) => s.id === 'harbourHomes'), 'the landlord portal has one id');
+  // Tenancy records check uses only Tenancy Records, and the tenancy support award only the Tenancy Support Log.
+  assert.ok(docs.filter((d) => !['tenancy-records-check', 'tenancy-support-award'].includes(d.id)).every((d) => ids(d).includes('cm')), 'Case Manager is one system in each');
 });
 
 // ------------------------------------------------------------------ the eval's comparison

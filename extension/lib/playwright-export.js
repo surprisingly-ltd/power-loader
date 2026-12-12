@@ -145,8 +145,10 @@ const TRUE = /^(true|yes|y|1|on|checked|ticked)$/i;
 const FALSE = /^(false|no|n|0|off|unchecked|none)$/i;
 
 /**
- * Put a value in one box, as Power Loader does: a checkbox ticked or not, a radio or drop-down option by its value
- * or words, a date box in ISO, anything else as text. Values only: nothing is clicked and nothing is submitted.
+ * Put a value in one box: a checkbox ticked or not, a radio or drop-down option by its value or words, a date box in
+ * ISO, anything else as text, exactly as the case holds it. Unlike Power Loader in the browser, it never writes a
+ * value the way its box asks (a date's day, DD/MM/YYYY, whole pounds, a name's parts) and never chooses from a box's
+ * list of suggestions: check those boxes. Nothing else is clicked and nothing is submitted.
  */
 export async function fill(target, value) {
   const loc = asLocator(target);
@@ -286,6 +288,9 @@ function fillStep(step, form, profile) {
     const loc = L().chainCode(parsed(target).chain, { page: 'page' });
     lines.push(`{ const x = await pl.caseValue(page, vars, data, ${js(key)}, ${js(filters)}); if (x != null) { await pl.fill(${loc}, x); filled[${js(`${step.name}: ${target}`)}] = x; } }`);
   }
+  lines.push('// Each value goes in as the case holds it. Power Loader, filling in the browser, writes a value the way its box');
+  lines.push('// asks (a date\'s day, DD/MM/YYYY, whole pounds, a name\'s parts) and chooses from a box\'s list of suggestions, or');
+  lines.push('// leaves the box to the caseworker; this script doesn\'t: check such boxes.');
   lines.push('// Never submitted: the caseworker checks every box, then submits it.');
   return { lines };
 }

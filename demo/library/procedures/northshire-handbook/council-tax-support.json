@@ -1,0 +1,195 @@
+{
+  "schema": "powerloader-procedure/1",
+  "id": "council-tax-support",
+  "name": "Council Tax Support application",
+  "version": "2026-12-11",
+  "summary": "Apply for Council Tax Support on a Harbour Homes tenant's behalf, from what the council's systems already hold",
+  "tags": [
+    "housing",
+    "council tax",
+    "applications"
+  ],
+  "source": {
+    "updated": "2026-12-11"
+  },
+  "systems": [
+    {
+      "id": "cm",
+      "name": "Case Manager",
+      "hint": "Open the case from the work queue"
+    },
+    {
+      "id": "harbourHomes",
+      "name": "Harbour Homes partner portal",
+      "hint": "Open the Rent account link on the case"
+    },
+    {
+      "id": "biv",
+      "name": "Benefits and Income Verification",
+      "hint": "Open the Employment and income link on the case"
+    },
+    {
+      "id": "cts",
+      "name": "Council Tax Support online form",
+      "hint": "Apply for Council Tax Support, in the case's Forms"
+    }
+  ],
+  "intro": "Most clients we help with rent can also get Council Tax Support, and many never apply. With their consent, apply for them on the council's online form, using what our systems already hold, so they don't have to give it all again.\n\nWho this applies to: caseworkers in the Housing Support Team, for any client who is a Harbour Homes tenant and has agreed to our applying for them.",
+  "values": [
+    {
+      "id": "dob",
+      "name": "Date of birth",
+      "type": "date"
+    },
+    {
+      "id": "nino",
+      "name": "NI number",
+      "type": "nino"
+    },
+    {
+      "id": "landlord",
+      "name": "Landlord"
+    },
+    {
+      "id": "tenantName",
+      "name": "Tenant's name",
+      "note": "The whole name, as the rent account gives it; the form asks for the first name and last name apart"
+    },
+    {
+      "id": "tenancyStart",
+      "name": "Tenancy start",
+      "type": "date"
+    },
+    {
+      "id": "monthlyRent",
+      "name": "Monthly rent",
+      "type": "money",
+      "note": "The form takes whole pounds"
+    },
+    {
+      "id": "employmentStatus",
+      "name": "Employment status"
+    },
+    {
+      "id": "currentEmployer",
+      "name": "Current employer"
+    },
+    {
+      "id": "weeklyIncome",
+      "name": "Weekly income",
+      "type": "money",
+      "note": "The form takes whole pounds"
+    },
+    {
+      "id": "ucClaim",
+      "name": "Universal Credit",
+      "note": "Whether they get it, as the income record says"
+    },
+    {
+      "id": "ctsRef",
+      "name": "Council Tax Support reference",
+      "note": "On the screen the form shows once it is sent: CTS- and six digits"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "kind": "visit",
+      "system": "cm",
+      "text": "Open the case from the work queue in Case Manager.",
+      "url": "http://localhost:8787/demo/handbook/council-tax-support/s1.html"
+    },
+    {
+      "id": "s2",
+      "kind": "read",
+      "system": "cm",
+      "text": "From the Client section, note the date of birth, the NI number and the landlord.",
+      "url": "http://localhost:8787/demo/handbook/council-tax-support/s2.html",
+      "reads": [
+        "dob",
+        "nino",
+        "landlord"
+      ]
+    },
+    {
+      "id": "s3",
+      "kind": "visit",
+      "system": "harbourHomes",
+      "text": "Open the client's rent account at Harbour Homes, from Records in other systems on the case.",
+      "url": "http://localhost:8787/demo/handbook/council-tax-support/s3.html"
+    },
+    {
+      "id": "s4",
+      "kind": "read",
+      "system": "harbourHomes",
+      "text": "Note the tenant's name, the tenancy start and the monthly rent.",
+      "url": "http://localhost:8787/demo/handbook/council-tax-support/s4.html",
+      "reads": [
+        "tenantName",
+        "tenancyStart",
+        "monthlyRent"
+      ]
+    },
+    {
+      "id": "s5",
+      "kind": "visit",
+      "system": "biv",
+      "text": "Open the client's employment and income record in Benefits and Income Verification, from the case.",
+      "url": "http://localhost:8787/demo/handbook/council-tax-support/s5.html"
+    },
+    {
+      "id": "s6",
+      "kind": "read",
+      "system": "biv",
+      "text": "Note their employment status, current employer, weekly income and whether they get Universal Credit.",
+      "url": "http://localhost:8787/demo/handbook/council-tax-support/s6.html",
+      "reads": [
+        "employmentStatus",
+        "currentEmployer",
+        "weeklyIncome",
+        "ucClaim"
+      ]
+    },
+    {
+      "id": "s7",
+      "kind": "fill",
+      "system": "cts",
+      "text": "Open Apply for Council Tax Support from the case's Forms and fill in both pages: the client's name, date of birth, NI number, landlord, tenancy start and monthly rent on the first, then Continue; their work, employer, weekly pay and benefits on the second.",
+      "url": "http://localhost:8787/demo/handbook/council-tax-support/s7.html",
+      "fills": [
+        "tenantName",
+        "dob",
+        "nino",
+        "landlord",
+        "tenancyStart",
+        "monthlyRent",
+        "employmentStatus",
+        "currentEmployer",
+        "weeklyIncome",
+        "ucClaim"
+      ]
+    },
+    {
+      "id": "s8",
+      "kind": "other",
+      "text": "If the client has given you a payslip or a Universal Credit statement, attach it as proof of income. Read the declaration to them and tick it only when they agree.",
+      "url": "http://localhost:8787/demo/handbook/council-tax-support/s8.html"
+    },
+    {
+      "id": "s9",
+      "kind": "other",
+      "text": "Check every answer, then send the application.",
+      "url": "http://localhost:8787/demo/handbook/council-tax-support/s9.html"
+    },
+    {
+      "id": "s10",
+      "kind": "read",
+      "system": "cts",
+      "text": "Copy the reference (CTS- and six digits) off the screen you get once it is sent.",
+      "url": "http://localhost:8787/demo/handbook/council-tax-support/s10.html",
+      "reads": [
+        "ctsRef"
+      ]
+    }
+  ]
+}

@@ -27,6 +27,19 @@ extension/vendor/
 /demo/intranet/
 /demo/mail/
 /demo/handbook/
+/demo/records/
+/demo/cts/
+# … and by tools/build-demo-addresses.mjs
+/demo/ledger/
+/demo/claims/
+/demo/plans/
+/demo/credits/
+/demo/rents/
+/demo/ctax/
+/demo/verify/
+/demo/hardship/
+/demo/scale/
+/demo/support/
 
 # Claude Code worktrees: local checkouts, not part of the repo
 /.claude/worktrees/

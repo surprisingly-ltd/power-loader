@@ -14,6 +14,7 @@ import { demoSet } from './helpers/library.js';
 import { registerStorageWriter } from '../../extension/lib/storage.js';
 import { draftFromProcedure } from '../../extension/lib/procedures.js';
 import { newPageDraft } from '../../extension/lib/drafts.js';
+import { bindPage } from '../../extension/lib/flows.js';
 import { scriptedGateway } from '../tools/fake-gateway.mjs';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
@@ -648,15 +649,22 @@ test('New flow, step 1: the library’s procedures by source and its forms, to p
   assert.equal(byKey('fl-start-skip').textContent, 'Continue without a procedure');
   assert.equal(byKey('fl-start-procedures').open, false, 'folded until opened');
   assert.equal(byKey('fl-start-forms').open, false);
-  assert.match(byKey('fl-start-procedures').querySelector('summary').textContent, /Written procedures4/);
-  assert.match(byKey('fl-start-group-northshire-handbook').textContent, /^Northshire Handbook4 procedures/);
-  assert.equal(byKey('fl-start-pager-group-northshire-handbook'), null, 'one page');
+  assert.match(byKey('fl-start-procedures').querySelector('summary').textContent, /Written procedures10/);
+  assert.match(byKey('fl-start-group-northshire-handbook').textContent, /^Northshire Handbook10 procedures/);
+  assert.equal(byKey('fl-start-page-group-northshire-handbook').textContent, '1–5 of 10', 'ten procedures: five at a time');
   const use = byKey('fl-start-use-library-change-of-circumstances');
   assert.equal(use.textContent, '✦ Use this', 'it starts the assistant');
   assert.ok(use.classList.contains('magic'));
   assert.ok(byKey('fl-start-form-dhp'), 'the library’s forms too');
-  assert.ok(byKey('fl-start-proc-library-rent-support-review'), 'every procedure listed, with no search');
-  assert.equal(byKey('fl-start-filter'), null, 'too few to need narrowing');
+  // Every procedure listed, with no search: the first five, then the rest on the next page.
+  const listed = () => [...byKey('fl-start-group-northshire-handbook').querySelectorAll('[data-key^="fl-start-proc-"]')].map((li) => li.dataset.key.replace('fl-start-proc-library-', ''));
+  assert.deepEqual(listed(), ['arrears-chase', 'arrears-recovery', 'change-of-circumstances', 'council-tax-support', 'hardship-fund']);
+  byKey('fl-start-next-group-northshire-handbook').click();
+  await until(() => byKey('fl-start-proc-library-rent-support-review'), 'the next page');
+  assert.deepEqual(listed(), ['housing-costs-check', 'rent-support-review', 'tenancy-records-check', 'tenancy-support-award', 'tenancy-sustainment']);
+  byKey('fl-start-prev-group-northshire-handbook').click();
+  await until(() => byKey('fl-start-use-library-change-of-circumstances'), 'back to the first page');
+  assert.ok(byKey('fl-start-filter'), 'ten procedures and the forms: a box to narrow them');
   byKey('fl-start-use-library-change-of-circumstances').click();
   assert.match(await startSent(), /# Change of circumstances/);
   await until(() => /Step 1 is on Case Manager/.test(byKey('as-log')?.textContent || ''), 'the assistant’s first message');
@@ -825,6 +833,51 @@ test('It’s open for a page made but never tested, now open on another page (th
   assert.equal(pageToMakeHere(at(notice), 'f1', 'p-s7'), page, 'open on another page: made again from it');
   page.draft.tested = { ok: true, fields: {}, leaks: [] };
   assert.equal(pageToMakeHere(at(notice), 'f1', 'p-s7'), null, 'tested OK: stays as it is');
+});
+
+test('A page made after others were tested: its address uses their values (this flow’s fields, kept in memory only, forgotten with the case or the flow), and says what a case can’t open', async () => {
+  const { knownValues, rememberValues, addressNote, forgetValues } = await import('../../extension/sidebar/flows.js');
+  const fields = { clientId: { label: 'Client ID' }, nino: { label: 'NI number', type: 'nino' }, claimNo: { label: 'Claim number' }, tenancyRef: { label: 'Landlord reference' } };
+  const flow = { id: 'f-addr', fields, pages: ['p-case', 'p-claim', 'p-plan', 'p-rent', 'p-case2'].map((id) => ({ id, role: 'input', name: id })) };
+  const other = { id: 'f-other', fields, pages: [{ id: 'p-x', role: 'input', name: 'x' }] };
+  const context = { data: { flows: [flow, other], case: null } };
+  rememberValues(context, flow, 'p-case', { clientId: { count: 1, value: 'NC-7497' }, nino: { count: 1, value: 'qq 86 58 75 b' }, surname: { count: 1, value: 'Kowalska' }, rows: { rows: true, count: 3 }, none: { count: 0, value: '' } });
+  rememberValues(context, flow, 'p-claim', { claimNo: { count: 1, value: 'CL-28554' } });
+  assert.deepEqual(knownValues(context, 'f-addr', 'p-claim'), { clientId: 'NC-7497', nino: 'qq 86 58 75 b' }, 'never its own page’s, a field not the flow’s, a list or a value not found; as read, as a clip keeps it');
+  assert.deepEqual(knownValues(context, 'f-other', 'p-x'), {}, 'another flow’s are its own');
+  bindPage(flow, 'p-plan', { url: 'http://localhost:8787/demo/plans/clients/NC-7497/claims/CL-28554.html', title: 'Plan', known: knownValues(context, 'f-addr', 'p-plan') });
+  assert.equal(flow.pages[2].draft.profile.urlPattern, 'http://localhost:8787/demo/plans/clients/{clientId}/claims/{claimNo}.html');
+  const rents = flow.pages[3];
+  rents.draft = newPageDraft({ url: 'http://localhost:8787/demo/rents/statement/0037571.html', title: 'Rent' });
+  rents.draft.tested = { ok: true, url: 'http://localhost:8787/demo/rents/statement/0037571.html' };
+  rememberValues(context, flow, 'p-case2', { tenancyRef: { count: 1, value: 'HH-37571' } });
+  assert.deepEqual(addressNote(context, 'f-addr', rents), { vars: [], ref: true, same: false, unknown: true, padded: ['tenancyRef'], ambiguous: false, shown: false, held: false }, 'leading zeros: said, by field key');
+  // A case opened (or ended) since: what was read before is forgotten.
+  context.data.case = { id: 'case-1', library: { commit: 'abc' } };
+  assert.deepEqual(knownValues(context, 'f-addr', 'p-plan'), {}, 'forgotten when the case changes');
+  context.data.case = null;
+  rememberValues(context, flow, 'p-case', { clientId: { count: 1, value: 'NC-7497' } });
+  forgetValues('f-addr');
+  assert.deepEqual(knownValues(context, 'f-addr', 'p-plan'), {}, 'forgotten when the flow is deleted');
+  rememberValues(context, flow, 'p-case', { clientId: { count: 1, value: 'NC-7497' } });
+  context.data.flows = [other];
+  assert.deepEqual(knownValues(context, 'f-addr', 'p-plan'), {}, 'a flow gone');
+  // Another flow's open case lends nothing.
+  context.data.flows = [flow];
+  context.data.case = { id: 'case-2', library: { commit: 'flow-addr-extra-123abc' }, ref: 'X' };
+  context.data.caseLib = { fields };
+  assert.deepEqual(knownValues(context, 'f-addr', 'p-plan'), {}, 'a flow whose id only begins the same');
+  // This flow's own case lends its values; when the sidebar loads with the case ended, what was read goes at once.
+  const { forgetValuesBut } = await import('../../extension/sidebar/flows.js');
+  const { newCase: startCase, setManual: typeIn } = await import('../../extension/lib/case.js');
+  const own = { ...startCase({ commit: 'flow-addr-123abc', fields, forms: {} }, [], { noForms: true, id: 'case-3' }), library: { commit: 'flow-addr-123abc' } };
+  typeIn(own, 'clientId', 'NC-1111');
+  context.data.case = own;
+  assert.deepEqual(knownValues(context, 'f-addr', 'p-plan'), { ref: '', clientId: 'NC-1111' });
+  rememberValues(context, flow, 'p-case', { claimNo: { count: 1, value: 'CL-28554' } });
+  forgetValuesBut(null, [flow]);
+  context.data.case = null;
+  assert.deepEqual(knownValues(context, 'f-addr', 'p-plan'), {}, 'forgotten when the case ended');
 });
 
 test('make_template with a value to bind: the template request carries the label just bound, though the sidebar hasn’t caught up yet', async () => {

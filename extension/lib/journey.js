@@ -835,6 +835,18 @@ export function wantStep(c, id) {
 }
 
 /** Where a step's own page is, for "Open it": a page to visit's (or a fetch step's trigger) address, a form's, or a page's link pattern. */
+/**
+ * A page to clip that one case's values are read from, at an address with no {name}: the same page for every case
+ * (a search, an app that keeps its place to itself), where the caseworker finds the case. Not a list or inbox page
+ * (only rows), and not a step with an address of its own.
+ */
+export function sameForEveryCase(lib, step) {
+  if (step.role !== 'input') return false;
+  const p = lib.profiles.find((x) => x.id === step.profileId);
+  if (!p?.urlPattern || templateVars(p.urlPattern).length) return false;
+  return Object.entries(p.fields || {}).some(([k, v]) => typeof v === 'string' && lib.fields[k]);
+}
+
 export function stepAddress(lib, step) {
   if (step.role === 'guide' || step.role === 'fetch') return step.url || '';
   if (step.role === 'email' || step.role === 'scan') return '';

@@ -53,9 +53,10 @@
   }
 
   // budget: null, or { left: n } — throws TooLong once more than n non-space chars are seen
-  function rawText(node, budget, pre) {
+  // kids: the nodes a node shows (lib/locators.js, a web component's shadow root); its children otherwise.
+  function rawText(node, budget, pre, kids) {
     let out = '';
-    for (const child of node.childNodes) {
+    for (const child of kids ? kids(node) : node.childNodes) {
       if (child.nodeType === 3) {
         if (budget) {
           budget.left -= nonWs(child.data);
@@ -63,24 +64,24 @@
         }
         out += textData(child.data, pre);
       } else if (child.nodeType === 1) {
-        out += elementText(child, budget, pre);
+        out += elementText(child, budget, pre, kids);
       }
     }
     return out;
   }
 
-  function elementText(el, budget, pre) {
+  function elementText(el, budget, pre, kids) {
     const tag = el.localName;
     if (SKIP_TAGS.has(tag)) return '';
     if (tag === 'br') return '\n';
-    const inner = rawText(el, budget, pre || PRE_TAGS.has(tag));
+    const inner = rawText(el, budget, pre || PRE_TAGS.has(tag), kids);
     if (BLOCK_TAGS.has(tag)) return '\n' + inner + '\n';
     if (CELL_TAGS.has(tag)) return inner + ' ';
     return inner;
   }
 
-  function getText(node) {
-    return cleanText(rawText(node, null, node.nodeType === 1 && PRE_TAGS.has(node.localName)));
+  function getText(node, kids) {
+    return cleanText(rawText(node, null, node.nodeType === 1 && PRE_TAGS.has(node.localName), kids));
   }
 
   function boundedText(node, limit) {
@@ -100,7 +101,7 @@
     return (el.getAttribute('type') || 'text').toLowerCase();
   }
 
-  function elementValue(el) {
+  function elementValue(el, kids) {
     const tag = el.localName;
     if (tag === 'input') {
       const type = inputType(el);
@@ -112,7 +113,7 @@
       const opt = el.selectedIndex >= 0 ? el.options[el.selectedIndex] : null;
       return opt ? getText(opt) : '';
     }
-    return getText(el);
+    return getText(el, kids);
   }
 
   function attrValue(el, name) {
@@ -903,7 +904,10 @@
 
   function evalExpr2(expr, roots, path, ctx) {
     if (typeof expr === 'string' && expr.startsWith('=')) return expr.slice(1);
-    const r = Lc().evaluate(expr, roots.page, { page: roots.page, row: roots.row, baseUrl: ctx.baseUrl, ctx: ctx.lctx });
+    // A value on its own (not a list's row) may be found inside a web component or an allowed frame when the page
+    // itself has nothing (lib/locators.js): said in ctx.from, by its path.
+    const r = Lc().evaluate(expr, roots.page, { page: roots.page, row: roots.row, baseUrl: ctx.baseUrl, ctx: ctx.lctx, deep: !roots.row && !ctx.light.includes(path) });
+    if (r.from && ctx.from) ctx.from[path] = r.from;
     if (r.error) {
       diag(ctx, 'error', path, r.error);
       return null;
@@ -1006,7 +1010,7 @@
 
   function ctx2(profile, opts) {
     const vars = varsFor(profile, opts);
-    return { baseUrl: (opts && opts.baseUrl) || null, diagnostics: [], vars, lctx: Lc().context({ vars }) };
+    return { baseUrl: (opts && opts.baseUrl) || null, diagnostics: [], vars, lctx: Lc().context({ vars }), from: {}, light: Array.isArray(opts && opts.light) ? opts.light : [] };
   }
 
   /**
@@ -1027,7 +1031,7 @@
     }
     const fields = Object.prototype.hasOwnProperty.call(profile, 'fields') ? profile.fields : profile;
     const data = evalSpec2(fields, { page: doc, row: null }, '', ctx);
-    return { data, diagnostics: ctx.diagnostics, ...(checks ? { checks } : {}) };
+    return { data, diagnostics: ctx.diagnostics, ...(checks ? { checks } : {}), ...(Object.keys(ctx.from).length ? { from: ctx.from } : {}) };
   }
 
   function probe2(doc, spec, opts) {
@@ -1044,10 +1048,12 @@
       }
       if (typeof spec !== 'string') return { count: 0, error: 'Expected a locator' };
       if (spec.startsWith('=')) return { count: 1, value: spec.slice(1) };
-      const found = L.all(spec, doc, { ctx: ctx.lctx });
+      const deep = !(opts && opts.light === true);
+      const found = L.all(spec, doc, { ctx: ctx.lctx, deep });
       if (found.error) return { count: 0, error: found.error };
-      const r = L.evaluate(spec, doc, { baseUrl: ctx.baseUrl, ctx: ctx.lctx });
-      return r.error ? { count: found.hits.length, error: r.error } : { count: found.hits.length, value: r.value };
+      const r = L.evaluate(spec, doc, { baseUrl: ctx.baseUrl, ctx: ctx.lctx, deep });
+      const from = r.from ? { from: r.from } : {};
+      return r.error ? { count: found.hits.length, error: r.error, ...from } : { count: found.hits.length, value: r.value, ...from };
     } catch (e) {
       if (!(e instanceof ExtractError)) throw e;
       return { count: 0, error: e.message };
@@ -1321,7 +1327,7 @@
     if (isV2(opts && (opts.schema || opts.profile))) {
       try {
         const L = Lc();
-        return L.all(selector, doc, {}).hits.map((h) => (h instanceof L.TextHit ? h.el : h)).filter((n) => n && n.nodeType === 1);
+        return L.all(selector, doc, { deep: !!(opts && opts.deep) }).hits.map((h) => (h instanceof L.TextHit ? h.el : h)).filter((n) => n && n.nodeType === 1);
       } catch (e) {
         return [];
       }

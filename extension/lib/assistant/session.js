@@ -8,7 +8,7 @@ import { approve, prepare } from '../ai/boundary.js';
 import { checkToolCalling } from '../ai/client.js';
 import { assistantAllowed, ASSISTANT_OFF_TEXT } from '../ai/settings.js';
 import { checkAllowed } from '../policy.js';
-import { detect, effectiveSettings } from '../privacy-detect.js';
+import { WHOLE_AFTER, WHOLE_BEFORE, detect, effectiveSettings } from '../privacy-detect.js';
 import { isAddress } from '../journey.js';
 import { conditionFields, waySources, waysOf } from '../logic.js';
 import { escapeRe } from '../pii.js';
@@ -80,11 +80,22 @@ const PLACEHOLDER = /([<‹]redacted:[^<>‹›]{1,200}[>›])/;
  */
 export function scrubWith(redactions) {
   const tokens = new Map();
-  for (const r of redactions) if (r.text.replace(/[^\p{L}\p{N}]/gu, '').length >= 3 && !tokens.has(r.text)) tokens.set(r.text, r.token);
+  // whole: a value the preview also let in as written inside longer words ("Employment", a redacted cell, in the label
+  // "Employment status"): replaced only where it is a whole value (a line, a cell), never inside a label.
+  const whole = new Map();
+  for (const r of redactions) {
+    if (r.text.replace(/[^\p{L}\p{N}]/gu, '').length < 3) continue;
+    if (!tokens.has(r.text)) tokens.set(r.text, r.token);
+    whole.set(r.text, (whole.get(r.text) ?? true) && !!r.whole);
+  }
   if (!tokens.size) return (text) => String(text);
-  const texts = [...tokens.keys()].sort((a, b) => b.length - a.length).map(escapeRe);
-  const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:${texts.join('|')})(?![\\p{L}\\p{N}])`, 'gu');
-  return (text) => String(text).split(PLACEHOLDER).map((part, i) => (i % 2 ? part : part.replace(re, (m) => tokens.get(m)))).join('');
+  const alt = (keep) => [...tokens.keys()].filter((t) => whole.get(t) === keep).sort((a, b) => b.length - a.length).map(escapeRe).join('|');
+  const res = [
+    alt(false) && new RegExp(`(?<![\\p{L}\\p{N}])(?:${alt(false)})(?![\\p{L}\\p{N}])`, 'gu'),
+    alt(true) && new RegExp(`${WHOLE_BEFORE}(?:${alt(true)})${WHOLE_AFTER}`, 'gu'),
+  ].filter(Boolean);
+  const once = (text, re) => String(text).split(PLACEHOLDER).map((part, i) => (i % 2 ? part : part.replace(re, (m) => tokens.get(m)))).join('');
+  return (text) => res.reduce(once, String(text));
 }
 
 /** A payload with synthetic text, for the tool-calling check (as Test the connection sends it). */
@@ -219,7 +230,9 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   // What the person redacted in a preview they let in (its text as written and as sent): from then on the same
   // words are replaced by the same placeholder in every tool result and file the assistant is given.
   const learn = (original, sent) => {
-    redactions.push(...redactionsOf(String(original), String(sent)));
+    // A value the same preview lets in as written too, inside longer words, is replaced only as a whole value.
+    const plain = String(sent).split(PLACEHOLDER).filter((_, i) => i % 2 === 0).join(' ');
+    redactions.push(...redactionsOf(String(original), String(sent)).map((r) => (leaksIn(plain, [r.text]).length ? { ...r, whole: true } : r)));
     redactions.sort((a, b) => b.text.length - a.text.length);
     scrub = scrubWith(redactions);
     ledger.setScrub(scrub);
@@ -476,9 +489,15 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   // Whether a name holds a value the person kept from the model: one they redacted at the start, or one of the page's
   // (the placeholders in what was let in of it, restored here). A template carries its page's name, and its test
   // fails on a value of the page in it.
+  // Not a word the person let you see as written on the page: "Employment", a redacted cell of its History table, is
+  // also the page's heading "Employment and income" and its label "Employment status", sent as written.
   const holdsKept = (page, n) => {
-    const kept = placeholdersIn(lookedAt.get(page) || '').map((t) => ledger.restore(t)).filter((r) => r.ok).map((r) => r.value);
-    return scrub(n) !== n || leaksIn(JSON.stringify(n), kept).length > 0;
+    const seen = lookedAt.get(page) || '';
+    const plain = seen.split(PLACEHOLDER).filter((_, i) => i % 2 === 0).join(' ');
+    const kept = [...placeholdersIn(seen).map((t) => ledger.restore(t)).filter((r) => r.ok).map((r) => r.value),
+      ...redactions.filter((r) => scrubWith([r])(n) !== n).map((r) => r.text)];
+    const shown = (v) => leaksIn(plain, [v]).length > 0;
+    return leaksIn(JSON.stringify(n), kept.filter((v) => !shown(v))).length > 0 || redactions.some((r) => scrubWith([r])(n) !== n && String(r.text).trim().length <= 3 && !shown(r.text));
   };
 
   // made: false, from a write to the page's file: not once its template is made, which carries the name and would

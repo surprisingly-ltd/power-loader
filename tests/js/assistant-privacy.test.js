@@ -82,6 +82,11 @@ test('scrubWith(): a redacted value is replaced whole, never inside a word, a nu
   assert.equal(scrub('Already <redacted:person_name|ref:46v5df.3> and ‹redacted:reference|ref:46v5df.24›, then James'),
     'Already <redacted:person_name|ref:46v5df.3> and ‹redacted:reference|ref:46v5df.24›, then <redacted:person_name|ref:46v5df.3>');
   assert.equal(scrubWith([])('as it was'), 'as it was');
+  // A value the preview let in as written inside a label too (whole): replaced only where it is a whole value.
+  const cell = scrubWith([{ text: 'Employment', token: '<redacted:reference|ref:a.1>', whole: true }]);
+  assert.equal(cell('Employment and income\nEmployment status\nType\tEmployment\nEmployment'), 'Employment and income\nEmployment status\nType\t<redacted:reference|ref:a.1>\n<redacted:reference|ref:a.1>');
+  // Learnt so only when every preview that redacted it let it in as written too.
+  assert.equal(scrubWith([{ text: 'Employment', token: '<redacted:reference|ref:a.1>', whole: true }, { text: 'Employment', token: '<redacted:reference|ref:a.1>' }])('Employment status'), '<redacted:reference|ref:a.1> status');
 });
 
 test('a refused start preview sends nothing at all', async () => {

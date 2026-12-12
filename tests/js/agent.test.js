@@ -273,6 +273,45 @@ test('a table’s safe-looking words go as written with the model ready (R18): t
     ['Do not visit alone, see the note.', 'Letter'], ['a b c d e f g', 'Letter']]) assert.equal(safeCell(t, l), false, `${t} / ${l}`);
 });
 
+test('a label whose words are also a table’s cell stays the page’s word: Employment and income, with “Employment” and “Universal Credit” in its History', async () => {
+  const { knownFromLabelled, leakInputsFrom } = await import('../../extension/lib/core.js');
+  const { detect } = await import('../../extension/lib/privacy-detect.js');
+  const { judgeTest, newPageDraft, editPicks } = await import('../../extension/lib/drafts.js');
+  const a = agentOn('biv/income-NC-4576.html');
+  const got = await a.ask({ type: 'powerloader:labelledValues', detail: true });
+  const { text } = await a.ask({ type: 'powerloader:pageText' });
+  const words = await a.ask({ type: 'powerloader:pageWords', detail: true });
+  const redactedIn = (modelReady) => detect(text, { known: knownFromLabelled(got, { modelReady, words }), patterns: [] }).map((f) => text.slice(text.lastIndexOf('\n', f.start - 1) + 1, text.indexOf('\n', f.end)));
+  // With the model ready: the cell "Employment" redacted, never inside the label "Employment status" or the heading;
+  // the cell "Universal Credit", also the label of a line, the page's own word. The values beside the labels redacted.
+  const ready = redactedIn(true);
+  assert.ok(ready.includes('Employment\tBeacon Bakery\t03/11/2023\t07/06/2025'));
+  assert.ok(!ready.includes('Employment status') && !ready.includes('Employment and income') && !ready.includes('Universal Credit'), ready.join(' | '));
+  assert.ok(ready.includes('Employed (full-time)') && ready.includes('Gemma') && ready.includes('Yes, since 1 Feb 2024'));
+  // A first name stays redacted inside a label (a value outside a table).
+  const named = knownFromLabelled([{ text: 'Maria', label: 'First name', cell: false }, { text: 'Rent', label: 'Type', cell: true }, { text: '£5', label: 'Maria weekly income', cell: false }], { modelReady: true });
+  assert.equal(named.find((k) => k.text === 'Maria').notIn, undefined);
+  // Without the model, every value is found wherever it is, as before.
+  assert.ok(redactedIn(false).includes('Employment status'));
+  // The leak check: the label "Universal Credit" is the page's word, though also a cell; "Employment", a cell the
+  // template request redacted, is data; a template id made from the procedure's words ("employment") is no leak.
+  const inputs = leakInputsFrom({ values: await a.ask({ type: 'powerloader:values' }), words, detail: got, redacted: ['Employment'] });
+  const judge = (sel) => {
+    const d = newPageDraft({ url: 'http://localhost:8787/demo/biv/income-NC-4576.html', title: 'Note the employment status' });
+    editPicks(d, (p) => p.push({ key: 'onUc', selector: sel, part: 'all' }));
+    return judgeTest(d, { onUc: { count: 1, value: 'Yes, since 1 Feb 2024' } }, { url: 'u', lib: null, ...inputs }).leaks;
+  };
+  assert.deepEqual(judge("page.valueFor('Universal Credit')"), []);
+  assert.deepEqual(judge("page.valueFor('Employment status')"), []);
+  assert.deepEqual(judge("page.locator('#history tr').filter({ hasText: 'Employment' }).first()"), ['1 value from this page']);
+  // A label in a name's shape the request redacted (the model took it for a name), or without the model: data.
+  for (const opts of [{ redacted: ['Employment', 'Universal Credit'] }, { modelReady: false }]) {
+    const d = newPageDraft({ url: 'http://localhost:8787/demo/biv/income-NC-4576.html', title: 'X' });
+    editPicks(d, (p) => p.push({ key: 'onUc', selector: "page.valueFor('Universal Credit')", part: 'all' }));
+    assert.deepEqual(judgeTest(d, { onUc: { count: 1, value: 'Yes' } }, { url: 'u', lib: null, ...leakInputsFrom({ values: await a.ask({ type: 'powerloader:values' }), words, detail: got, ...opts }) }).leaks, ['1 value from this page'], JSON.stringify(opts));
+  }
+});
+
 test('a box with a title is drawn as two: its value, then its title, each with its own placeholders', async () => {
   const a = previewOn('client-1042.html');
   a.doc.body.insertAdjacentHTML('beforeend', '<p><input id="pl-t1" value="Zed Okafor" title="Born 01/02/1990"></p>');

@@ -587,6 +587,29 @@ test('views of a page: redaction wins where looks disagree; another person’s l
   assert.equal(pages.get(page.url.split('#')[0]).views[0].url, tab.url);
 });
 
+test('views of a page: a text redacted in another view is redacted where it is a whole value, never words inside a label or heading', async () => {
+  const { lookPresenter } = await import('../../extension/sidebar/look.js');
+  const { prepare, review } = await import('../../extension/lib/ai/boundary.js');
+  const { effectiveSettings } = await import('../../extension/lib/privacy-detect.js');
+  const context = () => ({ known: [], patterns: [], modelSpans: {}, settings: effectiveSettings({}), identifierTypes: {}, model: { ready: true } });
+  const dialog = async () => { throw new Error('no dialog'); };
+  // An Employment and income page whose History table's cells "Employment" and "Universal Credit" an earlier look redacted.
+  const text = 'Employment and income\nEmployment status\nEmployed\nUniversal Credit\nYes\nType\tEmployer or benefit\nEmployment\tBeacon Bakery\nBenefit\tUniversal Credit';
+  const redacted = [{ text: 'Employment', category: 'reference' }, { text: 'Universal Credit', category: 'reference' }];
+  const view = { page: text, url: page.url, caseId: ctx().data?.case?.id || null, at: Date.now(), decided: new Map([['Employment', true], ['Universal Credit', true]]), extra: [], redacted, pairs: {}, name: null, staff: [] };
+  const pages = new Map([[page.url, { page: text, decided: new Map(view.decided), extra: [], redacted, views: [view] }]]);
+  const html = '<h1>Employment and income</h1><dl><dt>Employment status</dt><dd>Employed</dd></dl><p>Unemployment checked</p><table><tr><td>Employment</td><td>Beacon Bakery</td></tr><tr><td>Benefit</td><td> Universal Credit </td></tr></table>';
+  const st = prepare({ purpose: 'profile', title: 't', parts: [{ id: 'html', label: 'h', kind: 'html', text: html }, { id: 'view1', label: 'v (at 10:00)', kind: 'html', text: html }], compose: () => [] }, context());
+  assert.equal(await lookPresenter({ tab: { id: page.id, url: page.url }, page: text, context: ctx, match: true, approved: new Set(), pages, ask: async () => true })(st, { review, dialog }), true);
+  assert.ok(st.extra.every((x) => x.whole), 'carried over as whole values');
+  for (const sent of review(st).parts.map((p) => p.sent)) {
+    assert.match(sent, /<h1>Employment and income<\/h1>/, 'the heading as written');
+    assert.match(sent, /<dt>Employment status<\/dt>/, 'the label as written');
+    assert.match(sent, /Unemployment checked/, 'not inside a longer word');
+    assert.doesNotMatch(sent, /<td>Employment<\/td>|<td> Universal Credit <\/td>/, 'the cells redacted');
+  }
+});
+
 test('a question with several answers: GOV.UK checkboxes, Something else opening a box; then Check the flow, opening the Flow builder', async () => {
   gateway = scriptedGateway([
     { calls: [{ name: 'ask_user', args: { question: 'Which teams get the referral?', options: ['Money advice', 'Tenancy sustainment'], multiple: true } }], usage: { input: 23456, output: 100 } },

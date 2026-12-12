@@ -513,6 +513,23 @@ test('make_template names a page, binds its values and makes its template in one
   assert.deepEqual(session.changes.map((c) => c.tool), ['bind_value', 'name_page', 'bind_value', 'mark_typed']);
 });
 
+test('a page’s name may hold a label’s words the person let you see, though a table cell with the same words was redacted; not a value they kept', async () => {
+  const income = { url: 'http://localhost:8787/demo/harbour/tenancy-HH-10234.html', title: 'Employment and income', text: 'Employment and income\nEmployment status\nEmployed\nMonthly rent (£)\n850.00\nType\tEmployer\nEmployment\tBeacon Bakery' };
+  const script = [
+    { calls: [call('open_page', { page: 'p-s15', request: 'Open the income page.' })] },
+    { calls: [call('make_template', { page: 'p-s15', name: 'Beacon Bakery job', values: { monthlyRent: 'Monthly rent (£)' } })] },
+    { calls: [call('make_template', { page: 'p-s15', name: 'Employment and income', values: { monthlyRent: 'Monthly rent (£)' } })] },
+    { text: 'Done.' },
+  ];
+  // The cells redacted as whole values (a look carries a cell another view redacted so): "Employment status" let in as written.
+  const { gw, host, session } = conversation('openai-completions', script, { flow: draftOf(RSR, { harbourHomes: HARBOUR }), tab: income, template: () => ({ found: 1, test: { ok: true, failed: [] } }), answers: [true],
+    decide: (r) => (r.purpose === 'assistant-look' ? { redact: [{ text: 'Employment', whole: true }, { text: 'Beacon Bakery', whole: true }] } : 'accept') });
+  assert.equal((await session.start()).ok, true);
+  assert.match(told(gw, 2), /Its name: That name holds words the person kept from you/, 'the employer, kept');
+  assert.doesNotMatch(JSON.parse(told(gw, 3)).at(-1).content, /kept from you/);
+  assert.equal(pageOf(host.flowNow, 'p-s15').name, 'Employment and income');
+});
+
 test('a template and the next page asked for in one turn: the template is made before the tab moves on', async () => {
   const order = [];
   let host;

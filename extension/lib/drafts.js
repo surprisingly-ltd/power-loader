@@ -569,7 +569,7 @@ const withWhy = (error, p) => (why(p) ? `${error}: ${why(p)}` : error);
 // keys; an HTML page's texts), whatever they look like. pageWords: the page's headings and labels, the words a
 // template finds values by (lib/core.js leakInputsFrom()): a page text that is the whole of one isn't counted (E3
 // F16: the heading "Claim"), unless it is in labelled: the values beside a label and what was redacted, always data.
-export function judgeTest(d, probes, { url, lib, pageValues = [], pageWords = [], labelled = [], at = now() }) {
+export function judgeTest(d, probes, { url, lib, pageValues = [], pageWords = [], labelled = [], inLabels = null, at = now() }) {
   const fields = {};
   for (const [key, found] of Object.entries(probes)) {
     // A value only some cases have is never taken from inside a component or a frame: there it may be another's.
@@ -602,8 +602,14 @@ export function judgeTest(d, probes, { url, lib, pageValues = [], pageWords = []
   // Only a page text that is the whole of one of its headings or labels, never words inside one.
   const ofLabel = (v) => { const n = norm(v); return !!n && !isData.has(n) && labels.has(n); };
   const values = [...pageValues.filter((v) => !ofLabel(v)), ...labelled, ...Object.values(probes).flatMap((p) => (p.rows ? p.sample || [] : [p.value]))].filter((v) => v != null).map(String);
+  // A table cell's words inside a longer label of the page (inLabels, lib/core.js leakInputsFrom()) are the label's:
+  // looked for with each such label taken out.
+  const inside = new Set((inLabels?.values || []).map(norm));
+  const around = (inLabels?.labels || []).filter((l) => [...inside].some((v) => norm(l).length > v.length && norm(l).includes(v)));
+  const body = JSON.stringify(exportBody({ profile: d.profile }));
+  const without = around.length ? leaksOut(body, around) : body;
   // Reported as a count only, for the same reason.
-  const leaked = literalLeaks(d.profile, values);
+  const leaked = [...leaksIn(body, values.filter((v) => !inside.has(norm(v)))), ...leaksIn(without, values.filter((v) => inside.has(norm(v))))];
   const leaks = leaked.length ? [`${leaked.length} value${leaked.length === 1 ? '' : 's'} from this page`] : [];
   const ok = Object.keys(fields).length > 0 && Object.values(fields).every((f) => f.ok) && !leaks.length;
   return { at, url, ok, fields, leaks, snapshot: canonical(d.profile) };
@@ -629,6 +635,12 @@ export function literalLeaks(profile, values) {
   return leaksIn(JSON.stringify(exportBody({ profile })), values);
 }
 
+
+// A text with each of these labels, where it is whole (as written, in JSON), taken out.
+function leaksOut(text, labels) {
+  const all = [...labels].sort((a, b) => b.length - a.length).map((l) => reEsc(JSON.stringify(l).slice(1, -1)));
+  return text.replace(new RegExp(`(?<![A-Za-z0-9])(?:${all.join('|')})(?![A-Za-z0-9])`, 'g'), ' ');
+}
 
 /** The values (longer than 3 characters) that appear in a text as whole words, each once. */
 export function leaksIn(text, values) {

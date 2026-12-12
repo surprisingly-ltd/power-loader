@@ -12,6 +12,7 @@ import { contentHash } from './hash.js';
 import { Blocked, PAGE_ACTIONS, accessLayers, allowed, originVerdict } from './access.js';
 import { getPolicy } from './policy.js';
 import { plainWords, safeCell } from './privacy-detect.js';
+import { escapeRe } from './pii.js';
 import { abortInPage, fetchInPage } from './fetch-steps.js';
 import { addImported, removeImported, setSystemAddress } from './procedures.js';
 
@@ -551,16 +552,36 @@ export const pageLabelledValues = (tabId) => ask(tabId, { type: 'powerloader:lab
  * cell's safe-looking words (privacy-detect.js safeCell()) when the on-device model is ready to read them in place.
  */
 export async function labelledKnown(tabId, { modelReady = false } = {}) {
-  return knownFromLabelled((await ask(tabId, { type: 'powerloader:labelledValues', detail: true }).catch(() => [])) || [], { modelReady });
+  const got = (await ask(tabId, { type: 'powerloader:labelledValues', detail: true }).catch(() => [])) || [];
+  const words = modelReady ? (await ask(tabId, { type: 'powerloader:pageWords', detail: true }).catch(() => [])) || [] : [];
+  return knownFromLabelled(got, { modelReady, words });
 }
-export function knownFromLabelled(got, { modelReady = false } = {}) {
+const clean = (t) => String(t ?? '').replace(/\s+/g, ' ').trim();
+export function knownFromLabelled(got, { modelReady = false, words = [] } = {}) {
   const all = got.map((v) => (typeof v === 'string' ? { text: v, label: '', cell: false } : v)).map((v) => ({ ...v, text: String(v.text ?? '').trim() }))
     .filter((v) => v.text.length > 2 && v.text.length <= LABELLED_VALUE_MAX);
+  // With the model ready (it still reads each in its place), the page's labels are its own words: a cell's text that
+  // is the whole of a label of a value outside a table ("Universal Credit", the label of a line and a cell of its
+  // History) isn't a value, and a cell's text isn't found inside a longer label or heading (words: the agent's
+  // pageWords) ("Employment" in "Employment status" and "Employment and income").
+  // Not a label that is a value somewhere too or holds a digit or an @ (a name is the model's to find in its place); a
+  // value outside a table (a first name) is found inside a label too ("Maria’s weekly income").
+  const values = new Set(got.filter((v) => !v.cell).map((v) => clean(v.text)));
+  const labels = modelReady ? [...new Set([...got.map((v) => clean(v.label)), ...words.map((w) => clean(typeof w === 'string' ? w : w?.text))])].filter((l) => l && !/[\d@]/.test(l) && !values.has(l)) : [];
+  const lineLabels = new Set(modelReady ? got.filter((v) => !v.cell).map((v) => clean(v.label)).filter((l) => labels.includes(l)) : []);
+  const folded = labels.map((l) => [l, l.toLowerCase()]);
+  const inside = (t) => {
+    const f = clean(t).toLowerCase();
+    const near = folded.filter(([, l]) => l.length > f.length && l.includes(f));
+    if (!near.length) return [];
+    const re = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(f).replace(/ /g, '\\s+')}(?![\\p{L}\\p{N}])`, 'u');
+    return near.filter(([, l]) => re.test(l)).map(([l]) => l);
+  };
   // A text that is also somewhere else beside a label, or in a cell that isn't safe, stays redacted everywhere.
   // Each with the label it is beside (the first, when it is beside several), for a look to tell one record from another.
   const kept = new Map();
-  for (const v of all.filter((x) => !(modelReady && x.cell && safeCell(x.text, x.label)))) if (!kept.has(v.text)) kept.set(v.text, v.label || '');
-  return [...kept].map(([text, label]) => ({ category: 'reference', text, ...(label ? { label } : {}) }));
+  for (const v of all.filter((x) => !(modelReady && x.cell && (safeCell(x.text, x.label) || (lineLabels.has(clean(x.text)) && !values.has(clean(x.text))))))) if (!kept.has(v.text)) kept.set(v.text, v.label || '');
+  return [...kept].map(([text, label]) => { const notIn = labels.length && !values.has(clean(text)) ? inside(text) : []; return { category: 'reference', text, ...(label ? { label } : {}), ...(notIn.length ? { notIn } : {}) }; });
 }
 /**
  * The leak check's inputs from what the agent gives (sidebar/flows.js): the page's headings and labels, whole, and a
@@ -574,11 +595,28 @@ export function leakInputsFrom({ values = [], words = [], detail = [], redacted 
   // A heading (h1–h6, or a table's or list's: th, dt) is the page's own word only when the model read the template
   // request (a one-word heading may be a surname, which only it tells from "Claim"); a box's label always is.
   const kept = words.map((w) => (typeof w === 'string' ? { text: w, heading: false } : w)).filter((w) => plainWords(w.text) && (modelReady || !w.heading));
+  // The whole text of a label of a value outside a table (a list's or a form's) stays the page's word when it is also
+  // a table's cell ("Universal Credit", a label and a cell of the History table), redacted as one or not; never when it
+  // is also a value outside a table, nor a heading that labels nothing (a surname the request redacted). One in a
+  // name's shape only when the model read the request and nothing in it was redacted as that text.
+  const line = new Set(got.filter((v) => !v.cell).map((v) => clean(v.text)));
+  const hidden = new Set(redacted.map(clean));
+  const own = new Set(words.map((w) => (typeof w === 'string' ? { text: w, heading: false } : w)).map((w) => ({ ...w, text: clean(w.text) }))
+    .filter((w) => !line.has(w.text) && got.some((v) => !v.cell && clean(v.label) === w.text) && (modelReady || !w.heading)
+      && (plainWords(w.text) || (modelReady && !/[\d@]/.test(w.text) && !hidden.has(w.text))))
+    .map((w) => w.text));
+  // With the model ready, a table cell's plain words inside a longer label of the page, as the template request sent
+  // them (lib/core.js knownFromLabelled()), aren't that cell: "Employment" in valueFor('Employment status').
+  const inLabels = modelReady ? {
+    labels: [...new Set(got.map((v) => clean(v.label)))].filter((l) => l && !/[\d@]/.test(l) && !line.has(l)),
+    values: [...new Set(got.filter((v) => v.cell && plainWords(v.text)).map((v) => clean(v.text)))].filter((t) => !line.has(t)),
+  } : { labels: [], values: [] };
   return {
     pageValues: values,
-    pageWords: [...kept.map((w) => w.text), ...got.filter(safe).map((v) => v.text)],
+    inLabels,
+    pageWords: [...new Set([...kept.map((w) => w.text), ...own, ...got.filter(safe).map((v) => v.text)])],
     // Always data: every other value beside a label, and whatever the template request on the page redacted.
-    labelled: [...new Set([...got.filter((v) => !safe(v)).map((v) => v.text), ...redacted])],
+    labelled: [...new Set([...got.filter((v) => !safe(v)).map((v) => v.text), ...redacted])].filter((t) => !own.has(clean(t))),
   };
 }
 export const pageWords = (tabId) => ask(tabId, { type: 'powerloader:pageWords' });

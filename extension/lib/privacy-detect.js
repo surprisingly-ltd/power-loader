@@ -126,6 +126,21 @@ function birthColumn(text, start) {
   return false;
 }
 
+// Where a whole value starts and ends: at the start or end of the text, a line or a cell (a tab), an element's text
+// (> and <) or an attribute's ("), or after a label's colon; with spaces around it.
+export const WHOLE_BEFORE = String.raw`(?<=(?:^|[\n\t>"]|:[ \t])[ \t]*)`;
+export const WHOLE_AFTER = String.raw`(?=[ \t]*(?:$|[\n\t<"]|[,;.](?:\s|$)))`;
+// The words a known value isn't found inside (known's notIn: lib/core.js knownFromLabelled()): each place in the text
+// where one of them is, as a whole word.
+function within(text, words) {
+  const spans = [];
+  for (const w of words) {
+    const re = new RegExp(`(?<![\\p{L}\\p{N}])${String(w).trim().split(/\s+/).map(escapeRe).join('\\s+')}(?![\\p{L}\\p{N}])`, 'giu');
+    for (const m of text.matchAll(re)) spans.push([m.index, m.index + m[0].length]);
+  }
+  return spans;
+}
+
 /**
  * All findings in a text, merged by union cover. modelSpans: from the on-device model (offsets in this text).
  * extra: [{ text, category }] the caseworker added. Each finding: { start, end, text, category, score, by }.
@@ -141,10 +156,12 @@ export function detect(text, { known = [], patterns = DEFAULT_PATTERNS, modelSpa
   // Kelvin sign lower-cases to k).
   const folded = text.toLowerCase().replaceAll('ſ', 's');
   const absent = (v) => { const w = v.trim().split(/\s+/)[0].toLowerCase(); return /^[\x20-\x7e]+$/.test(w) && !folded.includes(w); };
-  for (const { category, text: v } of known) {
+  for (const { category, text: v, notIn } of known) {
     if (absent(v)) continue;
     const re = new RegExp(`(?<![\\p{L}\\p{N}])${v.trim().split(/\s+/).map(escapeRe).join('\\s+')}(?![\\p{L}\\p{N}])`, 'giu');
-    for (const m of text.matchAll(re)) push(m, category, 0.99, 'case');
+    // A value beside a label isn't found inside a longer label of the page ("Employment" in "Employment status").
+    const skip = notIn?.length ? within(text, notIn) : [];
+    for (const m of text.matchAll(re)) if (!skip.some(([a, b]) => m.index >= a && m.index + m[0].length <= b)) push(m, category, 0.99, 'case');
   }
   for (const p of patterns) {
     const re = new RegExp(p.pattern, `g${(p.flags || '').replace('g', '')}`);
@@ -161,7 +178,11 @@ export function detect(text, { known = [], patterns = DEFAULT_PATTERNS, modelSpa
   for (const x of extra) {
     const v = String(x.text || '').trim();
     if (!v) continue;
-    for (const m of text.matchAll(new RegExp(v.split(/\s+/).map(escapeRe).join('\\s+'), 'gi'))) push(m, x.category, 1, 'you');
+    const re = v.split(/\s+/).map(escapeRe).join('\\s+');
+    // whole: a value carried over from another view of the page (sidebar/look.js): found only as a whole value (a
+    // line, a cell, an element's text or attribute, or after a label's colon), never words inside a longer text
+    // ("Employment" in "Employment status").
+    for (const m of text.matchAll(new RegExp(x.whole ? `${WHOLE_BEFORE}${re}${WHOLE_AFTER}` : re, 'giu'))) push(m, x.category, 1, 'you');
   }
   return unionCover(text, found);
 }

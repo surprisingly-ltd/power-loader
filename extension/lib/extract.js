@@ -1178,8 +1178,10 @@
   function validateSpec2(spec, path, errors, warnings, row) {
     const L = Lc();
     if (isObj(spec) && spec.$parts !== undefined && checkingV3) return validateParts(spec, path, errors, warnings, row);
-    if (typeof spec === 'string') L.validateExpr(spec, path, errors, warnings, { row });
-    else if (Array.isArray(spec) && spec.length && spec[0] && typeof spec[0] === 'object' && !Array.isArray(spec[0])) {
+    if (typeof spec === 'string') {
+      L.validateExpr(spec, path, errors, warnings, { row });
+      if (!checkingV3 && usesBoolFirst(spec)) errors.push(`${path}: "bool:first" needs a powerloader-profile/3 template`);
+    } else if (Array.isArray(spec) && spec.length && spec[0] && typeof spec[0] === 'object' && !Array.isArray(spec[0])) {
       spec.forEach((item, i) => validateSpec2(item, `${path}[${i}]`, errors, warnings, row));
     } else if (Array.isArray(spec)) {
       if (spec.length < 1 || spec.length > 2 || typeof spec[0] !== 'string') errors.push(`${path}: list spec must be [locator] or [locator, itemSpec]`);
@@ -1306,6 +1308,8 @@
    * it is written as /2 (lib/drafts.js settleSchema()).
    */
   const linkUsesV3 = (pattern) => typeof pattern === 'string' && /\{(\*|[A-Za-z_][A-Za-z0-9_]*\|)/.test(pattern);
+  // A yes/no read by its first word (| bool:first): /3, as a /2 reader would read it as plain bool.
+  const usesBoolFirst = (expr) => typeof expr === 'string' && /\|\s*bool\s*:\s*first\s*(\||$)/.test(expr);
   function v3Uses(profile) {
     const out = new Set();
     if (!isObj(profile)) return [];
@@ -1321,7 +1325,7 @@
         else if (isObj(v)) {
           if (v.$parts !== undefined) out.add('$parts');
           Object.entries(v).forEach(([k, x]) => { if (!k.startsWith('@')) scan(x); });
-        }
+        } else if (usesBoolFirst(v)) out.add('bool:first');
       };
       scan(profile.fields);
     }

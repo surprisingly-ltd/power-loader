@@ -425,6 +425,13 @@ test('a yes/no read by its first word reads so through its template’s | bool t
   applyPageAnswer(page, { [key]: UC }, { defs: flow.fields });
   const made = page.draft.profile.fields[key];
   assert.match(made, /\| bool:first$/);
+  // Written as a /3 template, which a reader of /2 refuses rather than reading it as plain bool.
+  assert.equal(page.draft.profile.schema, 'powerloader-profile/3');
+  assert.deepEqual(E.v3Uses(page.draft.profile), ['bool:first']);
+  assert.deepEqual(E.validateProfile(page.draft.profile), []);
+  const as2 = E.validateProfile({ ...page.draft.profile, schema: 'powerloader-profile/2' });
+  assert.ok(as2.some((e) => /"bool:first" needs a powerloader-profile\/3 template/.test(e)), JSON.stringify(as2));
+  assert.deepEqual(E.v3Uses({ ...page.draft.profile, fields: { [key]: UC } }), [], 'plain bool stays /2');
   const lib = { fields: flow.fields };
   const t = judgeTest(page.draft, { [key]: E.probe(doc, made, { profile: page.draft.profile }) }, { url: 'u', lib });
   assert.equal(t.fields[key].ok, true, JSON.stringify(t.fields[key]));

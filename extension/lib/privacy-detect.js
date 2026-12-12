@@ -178,11 +178,11 @@ export function detect(text, { known = [], patterns = DEFAULT_PATTERNS, modelSpa
   for (const x of extra) {
     const v = String(x.text || '').trim();
     if (!v) continue;
-    const re = v.split(/\s+/).map(escapeRe).join('\\s+');
-    // whole: a value carried over from another view of the page (sidebar/look.js): found only as a whole value (a
-    // line, a cell, an element's text or attribute, or after a label's colon), never words inside a longer text
-    // ("Employment" in "Employment status").
-    for (const m of text.matchAll(new RegExp(x.whole ? `${WHOLE_BEFORE}${re}${WHOLE_AFTER}` : re, 'giu'))) push(m, x.category, 1, 'you');
+    const re = new RegExp(v.split(/\s+/).map(escapeRe).join('\\s+'), 'giu');
+    // notIn: a value carried over from another view of the page (sidebar/look.js) that is one of the page's label words
+    // there, as a known value is (lib/core.js labelWordCells()): not found inside those labels and headings.
+    const skip = x.notIn?.length ? within(text, x.notIn) : [];
+    for (const m of text.matchAll(re)) if (!skip.some(([a, b]) => m.index >= a && m.index + m[0].length <= b)) push(m, x.category, 1, 'you');
   }
   return unionCover(text, found);
 }
@@ -196,6 +196,9 @@ export function detect(text, { known = [], patterns = DEFAULT_PATTERNS, modelSpa
 // the like aren't: they can say what happened to someone ("Sectioned", "Child protection").
 export const SAFE_CELL_HEADINGS = ['letter', 'letters', 'letter type', 'document', 'documents', 'document type', 'charge', 'charges', 'charge type',
   'form', 'form type', 'payment type', 'record type'];
+// The column (or row) headings of people and organisations: a cell under one is someone's detail, never one of the
+// page's own words.
+export const PERSON_COLUMN = /\b(?:members?|names?|first names?|forenames?|surnames?|who|with|persons?|people|contacts?|tenants?|clients?|claimants?|applicants?|residents?|occupants?|household|child|children|partners?|relatives?|next of kin|officers?|workers?|caseworkers?|staff|seen by|by|authors?|landlords?|agents?|employees?|referrers?|carers?|parents?|guardians?|dependants?|holders?|account holders?|payees?|payers?|paid to|paid by|recipients?|senders?|employers?|organi[sz]ations?|companies|company|business(?:es)?|schools?|gps?|doctors?|surgery|banks?|agency|agencies|providers?|suppliers?|creditors?)\b/i;
 // Words of a person's health, beliefs, status or safety: never sent as written, whatever the column.
 const SENSITIVE = /\b(?:health|mental|medical|hiv|aids|pregnan\w*|section(?:ed)?|asylum|refugee|immigration|abuse\w*|violen\w*|disab\w*|wheelchair|religio\w*|muslim|christian|jewish|hindu|sikh|buddhist|police|prison|probation|arrest\w*|evict\w*|child protection|safeguard\w*|social services|admitted|ward|hospital|diagnos\w*|therap\w*|drug\w*|alcohol\w*|suicid\w*|self-harm|sexual\w*|gender|ethnic\w*|race|criminal|offen[cs]e\w*|methadone|prescri\w*|crime\w*|court\w*|summons|conviction\w*|ccj|county court|possession order|eviction\w*|bankrupt\w*|debt relief|insolvenc\w*|iva|sanction\w*|food ?bank\w*|bailiff\w*|enforcement)\b/i;
 const headingOf = (label) => String(label || '').toLowerCase().replace(/[^\p{L}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();

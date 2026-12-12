@@ -6,6 +6,11 @@ import { agentOn, agentOnDom } from './helpers/agent.js';
 import { JSDOM } from 'jsdom';
 import { eventually } from '../tools/test-time.mjs';
 
+// The on-device model, on a cell's text alone, as the real one reads them (review round 6 alone.mjs): a person or an
+// organisation found in "Okafor", "Kwame Green", "Beacon Bakery", a company or a person's name; nothing in "Employment",
+// "Universal Credit", "Benefit" or "Rent".
+const tagsNames = async (t) => (/Okafor|Kwame|Green|Beacon|Bakery|Patel|Kwesi|Amara|Jordan|Gemma|Jackson|Hotels|Ltd|Group|Care|Cafe/.test(t) ? [{ start: 0, end: t.length, label: 'private_person', score: 0.9 }] : []);
+
 test('pick mode offers readable values with selectors that use labels and structure, not values', async () => {
   const a = agentOn('client-1042.html');
   const { candidates } = await a.ask({ type: 'powerloader:pickStart', selected: [] });
@@ -274,14 +279,18 @@ test('a table’s safe-looking words go as written with the model ready (R18): t
 });
 
 test('a label whose words are also a table’s cell stays the page’s word: Employment and income, with “Employment” and “Universal Credit” in its History', async () => {
-  const { knownFromLabelled, leakInputsFrom } = await import('../../extension/lib/core.js');
+  const { knownFromLabelled, leakInputsFrom, plainAlone } = await import('../../extension/lib/core.js');
   const { detect } = await import('../../extension/lib/privacy-detect.js');
   const { judgeTest, newPageDraft, editPicks } = await import('../../extension/lib/drafts.js');
   const a = agentOn('biv/income-NC-4576.html');
   const got = await a.ask({ type: 'powerloader:labelledValues', detail: true });
   const { text } = await a.ask({ type: 'powerloader:pageText' });
   const words = await a.ask({ type: 'powerloader:pageWords', detail: true });
-  const redactedIn = (modelReady) => detect(text, { known: knownFromLabelled(got, { modelReady, words }), patterns: [] }).map((f) => text.slice(text.lastIndexOf('\n', f.start - 1) + 1, text.indexOf('\n', f.end)));
+  // The model on each cell alone (as the real one does: round 6 alone.mjs): nothing in "Employment" or "Universal Credit".
+  const alone = await plainAlone(got, { words, scan: tagsNames });
+  assert.deepEqual([...alone].sort(), ['Employment', 'Universal Credit'], 'a whole label, or a word of two (not “Benefit”, of “Employer or benefit” only)');
+  const knownNow = knownFromLabelled(got, { modelReady: true, words, alone });
+  const redactedIn = (modelReady) => detect(text, { known: modelReady ? knownNow : knownFromLabelled(got, { modelReady, words }), patterns: [] }).map((f) => text.slice(text.lastIndexOf('\n', f.start - 1) + 1, text.indexOf('\n', f.end)));
   // With the model ready: the cell "Employment" redacted, never inside the label "Employment status" or the heading;
   // the cell "Universal Credit", also the label of a line, the page's own word. The values beside the labels redacted.
   const ready = redactedIn(true);
@@ -295,7 +304,7 @@ test('a label whose words are also a table’s cell stays the page’s word: Emp
   assert.ok(redactedIn(false).includes('Employment status'));
   // The leak check: the label "Universal Credit" is the page's word, though also a cell; "Employment", a cell the
   // template request redacted, is data; a template id made from the procedure's words ("employment") is no leak.
-  const inputs = leakInputsFrom({ values: await a.ask({ type: 'powerloader:values' }), words, detail: got, redacted: ['Employment'] });
+  const inputs = leakInputsFrom({ values: await a.ask({ type: 'powerloader:values' }), words, detail: got, redacted: ['Employment'], labelWords: knownNow.labelWords });
   const judge = (sel) => {
     const d = newPageDraft({ url: 'http://localhost:8787/demo/biv/income-NC-4576.html', title: 'Note the employment status' });
     editPicks(d, (p) => p.push({ key: 'onUc', selector: sel, part: 'all' }));
@@ -308,8 +317,71 @@ test('a label whose words are also a table’s cell stays the page’s word: Emp
   for (const opts of [{ redacted: ['Employment', 'Universal Credit'] }, { modelReady: false }]) {
     const d = newPageDraft({ url: 'http://localhost:8787/demo/biv/income-NC-4576.html', title: 'X' });
     editPicks(d, (p) => p.push({ key: 'onUc', selector: "page.valueFor('Universal Credit')", part: 'all' }));
-    assert.deepEqual(judgeTest(d, { onUc: { count: 1, value: 'Yes' } }, { url: 'u', lib: null, ...leakInputsFrom({ values: await a.ask({ type: 'powerloader:values' }), words, detail: got, ...opts }) }).leaks, ['1 value from this page'], JSON.stringify(opts));
+    assert.deepEqual(judgeTest(d, { onUc: { count: 1, value: 'Yes' } }, { url: 'u', lib: null, ...leakInputsFrom({ values: await a.ask({ type: 'powerloader:values' }), words, detail: got, labelWords: knownNow.labelWords, ...opts }) }).leaks, ['1 value from this page'], JSON.stringify(opts));
   }
+});
+
+test('a cell in a column of people, or that is no label word of the page, is found inside a heading too (R5-2): “Kwesi benefits”, “Amara school”', async () => {
+  const { knownFromLabelled, leakInputsFrom } = await import('../../extension/lib/core.js');
+  const { detect } = await import('../../extension/lib/privacy-detect.js');
+  const cases = [
+    { text: 'Kwesi benefits\nMember\tRelationship\nKwesi\tSon\nType\tAmount\nUniversal Credit\t£300.00', got: [{ text: 'Kwesi', label: 'Member', cell: true }, { text: 'Son', label: 'Relationship', cell: true }, { text: '£300.00', label: 'Amount', cell: true }], words: ['Kwesi benefits', 'Member', 'Relationship', 'Type', 'Amount'], name: 'Kwesi' },
+    { text: 'Amara school\nMember\tRelationship\nAmara\tDaughter', got: [{ text: 'Amara', label: 'Member', cell: true }, { text: 'Daughter', label: 'Relationship', cell: true }], words: ['Amara school', 'Member', 'Relationship'], name: 'Amara' },
+    // A person's column even when the name is also a label word of the page.
+    { text: 'Jordan contact\nJordan contact\tyes\nWho\tWhen\nJordan\t01/02/2026', got: [{ text: 'yes', label: 'Jordan contact', cell: false }, { text: 'Jordan', label: 'Who', cell: true }], words: ['Jordan contact', 'Who', 'When'], name: 'Jordan' },
+  ];
+  for (const c of cases) {
+    const known = knownFromLabelled(c.got, { modelReady: true, words: c.words, alone: new Set([c.name]) });
+    assert.equal(known.find((k) => k.text === c.name).notIn, undefined, c.name);
+    const found = detect(c.text, { known, patterns: [] }).filter((f) => f.text === c.name);
+    assert.equal(found.length, c.text.split(c.name).length - 1, `${c.name}: every place, the heading too`);
+    assert.deepEqual(leakInputsFrom({ words: c.words, detail: c.got, labelWords: known.labelWords }).inLabels.values, [], c.name);
+  }
+});
+
+test('a name in a label goes as written nowhere (R6-1): the model on the cell alone, and columns of people and organisations', async () => {
+  const { knownFromLabelled, leakInputsFrom, plainAlone } = await import('../../extension/lib/core.js');
+  const { detect } = await import('../../extension/lib/privacy-detect.js');
+  const { judgeTest, newPageDraft, editPicks } = await import('../../extension/lib/drafts.js');
+  // The reviewer's three (round 6 holder.mjs), each also under a column that isn't one of people.
+  const cases = [
+    { name: 'Kwame Green', text: 'Kwame Green’s weekly income\t£200.00\nAccount holder\tAmount\nKwame Green\t£40.00', label: 'Kwame Green’s weekly income', column: 'Account holder' },
+    { name: 'Okafor', text: 'Okafor household\nOkafor household income\t£300.00\nPayee\tAmount\nOkafor\t£40.00', label: 'Okafor household income', column: 'Payee', heading: 'Okafor household' },
+    { name: 'Beacon Bakery', text: 'Beacon Bakery pay\t£250.00\nEmployer\tFrom\nBeacon Bakery\t01/02/2024', label: 'Beacon Bakery pay', column: 'Employer' },
+  ];
+  for (const c of cases) for (const column of [c.column, 'Type']) {
+    const got = [{ text: c.text.split('\t')[1].split('\n')[0], label: c.label, cell: false }, { text: c.name, label: column, cell: true }];
+    const words = [c.label, column, ...(c.heading ? [{ text: c.heading, heading: true }] : [])];
+    const alone = await plainAlone(got, { words, scan: tagsNames });
+    assert.ok(!alone.has(c.name), `${c.name}: the model finds it alone`);
+    const known = knownFromLabelled(got, { modelReady: true, words, alone });
+    const found = detect(c.text, { known, patterns: [] }).filter((f) => f.text === c.name);
+    assert.equal(found.length, c.text.split(c.name).length - 1, `${c.name} under ${column}: every place, the label too`);
+    // Even were it taken as a label word, its column says it is someone's.
+    if (column === c.column) assert.equal(knownFromLabelled(got, { modelReady: true, words, alone: new Set([c.name]) }).find((k) => k.text === c.name).notIn, undefined, column);
+  }
+  // The leak check (round 6 leak6.mjs): a text the template request redacted is never the page's word.
+  const detail = [{ text: '£300.00', label: 'Okafor household income', cell: false }, { text: 'Okafor', label: 'Payee', cell: true }, { text: '£40.00', label: 'Amount', cell: true }];
+  const words = [{ text: 'Okafor household', heading: true }, { text: 'Payee', heading: true }, { text: 'Amount', heading: true }];
+  for (const redacted of [['£300.00', 'Okafor', '£40.00'], ['£300.00', '£40.00']]) {
+    const d = newPageDraft({ url: 'http://x/', title: 'X' });
+    editPicks(d, (p) => p.push({ key: 'inc', selector: "page.valueFor('Okafor household income')", part: 'all' }));
+    assert.deepEqual(judgeTest(d, { inc: { count: 1, value: '£300.00' } }, { url: 'u', lib: null, ...leakInputsFrom({ values: ['£300.00', 'Okafor', '£40.00'], words, detail, redacted, modelReady: true }) }).leaks, ['1 value from this page'], redacted.join());
+  }
+  // A word of one label only (round 7): "Tesco" under "Employer or benefit", the model finding nothing in it alone.
+  const tesco = [{ text: '£250.00', label: 'Tesco pay', cell: false }, { text: 'Tesco', label: 'Employer or benefit', cell: true }];
+  const tescoWords = ['Tesco pay', 'Employer or benefit'];
+  const tescoAlone = await plainAlone(tesco, { words: tescoWords, scan: async () => [] });
+  assert.equal(tescoAlone.size, 0, 'not a candidate at all');
+  const tescoKnown = knownFromLabelled(tesco, { modelReady: true, words: tescoWords, alone: new Set(['Tesco']) });
+  assert.equal(tescoKnown.labelWords.length, 0);
+  const tescoText = 'Tesco pay\t£250.00\nEmployer or benefit\tFrom\nTesco\t01/02/2024';
+  assert.equal(detect(tescoText, { known: tescoKnown, patterns: [] }).filter((f) => f.text === 'Tesco').length, 2, 'in the label too');
+  const td = newPageDraft({ url: 'http://x/', title: 'X' });
+  editPicks(td, (p) => p.push({ key: 'inc', selector: "page.valueFor('Tesco pay')", part: 'all' }));
+  assert.deepEqual(judgeTest(td, { inc: { count: 1, value: '£250.00' } }, { url: 'u', lib: null, ...leakInputsFrom({ values: ['£250.00', 'Tesco'], words: tescoWords, detail: tesco, redacted: ['£250.00', 'Tesco'], labelWords: tescoKnown.labelWords, modelReady: true }) }).leaks, ['1 value from this page']);
+  // Without the model, no cell is a label word.
+  assert.equal(knownFromLabelled([{ text: 'Employment', label: 'Type', cell: true }, { text: 'x', label: 'Employment status', cell: false }], { modelReady: false, words: [] }).labelWords.length, 0);
 });
 
 test('a box with a title is drawn as two: its value, then its title, each with its own placeholders', async () => {

@@ -190,8 +190,9 @@ function hostFor(start, flowId) {
     async preview(request, { tab, browser: fromBrowser = false, page } = {}) {
       // A page's values beside a label are treated as personal, as when a template is asked for while a flow is
       // authored; a title or body text is left to the detectors (the privacy model), and to the person.
-      // Every value beside a label, but a table cell's safe-looking words with the model ready (core.js labelledKnown()).
-      const extraKnown = tab ? await labelledKnown(tab.id, { modelReady: modelReady() }) : [];
+      // Every value beside a label, but a table cell's safe-looking words with the model ready, and a cell that is a label
+      // word of the page where its labels hold it, when the model finds nothing in it alone (core.js labelledKnown()).
+      const extraKnown = tab ? await labelledKnown(tab.id, { modelReady: modelReady(), scan: (t) => scanText(t) }) : [];
       const ctx = await boundaryContext({ ...live(), extraKnown }, request.parts);
       if (!fromBrowser) return approveUnseen(request, ctx);
       // A page read from the tab is shown on the page itself, with the pane's card to decide (look.js).

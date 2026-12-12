@@ -77,6 +77,8 @@ const PLACEHOLDER = /([<‹]redacted:[^<>‹›]{1,200}[>›])/;
  * "Customer messages (6)") identifies no one and isn't learnt: replaced everywhere, it would take every step
  * number, count and page id the assistant reads with it.
  */
+// The kind of value a placeholder stands for: <redacted:person_name|…> → person_name.
+const kindOf = (token) => /^[<‹]redacted:([a-z_]+)/.exec(String(token || ''))?.[1] || '';
 export function scrubWith(redactions) {
   const tokens = new Map();
   // whole: a value the preview also let in as written inside longer words ("Employment", a redacted cell, in the label
@@ -231,7 +233,8 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   const learn = (original, sent) => {
     // A value the same preview lets in as written too, inside longer words, is replaced only as a whole value.
     const plain = String(sent).split(PLACEHOLDER).filter((_, i) => i % 2 === 0).join(' ');
-    redactions.push(...redactionsOf(String(original), String(sent)).map((r) => (leaksIn(plain, [r.text]).length ? { ...r, whole: true } : r)));
+    // Never a person's detail (a name, an address…): only a reference, such as a table cell that is also a label word.
+    redactions.push(...redactionsOf(String(original), String(sent)).map((r) => (kindOf(r.token) === 'reference' && leaksIn(plain, [r.text]).length ? { ...r, whole: true } : r)));
     redactions.sort((a, b) => b.text.length - a.text.length);
     scrub = scrubWith(redactions);
     ledger.setScrub(scrub);
@@ -493,10 +496,13 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   const holdsKept = (page, n) => {
     const seen = lookedAt.get(page) || '';
     const plain = seen.split(PLACEHOLDER).filter((_, i) => i % 2 === 0).join(' ');
-    const kept = [...placeholdersIn(seen).map((t) => ledger.restore(t)).filter((r) => r.ok).map((r) => r.value),
-      ...redactions.filter((r) => scrubWith([r])(n) !== n).map((r) => r.text)];
-    const shown = (v) => leaksIn(plain, [v]).length > 0;
-    return leaksIn(JSON.stringify(n), kept.filter((v) => !shown(v))).length > 0 || redactions.some((r) => scrubWith([r])(n) !== n && String(r.text).trim().length <= 3 && !shown(r.text));
+    // Each kept value with its kind, from its placeholder. Only a reference (a label word, "Employment") the page as
+    // let in also shows as written is passed over; a person's detail (a name, an address…) never is.
+    const kept = [...placeholdersIn(seen).map((t) => ({ r: ledger.restore(t), t })).filter(({ r }) => r.ok).map(({ r, t }) => ({ text: r.value, token: t })),
+      ...redactions.filter((r) => scrubWith([{ ...r, whole: false }])(n) !== n)];
+    const passed = (k) => ['reference', 'date'].includes(kindOf(k.token)) && leaksIn(plain, [k.text]).length > 0;
+    const left = kept.filter((k) => !passed(k));
+    return leaksIn(JSON.stringify(n), left.map((k) => k.text)).length > 0 || left.some((k) => scrubWith([{ ...k, whole: false }])(n) !== n);
   };
 
   // made: false, from a write to the page's file: not once its template is made, which carries the name and would

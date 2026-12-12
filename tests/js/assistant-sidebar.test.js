@@ -587,26 +587,28 @@ test('views of a page: redaction wins where looks disagree; another person’s l
   assert.equal(pages.get(page.url.split('#')[0]).views[0].url, tab.url);
 });
 
-test('views of a page: a text redacted in another view is redacted where it is a whole value, never words inside a label or heading', async () => {
+test('views of a page: a text redacted in another view is redacted everywhere, but inside the labels and headings where it was a label word (R5-1)', async () => {
   const { lookPresenter } = await import('../../extension/sidebar/look.js');
   const { prepare, review } = await import('../../extension/lib/ai/boundary.js');
   const { effectiveSettings } = await import('../../extension/lib/privacy-detect.js');
   const context = () => ({ known: [], patterns: [], modelSpans: {}, settings: effectiveSettings({}), identifierTypes: {}, model: { ready: true } });
   const dialog = async () => { throw new Error('no dialog'); };
-  // An Employment and income page whose History table's cells "Employment" and "Universal Credit" an earlier look redacted.
-  const text = 'Employment and income\nEmployment status\nEmployed\nUniversal Credit\nYes\nType\tEmployer or benefit\nEmployment\tBeacon Bakery\nBenefit\tUniversal Credit';
-  const redacted = [{ text: 'Employment', category: 'reference' }, { text: 'Universal Credit', category: 'reference' }];
-  const view = { page: text, url: page.url, caseId: ctx().data?.case?.id || null, at: Date.now(), decided: new Map([['Employment', true], ['Universal Credit', true]]), extra: [], redacted, pairs: {}, name: null, staff: [] };
+  // An earlier look redacted the History cells "Employment" (a label word there: not inside its labels and heading)
+  // and "Universal Credit", the line values "Beacon Bakery" and "Kwesi Mensah", and the Member cell "Kwesi".
+  const text = 'Employment and income\nEmployment status\nEmployed\nType\tEmployer or benefit\nEmployment\tBeacon Bakery';
+  const redacted = [{ text: 'Employment', category: 'reference', notIn: ['Employment and income', 'Employment status'] }, { text: 'Universal Credit', category: 'reference' },
+    { text: 'Beacon Bakery', category: 'reference' }, { text: 'Kwesi Mensah', category: 'reference' }, { text: 'Kwesi', category: 'reference' }];
+  const view = { page: text, url: page.url, caseId: ctx().data?.case?.id || null, at: Date.now(), decided: new Map(redacted.map((x) => [x.text, true])), extra: [], redacted, pairs: {}, name: null, staff: [] };
   const pages = new Map([[page.url, { page: text, decided: new Map(view.decided), extra: [], redacted, views: [view] }]]);
-  const html = '<h1>Employment and income</h1><dl><dt>Employment status</dt><dd>Employed</dd></dl><p>Unemployment checked</p><table><tr><td>Employment</td><td>Beacon Bakery</td></tr><tr><td>Benefit</td><td> Universal Credit </td></tr></table>';
+  const html = '<h1>Employment and income</h1><dl><dt>Employment status</dt><dd>Employed</dd></dl><table><tr><td>Employment</td><td>Beacon Bakery</td></tr><tr><td>Benefit</td><td> Universal Credit </td></tr></table>'
+    + '<p>Works at Beacon Bakery on weekends, ask Kwesi Mensah to confirm. Employment checked.</p><h2>Kwesi benefits</h2>';
   const st = prepare({ purpose: 'profile', title: 't', parts: [{ id: 'html', label: 'h', kind: 'html', text: html }, { id: 'view1', label: 'v (at 10:00)', kind: 'html', text: html }], compose: () => [] }, context());
   assert.equal(await lookPresenter({ tab: { id: page.id, url: page.url }, page: text, context: ctx, match: true, approved: new Set(), pages, ask: async () => true })(st, { review, dialog }), true);
-  assert.ok(st.extra.every((x) => x.whole), 'carried over as whole values');
   for (const sent of review(st).parts.map((p) => p.sent)) {
     assert.match(sent, /<h1>Employment and income<\/h1>/, 'the heading as written');
     assert.match(sent, /<dt>Employment status<\/dt>/, 'the label as written');
-    assert.match(sent, /Unemployment checked/, 'not inside a longer word');
-    assert.doesNotMatch(sent, /<td>Employment<\/td>|<td> Universal Credit <\/td>/, 'the cells redacted');
+    assert.doesNotMatch(sent, /<td>Employment<\/td>|Universal Credit|Employment checked/, 'the cells, and the label word in prose, redacted');
+    assert.doesNotMatch(sent, /Beacon Bakery|Kwesi/, 'a line’s values and a person’s name redacted everywhere: prose, a heading');
   }
 });
 
@@ -1160,4 +1162,41 @@ test('a client’s name on a line that only mentions a team isn’t staff: anoth
   // A name after a staff label is staff: two tabs of one record, the same officer signed in, stay together.
   const tabs = ['Signed in as Bea Officer\nMaria Kowalska\nNotes', 'Officer: Bea Officer\nMaria Kowalska\nSummary'];
   assert.equal((await kept(tabs)).length, 2);
+});
+
+test('PROBE6: a labelled value of another view, repeated in prose in that view, is redacted in the prose too (R5-1)', async () => {
+  const { updateFlow } = await import('../../extension/lib/core.js');
+  byKey('fl-back')?.click();
+  await updateFlow(drafted.id, (f) => { f.pages.find((p) => p.id === 'p-s15').draft = newPageDraft({ url: page.url, title: 'Tenancy' }); });
+  const views = {
+    summary: ['Tenancy\nHH-39455\nSummary\nMonthly rent (£) 850.00', '<main><h1>Tenancy</h1><p>HH-39455</p><section aria-label="Summary"><p>Monthly rent (£) 850.00</p></section></main>', [{ text: '850.00', label: 'Monthly rent (£)', cell: false }, { text: 'HH-39455', label: 'Reference', cell: false }]],
+    work: ['Tenancy\nHH-39455\nWork\nEmployer Beacon Bakery\nCase note Works at Beacon Bakery on weekends, ask Kwesi Mensah to confirm', '<main><h1>Tenancy</h1><p>HH-39455</p><section aria-label="Work"><dl><dt>Employer</dt><dd>Beacon Bakery</dd><dt>Contact</dt><dd>Kwesi Mensah</dd></dl><p>Works at Beacon Bakery on weekends, ask Kwesi Mensah to confirm</p></section></main>', [{ text: 'Beacon Bakery', label: 'Employer', cell: false }, { text: 'Kwesi Mensah', label: 'Contact', cell: false }, { text: 'HH-39455', label: 'Reference', cell: false }]],
+  };
+  const show = (v) => { [pageText, captured, labelled] = views[v]; };
+  show('work');
+  gateway = scriptedGateway([
+    { calls: [{ name: 'open_page', args: { request: 'Open the Work tab.', page: 'p-s15' } }] },
+    { calls: [{ name: 'open_page', args: { request: 'Open the Summary tab.', page: 'p-s15' } }] },
+    { calls: [{ name: 'make_template', args: { page: 'p-s15' } }] },
+    { text: JSON.stringify({ name: 'Tenancy', fields: { monthlyRent: "page.valueFor('Monthly rent (£)') | number" } }) },
+    { text: 'Done.' },
+  ]);
+  try {
+    await openFlow();
+    (await until(() => byKey('proc-assistant'), 'offered')).click();
+    await startSent();
+    byKey(await until(() => byKey('as-open-done') && 'as-open-done', 'the request for Work')).click();
+    await letPageIn();
+    assert.doesNotMatch(gateway.requests.map((r) => JSON.stringify(r.body)).join(''), /Beacon Bakery|Kwesi Mensah/, 'not in the look');
+    show('summary');
+    byKey(await until(() => byKey('as-open-done') && 'as-open-done', 'the request for Summary')).click();
+    await letPageIn();
+    for (let i = 0; i < 50 && !gateway.requests.some((r) => /Case fields:/.test(JSON.stringify(r.body))); i++) { byKey('as-look-send')?.click(); await new Promise((r) => setTimeout(r, 50)); }
+    const sent = JSON.stringify((await until(() => gateway.requests.find((r) => /Case fields:/.test(JSON.stringify(r.body))), 'the template request sent')).body);
+    assert.ok(sent.includes('aria-label=\\"Work\\"'), 'the Work view goes');
+    assert.deepEqual(sent.match(/Beacon Bakery|Kwesi Mensah/g) || [], [], 'nor in the template request: the dd’s or the note’s');
+  } finally {
+    byKey('as-close')?.click();
+    [pageText, captured, labelled] = ['Tenancy\nMonthly rent (£) 850.00', '<main><h1>Tenancy</h1><p>Monthly rent (£) 850.00</p></main>', []];
+  }
 });

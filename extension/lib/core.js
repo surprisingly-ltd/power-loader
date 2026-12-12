@@ -11,7 +11,7 @@ import { markGrounded } from './procedures.js';
 import { contentHash } from './hash.js';
 import { Blocked, PAGE_ACTIONS, accessLayers, allowed, originVerdict } from './access.js';
 import { getPolicy } from './policy.js';
-import { plainWords, safeCell } from './privacy-detect.js';
+import { PERSON_COLUMN, plainWords, safeCell } from './privacy-detect.js';
 import { escapeRe } from './pii.js';
 import { abortInPage, fetchInPage } from './fetch-steps.js';
 import { addImported, removeImported, setSystemAddress } from './procedures.js';
@@ -551,37 +551,79 @@ export const pageLabelledValues = (tabId) => ask(tabId, { type: 'powerloader:lab
  * The page's values beside a label, as known values to redact while a flow is authored: every one, except a table
  * cell's safe-looking words (privacy-detect.js safeCell()) when the on-device model is ready to read them in place.
  */
-export async function labelledKnown(tabId, { modelReady = false } = {}) {
+export async function labelledKnown(tabId, { modelReady = false, scan = null } = {}) {
   const got = (await ask(tabId, { type: 'powerloader:labelledValues', detail: true }).catch(() => [])) || [];
   const words = modelReady ? (await ask(tabId, { type: 'powerloader:pageWords', detail: true }).catch(() => [])) || [] : [];
-  return knownFromLabelled(got, { modelReady, words });
+  return knownFromLabelled(got, { modelReady, words, alone: modelReady && scan ? await plainAlone(got, { words, scan }) : null });
+}
+// At most this many cells are read by the model on their own, for a page's label words (labelWordCells()).
+export const LABEL_WORD_SCANS = 40;
+/**
+ * The cells that may be the page's label words (labelWordCells()) in which the on-device model, run on the cell's text
+ * alone (scan(text) → its spans), finds nothing: "Employment" and "Universal Credit", never "Okafor" or "Beacon Bakery".
+ * A cell it can't read stays a value.
+ */
+export async function plainAlone(got, { words = [], scan }) {
+  const { candidates } = labelWordCells(got, { modelReady: true, words, alone: null });
+  const out = new Set();
+  await Promise.all(candidates.slice(0, LABEL_WORD_SCANS).map(async (t) => { if (!((await scan(t).catch(() => [null])) || [null]).length) out.add(t); }));
+  return out;
 }
 const clean = (t) => String(t ?? '').replace(/\s+/g, ' ').trim();
-export function knownFromLabelled(got, { modelReady = false, words = [] } = {}) {
+export function knownFromLabelled(got, { modelReady = false, words = [], alone = null } = {}) {
   const all = got.map((v) => (typeof v === 'string' ? { text: v, label: '', cell: false } : v)).map((v) => ({ ...v, text: String(v.text ?? '').trim() }))
     .filter((v) => v.text.length > 2 && v.text.length <= LABELLED_VALUE_MAX);
-  // With the model ready (it still reads each in its place), the page's labels are its own words: a cell's text that
-  // is the whole of a label of a value outside a table ("Universal Credit", the label of a line and a cell of its
-  // History) isn't a value, and a cell's text isn't found inside a longer label or heading (words: the agent's
-  // pageWords) ("Employment" in "Employment status" and "Employment and income").
-  // Not a label that is a value somewhere too or holds a digit or an @ (a name is the model's to find in its place); a
-  // value outside a table (a first name) is found inside a label too ("Maria’s weekly income").
-  const values = new Set(got.filter((v) => !v.cell).map((v) => clean(v.text)));
-  const labels = modelReady ? [...new Set([...got.map((v) => clean(v.label)), ...words.map((w) => clean(typeof w === 'string' ? w : w?.text))])].filter((l) => l && !/[\d@]/.test(l) && !values.has(l)) : [];
-  const lineLabels = new Set(modelReady ? got.filter((v) => !v.cell).map((v) => clean(v.label)).filter((l) => labels.includes(l)) : []);
-  const folded = labels.map((l) => [l, l.toLowerCase()]);
-  const inside = (t) => {
-    const f = clean(t).toLowerCase();
-    const near = folded.filter(([, l]) => l.length > f.length && l.includes(f));
-    if (!near.length) return [];
-    const re = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(f).replace(/ /g, '\\s+')}(?![\\p{L}\\p{N}])`, 'u');
-    return near.filter(([, l]) => re.test(l)).map(([l]) => l);
-  };
+  // With the model ready (it still reads each in its place), a table cell's text that is itself one of the page's
+  // label words is the page's word where a label or heading holds it (labelWordCells()): "Universal Credit", the whole
+  // label of a line and a cell of its History, isn't a value; "Employment", a cell, isn't found inside "Employment
+  // status" or the heading "Employment and income". Everywhere else it is found as before, and any other value is
+  // found anywhere: "Kwesi" (a Member's cell) in the heading "Kwesi benefits", a line's value ("Beacon Bakery") in prose.
+  const { exempt, lineLabels, inside } = labelWordCells(got, { modelReady, words, alone });
   // A text that is also somewhere else beside a label, or in a cell that isn't safe, stays redacted everywhere.
   // Each with the label it is beside (the first, when it is beside several), for a look to tell one record from another.
   const kept = new Map();
-  for (const v of all.filter((x) => !(modelReady && x.cell && (safeCell(x.text, x.label) || (lineLabels.has(clean(x.text)) && !values.has(clean(x.text))))))) if (!kept.has(v.text)) kept.set(v.text, v.label || '');
-  return [...kept].map(([text, label]) => { const notIn = labels.length && !values.has(clean(text)) ? inside(text) : []; return { category: 'reference', text, ...(label ? { label } : {}), ...(notIn.length ? { notIn } : {}) }; });
+  for (const v of all.filter((x) => !(modelReady && x.cell && (safeCell(x.text, x.label) || (exempt(x.text) && lineLabels.has(clean(x.text))))))) if (!kept.has(v.text)) kept.set(v.text, v.label || '');
+  const known = [...kept].map(([text, label]) => { const notIn = exempt(text) ? inside(text) : []; return { category: 'reference', text, ...(label ? { label } : {}), ...(notIn.length ? { notIn } : {}) }; });
+  // The cells taken as the page's label words, for the leak check after the request (leakInputsFrom() labelWords).
+  return Object.defineProperty(known, 'labelWords', { value: [...new Set(all.filter((x) => x.cell && exempt(x.text)).map((x) => clean(x.text)))] });
+}
+/**
+ * The table cells whose text is one of the page's label words (got: the agent's labelledValues detail; words: its
+ * pageWords), with the model ready: exempt(text) when the text is only ever a cell's, never in a column of people
+ * (PERSON_COLUMN: Member, Name, Who, Contact, Tenant…), and is the whole of a label of a value or a whole word of one
+ * ("Employment" of "Employment status"). lineLabels: the labels of values outside a table. inside(text): the longer
+ * labels and headings that hold it as a whole word, where it isn't found.
+ */
+export function labelWordCells(got, { modelReady = false, words = [], alone = null } = {}) {
+  const items = got.filter((v) => v && typeof v === 'object');
+  const values = new Set(items.filter((v) => !v.cell).map((v) => clean(v.text)));
+  const fine = (l) => l && !/[\d@]/.test(l) && !values.has(l);
+  const ownLabels = modelReady ? [...new Set(items.map((v) => clean(v.label)))].filter(fine) : [];
+  const holders = modelReady ? [...new Set([...ownLabels, ...words.map((w) => clean(typeof w === 'string' ? w : w?.text))])].filter(fine) : [];
+  const lineLabels = new Set(modelReady ? items.filter((v) => !v.cell).map((v) => clean(v.label)).filter(fine) : []);
+  const under = new Map();
+  for (const v of items) { const t = clean(v.text); if (!under.has(t)) under.set(t, new Set()); under.get(t).add(clean(v.label)); }
+  const wordIn = (t, l) => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(t.toLowerCase()).replace(/ /g, '\\s+')}(?![\\p{L}\\p{N}])`, 'u').test(l.toLowerCase());
+  const candidate = (text) => {
+    const t = clean(text);
+    if (!modelReady || !t || values.has(t) || !under.has(t)) return false;
+    // A column of either people or something else ("Employer or benefit") isn't one of people: its names are the
+    // model's to find, on the cell alone.
+    if ([...under.get(t)].some((l) => l.split(/\s+or\s+|\//i).every((x) => PERSON_COLUMN.test(x)))) return false;
+    // A whole label of the page ("Universal Credit"), or a word of two or more of its labels and headings ("Employment":
+    // "Employment status", "Employment and income"); never one label's only ("Tesco" of "Tesco pay").
+    return ownLabels.some((l) => l.toLowerCase() === t.toLowerCase())
+      || holders.filter((l) => l.length > t.length && l.toLowerCase().includes(t.toLowerCase()) && wordIn(t, l)).length >= 2;
+  };
+  // And the model, on the cell's text alone, found nothing in it (alone: those texts, plainAlone()): a name in a label
+  // ("Okafor household income", "Beacon Bakery pay") is someone's, whatever its column. Without it, no cell is.
+  const exempt = (text) => !!alone?.has(clean(text)) && candidate(text);
+  const inside = (text) => {
+    const t = clean(text);
+    return holders.filter((l) => l.length > t.length && l.toLowerCase().includes(t.toLowerCase()) && wordIn(t, l));
+  };
+  const candidates = [...new Set(items.filter((v) => v.cell && candidate(v.text)).map((v) => clean(v.text)))];
+  return { exempt, lineLabels, inside, candidates };
 }
 /**
  * The leak check's inputs from what the agent gives (sidebar/flows.js): the page's headings and labels, whole, and a
@@ -589,7 +631,7 @@ export function knownFromLabelled(got, { modelReady = false, words = [] } = {}) 
  * name's shape, a digit, an @: plainWords()); every other value beside a label, and every text the template request
  * on the page redacted (redacted), is always data.
  */
-export function leakInputsFrom({ values = [], words = [], detail = [], redacted = [], modelReady = true }) {
+export function leakInputsFrom({ values = [], words = [], detail = [], redacted = [], labelWords = [], modelReady = true }) {
   const got = detail.filter((v) => v && typeof v === 'object');
   const safe = (v) => v.cell && safeCell(v.text, v.label);
   // A heading (h1–h6, or a table's or list's: th, dt) is the page's own word only when the model read the template
@@ -597,19 +639,25 @@ export function leakInputsFrom({ values = [], words = [], detail = [], redacted 
   const kept = words.map((w) => (typeof w === 'string' ? { text: w, heading: false } : w)).filter((w) => plainWords(w.text) && (modelReady || !w.heading));
   // The whole text of a label of a value outside a table (a list's or a form's) stays the page's word when it is also
   // a table's cell ("Universal Credit", a label and a cell of the History table), redacted as one or not; never when it
-  // is also a value outside a table, nor a heading that labels nothing (a surname the request redacted). One in a
-  // name's shape only when the model read the request and nothing in it was redacted as that text.
+  // is also a value outside a table, nor a heading that labels nothing, nor a text the request redacted (R6-1). One in
+  // a name's shape only when the model read the request.
+  // A cell in a column of people (PERSON_COLUMN) never makes its text the page's word (labelWordCells()).
   const line = new Set(got.filter((v) => !v.cell).map((v) => clean(v.text)));
   const hidden = new Set(redacted.map(clean));
+  // Only the cells the template request took as the page's label words (knownFromLabelled()'s labelWords: the model
+  // found nothing in each alone), and never a text it redacted otherwise.
+  const words_ = new Set(labelWords.map(clean));
+  const exempt = (t) => modelReady && words_.has(clean(t));
+  const cellText = new Set(got.filter((v) => v.cell).map((v) => clean(v.text)));
   const own = new Set(words.map((w) => (typeof w === 'string' ? { text: w, heading: false } : w)).map((w) => ({ ...w, text: clean(w.text) }))
-    .filter((w) => !line.has(w.text) && got.some((v) => !v.cell && clean(v.label) === w.text) && (modelReady || !w.heading)
-      && (plainWords(w.text) || (modelReady && !/[\d@]/.test(w.text) && !hidden.has(w.text))))
+    .filter((w) => !line.has(w.text) && !hidden.has(w.text) && (!cellText.has(w.text) || exempt(w.text)) && got.some((v) => !v.cell && clean(v.label) === w.text) && (modelReady || !w.heading)
+      && (plainWords(w.text) || (modelReady && !/[\d@]/.test(w.text))))
     .map((w) => w.text));
   // With the model ready, a table cell's plain words inside a longer label of the page, as the template request sent
-  // them (lib/core.js knownFromLabelled()), aren't that cell: "Employment" in valueFor('Employment status').
+  // them (knownFromLabelled()), aren't that cell: "Employment" in valueFor('Employment status'); never a cell of people.
   const inLabels = modelReady ? {
     labels: [...new Set(got.map((v) => clean(v.label)))].filter((l) => l && !/[\d@]/.test(l) && !line.has(l)),
-    values: [...new Set(got.filter((v) => v.cell && plainWords(v.text)).map((v) => clean(v.text)))].filter((t) => !line.has(t)),
+    values: [...new Set(got.filter((v) => v.cell && plainWords(v.text)).map((v) => clean(v.text)))].filter((t) => exempt(t)),
   } : { labels: [], values: [] };
   return {
     pageValues: values,

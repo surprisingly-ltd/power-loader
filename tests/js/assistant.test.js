@@ -458,6 +458,22 @@ test('the flow’s files: merging pages by adding another’s steps, splitting o
   assert.match(told(gw, 5), /Only the front matter can be changed/);
 });
 
+test('a page’s name holding a person’s name or an organisation the person kept is refused, though the page shows the words as written elsewhere (R5-2)', async () => {
+  const household = { url: 'http://localhost:8787/demo/harbour/tenancy-HH-10234.html', title: 'Household', text: 'Household\nDepot Jordan Road\nMember\tRelationship\nKwesi\tSon\nJordan\tPartner\nEmployer\nBeacon Bakery\nMonthly rent (£)\n850.00' };
+  const names = ['Jordan income', 'Kwesi benefits', 'Beacon Bakery job'];
+  const script = [
+    { calls: [call('open_page', { page: 'p-s15', request: 'Open the household page.' })] },
+    ...names.map((name) => ({ calls: [call('make_template', { page: 'p-s15', name, values: { monthlyRent: 'Monthly rent (£)' } })] })),
+    { text: 'Done.' },
+  ];
+  // "Jordan" a name (sent as written in "Jordan Road" by the person's choice), "Kwesi" a Member's cell, "Beacon Bakery" a line's value.
+  const { gw, host, session } = conversation('openai-completions', script, { flow: draftOf(RSR, { harbourHomes: HARBOUR }), tab: household, template: () => ({ found: 1, test: { ok: true, failed: [] } }), answers: [true],
+    decide: (r) => (r.purpose === 'assistant-look' ? { redact: [{ text: 'Jordan', category: 'person_name', notIn: ['Depot Jordan Road'] }, { text: 'Kwesi' }, { text: 'Beacon Bakery' }] } : 'accept') });
+  assert.equal((await session.start()).ok, true);
+  names.forEach((name, i) => assert.match(JSON.parse(told(gw, 2 + i)).at(-1).content, /Its name: That name holds words the person kept from you/, name));
+  assert.ok(!names.includes(pageOf(host.flowNow, 'p-s15').name));
+});
+
 test('a procedure’s group, with the library’s other procedures in it, is in what the assistant starts from', async () => {
   const group = 'rent';
   const rsr = { ...structuredClone(RSR), group };
@@ -521,9 +537,10 @@ test('a page’s name may hold a label’s words the person let you see, though 
     { calls: [call('make_template', { page: 'p-s15', name: 'Employment and income', values: { monthlyRent: 'Monthly rent (£)' } })] },
     { text: 'Done.' },
   ];
-  // The cells redacted as whole values (a look carries a cell another view redacted so): "Employment status" let in as written.
+  // The cell "Employment", a label word of the page, redacted but not inside its labels and heading (lib/core.js
+  // labelWordCells()): "Employment status" let in as written.
   const { gw, host, session } = conversation('openai-completions', script, { flow: draftOf(RSR, { harbourHomes: HARBOUR }), tab: income, template: () => ({ found: 1, test: { ok: true, failed: [] } }), answers: [true],
-    decide: (r) => (r.purpose === 'assistant-look' ? { redact: [{ text: 'Employment', whole: true }, { text: 'Beacon Bakery', whole: true }] } : 'accept') });
+    decide: (r) => (r.purpose === 'assistant-look' ? { redact: [{ text: 'Employment', notIn: ['Employment and income', 'Employment status'] }, { text: 'Beacon Bakery' }] } : 'accept') });
   assert.equal((await session.start()).ok, true);
   assert.match(told(gw, 2), /Its name: That name holds words the person kept from you/, 'the employer, kept');
   assert.doesNotMatch(JSON.parse(told(gw, 3)).at(-1).content, /kept from you/);

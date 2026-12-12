@@ -42,7 +42,7 @@ import {
 } from '../lib/core.js';
 import { aiReady } from '../lib/ai/settings.js';
 import { runAi, scanStatus } from './privacy.js';
-import { modelReady } from '../lib/privacy-client.js';
+import { modelReady, scanText } from '../lib/privacy-client.js';
 import { blockedCard } from './caseview.js';
 import { openTemplate } from './templates.js';
 import { procedurePanel, emailNotes, showMissingSteps } from './procedures.js';
@@ -326,7 +326,7 @@ async function askAi(context, keys = flowUi.aiKeys, { presentFor = null, viewsFo
   // With no case there are no known values, so every value beside a label on the page is treated as personal: the
   // AI needs the page's layout and labels, never what it says about someone. A title or body text is left to the
   // detectors (the privacy model), and to the person, who can redact more in the preview.
-  const extraKnown = await labelledKnown(ui.page.id, { modelReady: modelReady() });
+  const extraKnown = await labelledKnown(ui.page.id, { modelReady: modelReady(), scan: (t) => scanText(t) });
   const ai = { ...context, lib, extraKnown };
   const now = presentFor || viewsFor ? (await pageTextOf(ui.page.id).catch(() => null))?.text ?? null : null;
   const present = presentFor ? presentFor(now) : null;
@@ -366,7 +366,7 @@ async function askAi(context, keys = flowUi.aiKeys, { presentFor = null, viewsFo
   // Not the view open now again (the page moved on only a little since it was let in, a clock on it).
   const views = viewsFor && typeof now === 'string' ? viewsFor(now).filter((v) => v.html !== snap.html) : [];
   await runAi(ai, 'profile', { html: snap.html, views, url: ui.page.url, title: ui.page.title, document, keys: want, targets, guidance: flow.guidance, procedure: procedureGuidance(flow, page) }, async (out) => {
-    redactedFor.set(`${flow.id}:${page.id}`, { texts: out.redacted || [], modelReady: modelReady(), caseId: caseNow(context), url: ui.page.url });
+    redactedFor.set(`${flow.id}:${page.id}`, { texts: out.redacted || [], labelWords: extraKnown.labelWords || [], modelReady: modelReady(), caseId: caseNow(context), url: ui.page.url });
     await updateFlow(flow.id, (f) => applyPageAnswer(pageOf(f, page.id), out.fields, { only: keys?.length ? keys : null, defs: f.fields }));
     Object.assign(flowUi, { manual: true, aiKeys: null, probes: {} });
     found = Object.keys(out.fields).length;
@@ -390,7 +390,7 @@ async function leakInputs(tabId, at = '', { caseId = null, url = '' } = {}) {
   const detail = (await ask(tabId, { type: 'powerloader:labelledValues', detail: true }).catch(() => [])) || [];
   const kept = redactedFor.get(at);
   const last = kept && kept.caseId === caseId && kept.url === url ? kept : null;
-  return leakInputsFrom({ values, words, detail, redacted: last?.texts || [], modelReady: !!last?.modelReady });
+  return leakInputsFrom({ values, words, detail, redacted: last?.texts || [], labelWords: last?.labelWords || [], modelReady: !!last?.modelReady });
 }
 
 // ------------------------------------------------------------------ the values read while a flow is made

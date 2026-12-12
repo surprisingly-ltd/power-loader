@@ -21,7 +21,7 @@ export const draftOf = (doc = RSR, systems = { cm: 'http://localhost:8787/demo/c
 
 /**
  * The host. options: flow; api; gateway (a fetch, the fake); policy; decide(request) → 'accept' | 'refuse' |
- * { redact: ['text' or { text, whole }, …] } for each preview; tab { url, title, text }; answers: a list of answers to ask_user and
+ * { redact: ['text' or { text, category, notIn }, …] } for each preview; tab { url, title, text }; answers: a list of answers to ask_user and
  * open_page in turn (for open_page: true, or { address } on a system's first page, or null to skip); template(pageId) → { found, test }; toolCalling: the kept check, or null. A test may set
  * host.modelReadyNow, host.keepNotes (the person's answer when a note is shown to them) and host.caseOpenNow.
  */

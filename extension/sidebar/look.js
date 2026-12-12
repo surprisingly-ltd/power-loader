@@ -122,17 +122,21 @@ export function lookPresenter({ tab, page, ask, context, match = false, approved
     // The page's other views this request sends (a template request: lib/ai/tasks.js view1…): the card is shown.
     const sendsViews = state.parts.some((x) => /^view\d+$/.test(x.id));
     // What the person chose in the looks at this address and on this page as they let it in, unchanged: here too.
-    // Redaction wins: a text redacted in any of them is redacted wherever it is a whole value in this request, found
-    // here or not (a view's labelled value isn't one of the page's now); a text is sent as written only if none
-    // redacted it.
+    // Redaction wins: a text redacted in any of them is redacted everywhere in this request, found here or not (a
+    // view's labelled value isn't one of the page's now); a text is sent as written only if none redacted it.
     const sources = before ? [...before.views, ...(same ? [before] : [])] : [];
     const redacted = new Map(sources.flatMap((v) => v.redacted || []).map((x) => [x.text, x.category]));
+    // Except inside the labels and headings where its look found it as one of the page's label words (notIn: a cell
+    // "Employment" in "Employment status"); never a value of a person or a line's (lib/core.js labelWordCells()).
+    const notIn = new Map();
+    for (const x of sources.flatMap((v) => v.redacted || [])) {
+      const was = notIn.has(x.text) ? notIn.get(x.text) : [];
+      notIn.set(x.text, x.notIn?.length && was ? [...new Set([...was, ...x.notIn])] : null);
+    }
     const plain = new Set(sources.flatMap((v) => [...v.decided].filter(([t, r]) => r === false && !redacted.has(t)).map(([t]) => t)));
     for (const x of sources.flatMap((v) => v.extra)) if (!state.extra.some((y) => y.text === x.text)) state.extra.push({ ...x });
     const found = new Set(textParts(review(state)).flatMap((x) => x.findings).map((f) => f.text));
-    // Each as a whole value (a line, a cell, an element's text), never words inside a label: "Employment", a cell of
-    // a History table, isn't the "Employment" of "Employment status" (lib/privacy-detect.js detect()).
-    for (const [text, category] of redacted) if (!found.has(text) && !state.extra.some((y) => y.text === text)) state.extra.push({ text, category: CATEGORIES[category] ? category : 'reference', whole: true });
+    for (const [text, category] of redacted) if (!found.has(text) && !state.extra.some((y) => y.text === text)) state.extra.push({ text, category: CATEGORIES[category] ? category : 'reference', ...(notIn.get(text) ? { notIn: notIn.get(text) } : {}) });
     if (before) {
       for (const f of textParts(review(state)).flatMap((x) => x.findings)) {
         if (redacted.has(f.text) && !f.redact) state.over[f.key] = true;
@@ -157,7 +161,9 @@ export function lookPresenter({ tab, page, ask, context, match = false, approved
         const findings = textParts(r).flatMap((x) => x.findings);
         const decided = new Map(prior?.page === page ? prior.decided : []);
         for (const f of findings) decided.set(f.text, f.redact);
-        const redactedNow = [...new Map([...(prior?.page === page ? prior.redacted || [] : []), ...findings.filter((f) => f.redact).map((f) => ({ text: f.text, category: f.category }))].map((x) => [x.text, x])).values()];
+        // Each with the labels it isn't found inside, as the page's known value has them (lib/core.js knownFromLabelled()).
+        const labelWord = new Map((state.context.known || []).filter((k) => k.notIn?.length).map((k) => [k.text, k.notIn]));
+        const redactedNow = [...new Map([...(prior?.page === page ? prior.redacted || [] : []), ...findings.filter((f) => f.redact).map((f) => ({ text: f.text, category: f.category, ...(labelWord.has(f.text) ? { notIn: labelWord.get(f.text) } : {}) }))].map((x) => [x.text, x])).values()];
         const extra = state.extra.map((x) => ({ ...x }));
         let views = (prior?.views || []).filter((v) => match || v.page !== page);
         if (!match) {

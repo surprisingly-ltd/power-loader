@@ -545,7 +545,7 @@ export function wordlessEmail(flow, p) {
 export function writeEmail(flow, { page, to, cc, subject, body }, { known = [] } = {}) {
   const p = pageNamed(flow, page);
   const fromProcedure = flow.procedure?.from !== DESCRIBED;
-  if (fromProcedure && !wordlessEmail(flow, p)) refuse('This flow’s emails are its procedure’s: the person changes their words in the Flow builder');
+  if (fromProcedure && !wordlessEmail(flow, p)) refuse(`${p?.role === 'email' ? `${tag(p.id)}’s words are written already, the procedure’s or the person’s: the flow sends them as written, and only the person changes them, in the Flow builder` : 'This flow’s emails are its procedure’s: the person changes their words in the Flow builder'}`);
   if (p.role !== 'email') refuse(`${tag(p.id)} isn’t an email`);
   const parts = Object.entries({ to, cc, subject, body }).filter(([, v]) => v !== undefined);
   if (!parts.length) refuse('Give the email’s subject, its body, or both');

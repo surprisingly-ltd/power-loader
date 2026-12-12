@@ -620,7 +620,7 @@ test('write_email: the subject and body of an email on a flow whose steps the as
 });
 
 test('write_email refuses: a procedure’s flow; not an email; an unknown {name}; a placeholder; nothing or too much', () => {
-  refused(() => writeEmail(draftOf(), { page: 'p-s41', body: 'x' }), /This flow’s emails are its procedure’s/);
+  refused(() => writeEmail(draftOf(), { page: 'p-s41', body: 'x' }), /^`p-s41`’s words are written already/);
   const flow = newFlow({ name: 'Arrears help' });
   writeSteps(flow, WITH_EMAIL);
   const email = flow.pages.find((p) => p.role === 'email').id;

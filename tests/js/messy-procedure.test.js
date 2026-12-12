@@ -267,10 +267,12 @@ test('an email the procedure gives no words: the assistant writes its subject an
   assert.equal(wordlessEmail(flow, page('p-s5')), false, 's5 has the procedure’s words');
   assert.match(pageFile(flow, page('p-s19')), /^email: \{"subject":"","body":""\}$/m);
   assert.doesNotMatch(pageFile(flow, page('p-s5')), /^email:/m);
+  // The page file and the procedure say whether an email has words, never what they are.
+  assert.match(pageFile(flow, page('p-s5')), /^- Recipient: (set|not set).*; subject and body are written \(the procedure’s, or the person’s\): not yours to change$/m);
   assert.match(writeEmail(flow, { page: 'p-s19', subject: 'Arrears not down: {tenancyRef}', body: 'Arrears are now {arrearsNow}.' }), /written, with \{tenancyRef\}, \{arrearsNow\} filled in from each case\. The person checks it$/);
   assert.deepEqual(page('p-s19').emailBy, { subject: 'ai', body: 'ai' });
   assert.equal(validateFlow(flow).some((i) => i.code === 'email-bad'), false);
-  assert.throws(() => writeEmail(flow, { page: 'p-s5', subject: 'Other words' }), (e) => e instanceof Refusal && /emails are its procedure’s/.test(e.message));
+  assert.throws(() => writeEmail(flow, { page: 'p-s5', subject: 'Other words' }), (e) => e instanceof Refusal && /^`p-s5`’s words are written already, the procedure’s or the person’s: the flow sends them as written/.test(e.message));
   assert.throws(() => writeEmail(flow, { page: 'p-s19', to: 'income.team@example.org' }), Refusal, 'an address is still the person’s to type');
 });
 
@@ -311,7 +313,7 @@ test('a wordless procedure email the person has written words for is theirs: the
   setEmail(p, { subject: 'My own subject', body: 'My own words' });
   assert.equal(p.drafted, true, 'still as drafted: so the page itself can’t say whose the words are');
   assert.equal(wordlessEmail(flow, p), false);
-  assert.throws(() => writeEmail(flow, { page: p.id, subject: 'AI subject' }), (e) => e instanceof Refusal && /emails are its procedure’s/.test(e.message));
+  assert.throws(() => writeEmail(flow, { page: p.id, subject: 'AI subject' }), (e) => e instanceof Refusal && /words are written already, the procedure’s or the person’s/.test(e.message));
   assert.equal(p.email.subject, 'My own subject');
   assert.doesNotMatch(pageFile(flow, p), /My own|^email:/m, 'the model never sees an email’s words');
   // Only the subject typed: still the person's, body included.
@@ -341,4 +343,13 @@ test('a form made for a procedure’s values: boxes for fields the flow hasn’t
   // In the flow builder, the person's own ✦ request still adds a field for every box.
   const all = made();
   assert.deepEqual(applyFormAnswer(all, 'p-s13', answer, boxes), { added: 2, mapped: 3, dropped: [], left: [], kept: [] });
+});
+
+test('the procedure the assistant reads says whether each email has words, and which values they use, never the words', () => {
+  const rsr = JSON.parse(read('demo/library/procedures/northshire-handbook/rent-support-review.json'));
+  const text = procedureText(rsr);
+  assert.match(text, /^ +its subject and body are written in the procedure, with .*Review reference \(reviewRef\).*: the flow sends them as written$/m);
+  assert.doesNotMatch(text, /Rent support review for|has been submitted/, 'not the words');
+  const ts = JSON.parse(read('demo/library/procedures/northshire-handbook/tenancy-sustainment.json'));
+  assert.match(procedureText(ts), /^ +the procedure gives it no words: you write its subject and body with the person$/m);
 });

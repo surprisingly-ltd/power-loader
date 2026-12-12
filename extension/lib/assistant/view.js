@@ -89,6 +89,15 @@ export function procedureText(doc, { source = '', group = groupOf(doc), others =
     if (Array.isArray(step.fills) && step.fills.length) parts.push(`${pad}   fills ${step.fills.map(val).join(', ')}`);
     if (typeof step.notes === 'string') parts.push(`${pad}   writes down ${val(step.notes)}`);
     if (kind === 'wait' && Number.isInteger(step.days)) parts.push(`${pad}   waits ${step.days} days; the steps after it are done then`);
+    // An email's words are never shown (they can hold anything), only whether the procedure gives them, and the values
+    // they use: given, they are the procedure's, and the flow sends them as written.
+    if (kind === 'email') {
+      const words = isObj(step.email) ? ['subject', 'body'].filter((k) => typeof step.email[k] === 'string' && step.email[k].trim()) : [];
+      const uses = [...new Set(words.flatMap((k) => [...step.email[k].matchAll(/\{(\w+)\}/g)].map((m) => m[1])))];
+      parts.push(words.length
+        ? `${pad}   its ${words.join(' and ')} are written in the procedure${uses.length ? `, with ${uses.map((id) => (id === 'ref' ? 'the case reference' : val(id))).join(', ')}` : ''}: the flow sends them as written`
+        : `${pad}   the procedure gives it no words: you write its subject and body with the person`);
+    }
     if (isObj(step.check)) {
       const how = ['below', 'above', 'equals'].find((k) => k in step.check);
       parts.push(`${pad}   checks ${val(step.check.value)}${how ? ` is ${how} ${JSON.stringify(step.check[how])}` : ''}`);

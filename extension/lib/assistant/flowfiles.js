@@ -185,7 +185,7 @@ export function pageFile(flow, p, { snapshot = false, grounding = {}, decisions 
     if (how) lines.push(`- Rule: ${r.field} ${how} ${JSON.stringify(r[how])}${r.procedure ? ` (from ${r.procedure})` : ''}`);
   }
   // Who it goes to is never said, only whether it is set: the person types the addresses.
-  if (p.role === 'email') lines.push(`- Recipient: ${String(p.email?.to || '').trim() ? 'set' : 'not set'}${String(p.email?.cc || '').trim() ? '; a copy is set' : ''}${emailWritable(flow, p) ? '; subject and body are in its front matter' : ''}`);
+  if (p.role === 'email') lines.push(`- Recipient: ${String(p.email?.to || '').trim() ? 'set' : 'not set'}${String(p.email?.cc || '').trim() ? '; a copy is set' : ''}${emailWritable(flow, p) ? '; subject and body are in its front matter' : String(p.email?.subject || p.email?.body || '').trim() ? '; subject and body are written (the procedure’s, or the person’s): not yours to change' : ''}`);
   if (snapshot) lines.push(`- What you saw of it: /tab/${p.id}.txt`);
   return `${lines.join('\n')}\n`;
 }

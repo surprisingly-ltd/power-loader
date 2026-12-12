@@ -102,6 +102,17 @@ export function removeBookmark(id) {
   return mutateStorage(({ bookmarks }) => ({ patch: { bookmarks: (Array.isArray(bookmarks) ? bookmarks : []).filter((b) => b?.id !== id) }, result: true }), ['bookmarks']);
 }
 
+/** The bookmarks of a flow on this computer (not one from the library, kept by its path). */
+export const bookmarksOfFlow = (list, flowId) => (Array.isArray(list) ? list : []).filter((b) => isBookmark(b) && b.flow.id === flowId && !b.flow.path);
+
+/** A flow deleted: its bookmarks go with it, as nothing could resume them. Resolves how many went. */
+export function removeFlowBookmarks(flowId) {
+  return mutateStorage(({ bookmarks }) => {
+    const gone = bookmarksOfFlow(bookmarks, flowId);
+    return gone.length ? { patch: { bookmarks: bookmarks.filter((b) => !gone.includes(b)) }, result: gone.length } : { result: 0 };
+  }, ['bookmarks']);
+}
+
 /** Delete the bookmarks past keeping, and every one when the organisation switched them off. Resolves those kept. */
 export function pruneBookmarks(policy, today = todayIso()) {
   return mutateStorage(({ bookmarks }) => {

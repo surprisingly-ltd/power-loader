@@ -77,7 +77,7 @@ Lists ("for each household member", PR-4) are a plan of their own: `lists.md`.
 
 ## The formats
 
-Library format 3 is procedure 2 and flow 2 (with form 2 and profile 3 from the other round-2 package); the others
+Library format 3 is procedure 2 and flow 2, with form 1 (form 2 waits for a later format) and profile 3 from the other round-2 package; the others
 unchanged (`extension/lib/schemas.js`). The demo library keeps format 2, the library as 1.5.1 had it, under
 `demo/library/older/2/` (`node tools/build-demo-library.mjs --freeze v1.5.1`).
 

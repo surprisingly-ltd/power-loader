@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import '../../extension/lib/extract.js';
 import '../../extension/lib/locators.js';
 import { registerStorageWriter, KEYS } from '../../extension/lib/storage.js';
-import { BOOKMARK_KEEP_DAYS, GATHERS, addBookmark, flowVersion, bookmarkOf, restoreBookmark, bookmarksOn, isDue, keptBookmarks, keptUntil, pruneBookmarks, removeBookmark, resumeSteps, sortBookmarks } from '../../extension/lib/bookmarks.js';
+import { BOOKMARK_KEEP_DAYS, GATHERS, addBookmark, bookmarksOfFlow, flowVersion, removeFlowBookmarks, bookmarkOf, restoreBookmark, bookmarksOn, isDue, keptBookmarks, keptUntil, pruneBookmarks, removeBookmark, resumeSteps, sortBookmarks } from '../../extension/lib/bookmarks.js';
 import { POLICY_DEFAULTS, resolvePolicy } from '../../extension/lib/policy.js';
 import { draftFromProcedure } from '../../extension/lib/procedures.js';
 import { compileFlow } from '../../extension/lib/flows.js';
@@ -156,4 +156,13 @@ test('the rounds go with the bookmark as numbers, so the most rounds still holds
   const fewer = { steps: formFlow.steps.filter((s) => s.id !== 'p1') };
   resumeSteps(changed, fewer, b);
   assert.deepEqual(changed.resumed, { changed: true, gone: ['Open the case'] });
+});
+
+test('a flow deleted takes its bookmarks with it; a library flow’s, kept by its path, stay', async () => {
+  const mk = (id, flowId, path) => ({ id, flow: { id: flowId, name: 'F', ...(path ? { path } : {}) }, ref: id, step: 's', until: '2026-12-20', made: '2026-12-06', done: [] });
+  state.bookmarks = [mk('a', 'f-1'), mk('b', 'f-1', 'flows/f.flow.json'), mk('c', 'f-2'), mk('d', 'f-1')];
+  assert.deepEqual(bookmarksOfFlow(state.bookmarks, 'f-1').map((b) => b.id), ['a', 'd']);
+  assert.equal(await removeFlowBookmarks('f-1'), 2);
+  assert.deepEqual(state.bookmarks.map((b) => b.id), ['b', 'c']);
+  assert.equal(await removeFlowBookmarks('f-9'), 0);
 });

@@ -312,7 +312,7 @@ function readStep(step, profile) {
 const RULE_TYPE = { round: 'money', pounds: 'money', pence: 'money', day: 'date', month: 'date', year: 'date', first: 'text', last: 'text' };
 const ruleType = (r, def) => def?.type || (def?.options ? 'choice' : null) || RULE_TYPE[r.round ? 'round' : r.part] || 'text';
 
-function fillStep(step, form, profile, fields = {}) {
+function fillStep(step, form, profile, fields = {}, worked = new Set()) {
   if (!form?.url) return { skip: 'its form has no address' };
   const lines = [`await page.goto(${js(form.url)});`, ...checksCode(profile)];
   const items = Array.isArray(profile.fields) ? profile.fields : Object.entries(profile.fields || {}).map(([target, value]) => ({ target, value }));
@@ -324,6 +324,9 @@ function fillStep(step, form, profile, fields = {}) {
     // The template's own rule for the box (/3): the value made by it, as Power Loader makes it.
     const r = Object.fromEntries(['part', 'round', 'map'].filter((k) => item[k] !== undefined).map((k) => [k, item[k]]));
     const at = js(`${step.name}: ${target}`);
+    // A value Power Loader works out (an age, a sum, a date some days on, a decision): this script doesn't work it
+    // out; it is given in PL_CASE, as a typed one is, or its box is left empty.
+    if (fields[key]?.derive !== undefined) { lines.push(`// ${key} is worked out in Power Loader: give it in PL_CASE, or this box is left empty.`); worked.add(key); }
     lines.push(Object.keys(r).length
       ? `{ const x = await pl.caseValue(page, vars, data, ${js(key)}, ${js(filters)}); if (x != null) { const y = pl.rule(x, ${js(r)}, ${js(ruleType(r, fields[key]))}); await pl.fill(${loc}, y); filled[${at}] = y; } }`
       : `{ const x = await pl.caseValue(page, vars, data, ${js(key)}, ${js(filters)}); if (x != null) { await pl.fill(${loc}, x); filled[${at}] = x; } }`);
@@ -353,6 +356,7 @@ export function exportPlaywright(flow, { engineSource, convertProfile }) {
   const tests = [];
   const skipped = [];
   const keys = new Set();
+  const worked = new Set();
   for (const step of steps) {
     let out;
     try {
@@ -365,7 +369,7 @@ export function exportPlaywright(flow, { engineSource, convertProfile }) {
         const form = files[`forms/${step.formId}.json`];
         const raw = files[`profiles/${form?.fill || `fill/${step.formId}`}.json`];
         const v2 = raw ? asV2(raw, convertProfile) : { why: 'its template isn’t in the flow’s files' };
-        out = v2.why ? { skip: v2.why } : fillStep(step, form, v2.profile, flow.fields || files['fields.json']?.fields || {});
+        out = v2.why ? { skip: v2.why } : fillStep(step, form, v2.profile, flow.fields || files['fields.json']?.fields || {}, worked);
       } else continue;
     } catch (e) {
       if (!(e instanceof NotExported)) throw e;
@@ -401,7 +405,7 @@ test.afterAll(() => { if (process.env.PL_OUT) writeFileSync(process.env.PL_OUT, 
 
 ${tests.join('\n\n')}
 `;
-  const example = { ref: 'the case reference', ...Object.fromEntries([...keys].sort().map((k) => [k, null])) };
+  const example = { ref: 'the case reference', ...Object.fromEntries([...new Set([...keys, ...worked])].sort().map((k) => [k, null])) };
   const readme = `# ${flow.name || 'Flow'}: a Playwright script
 
 Exported from Power Loader. It does what the flow does: opens each page the flow reads and reads it as Power
@@ -412,7 +416,9 @@ Loader would, then fills each form from what it read, **without submitting**.
     PL_CASE=case.json PL_OUT=run.json npx playwright test     # and write what was read and filled to run.json
 
 \`case.json\` holds the case: its \`ref\` (the case reference, used in the pages' addresses) and any value the
-caseworker types. \`case.example.json\` lists the names. This folder holds no case data.
+caseworker types. \`case.example.json\` lists the names. This folder holds no case data.${worked.size ? `
+
+Worked out in Power Loader, not by this script: ${[...worked].sort().map((k) => `\`${k}\``).join(', ')}. Give ${worked.size === 1 ? 'it' : 'them'} in \`case.json\`, or ${worked.size === 1 ? 'its box is' : 'their boxes are'} left empty.` : ''}
 
 - \`flow.spec.ts\`: the steps. Its locators are Playwright's own, except \`valueFor()\` (the value next to a label)
   and \`cell({ column })\` (a table cell under a heading), which are Power Loader's and come from \`powerloader.ts\`.

@@ -8,6 +8,7 @@
 /* global browser, DOMParser */
 import { openSection } from './settings.js';
 import { h, memo, plural, time, announce, describeError, draftInput, clearDraft } from '../ui/dom.js';
+import { bookmarksOfFlow, removeFlowBookmarks } from '../lib/bookmarks.js';
 import { confirmDialog } from '../ui/dialog.js';
 import { saveFile } from '../ui/download.js';
 import { contentHash } from '../lib/hash.js';
@@ -1019,8 +1020,11 @@ function overview(context, flow, issues, { back = true, add = null, facts = fact
 function flowFoot(context, flow, issues) {
   const { act } = context;
   const remove = async () => {
-    if (!await confirmDialog({ title: `Delete ${flow.name || 'this flow'}?`, text: flow.exported ? 'You exported it, so a copy may already be with a maintainer.' : 'It hasn’t been exported.', confirm: 'Delete flow', danger: true })) return;
+    // Its waiting cases' bookmarks go with it: nothing could resume them.
+    const waiting = bookmarksOfFlow(context.data.bookmarks, flow.id).length;
+    if (!await confirmDialog({ title: `Delete ${flow.name || 'this flow'}?`, text: `${flow.exported ? 'You exported it, so a copy may already be with a maintainer.' : 'It hasn’t been exported.'}${waiting ? ` Its ${plural(waiting, 'waiting case')} ${waiting === 1 ? 'goes' : 'go'} too.` : ''}`, confirm: 'Delete flow', danger: true })) return;
     await updateFlows((list) => { const i = list.findIndex((x) => x.id === flow.id); if (i >= 0) list.splice(i, 1); });
+    await removeFlowBookmarks(flow.id).catch(() => {});
     forgetValues(flow.id);
     await act.reload();
     await openAt(null);

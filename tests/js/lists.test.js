@@ -336,7 +336,7 @@ test('drafted, a value with each is a flow 2 field with each; the hardship demoâ
   assert.deepEqual(flow.fields.householdIncome.derive, { sum: ['memberIncome'] });
   assert.deepEqual(flow.fields.membersNoted.derive, { count: 'memberName' });
   assert.equal(flowSchemaFor(flow), FLOW_SCHEMA_2);
-  assert.equal(flowSchemaFor({ ...flow, fields: { a: { label: 'A' } }, pages: [] }), FLOW_SCHEMA);
+  assert.equal(flowSchemaFor({ ...flow, fields: { a: { label: 'A' } }, pages: [{ id: 'p1', role: 'input' }, { id: 'p2', role: 'output' }] }), FLOW_SCHEMA);
   assert.deepEqual(validateFlow(flow).filter((i) => i.severity === 'error' && /list|each/.test(`${i.code} ${i.message}`)), []);
   // Exported and imported: each kept.
   const back = importFlow(exportFlow(flow));

@@ -644,7 +644,7 @@ async function init() {
   browser.storage.onChanged.addListener((changes, area) => { if (area === 'session' && changes.pendingRegion?.newValue) void startPendingRegion(ctx()); });
   browser.storage.onChanged.addListener(async (changes, area) => {
     if (area !== 'local') return;
-    if (!['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'flowIds', 'settings', 'cases', 'processLog', 'procedures', 'procedureSystems', 'assistantNotes'].some((k) => k in changes) && !Object.keys(changes).some((k) => k.startsWith(FLOW_KEY))) return;
+    if (!['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'flowIds', 'settings', 'cases', 'processLog', 'procedures', 'procedureSystems', 'assistantNotes', 'bookmarks'].some((k) => k in changes) && !Object.keys(changes).some((k) => k.startsWith(FLOW_KEY))) return;
     // The case ended here or elsewhere (a context never receives its own CASE_ENDED message).
     if ('case' in changes && changes.case.oldValue && !changes.case.newValue) resetCaseViews();
     // A case opened here or elsewhere: the assistant does nothing while one runs.

@@ -49,23 +49,31 @@ export const FLOW_SCHEMA = 'powerloader-flow/1';
 // Version 2 adds two things, each written only when a flow uses it (flowSchemaFor()), so a flow that uses neither
 // still reads in a Power Loader that knows only /1: an address that writes a value another way ({key|filter}) or
 // leaves a part to the caseworker ({*}) (lib/journey.js); and working something out (a comparison, an "either … or",
-// a worked-out value) or waiting (lib/logic.js, docs/plans/worked-out-logic.md).
+// a worked-out value) or waiting (lib/logic.js, docs/plans/worked-out-logic.md); and a flow with no form to fill, or no
+// page to clip, which a version that knows only /1 would give an empty one and not start.
 export const FLOW_SCHEMA_2 = 'powerloader-flow/2';
 const FLOW_SCHEMAS = [FLOW_SCHEMA, FLOW_SCHEMA_2];
 
 /**
  * The flow file's schema: the lowest version that holds what it uses. Version 2: a link, a page's address, a fetch's
  * or a template's address with a filter or a part left to the caseworker; a field worked out (`derive`); a condition
- * comparing an amount or a date, an "either … or" or equals on a field without options; a step that waits; or a list's
- * value (`each`, lib/lists.js).
+ * comparing an amount or a date, an "either … or" or equals on a field without options; a step that waits; a list's
+ * value (`each`, lib/lists.js); or no form to fill (and no list of links), or no page to clip.
  */
 export function flowSchemaFor(flow) {
+  if (usesV2Content(flow)) return FLOW_SCHEMA_2;
+  // A flow with no page to clip, or no form to fill and no list of links: 1.5.1 would add an empty one and refuse to
+  // start it. As version 2, 1.5.1 refuses the file instead.
+  if (!pagesOf(flow, 'input').length || (!pagesOf(flow, 'output').length && !hasListRequest(flow))) return FLOW_SCHEMA_2;
+  return FLOW_SCHEMA;
+}
+/** Whether a flow holds what only version 2 can: a link filter, a worked-out or list value, a wait, a newer condition. */
+export function usesV2Content(flow) {
   const urls = flow.pages.flatMap((p) => [p.url, p.draft?.profile?.urlPattern, ...(p.step?.links || []).map((l) => l.url), ...(p.fetch?.requests || []).map((r) => r.url), p.fetch?.then?.url]);
-  if (urls.some((u) => typeof u === 'string' && linkUsesFilters(u))) return FLOW_SCHEMA_2;
+  if (urls.some((u) => typeof u === 'string' && linkUsesFilters(u))) return true;
   const fields = flow.fields || {};
   const conds = flow.pages.flatMap((p) => conditionsOf(p.step?.when));
-  if (Object.values(fields).some((f) => f?.derive !== undefined || f?.yesNoFirst === true || f?.each !== undefined) || flow.pages.some(isWaitPage) || conds.some((w) => newerCondition(w, fields))) return FLOW_SCHEMA_2;
-  return FLOW_SCHEMA;
+  return Object.values(fields).some((f) => f?.derive !== undefined || f?.yesNoFirst === true || f?.each !== undefined) || flow.pages.some(isWaitPage) || conds.some((w) => newerCondition(w, fields));
 }
 export const ROLES = { output: 'Form to fill', input: 'Page to clip', guide: 'Page to visit', email: 'Email to send', scan: 'Screenshot to read', fetch: 'Pages to fetch' };
 // Steps that aren't a web page: nothing to bind, read or fill on a page.
@@ -1767,7 +1775,9 @@ export function importFlow(doc, { keepIds = false } = {}) {
   });
   // A file that says version 1 but uses what only version 2 holds (a worked-out value, a wait, a comparison, a link
   // filter) would be read differently by a version that reads only 1: refused, as a file in a newer version is.
-  if (doc.schema === FLOW_SCHEMA && flowSchemaFor(flow) === FLOW_SCHEMA_2) throw new Error(`This flow file says ${FLOW_SCHEMA} but uses what only ${FLOW_SCHEMA_2} holds (a worked-out value, a wait, a comparison or a link filter): export it again from the Power Loader it was made in`);
+  // Only what it holds: a version 1 file with no form or no page to clip (written before such a flow was version 2)
+  // reads as it says.
+  if (doc.schema === FLOW_SCHEMA && usesV2Content(flow)) throw new Error(`This flow file says ${FLOW_SCHEMA} but uses what only ${FLOW_SCHEMA_2} holds (a worked-out value, a list, a wait, a comparison or a link filter): export it again from the Power Loader it was made in`);
   return flow;
 }
 

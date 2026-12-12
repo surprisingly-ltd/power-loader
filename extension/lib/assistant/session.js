@@ -10,6 +10,7 @@ import { assistantAllowed, ASSISTANT_OFF_TEXT } from '../ai/settings.js';
 import { checkAllowed } from '../policy.js';
 import { detect, effectiveSettings } from '../privacy-detect.js';
 import { isAddress } from '../journey.js';
+import { conditionFields, waySources, waysOf } from '../logic.js';
 import { escapeRe } from '../pii.js';
 import { leaksIn } from '../drafts.js';
 import { ROLES, isBackPage as goesBack, isWaitPage, keysOf, pageOf, renamePage, testCurrent, validateFlow } from '../flows.js';
@@ -806,6 +807,11 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const key = restored?.ok && decides(restored.value) ? restored.value : said;
     const f = flow.fields[key];
     if (!decides(key)) throw new Refusal(`${tag(said)} isn’t a decision’s field: decision is the key of the field a decision sets`);
+    // Worked out from the case's values: answered by the person, it would stay as the caseworker's change on the case.
+    if (f.derive !== undefined) {
+      const from = [...new Set(waysOf(f.derive).flatMap((d) => [...waySources(d), ...(Array.isArray(d?.choose) ? d.choose.flatMap((c) => conditionFields(c?.when)) : [])]))].filter((k) => Object.hasOwn(flow.fields, k));
+      throw new Refusal(`${tag(said)} is worked out from the case’s values${from.length ? ` (${from.map((k) => flow.fields[k].label || k).join(', ')})` : ''}, and this conversation can’t answer it: don’t ask it. Work on the pages both answers share, then tell the person, in a line, to clip the page with those values on the case and ground the rest with ✦ Ground this route with this case`);
+    }
     if (grounding.route.answers.some((a) => a.field === key)) throw new Refusal(`The case has answered ${tag(said)} already: ${JSON.stringify(grounding.route.answers.find((a) => a.field === key).value)}`);
     const shown = plainWords(question, flow, { pages: true });
     const reply = await host.askUser({ question: shown, options: [...f.options], multiple: false });

@@ -1730,6 +1730,31 @@
     }
   }
 
+  // A number the page writes in two elements with nothing but space between them (£551<sup>50</sup>, pounds and
+  // pence apart): read as one text it is another number (55150, or 551). One of the element's texts ends with a
+  // digit and the next, in another element, starts with one.
+  function splitDigits(el) {
+    if (!el || el.nodeType !== 1) return false;
+    const texts = [];
+    const walk = (n) => { for (const c of n.childNodes) { if (c.nodeType === 3) { if (c.data.trim()) texts.push(c); } else if (c.nodeType === 1) walk(c); } };
+    walk(el);
+    // Where digits run on from one element into the next, the number they make (digits, commas and points on either
+    // side): one with a point in it says where the pence start (1<span>234</span>.56 reads right), so only a number
+    // without one is split. A point elsewhere in the element (a date, another amount) doesn't count.
+    let all = '';
+    const at = texts.map((t) => { const start = all.length; all += t.data; return start; });
+    return texts.some((b, i) => {
+      if (!(i > 0 && texts[i - 1].parentNode !== b.parentNode && /\d\s*$/.test(texts[i - 1].data) && /^\s*\d/.test(b.data))) return false;
+      const left = /[\d.,]*\s*$/.exec(all.slice(0, at[i]))[0];
+      const right = /^\s*[\d.,]*/.exec(all.slice(at[i]))[0];
+      return !/\d\s*\.\s*\d/.test(`${left}${right}`.trim());
+    });
+  }
+  const SPLIT_WARNING = 'The number is written in two parts on the page (pounds and pence apart, say), so it reads wrong: read each part ($parts)';
+  const numberFilter = (filters) => filters.some((f) => /^\s*(number|int)\s*$/.test(String(f)));
+  // Read as a number: by a filter, or text that is one (£65861, a money field read with no filter).
+  const readsNumber = (filters, value) => numberFilter(filters) || (typeof value === 'string' && /^-?£?\s?\d[\d,]*(\.\d+)?$/.test(value.trim()));
+
   function tooMany(n, what = 'a field reads') {
     return new LocatorError(`Matched ${n} elements: ${what} one. Add .first(), .nth(i) or a filter`);
   }
@@ -1764,6 +1789,7 @@
         value = applyFilter(value, name, arg, fctx);
       }
       if (value == null) return { value, count: hits.length, matched: !!hits.length, ...from, warning: hits.length ? 'Matched an element but it has no value' : 'Selector matched nothing' };
+      if (hits.length === 1 && (!terminal || /^(textContent|innerText)$/.test(terminal.name)) && readsNumber(filters, value) && splitDigits(hits[0] instanceof TextHit ? null : hits[0])) return { value, count: 1, matched: true, ...from, split: true, warning: SPLIT_WARNING };
       return { value, count: hits.length, matched: !!hits.length, ...from };
     } catch (e) {
       if (e instanceof LocatorError || e instanceof I().ExtractError) return { value: null, count: 0, matched: false, error: e.message };
@@ -1822,18 +1848,26 @@
 
   /**
    * url.x variables: the {x} parts of a template's urlPattern, read from the page's address. Nothing for a
-   * pattern without them or an address that doesn't fit it.
+   * pattern without them or an address that doesn't fit it. A part written another way ({x|digits}) or that no
+   * value fills ({*}) matches its text but gives no variable, as it isn't the value; {x|path} gives the value
+   * with its slashes.
    */
   function urlVars(pattern, url) {
     const out = {};
     if (typeof pattern !== 'string' || !pattern.includes('{') || !url) return out;
     const names = [];
-    const re = pattern.split(/(\{[A-Za-z_][A-Za-z0-9_]*\})/).map((part) => {
+    const re = pattern.split(/(\{(?:\*|[A-Za-z_][A-Za-z0-9_]*(?:\|[^{}|]*)*)\})/).map((part) => {
       const m = /^\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(part);
       if (m) {
         names.push(m[1]);
         return '([^/?#]*)';
       }
+      const f = /^\{([A-Za-z_][A-Za-z0-9_]*)\|path\}$/.exec(part);
+      if (f) {
+        names.push(f[1]);
+        return '([^?#]*?)';
+      }
+      if (/^\{(\*|[A-Za-z_][A-Za-z0-9_]*\|[^{}]*)\}$/.test(part)) return /\|path\b/.test(part) ? '(?:[^?#]*?)' : '(?:[^/?#]*)';
       return part.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
     }).join('');
     const m = new RegExp(`^${re}(?:[?#].*)?$`).exec(String(url));

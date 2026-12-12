@@ -15,7 +15,7 @@ import { exportPlaywright } from '../lib/playwright-export.js';
 import { convertProfile } from '../lib/convert-profile.js';
 import { zipFiles } from '../lib/zip.js';
 import { TYPES, validateValue } from '../lib/fields.js';
-import { addRowField, addressNeeds, addressPattern, guessKey, carryPassed, judgeFillTest, judgeTest, leaksIn, notePassed, passedFor, picksOf, readdress, recordTest, removeRowField, rowPicksOf, SCHEMA as PROFILE_SCHEMA, testedNow } from '../lib/drafts.js';
+import { addRowField, addressNeeds, addressPattern, guessKey, carryPassed, formPageOf, judgeFillTest, pageProbes, testAddress, judgeTest, leaksIn, notePassed, passedFor, picksOf, readdress, recordTest, removeRowField, rowPicksOf, SCHEMA as PROFILE_SCHEMA, settleSchema, testedNow } from '../lib/drafts.js';
 import {
   addField, addLink, addPage, addSeries, addTimeline, applyFormAnswer, applyPageAnswer, applyStepsAnswer, bindPage, contract, exportBlocked, exportedNow, exportFlow, flowFileName, flowLib,
   choosesFrom, setChoose, copyLibraryFlow, libraryFlow, flowFromLibrary, flowReady, flowSnapshot, guessType, importFlow, journeyOf, startable, keysOf, linkUrl, linkVars, mapPick, moveStep, newFlow, pageAddress, pageMatches, pageOf, pagesOf,
@@ -29,7 +29,7 @@ import { FETCH_LIMITS, FORMATS, failureText, formatOf, judgeDocument, judgeFetch
 import { jsonTree } from './json-tree.js';
 import { hostsLayer } from '../lib/access.js';
 import { DESCRIBED, addressFromSystem, confirmVisits, flattenSteps, pageSources, procedureGuidance } from '../lib/procedures.js';
-import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_REQUESTS, SHAPES, WHEN_IS, caseVars, colourOf, conditionsOf, REF_LABEL, templateVars } from '../lib/journey.js';
+import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_REQUESTS, SHAPES, WHEN_IS, caseVars, colourOf, conditionsOf, REF_LABEL, linkNames } from '../lib/journey.js';
 import { ANNOTATION_TYPES, STYLE_PRESETS } from '../lib/annotations.js';
 import { noteState } from './annotate.js';
 import { parseSnapshot } from '../lib/ai/snapshot.js';
@@ -327,13 +327,16 @@ async function askAi(context, keys = flowUi.aiKeys, { presentFor = null, newFiel
     // The boxes the person can see, as the look shows them (lib/agent.js unseenIn()), each as a flow fills it.
     const form = flowForm(await describeForm(ui.page.id, { schema: PROFILE_SCHEMA, pageBoxes: true, seen: true }));
     const boxes = formBoxes(form);
+    // The page of the form open, when its pages share an address (lib/drafts.js pageProbes()).
+    const markers = pageProbes(page.draft);
+    const formPage = Object.keys(markers).length ? formPageOf(page.draft, await probeTab(ui.page.id, { schema: page.draft.profile.schema, fields: markers }).catch(() => ({}))) : 0;
     await runAi(ai, 'flowForm', { form, title: ui.page.title, url: ui.page.url, guidance: flow.guidance, procedure: procedureGuidance(flow, page) }, async (out) => {
       const at = `${flow.id}:${page.id}`;
       const r = await updateFlow(flow.id, (f) => {
         const p = pageOf(f, page.id);
         const passed = passedFor(boxesPassed.get(at), p.draft);
         if (out.name && /^Form to fill \d+$/.test(p.name)) renamePage(p, out.name);
-        const res = applyFormAnswer(f, page.id, out, boxes, { passed, url: ui.page.url, newFields });
+        const res = applyFormAnswer(f, page.id, out, boxes, { passed, url: testAddress(ui.page.url, formPage), newFields });
         // The boxes kept from the form's other page keep what their test found there; the rest is tested again.
         boxesPassed.set(at, carryPassed(passed, p.draft, res.kept));
         return res;
@@ -343,7 +346,10 @@ async function askAi(context, keys = flowUi.aiKeys, { presentFor = null, newFiel
       left = r.left.map((b) => b.label);
       announce(`The AI found ${plural(r.mapped, 'field')} on this form${r.added ? `, ${r.added} new to the flow` : ''}${r.dropped.length ? `; ${r.dropped.length} suggestions weren’t boxes on it` : ''}${r.left.length ? `. Left empty, as no step has a value for ${r.left.length === 1 ? 'it' : 'them'}: ${r.left.slice(0, 5).map((b) => b.label).join(', ')}${r.left.length > 5 ? ` and ${r.left.length - 5} more` : ''}` : ''}. Check them, then test.`);
     }, { present });
-    return newFields ? found : { found, left };
+    // Questions on the form that add boxes once answered (lib/agent.js revealsBoxes()), by their words: the boxes
+    // they add aren't on the page until then.
+    const reveals = [...new Set([...form.controls, ...form.groups.flatMap((g) => g.controls)].filter((c) => c.reveals).map((c) => c.section || c.label).filter(Boolean))];
+    return newFields && !reveals.length ? found : { found, left, reveals };
   }
   const want = (keys?.length ? keys : Object.keys(flow.fields)).filter((k) => flow.fields[k] && !flow.fields[k].manual);
   if (!want.length) { announce('The flow has no fields to find yet. Make a form to fill first: its fields are what the pages gather.'); return null; }
@@ -443,7 +449,7 @@ async function runTest(context) {
     const known = knownValues(context, flow.id, page.id);
     const next = structuredClone(page.draft);
     if (readdress(next, ui.page.url, known, flow.fields)) {
-      const saved = await updateFlow(flow.id, (f) => { const q = pageOf(f, page.id); if (q.url === q.draft.profile.urlPattern) q.url = next.profile.urlPattern; q.draft.profile.urlPattern = next.profile.urlPattern; return structuredClone(f); });
+      const saved = await updateFlow(flow.id, (f) => { const q = pageOf(f, page.id); if (q.url === q.draft.profile.urlPattern) q.url = next.profile.urlPattern; q.draft.profile.urlPattern = next.profile.urlPattern; settleSchema(q.draft.profile); return structuredClone(f); });
       flow = saved || flow;
       page = pageOf(flow, page.id) || page;
     }
@@ -454,8 +460,10 @@ async function runTest(context) {
     if (page.role === 'output') {
       const boxes = Object.fromEntries(picksOf(page.draft).filter((p) => p.key).map((p) => [p.box, p.box]));
       // A form of two pages is tested on each, with its whole template: a box found on the other page passes here.
+      // A form of more than one page at one address: each of its pages is told by its heading, and kept apart.
       const memory = boxesPassed.get(`${flow.id}:${page.id}`) || {};
-      test = judgeFillTest(page.draft, await probeTab(ui.page.id, { schema: page.draft.profile.schema, fields: boxes }), { url: ui.page.url, lib, passed: passedFor(memory, page.draft) });
+      const probes = await probeTab(ui.page.id, { schema: page.draft.profile.schema, fields: { ...boxes, ...pageProbes(page.draft) } });
+      test = judgeFillTest(page.draft, probes, { url: testAddress(ui.page.url, formPageOf(page.draft, probes)), lib, passed: passedFor(memory, page.draft) });
       boxesPassed.set(`${flow.id}:${page.id}`, notePassed(memory, page.draft, test));
     } else {
       // A value only some cases have is looked for only in the page itself: past it, the fallback could find another.
@@ -468,7 +476,7 @@ async function runTest(context) {
     const failed = Object.values(test.fields).filter((x) => !x.ok).length;
     // A form's boxes missing from a page that has others of it: perhaps another page of the form at the same address.
     const missing = page.role === 'output' && Object.values(test.fields).some((x) => x.ok && x.count) && Object.values(test.fields).some((x) => !x.ok && !x.count);
-    announce(test.ok ? 'Test passed on this page.' : `Test failed: ${failed ? plural(failed, 'field') : test.leaks[0] || 'nothing found on the page'}${missing ? '. A form whose next page keeps the same address can’t be tested across its pages: test each page’s boxes on that page, or fill them manually' : ''}`);
+    announce(test.ok ? 'Test passed on this page.' : `Test failed: ${failed ? plural(failed, 'field') : test.leaks[0] || 'nothing found on the page'}${missing ? '. Another page of the form? Test it on each of its pages: a box found on one passes on the others' : ''}`);
     context.act.refresh();
     return test;
   } catch (e) { announce(`Couldn’t test: ${describeError(e)}`, { error: true }); }
@@ -554,7 +562,8 @@ export async function templateForAssistant(given, flowId, pageId, { presentFor =
   const answer = await askAi(context, page.role === 'input' ? pageKeys(flow, page) : null, { presentFor, newFields: page.role !== 'output' || !fromProcedure });
   if (answer === null || answer?.found === null) throw new Refusal('The person didn’t send the template request');
   const found = typeof answer === 'number' ? answer : answer.found;
-  const left = typeof answer === 'number' ? [] : answer.left;
+  const left = typeof answer === 'number' ? [] : answer.left || [];
+  const reveals = typeof answer === 'number' ? [] : answer.reveals || [];
   // Tested as the request left it: the context's data is from before its fields were saved.
   const saved = await readFlows();
   const test = await runTest({ ...context, data: { ...context.data, flows: saved } });
@@ -573,7 +582,7 @@ export async function templateForAssistant(given, flowId, pageId, { presentFor =
   const why = [...new Set(Object.values(test.fields || {}).filter((f) => !f.ok).flatMap((f) => f.why || []))];
   // What its address needs for a case (field keys only), for the assistant to say plainly when a case can't open it.
   const address = page.role === 'input' ? addressNote(context, flowId, pageOf(now, pageId)) : null;
-  return { found, ...(left.length ? { left } : {}), test: { ok: !!test.ok, failed: failedKeys(now, pageOf(now, pageId), test), misread, leaks: leaked, inName, why }, ...(address ? { address } : {}) };
+  return { found, ...(left.length ? { left } : {}), ...(reveals.length ? { reveals } : {}), test: { ok: !!test.ok, failed: failedKeys(now, pageOf(now, pageId), test), misread, leaks: leaked, inName, why }, ...(address ? { address } : {}) };
 }
 
 // ------------------------------------------------------------------ problems and their fixes
@@ -1095,6 +1104,14 @@ function targetBar(context, flow, page) {
     Button({ variant: 'link', size: 's', 'data-key': 'fl-target-cancel', onclick: () => { flowUi.target = null; context.act.render(); } }, 'Cancel'));
 }
 
+// What a form's template does with a box's value (a /3 rule, lib/fill.js ruleValue()) and the form's page it is on.
+const RULE_PART = { first: 'the first name', last: 'the last name', day: 'the day', month: 'the month', year: 'the year', pounds: 'the pounds', pence: 'the pence' };
+const ruleWords = (p) => [
+  p.part ? `Takes ${RULE_PART[p.part] || p.part}` : p.round ? (p.round === 'nearest' ? 'Rounded to the nearest pound' : `Rounded ${p.round} to whole pounds`)
+    : p.map ? `Puts ${Object.entries(p.map).map(([k, v]) => `${v} for ${k}`).join(', ')}` : null,
+  p.page ? `Page ${p.page} of the form` : null,
+].filter(Boolean).join(' · ');
+
 function fieldRows(context, flow, page) {
   const picks = picksOf(page.draft).filter((p) => p.key);
   const res = testCurrent(page.draft) ? page.draft.tested.fields : {};
@@ -1119,7 +1136,7 @@ function fieldRows(context, flow, page) {
           Button({ variant: 'link', size: 's', 'data-key': `${id}-map`, disabled: !flowUi.picking, onclick: () => { flowUi.target = key; flowUi.selected = null; announce(`Click ${page.role === 'output' ? 'the box' : 'the value'} for ${f.label} on the page`); context.act.render(); } }, p ? 'Change' : page.role === 'output' ? 'Choose its box' : 'Find it'),
           p ? Button({ variant: 'link', size: 's', 'data-key': `${id}-rm`, onclick: () => changePage(context, (fl, pg) => unmapKey(pg, key), `${f.label} removed from this page`) }, 'Not this') : null)),
       p ? h('div', { class: 'row', style: 'gap:4px;flex-wrap:wrap' },
-        page.role === 'output' ? h('span', {}, 'Box: ', h('b', {}, box?.label || p.box)) : h('span', {}, 'Reads ', h('b', {}, probe && probe.value != null ? String(probe.value) : cand ? `‘${cand.value}’` : '…')),
+        page.role === 'output' ? h('span', {}, 'Box: ', h('b', {}, box?.label || p.box), ruleWords(p) ? h('span', { class: 'muted' }, ` · ${ruleWords(p)}`) : null) : h('span', {}, 'Reads ', h('b', {}, probe && probe.value != null ? String(probe.value) : cand ? `‘${cand.value}’` : '…')),
         howPill(p)) : h('span', { class: 'muted' }, elsewhere.length ? `Found on ${elsewhere.join(', ')}. Find it here too only if this page is another source.` : page.role === 'output' ? 'No box yet' : 'Not found on this page yet'),
       p ? h('code', {}, p.selector || p.box) : null,
       page.role === 'output' ? h('div', { class: 'row', style: 'gap:10px' },
@@ -1276,7 +1293,7 @@ async function runFetchedTest(context, flow, page) {
   const lib = flowLib(flow, data.lib);
   if (isListRequest(r)) { await runListTest(context, flow, page, r, lib); return; }
   const tpl = requestUrl(flow, r);
-  for (const k of templateVars(tpl)) { const v = document.querySelector(`[data-key="fl-sample-${k}"]`)?.value; if (v != null) flowUi.samples[k] = v.trim(); }
+  for (const k of linkNames(tpl)) { const v = document.querySelector(`[data-key="fl-sample-${k}"]`)?.value; if (v != null) flowUi.samples[k] = v.trim(); }
   const say = (out) => { flowUi.fetchTest = { pageId: page.id, at: Date.now(), ...out }; context.act.render(); };
   try {
     const layers = [...await currentAccess(), hostsLayer(lib.approvedHosts)];
@@ -1338,7 +1355,7 @@ function fetchedCard(context, flow, page) {
   const step = pageOf(flow, page.parent);
   const r = requestsOf(step).find((x) => x.pageId === page.id);
   if (!step || !r) return null;
-  const names = isListRequest(r) ? [] : templateVars(requestUrl(flow, r));
+  const names = isListRequest(r) ? [] : linkNames(requestUrl(flow, r));
   const onPage = testCurrent(page.draft) && page.draft.tested.ok;
   const f = page.draft.tested?.fetched;
   const res = flowUi.fetchTest?.pageId === page.id ? flowUi.fetchTest : null;
@@ -1400,7 +1417,7 @@ async function fetchJsonSample(context, flow, page) {
   const lib = flowLib(flow, data.lib);
   if (isListRequest(r)) { await runListTest(context, flow, page, r, lib); return; }
   const tpl = requestUrl(flow, r);
-  for (const k of templateVars(tpl)) { const v = document.querySelector(`[data-key="fl-sample-${k}"]`)?.value; if (v != null) flowUi.samples[k] = v.trim(); }
+  for (const k of linkNames(tpl)) { const v = document.querySelector(`[data-key="fl-sample-${k}"]`)?.value; if (v != null) flowUi.samples[k] = v.trim(); }
   const say = (out) => { flowUi.jsonResult = { pageId: page.id, at: Date.now(), ...out }; context.act.render(); };
   try {
     const layers = [...await currentAccess(), hostsLayer(lib.approvedHosts)];
@@ -1505,7 +1522,7 @@ function jsonEditor(context, flow, page, issues) {
   const r = requestsOf(step).find((x) => x.pageId === page.id);
   const back = async () => { await openAt(flow.id, page.parent && pageOf(flow, page.parent) ? page.parent : null); act.refresh(); };
   const tpl = r ? requestUrl(flow, r) : page.url;
-  const names = templateVars(tpl);
+  const names = linkNames(tpl);
   const label = (k) => (k === 'ref' ? REF_LABEL : flow.fields[k]?.label || k);
   const sample = flowUi.jsonSample?.pageId === page.id ? flowUi.jsonSample : null;
   const res = flowUi.jsonResult?.pageId === page.id ? flowUi.jsonResult : null;

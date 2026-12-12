@@ -16,6 +16,9 @@ This is the demo's procedure whose form is hard to fill: the Council Tax Support
 - s4 reads the tenant's whole name (`tenantName`) off the rent account, which is all Harbour Homes shows; the
   form asks for the first name and last name apart.
 - s7 fills both pages of the form; s8 (proof of income, the declaration) is the person's; s10 reads the reference.
+- The monthly rent and weekly income have pence, and the form takes whole pounds: s7 and the two values' notes say to
+  round them to the nearest pound (2026-12-12), as the form's own hint does, so a template may write that rule and
+  fill both boxes. Without it they were the caseworker's.
 
 ## Unsure
 - Case Manager shows the first and last names apart too: the procedure asks for the rent account's whole name on

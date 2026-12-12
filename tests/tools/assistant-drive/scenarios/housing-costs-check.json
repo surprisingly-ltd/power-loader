@@ -100,20 +100,14 @@
         "url": "cm/case-1002.html",
         "byStep": false
       },
-      {
-        "url": "ledger/case/HSG/2026/1002/index.html",
-        "byStep": false
-      },
+      "ledger/case/HSG/2026/1002/index.html",
       "claims/app.html#/claims/NC-6611",
       "plans/clients/NC-6611/claims/CL-21695.html",
       {
         "url": "credits/record.html?id=QQ614368D&tab=income",
         "byStep": false
       },
-      {
-        "url": "rents/statement/0031972.html",
-        "byStep": false
-      },
+      "rents/statement/0031972.html",
       {
         "url": "ctax/search.html?nino=QQ+61+43+68+D",
         "lands": "ctax/search.html?nino=QQ%2061%2043%2068%20D"

@@ -56,7 +56,10 @@ reject the approval (nothing reaches AMO), fix it in a pull request, and release
 Every library file names its type and version in `schema` (`powerloader-profile/2`). A version of Power Loader
 reads every version of a type up to the newest it knows and refuses a file in one it doesn't know, rather than
 read it as something else (1.4.1 read `/2` templates as `/1` and got nothing). A **library format** is a set of
-those versions, listed in `extension/lib/schemas.js` (`FORMATS`); format 2 is format 1 with `/2` templates.
+those versions, listed in `extension/lib/schemas.js` (`FORMATS`); format 2 is format 1 with `/2` templates; format 3 adds procedure 2, flow 2, form 2 and profile 3
+(a `/3` template is a `/2` one that may say how a box takes its value, read a value from parts, write a value another
+way in a link, or tell a form's pages apart). A file is written in the lowest version that holds what it uses, so a
+template with none of the new keys stays `/2` for versions that read only format 2.
 
 A library publishes its newest format at its root and keeps older formats beside it, each a whole library with
 its own manifest under `older/<format>/`, named in the root manifest's `older`. A sync reads the newest format

@@ -30,19 +30,30 @@
 //             source: { type: 'page', pageId, rows, label, start, end, at } | { type: 'fields', start, end, at } }] }
 import './locators.js';
 import { canonical } from './hash.js';
-import { TYPES, ruleErrors, validateFieldDefs } from './fields.js';
+import { TYPES, ruleErrors, typeOf, validateFieldDefs } from './fields.js';
+import { partFits } from './fill.js';
 import { indexLibrary } from './library.js';
 import { addressFromSystem, coverage, flattenSteps, flowRoutes, KINDS, kindOf, LIMITS as PROCEDURE_LIMITS, pageSources } from './procedures.js';
 import { allowed, globVerdict, isBackgroundRule } from './access.js';
 import { LIMITS as NOTE_LIMITS, annotationErrors, noteVars } from './annotations.js';
 import { newerMessage, unreadableSchemas } from './schemas.js';
-import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, SHAPES, STEPS_SCHEMA, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, showErrors, emailErrors, fetchTemplateErrors, scanErrors, templateErrors, templateVars, whenErrors } from './journey.js';
+import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, SHAPES, STEPS_SCHEMA, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, showErrors, emailErrors, fetchTemplateErrors, scanErrors, templateErrors, templateVars, linkNames, linkUsesFilters, whenErrors } from './journey.js';
 import {
-  editDraft, editPicks, exportBody, newFillDraft, newPageDraft, picksOf, randomDraftId, rowPicksOf, SCHEMA as PROFILE_SCHEMA, SCHEMA_1, suggestPatterns,
+  editDraft, editPicks, exportBody, isV2, settleSchema, MAX_FORM_PAGES, newFillDraft, pageMarker, newPageDraft, picksOf, randomDraftId, rowPicksOf, SCHEMA as PROFILE_SCHEMA, SCHEMA_1, suggestPatterns,
   elsewhereBoxes,
 } from './drafts.js';
 
 export const FLOW_SCHEMA = 'powerloader-flow/1';
+// /1 and an address that writes a value another way ({key|filter}) or leaves a part to the caseworker ({*})
+// (lib/journey.js). Written only when a flow uses one (flowSchemaFor()), so a flow that doesn't still reads in a
+// Power Loader that knows only /1.
+export const FLOW_SCHEMA_2 = 'powerloader-flow/2';
+const FLOW_SCHEMAS = [FLOW_SCHEMA, FLOW_SCHEMA_2];
+/** The lowest flow version that holds what the flow uses: /2 when a link, a page's address, a fetch's or a template's does. */
+export function flowSchemaFor(flow) {
+  const urls = flow.pages.flatMap((p) => [p.url, p.draft?.profile?.urlPattern, ...(p.step?.links || []).map((l) => l.url), ...(p.fetch?.requests || []).map((r) => r.url), p.fetch?.then?.url]);
+  return urls.some((u) => typeof u === 'string' && linkUsesFilters(u)) ? FLOW_SCHEMA_2 : FLOW_SCHEMA;
+}
 export const ROLES = { output: 'Form to fill', input: 'Page to clip', guide: 'Page to visit', email: 'Email to send', scan: 'Screenshot to read', fetch: 'Pages to fetch' };
 // Steps that aren't a web page: nothing to bind, read or fill on a page.
 export const OFF_PAGE = ['email', 'scan'];
@@ -354,7 +365,7 @@ export function requestPreview(flow, r) {
   const m = /^(https?:\/\/[^/?#]*)(.*)$/i.exec(url);
   return {
     method: 'GET', site: m ? m[1] : '', path: m ? m[2] : url,
-    sends: templateVars(url).map((k) => ({ key: k, label: k === 'ref' ? 'Case reference' : flow.fields[k]?.label || k })),
+    sends: linkNames(url).map((k) => ({ key: k, label: k === 'ref' ? 'Case reference' : flow.fields[k]?.label || k })),
     page: pageOf(flow, r.pageId)?.name || null,
     data: readsJson(pageOf(flow, r.pageId)),
   };
@@ -548,7 +559,7 @@ const seriesComplete = (s) => (s.source.type === 'page'
  */
 export function seriesSpec(s, schema = SCHEMA_1) {
   const src = s.source;
-  const v2 = schema === PROFILE_SCHEMA;
+  const v2 = isV2({ schema });
   const lit = (x) => globalThis.PowerLoaderLocators.str(x);
   const cell = (sel) => {
     if (!v2) return sel;
@@ -873,6 +884,21 @@ export const tablesNotApart = (form) => (flowForm(form)?.groups || []).filter((g
 // (lib/drafts.js passedFor()). A box not on this page that was found on another page of the form (a Continue away:
 // another address its match takes, which showed none of this page's boxes) is kept: made from that page, it isn't
 // in this answer. Any other box the AI made before is replaced.
+// The rule an answer gives a box (lib/ai/tasks.js answerRule()), kept only when it fits the field: a part the
+// field's type has, rounding for money, a map only of a field's own choices (or Yes and No), so no case value is
+// ever written into the template.
+function answerRule(f, def) {
+  const type = typeOf(def);
+  if (f.part && partFits(f.part, type)) return { part: f.part };
+  if (f.round && type === 'money') return { round: f.round };
+  if (f.map && (type === 'choice' || type === 'boolean')) {
+    const choices = type === 'boolean' ? ['Yes', 'No'] : def.options || [];
+    const map = Object.entries(f.map).filter(([k]) => choices.some((o) => o.toLowerCase() === k.toLowerCase()));
+    if (map.length) return { map: Object.fromEntries(map) };
+  }
+  return {};
+}
+
 export function applyFormAnswer(flow, pageId, answer, boxes, { passed = {}, url = null, newFields = true } = {}) {
   const page = pageOf(flow, pageId);
   const known = new Map(boxes.map((b) => [b.selector, b]));
@@ -899,20 +925,35 @@ export function applyFormAnswer(flow, pageId, answer, boxes, { passed = {}, url 
       added++;
     }
     taken.add(f.box);
-    mapped.push({ box: f.box, key, required: f.required !== false });
+    mapped.push({ box: f.box, key, required: f.required !== false, ...answerRule(f, flow.fields[key]) });
   }
-  editPicks(page.draft, (ps) => { ps.splice(0, ps.length, ...mine, ...mapped.map((m) => ({ box: m.box, key: m.key, by: 'ai', check: true }))); });
+  // A form of more than one page at one address: this page is told by its heading (answer.formPage), and its boxes
+  // are on it (lib/drafts.js pageMarker()).
+  const pages = Array.isArray(page.draft.profile.pages) ? [...page.draft.profile.pages] : [];
+  const marker = typeof answer.formPage === 'string' && answer.formPage.trim() ? pageMarker(answer.formPage.trim()) : null;
+  if (marker && !pages.includes(marker) && pages.length < MAX_FORM_PAGES) pages.push(marker);
+  const on = marker && pages.includes(marker) ? { page: pages.indexOf(marker) + 1 } : {};
+  editPicks(page.draft, (ps) => { ps.splice(0, ps.length, ...mine, ...mapped.map(({ required, ...m }) => ({ ...m, ...on, by: 'ai', check: true }))); }); // eslint-disable-line no-unused-vars
+  if (pages.length) editDraft(page.draft, (p) => { p.pages = pages; });
   page.required = [...new Set([...(page.required || []).filter((k) => mine.some((p) => p.key === k)), ...mapped.filter((m) => m.required).map((m) => m.key)])];
   return { added, mapped: mapped.length, dropped, left, kept: mine.filter(elsewhere).map((p) => p.box) };
 }
 
 /** Apply the AI's selectors for an input page; the author's own picks are kept. */
+// A value read from parts ({ $parts }, /3) isn't a pick: it goes into the template's fields as it is, and one the AI
+// now finds as a locator replaces it.
+const isPartsSpec = (s) => isObj(s) && Array.isArray(s.$parts);
 export function applyPageAnswer(page, fields, { only = null } = {}) {
+  let taken = new Set();
+  const swept = Object.keys(fields).filter((k) => isPartsSpec(page.draft.profile.fields?.[k]));
+  if (swept.length) editDraft(page.draft, (p) => { for (const k of swept) delete p.fields[k]; });
   editPicks(page.draft, (ps) => {
     const keep = ps.filter((p) => p.by === 'you' || (only && !only.includes(p.key)));
-    const taken = new Set(keep.map((p) => p.key));
-    ps.splice(0, ps.length, ...keep, ...Object.entries(fields).filter(([k]) => !taken.has(k)).map(([key, selector]) => ({ key, selector, part: 'all', by: 'ai', check: true })));
+    taken = new Set(keep.map((p) => p.key));
+    ps.splice(0, ps.length, ...keep, ...Object.entries(fields).filter(([k, s]) => !taken.has(k) && typeof s === 'string').map(([key, selector]) => ({ key, selector, part: 'all', by: 'ai', check: true })));
   });
+  const parts = Object.entries(fields).filter(([k, s]) => !taken.has(k) && isPartsSpec(s));
+  if (parts.length) editDraft(page.draft, (p) => { for (const [k, s] of parts) p.fields[k] = structuredClone(s); });
 }
 
 /**
@@ -983,7 +1024,7 @@ function unvisited(flow, routes) {
 /** The keys of a page's fields whose locators find things by generated names (lib/locators.js generatedIn). */
 export function fragileKeys(p) {
   const L = globalThis.PowerLoaderLocators;
-  if (!L?.generatedIn || !p?.draft || p.draft.profile?.schema !== PROFILE_SCHEMA) return [];
+  if (!L?.generatedIn || !p?.draft || !isV2(p.draft.profile)) return [];
   const strings = (v, out = []) => {
     if (typeof v === 'string') out.push(v);
     else if (Array.isArray(v)) v.forEach((x) => strings(x, out));
@@ -1233,10 +1274,10 @@ function usedElsewhere(flow) {
   for (const p of flow.pages) for (const w of conditionsOf(p.step?.when)) if (w.field !== 'ref') keys.add(w.field);
   if (isObj(flow.procedure?.doc)) for (const { step } of flattenSteps(flow.procedure.doc)) if (isObj(step.check) && typeof step.check.value === 'string') keys.add(step.check.value);
   for (const t of flow.timelines || []) for (const s of t.series) if (s.source.type === 'fields') ['start', 'end', 'at'].forEach((k) => s.source[k] && keys.add(s.source[k]));
-  for (const p of flow.pages) for (const l of p.step?.links || []) templateVars(linkUrl(flow, l)).forEach((v) => keys.add(v));
+  for (const p of flow.pages) for (const l of p.step?.links || []) linkNames(linkUrl(flow, l)).forEach((v) => keys.add(v));
   // A value in another page's own address (a tenancy page keyed by the tenancy reference) opens that page for the case.
-  for (const p of flow.pages) templateVars(p.draft?.profile?.urlPattern || '').forEach((v) => keys.add(v));
-  for (const p of pagesOf(flow, 'fetch')) for (const u of [...requestsOf(p).map((r) => requestUrl(flow, r)), thenUrl(flow, p)]) templateVars(u).forEach((v) => keys.add(v));
+  for (const p of flow.pages) linkNames(p.draft?.profile?.urlPattern || '').forEach((v) => keys.add(v));
+  for (const p of pagesOf(flow, 'fetch')) for (const u of [...requestsOf(p).map((r) => requestUrl(flow, r)), thenUrl(flow, p)]) linkNames(u).forEach((v) => keys.add(v));
   for (const p of pagesOf(flow, 'email')) for (const v of Object.values(p.email || {})) templateVars(v).forEach((k) => keys.add(k));
   for (const p of flow.pages) for (const n of notesOf(p)) noteVars(n).forEach((k) => keys.add(k));
   return keys;
@@ -1546,9 +1587,9 @@ export function procedureLink(b) {
 export function exportFlow(flow, issues = validateFlow(flow)) {
   const { files, hosts } = compileFlow(flow);
   return {
-    schema: FLOW_SCHEMA, id: flow.id, name: flow.name, guidance: flow.guidance || '', hosts, ...(flow.procedure ? { procedure: procedureLink(flow.procedure) } : {}),
+    schema: flowSchemaFor(flow), id: flow.id, name: flow.name, guidance: flow.guidance || '', hosts, ...(flow.procedure ? { procedure: procedureLink(flow.procedure) } : {}),
     fields: structuredClone(flow.fields), journey: journeyOf(flow).map((p) => p.id), timelines: structuredClone(flow.timelines || []),
-    pages: flow.pages.map((p) => ({ id: p.id, role: p.role, name: p.name, url: p.url || '', required: [...(p.required || [])], ...pageExtras(p), ...(p.draft ? { kind: p.draft.kind, profile: structuredClone(p.draft.profile), picks: structuredClone(picksOf(p.draft)) } : {}) })),
+    pages: flow.pages.map((p) => ({ id: p.id, role: p.role, name: p.name, url: p.url || '', required: [...(p.required || [])], ...pageExtras(p), ...(p.draft ? { kind: p.draft.kind, profile: settleSchema(structuredClone(p.draft.profile)), picks: structuredClone(picksOf(p.draft)) } : {}) })),
     problems: issues.filter((i) => i.level === 'error').map((i) => i.text),
     files,
   };
@@ -1563,7 +1604,7 @@ export const exportBlocked = (issues) => issues.find((i) => i.code === 'leaks') 
  */
 const PAGE_ID = /^p-[\w-]{1,40}$/;
 export function importFlow(doc, { keepIds = false } = {}) {
-  if (!isObj(doc) || doc.schema !== FLOW_SCHEMA) throw new Error('This isn’t a Power Loader flow file');
+  if (!isObj(doc) || !FLOW_SCHEMAS.includes(doc.schema)) throw new Error('This isn’t a Power Loader flow file');
   // A template or steps in a version this one can't read would be read wrong: refused, not guessed at.
   const newer = unreadableSchemas(doc);
   if (newer.length) throw new Error(`This flow needs a newer Power Loader. ${newerMessage(newer)}`);
@@ -1583,7 +1624,7 @@ export function importFlow(doc, { keepIds = false } = {}) {
       page.draft = {
         id: randomDraftId(), kind, base: null, from: 'you', created: now(), updated: now(), use: false, tested: null, second: null, exported: null, conflict: null,
         // Its own schema (one with none is /1): an old template still reads, and is converted when it is first edited.
-        profile: { ...structuredClone(p.profile), schema: p.profile.schema === PROFILE_SCHEMA ? PROFILE_SCHEMA : SCHEMA_1, kind },
+        profile: settleSchema({ ...structuredClone(p.profile), schema: isV2(p.profile) ? p.profile.schema : SCHEMA_1, kind }),
       };
       if (Array.isArray(p.picks)) page.draft.picks = structuredClone(p.picks).filter(isObj);
     }

@@ -10,7 +10,7 @@ import { assertSafeData, review, validate } from './checks.js';
 import { cleanHtml, formForPrompt, parseSnapshot } from './snapshot.js';
 import { display, TYPES, validateValue } from '../fields.js';
 import { PERIOD_CATS } from '../timeline.js';
-import { SCHEMA as SCHEMA_2, suggestPatterns } from '../drafts.js';
+import { SCHEMA as SCHEMA_2, SCHEMA_3, suggestPatterns } from '../drafts.js';
 import { WHEN_IS, whenErrors } from '../journey.js';
 import { GUIDANCE_CHARS } from '../procedures.js';
 
@@ -191,6 +191,19 @@ export function buildRequest(purpose, input, { lib, system, maxHtmlChars = 12000
   throw new Error('Unknown AI action');
 }
 
+// How the AI says a box takes its value (lib/fill.js ruleValue()), as the reply gives it: a part or a rounding rule
+// by name, or a map of a field's choices to the box's words. Whether it fits the field is checked by the flow
+// (lib/flows.js applyFormAnswer()); a map's words never hold a placeholder.
+function answerRule(f) {
+  if (globalThis.PowerLoaderExtract.FILL_PARTS.includes(f.part)) return { part: f.part };
+  if (globalThis.PowerLoaderExtract.ROUNDS.includes(f.round)) return { round: f.round };
+  if (f.map && typeof f.map === 'object' && !Array.isArray(f.map)) {
+    const map = Object.entries(f.map).filter(([k, v]) => typeof v === 'string' && k.trim() && v.trim() && !/redacted:/i.test(k + v)).slice(0, 40).map(([k, v]) => [k.trim().slice(0, 200), v.trim().slice(0, 200)]);
+    if (map.length) return { map: Object.fromEntries(map) };
+  }
+  return {};
+}
+
 // A condition the AI proposed, as a flow keeps it, or null: one condition on its own, more as a list of at most
 // 5, each { field, is: 'missing' | 'present' } or { field, is: 'equals', value } with value one of
 // the field's options, as whenErrors() checks them.
@@ -296,23 +309,30 @@ export function parseAnswer(purpose, payload, text, { lib, request, input }) {
       const box = typeof f?.box === 'string' ? f.box : '';
       const label = typeof f?.label === 'string' ? f.label.trim().slice(0, 80) : '';
       if (!boxes.has(box) || !label || placeholder.test(box + label + (f.key || ''))) { dropped.push(box || '?'); continue; }
-      fields.push({ box, label, key: typeof f.key === 'string' ? f.key : '', type: TYPES.includes(f.type) ? f.type : 'text', required: f.required !== false, typed: !!f.typed });
+      fields.push({ box, label, key: typeof f.key === 'string' ? f.key : '', type: TYPES.includes(f.type) ? f.type : 'text', required: f.required !== false, typed: !!f.typed, ...answerRule(f) });
     }
-    return { name: free(String(reply.name || '').slice(0, 60)).text, fields, dropped, notes: typeof reply.notes === 'string' ? reply.notes.slice(0, 500) : '' };
+    // The heading that tells this page of a form from its others at the same address: words of the form, never a
+    // placeholder.
+    const formPage = typeof reply.formPage === 'string' && reply.formPage.trim() && !placeholder.test(reply.formPage) ? reply.formPage.trim().slice(0, 80) : '';
+    return { name: free(String(reply.name || '').slice(0, 60)).text, fields, dropped, ...(formPage ? { formPage } : {}), notes: typeof reply.notes === 'string' ? reply.notes.slice(0, 500) : '' };
   }
   if (purpose === 'profile') {
     const fields = {};
     const dropped = [];
     for (const [key, spec] of Object.entries(reply.fields || {})) {
+      // A value in parts ({ $parts, $join, $filter }: pounds and pence apart) is read by /3; any other is a locator.
+      const parts = spec && typeof spec === 'object' && !Array.isArray(spec) && Array.isArray(spec.$parts);
+      const schema = parts ? SCHEMA_3 : SCHEMA_2;
       // A locator that doesn't read (lib/locators.js) is left out alone: the others are still used.
-      const reads = typeof spec === 'string' && !E.validateProfile({ schema: SCHEMA_2, name: 'x', match: ['https://example.invalid/*'], fields: { [key]: spec } }).length;
+      const reads = (typeof spec === 'string' || parts) && !E.validateProfile({ schema, name: 'x', match: ['https://example.invalid/*'], fields: { [key]: spec } }).length;
       // Nor is one that finds things by a generated name (a hashed class, a counter id): it breaks when the site
       // is next updated. The page it was given has none, so one here was made up or copied from the wrong place.
-      const made = reads && globalThis.PowerLoaderLocators.generatedIn(spec).length > 0;
-      if (lib.fields[key] && (!input.keys?.length || input.keys.includes(key)) && reads && !made && !placeholder.test(spec)) fields[key] = spec;
+      const texts = parts ? [...spec.$parts, spec.$join || '', spec.$filter || ''] : [spec];
+      const made = reads && (parts ? spec.$parts : [spec]).some((t) => globalThis.PowerLoaderLocators.generatedIn(t).length > 0);
+      if (lib.fields[key] && (!input.keys?.length || input.keys.includes(key)) && reads && !made && !texts.some((t) => placeholder.test(t))) fields[key] = spec;
       else dropped.push(key);
     }
-    const profile = validate({ schema: SCHEMA_2, name: String(reply.name || input.title || 'Suggested profile').slice(0, 60), match: ['https://example.invalid/*'], fields });
+    const profile = validate({ schema: E.v3Uses({ fields }).length ? SCHEMA_3 : SCHEMA_2, name: String(reply.name || input.title || 'Suggested profile').slice(0, 60), match: ['https://example.invalid/*'], fields });
     const out = E.extract(request.doc, profile, { baseUrl: input.url });
     return { name: profile.name, fields, dropped, sample: out.data, problems: review(out.data, out.diagnostics), notes: typeof reply.notes === 'string' ? reply.notes.slice(0, 500) : '' };
   }

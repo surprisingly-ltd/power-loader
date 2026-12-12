@@ -4,7 +4,7 @@
   "older": {
     "1": "older/1/"
   },
-  "commit": "5c942a4",
+  "commit": "933011c",
   "message": "Demo library for the fictional Northshire pages",
   "approvedHosts": [
     "localhost:8787",
@@ -86,7 +86,7 @@
     },
     {
       "path": "procedures/northshire-handbook/council-tax-support.json",
-      "sha256": "5f9bf4f9956608affecf439802f74cec65b055578bd99b2b8ea6c8acf5f15051"
+      "sha256": "cd78bdc69039143b7d8026cc984345e0eec7d65bfd4e6f828428dcc4a3c519b2"
     },
     {
       "path": "procedures/northshire-handbook/hardship-fund.json",

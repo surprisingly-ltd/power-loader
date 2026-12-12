@@ -23,10 +23,11 @@
 //                        procedures/<source>/… come from a source, named in library.json's sources (sourceOf())
 //   context/…            plain-text notes the assistant reads (system notes, a glossary), at most
 //                        MAX_CONTEXT bytes each; nothing else reads them. Skipped and reported as procedures are
-import { ruleErrors, validateFieldDefs } from './fields.js';
+import { ruleErrors, typeOf, validateFieldDefs } from './fields.js';
+import { partFits } from './fill.js';
 import { validatePrivacy } from './privacy-detect.js';
 import { validateDocumentProfile } from './reader/match.js';
-import { validateSteps, validateTimelines } from './journey.js';
+import { linkFilterProblems, validateSteps, validateTimelines } from './journey.js';
 import { accessOf, globVerdict, validateAccess } from './access.js';
 import { isFlowCommit, libraryFlowErrors } from './flows.js';
 import { groupOf, readProcedure } from './procedures.js';
@@ -63,6 +64,8 @@ export function profileHostsApproved(profile, approvedHosts = []) {
 export function validateForm(form, fields) {
   const errors = [];
   if (!isObj(form)) return ['Form must be a JSON object'];
+  // A version this one doesn't know is refused, never read as one it does (lib/schemas.js).
+  if (form.schema != null && form.schema !== 'powerloader-form/1') return [`The form is in ${String(form.schema).slice(0, 60)}, which this version of Power Loader can’t read. Update Power Loader.`];
   for (const k of ['id', 'name', 'version']) if (typeof form[k] !== 'string' || !form[k].trim()) errors.push(`"${k}" must be a non-empty string`);
   if (!Array.isArray(form.fields) || !form.fields.length) errors.push('"fields" must be a non-empty list');
   else {
@@ -95,16 +98,23 @@ export function validateLibraryProfile(profile, { approvedHosts = [], fields = {
   if (profile.urlPattern !== undefined) {
     if (typeof profile.urlPattern !== 'string') errors.push('"urlPattern" must be a string');
     else if (!hostApproved(hostOf(profile.urlPattern), approvedHosts)) errors.push('"urlPattern" host isn’t on the approved systems list');
+    else for (const e of linkFilterProblems(profile.urlPattern)) errors.push(`"urlPattern" ${e}`);
   }
   if (profile.kind === 'fill') {
     // Filling sets values only. Row creation clicks page elements, so it is refused for the first release.
     if ((profile.lists || []).some((l) => l && l.add)) errors.push('Fill profiles can’t click: remove lists[].add');
     // Fields as an object of box → value (powerloader-profile/1) or a list of { target, value } (/2).
-    const pairs = Array.isArray(profile.fields) ? profile.fields.map((f, i) => [f?.target ?? `[${i}]`, f?.value]) : Object.entries(profile.fields || {});
-    for (const [box, path] of pairs) {
+    const pairs = Array.isArray(profile.fields) ? profile.fields.map((f, i) => [f?.target ?? `[${i}]`, f?.value, isObj(f) ? f : {}]) : Object.entries(profile.fields || {});
+    for (const [box, path, item = {}] of pairs) {
       const m = /^CaseData\.([A-Za-z][A-Za-z0-9_]*)$/.exec(String(path));
       if (!m) errors.push(`fields.${box}: map to "CaseData.<field>"`);
       else if (Object.keys(fields).length && !fields[m[1]]) errors.push(`fields.${box}: "${m[1]}" isn’t defined in fields.json`);
+      // A part or rounding rule only for a value that has one (lib/fill.js ruleValue()).
+      else if (fields[m[1]]) {
+        const type = typeOf(fields[m[1]]);
+        if (typeof item.part === 'string' && E().FILL_PARTS.includes(item.part) && !partFits(item.part, type)) errors.push(`fields.${box}: "${m[1]}" has no ${item.part} part`);
+        if (item.round !== undefined && type !== 'money') errors.push(`fields.${box}: only money is rounded, and "${m[1]}" isn’t money`);
+      }
     }
   }
   return errors;

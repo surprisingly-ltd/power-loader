@@ -637,7 +637,8 @@ test('make_template says plainly when a case can’t open the page by itself: th
   for (const [address, said] of [
     [{ vars: [], ref: false, same: true, padded: [] }, /Its address is the same for every case: a case opens it there, and the caseworker finds the record \(a search\)\./],
     [{ vars: [], ref: true, same: false, padded: [] }, /Part of its address is none of the values the pages before it read, so a case can’t open it by itself\. If a page before it shows that id, bind it there/],
-    [{ vars: [], ref: true, same: false, padded: ['tenancyRef'] }, /Its address writes `tenancyRef` another way \(with leading zeros or without its letters\), which a flow can’t/],
+    [{ vars: [], ref: true, same: false, padded: ['tenancyRef'] }, /Its address writes `tenancyRef` another way \(with leading zeros or without its letters\), but not plainly enough to fill it for a case/],
+    [{ vars: [], ref: false, same: false, yourself: true, padded: [] }, /Part of its address is none of the values the pages before it read, so a case’s step says to open this page yourself\./],
     [{ vars: [], ref: true, same: false, padded: [], ambiguous: true }, /Part of its address is more than one of the values the pages before it read/],
     [{ vars: [], ref: false, same: false, unknown: true, padded: [] }, /Part of its address is none of the values the pages before it read/],
     [{ vars: [], ref: false, same: false, padded: [], held: true }, /Its address holds one of the case’s values, so none is saved/],

@@ -759,7 +759,11 @@ async function runCase(s, flow, report) {
       // Money as a person reads it (£1,833.36) is compared as a number.
       const plain = words.replace(/£|(?<=\d),(?=\d{3})/g, '');
       const asMoney = (k) => (s.without ? /^\d+(\.\d+)?$/.test(String(want[k])) : flow.fields[k]?.type === 'money');
-      const lacking = c.email.has.filter((k) => !Object.hasOwn(want, k) || !(s.without ? holds(words, want[k]) : (plain.includes(String(want[k])) || (asMoney(k) && plain.includes(Number(want[k]).toFixed(2))))));
+      // An NI number, postcode or phone number as the case keeps it may be spaced either way: compared without spaces or case.
+      const bare = (x) => String(x).replace(/\s+/g, '').toLowerCase();
+      const spaced = (k) => ['nino', 'postcode', 'phone'].includes(typeOf(flow.fields[k] || {}));
+      const lacking = c.email.has.filter((k) => !Object.hasOwn(want, k) || !(s.without ? holds(words, want[k])
+        : (plain.includes(String(want[k])) || (asMoney(k) && plain.includes(Number(want[k]).toFixed(2))) || (spaced(k) && bare(plain).includes(bare(want[k]))))));
       const ok = !!e.mailto && !lacking.length;
       report.case.push({ url: 'Email', ok, said: `${e.mailto ? 'opens in the email app' : `can’t open (${e.title || 'no link'})`}${lacking.length ? `; doesn’t have ${lacking.join(', ')}` : ''}`, values: [words.replace(/\s+/g, ' ').slice(0, 300)] });
       if (!e.mailto) report.problems.push(`Case: the email can’t open: ${e.title || 'no link'}`);

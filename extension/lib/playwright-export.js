@@ -7,6 +7,8 @@
 // through locator.evaluate(), for what Playwright has no call for. So a value is read by the very rules the
 // extension uses, and tests/tools/locators-playwright.mjs proves each locator finds the same elements.
 
+import { valueRules } from './value-rules.js';
+
 /**
  * powerloader.ts: the helpers an exported script imports. Plain JavaScript (valid TypeScript with
  * @ts-nocheck), so the same text also runs as an .mjs module (the equivalence harness imports it so).
@@ -109,18 +111,34 @@ export const notEmpty = (x) => x != null && !(typeof x === 'object' && !Array.is
 
 const esc = (s) => s.replace(/[.*+?^\${}()|[\\]\\\\]/g, '\\\\$&');
 
-/** A page's address from its pattern: {ref} is the case reference, {name} a value read or in the case. */
+// How a value is written another way, a box's rule and a link's filters: Power Loader's own code (lib/value-rules.js),
+// so a value is filled, and a link made, exactly as Power Loader does it, and refused where it refuses.
+const VR = (${valueRules.toString()})();
+
+/**
+ * A page's address from its pattern: {ref} is the case reference, {name} a value read or in the case, {name|filter}
+ * that value written another way. A value its filters can't write (no digits, a part only dots) throws, as Power
+ * Loader makes no link for it.
+ */
 export function url(pattern, vars, data = {}) {
-  return pattern.replace(/\\{([A-Za-z][A-Za-z0-9_]*)\\}/g, (_, name) => encodeURIComponent(name in data && data[name] != null ? String(data[name]) : v(vars, 'case', name)));
+  return pattern.replace(/\\{([A-Za-z][A-Za-z0-9_]*)((?:\\|[^{}|]*)*)\\}/g, (_, name, spec) => {
+    const x = name in data && data[name] != null ? String(data[name]) : v(vars, 'case', name);
+    if (!spec) return encodeURIComponent(x);
+    const out = VR.encodeLinkValue(x, spec);
+    if (out == null) throw new Error(\`\${name} can’t be written into this address: open the page yourself\`);
+    return out;
+  });
 }
 
 /** url.x for checks: the values the page's address has where its pattern has {x}. */
 export function urlVars(pattern, address) {
   if (!pattern) return {};
   const names = [];
-  const re = new RegExp(\`^\${pattern.split(/(\\{[A-Za-z][A-Za-z0-9_]*\\})/).map((part) => {
-    const m = /^\\{([A-Za-z][A-Za-z0-9_]*)\\}$/.exec(part);
-    if (m) { names.push(m[1]); return '([^/?#]+)'; }
+  const re = new RegExp(\`^\${pattern.split(/(\\{[A-Za-z][A-Za-z0-9_]*(?:\\|[^{}|]*)*\\})/).map((part) => {
+    const m = /^\\{([A-Za-z][A-Za-z0-9_]*)(\\|path)?\\}$/.exec(part);
+    if (m) { names.push(m[1]); return m[2] ? '([^?#]+?)' : '([^/?#]+)'; }
+    // A value written another way ({x|digits}) isn't the value: matched, never a variable.
+    if (/^\\{[A-Za-z]/.test(part) && part.includes('|')) return part.includes('|path') ? '(?:[^?#]+?)' : '(?:[^/?#]+)';
     return esc(part);
   }).join('')}(?:[?#].*)?$\`);
   const m = re.exec(address);
@@ -143,6 +161,18 @@ export async function caseValue(page, vars, data, key, filters = []) {
 
 const TRUE = /^(true|yes|y|1|on|checked|ticked)$/i;
 const FALSE = /^(false|no|n|0|off|unchecked|none)$/i;
+
+/**
+ * A value as the template's rule for its box says (a /3 template's part, round or map; lib/value-rules.js
+ * ruleValue()), taken as Power Loader keeps a value of its type first (money with two decimals, a date as
+ * YYYY-MM-DD, Yes or No). A value the rule can't take throws: the box is the caseworker's.
+ */
+export function rule(value, r, type) {
+  const kept = VR.asKept(type, value);
+  const out = VR.ruleValue(r, kept.value, type, kept.shown);
+  if (!out || out.refuse) throw new Error(\`\${out ? out.refuse : 'No rule'}: fill it yourself\`);
+  return out.value;
+}
 
 /**
  * Put a value in one box: a checkbox ticked or not, a radio or drop-down option by its value or words, a date box in
@@ -197,6 +227,7 @@ export async function fill(target, value) {
 // ------------------------------------------------------------------ the script for a flow
 
 const SCHEMA_2 = 'powerloader-profile/2';
+const SCHEMA_3 = 'powerloader-profile/3';
 const L = () => globalThis.PowerLoaderLocators;
 const js = (v) => JSON.stringify(v);
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -246,7 +277,7 @@ function specCode(spec, names, n) {
 
 // The /2 template for a profile: a /1 one converted (lib/convert-profile.js), or the reason it can't be.
 function asV2(profile, convertProfile) {
-  if (profile.schema === SCHEMA_2) return { profile };
+  if (profile.schema === SCHEMA_2 || profile.schema === SCHEMA_3) return { profile };
   const { profile: out, report } = convertProfile(profile);
   return report.length ? { why: `its old template can’t be converted: ${report[0].problem}` } : { profile: out };
 }
@@ -264,6 +295,7 @@ function checksCode(profile) {
 function readStep(step, profile) {
   const lines = [];
   if (!profile.urlPattern) return { skip: 'its template has no address to open (urlPattern)' };
+  if (/\{\*\}/.test(profile.urlPattern)) return { skip: 'part of its address is one the caseworker finds themselves ({*})' };
   lines.push(`await page.goto(pl.url(${js(profile.urlPattern)}, vars, data));`);
   lines.push(`vars.url = pl.urlVars(${js(profile.urlPattern)}, page.url());`);
   lines.push(...checksCode(profile));
@@ -276,19 +308,29 @@ function readStep(step, profile) {
   return { lines };
 }
 
-function fillStep(step, form, profile) {
+// A field's type, for a box's rule: the flow's own, or what the rule says it must be.
+const RULE_TYPE = { round: 'money', pounds: 'money', pence: 'money', day: 'date', month: 'date', year: 'date', first: 'text', last: 'text' };
+const ruleType = (r, def) => def?.type || (def?.options ? 'choice' : null) || RULE_TYPE[r.round ? 'round' : r.part] || 'text';
+
+function fillStep(step, form, profile, fields = {}) {
   if (!form?.url) return { skip: 'its form has no address' };
   if ((profile.lists || []).length) return { skip: 'it fills rows of a list, which the export doesn’t write yet' };
   const lines = [`await page.goto(${js(form.url)});`, ...checksCode(profile)];
-  const pairs = Array.isArray(profile.fields) ? profile.fields.map((f) => [f.target, f.value]) : Object.entries(profile.fields || {});
-  for (const [target, value] of pairs) {
+  const items = Array.isArray(profile.fields) ? profile.fields : Object.entries(profile.fields || {}).map(([target, value]) => ({ target, value }));
+  for (const { target, value, ...item } of items) {
     const [path, ...filters] = String(value).split('|').map((x) => x.trim());
     const key = /^CaseData\.([A-Za-z][A-Za-z0-9_]*)$/.exec(path)?.[1];
     if (!key) throw new NotExported(`${target}: a value that isn’t CaseData.<field>`);
     const loc = L().chainCode(parsed(target).chain, { page: 'page' });
-    lines.push(`{ const x = await pl.caseValue(page, vars, data, ${js(key)}, ${js(filters)}); if (x != null) { await pl.fill(${loc}, x); filled[${js(`${step.name}: ${target}`)}] = x; } }`);
+    // The template's own rule for the box (/3): the value made by it, as Power Loader makes it.
+    const r = Object.fromEntries(['part', 'round', 'map'].filter((k) => item[k] !== undefined).map((k) => [k, item[k]]));
+    const at = js(`${step.name}: ${target}`);
+    lines.push(Object.keys(r).length
+      ? `{ const x = await pl.caseValue(page, vars, data, ${js(key)}, ${js(filters)}); if (x != null) { const y = pl.rule(x, ${js(r)}, ${js(ruleType(r, fields[key]))}); await pl.fill(${loc}, y); filled[${at}] = y; } }`
+      : `{ const x = await pl.caseValue(page, vars, data, ${js(key)}, ${js(filters)}); if (x != null) { await pl.fill(${loc}, x); filled[${at}] = x; } }`);
   }
-  lines.push('// Each value goes in as the case holds it. Power Loader, filling in the browser, writes a value the way its box');
+  lines.push('// Each value goes in as the case holds it, or as its template\'s rule says (a part, whole pounds, the box\'s words).');
+  lines.push('// Power Loader, filling in the browser, also writes a value the way its box');
   lines.push('// asks (a date\'s day, DD/MM/YYYY, whole pounds, a name\'s parts) and chooses from a box\'s list of suggestions, or');
   lines.push('// leaves the box to the caseworker; this script doesn\'t: check such boxes.');
   lines.push('// Never submitted: the caseworker checks every box, then submits it.');
@@ -322,7 +364,7 @@ export function exportPlaywright(flow, { engineSource, convertProfile }) {
         const form = files[`forms/${step.formId}.json`];
         const raw = files[`profiles/${form?.fill || `fill/${step.formId}`}.json`];
         const v2 = raw ? asV2(raw, convertProfile) : { why: 'its template isn’t in the flow’s files' };
-        out = v2.why ? { skip: v2.why } : fillStep(step, form, v2.profile);
+        out = v2.why ? { skip: v2.why } : fillStep(step, form, v2.profile, flow.fields || files['fields.json']?.fields || {});
       } else continue;
     } catch (e) {
       if (!(e instanceof NotExported)) throw e;

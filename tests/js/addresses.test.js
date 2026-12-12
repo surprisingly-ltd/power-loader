@@ -54,16 +54,16 @@ test('with the values read so far, each part of an address that is one of them i
   const p = pages(1004);
   const v = shown(1004);
   const pattern = (u) => addressPattern(B + u, v);
-  assert.deepEqual(pattern(p.ledger), { urlPattern: plain(B + p.ledger), unknown: ['2026', '1004'], ambiguous: [], padded: [], held: [] }, 'a reference with slashes: a link writes it as one part (%2F), so as before');
+  assert.deepEqual(pattern(p.ledger), { urlPattern: `${B}ledger/case/{caseRef|path}/index.html`, unknown: [], ambiguous: [], padded: [], held: [] }, 'a reference with slashes as whole folders: {caseRef|path} (profile 3)');
   assert.equal(pattern(p.claims).urlPattern, `${B}claims/app.html#/claims/{clientId}`, 'a route kept: a value in it, its other parts plain words');
   assert.equal(pattern(p.support).urlPattern, `${B}plans/clients/{clientId}/claims/{claimNo}.html`, 'two ids');
   assert.equal(pattern(p.harbour).urlPattern, `${B}harbour/tenancy-{tenancyRef}.html`, 'a value inside a file name’s words');
   assert.equal(pattern(p.ctax).urlPattern, `${B}ctax/search.html?nino={nino}`, 'a GET search’s results: the NI number as typed, spaced as the case keeps it');
   assert.deepEqual(pattern(p.verify), { urlPattern: `${B}verify/index.html`, unknown: [], ambiguous: [], padded: [], held: [] });
-  assert.deepEqual(addressNeeds(pattern(p.verify).urlPattern), { vars: [], ref: false, same: true }, 'a search that never changes the address');
-  // The record's NI number is unspaced; the case keeps it spaced: an id in the query no value fills, so as before.
-  assert.deepEqual(pattern(p.credits), { urlPattern: `${B}credits/record.html`, unknown: [at(1004).c.person.nino], ambiguous: [], padded: [], held: [] });
-  assert.deepEqual(pattern(p.rents), { urlPattern: `${B}rents/statement/{ref}.html`, unknown: [`${statementNo(v.tenancyRef)}.html`], ambiguous: [], padded: ['tenancyRef'], held: [] });
+  assert.deepEqual(addressNeeds(pattern(p.verify).urlPattern), { vars: [], ref: false, same: true, yourself: false }, 'a search that never changes the address');
+  // The record's NI number is unspaced; the case keeps it spaced: written without its spaces (profile 3).
+  assert.deepEqual(pattern(p.credits), { urlPattern: `${B}credits/record.html?id={nino|nospace}`, unknown: [], ambiguous: [], padded: [], held: [] });
+  assert.deepEqual(pattern(p.rents), { urlPattern: `${B}rents/statement/{tenancyRef|digits|pad:7}.html`, unknown: [], ambiguous: [], padded: [], held: [] }, 'leading zeros and no letters: written by filters (profile 3)');
   assert.equal(addressPattern(`${B}rent-review-submitted.html?ref=RSR-41004&case=1004`, v).urlPattern, `${B}rent-review-submitted.html`, 'a query of no value: as before');
 });
 test('a part a value fills only in part (a message’s counter) is never {ref} or a {key}: the pattern as before, and said', () => {
@@ -95,8 +95,10 @@ test('no person’s details, session or stray value in a pattern: the query keep
 test('only an id-like value becomes a {key}: never a year, an amount, a date, a postcode or a count (review 4)', () => {
   for (const v of ['2026', '51.49', '£1,833.36', '2026-01-07', '01/04/2026', 'NS1', 'NS1 4AB', '10', '1042', 'Live', 'HB1']) assert.equal(idValue(v), false, v);
   for (const v of ['HB1042', 'C-1042', '12345', 'QQ 12 34 56 C', 'QQ123456C', 'HSG/2026/1042', 'NC-7497']) assert.equal(idValue(v), true, v);
-  assert.equal(pat(`${X}claims/2026/HB1042`, { ref: 'HB1042', taxYear: '2026' }), plain(`${X}claims/2026/HB1042`), 'the year is no value: as before');
-  assert.equal(pat(`${X}statement-2026-12.html`, { weeks: '12', ref: 'HB1' }), plain(`${X}statement-2026-12.html`));
+  assert.equal(pat(`${X}claims/2026/HB1042`, { ref: 'HB1042', taxYear: '2026' }), `${X}claims/{*}/{ref}`, 'the year is no value: with the case reference known, the part no value fills is {*}, for the caseworker (F11)');
+  assert.equal(pat(`${X}claims/2026/HB1042`, { r: 'HB1042', taxYear: '2026' }), plain(`${X}claims/2026/HB1042`), 'without the case reference: as before');
+  assert.equal(pat(`${X}statement-2026-12.html`, { weeks: '12', ref: 'HB1' }), `${X}statement-{*}-{*}.html`, 'the case reference known: {*}, never {ref}');
+  assert.equal(pat(`${X}statement-2026-12.html`, { weeks: '12' }), plain(`${X}statement-2026-12.html`));
   assert.equal(pat(`${X}api/v2/people/10`, { children: '10' }), plain(`${X}api/v2/people/10`));
   assert.equal(pat(`${X}ward/ns1/x`, { postcodeDistrict: 'NS1' }), plain(`${X}ward/ns1/x`));
   assert.equal(pat(`${X}people/NS14AB`, { postcode: 'NS1 4AB' }), plain(`${X}people/NS14AB`));
@@ -115,7 +117,8 @@ test('two values that are one part: not templated, and said (review 5)', () => {
 
 test('an id matches only as a link would write it: an NI number in lower case, or unspaced for a spaced one, isn’t it (review 8, 11)', () => {
   assert.equal(pat(`${X}p/qq123456c`, { nino: 'QQ123456C' }), `${X}p/{ref}`);
-  assert.equal(pat(`${X}p/QQ123456C`, { nino: 'QQ 12 34 56 C' }), `${X}p/{ref}`, 'the case keeps it spaced: a link writes the spaces');
+  assert.equal(pat(`${X}p/QQ123456C`, { nino: 'QQ 12 34 56 C' }), `${X}p/{nino|nospace}`, 'the case keeps it spaced: the link says to write it without (profile 3)');
+  assert.equal(pat(`${X}p/QQ123456C`, { nino: 'QQ 12 34 56 C', other: 'QQ 1234 56C' }), `${X}p/{ref}`, 'two values unspaced alike: neither');
   assert.equal(pat(`${X}p/QQ123456C`, { nino: 'QQ123456C' }), `${X}p/{nino}`);
   // As before: a case's NI number goes into a link as the case keeps it.
   const lib = { fields: { nino: { label: 'NI number', type: 'nino' } }, profiles: [], steps: [], forms: {} };
@@ -131,10 +134,13 @@ test('a value with slashes is filled exactly as before (%2F, one part), wherever
   assert.equal(fillFetchUrl(`${B}ledger/case/{caseRef}/index.html`, vars).url, `${B}ledger/case/HSG%2F2026%2F1042/index.html`);
   const note = parseMarkup(`<a href="${X}c/{caseRef}">x</a>`);
   assert.equal(fillNote(note.nodes, vars)[0].href, `${X}c/HSG%2F2026%2F1042`, 'a note’s link as before');
-  // So a value with slashes is never matched in an address (it would be filled as %2F), nor in a route.
+  // So a value with slashes is matched in an address only as whole folders, {key|path} (profile 3); never in a
+  // route, inside a part, or as a date.
   assert.equal(pat(`${X}app#/case/HSG/2026/1042`, { caseRef: 'HSG/2026/1042' }), `${X}app`);
   assert.equal(pat(`${X}x/1/2/3/rec`, { r: '1/2/3' }), plain(`${X}x/1/2/3/rec`));
-  assert.equal(pat(`${X}HSG/2026/1042/HSG/2026/1042`, { caseRef: 'HSG/2026/1042' }), plain(`${X}HSG/2026/1042/HSG/2026/1042`));
+  assert.equal(pat(`${X}HSG/2026/1042/HSG/2026/1042`, { caseRef: 'HSG/2026/1042' }), `${X}{caseRef|path}/{caseRef|path}`);
+  assert.equal(pat(`${X}c/xHSG/2026/1042`, { caseRef: 'HSG/2026/1042' }), plain(`${X}c/xHSG/2026/1042`), 'not whole folders');
+  assert.equal(pat(`${X}c/HSG/2026/1042`, { caseRef: 'HSG/2026/1042', other: 'HSG/2026/1042' }), plain(`${X}c/HSG/2026/1042`), 'two values: neither');
   assert.equal(pat(`${X}p/Flat%201%2F2`, { addr: 'Flat 1/2' }), plain(`${X}p/Flat%201%2F2`));
 });
 test('the demo library’s flows: every link fills exactly as before (review 10, principle C)', () => {
@@ -155,13 +161,15 @@ test('the demo’s addresses for every case: a pattern with values is the one be
     const v = { ref: String(c.no), caseRef: c.ref, clientId: c.clientId, nino: c.person.nino.replace(/^(..)(..)(..)(..)(.)$/, '$1 $2 $3 $4 $5'), tenancyRef: c.tenancy.ref, dob: c.person.dob, postcode: c.person.address.postcode, rent: String(c.tenancy.rent), weekly: String(c.income.weekly), household: String(c.household), phone: c.person.phone, received: c.received, claimNo: d.claim.no };
     for (const u of [`cm/case-${c.no}.html`, `cm/notes-${c.no}.html`, `harbour/tenancy-${c.tenancy.ref}.html`, `biv/income-${c.clientId}.html`, `messages/message/${c.clientId}-1.html`, `messages/api/${c.clientId}.json`, `rents/statement/${statementNo(c.tenancy.ref)}.html`, `plans/clients/${c.clientId}/claims/${d.claim.no}.html`]) {
       const got = suggestPatterns(B + u, v).urlPattern;
-      if (got !== plain(B + u)) assert.equal(fillTemplate(got, v).url, B + u, `${u}: ${got}`);
-      if (/message\/|statement\//.test(u)) assert.equal(got, plain(B + u), `${u}: as before`);
+      if (got.includes('{*}')) assert.equal(got, plain(B + u).replace(/\{ref\}/g, '{*}'), `${u}: the parts no value fills, for the caseworker`);
+      else if (got !== plain(B + u)) assert.equal(fillTemplate(got, v).url, B + u, `${u}: ${got}`);
+      if (/message\//.test(u)) assert.match(got, /\{\*\}/, `${u}: a counter no value fills: {*}, as the case reference is known`);
+      if (/statement\//.test(u)) assert.match(got, /\{tenancyRef\|digits\|pad:7\}/, `${u}: written by filters`);
     }
   }
 });
 
-test('a case opens each page it can at its own address; one it can’t is left as before', () => {
+test('a case opens each page at its own address, the ledger and rent statement by filters; one it can’t is left as before', () => {
   const flow = newFlow({ name: 'Housing costs' });
   const v = shown(1004);
   for (const [key, label, type] of [['caseRef', 'Case reference'], ['clientId', 'Client ID'], ['nino', 'NI number', 'nino'], ['tenancyRef', 'Landlord reference'], ['claimNo', 'Claim number']]) addField(flow, { key, label, ...(type ? { type } : {}) });
@@ -178,11 +186,11 @@ test('a case opens each page it can at its own address; one it can’t is left a
   const want = pages(1002);
   const opens = (id) => stepUrl(c, lib, lib.steps.find((s) => s.id === id)).url;
   for (const id of ['claims', 'support', 'harbour', 'verify']) assert.equal(opens(id), B + want[id], id);
-  assert.equal(stepUrl(c, lib, lib.steps.find((s) => s.id === 'ledger')).url, null, 'the ledger’s address as before: it needs the case reference, which this flow hasn’t');
+  assert.equal(opens('ledger'), B + want.ledger, 'the case reference’s slashes as folders');
   assert.equal(opens('ctax'), `${B}ctax/search.html?nino=${encodeURIComponent(shown(1002).nino)}`, 'the search’s results, by the NI number as the case keeps it');
-  assert.equal(opens('credits'), `${B}credits/record.html`, 'the record’s NI number unspaced: the record page itself, as before');
-  assert.notEqual(opens('rents'), B + want.rents, 'leading zeros: no address from the case’s values (a proposal)');
-  for (const id of ['ledger', 'support', 'harbour']) assert.ok(existsSync(new URL(`../../demo/${want[id]}`, import.meta.url)), `${id}: the demo has the page`);
+  assert.equal(opens('credits'), `${B}credits/record.html?id=${shown(1002).nino.replace(/ /g, '')}`, 'the record’s NI number unspaced, by its filter');
+  assert.equal(opens('rents'), B + want.rents, 'the tenancy number’s digits, padded to 7');
+  for (const id of ['ledger', 'support', 'harbour', 'rents']) assert.ok(existsSync(new URL(`../../demo/${want[id]}`, import.meta.url)), `${id}: the demo has the page`);
   // "Same address for every case" only on a page that reads one case's values; never a list.
   assert.equal(sameForEveryCase(lib, lib.steps.find((s) => s.id === 'verify')), true);
   assert.equal(sameForEveryCase(lib, lib.steps.find((s) => s.id === 'ledger')), false);
@@ -267,4 +275,103 @@ test('round 3: values match as the case keeps them, raw; number and money fields
   assert.equal(pat(`${X}x/AC12345`, vars, lib.fields), plain(`${X}x/AC12345`), 'a number field');
   assert.equal(pat(`${X}x/case-25000.html`, { salary: '25000' }, lib.fields), plain(`${X}x/case-25000.html`), 'a money field');
   assert.equal(pat(`${X}x/case-25000.html`, { salary: '25000' }), `${X}x/case-{salary}.html`, 'without its type, by shape only');
+});
+
+// ------------------------------------------------------------------ link filters and {*} (profile 3, flow 2; E3 F4, F7, F11)
+
+test('a link’s filters write a value another way: folders, digits, zeros, case, spaces and prefixes', async () => {
+  const { templateErrors, linkNames, linkUsesFilters } = await import('../../extension/lib/journey.js');
+  const vars = { caseRef: 'HSG/2026/1042', tenancyRef: 'HH-37571', nino: 'qq 12 34 56 c', claim: '0012345', n: '37571' };
+  for (const [tpl, want] of [
+    [`${X}ledger/case/{caseRef|path}/index.html`, `${X}ledger/case/HSG/2026/1042/index.html`],
+    [`${X}rents/statement/{tenancyRef|digits|pad:7}.html`, `${X}rents/statement/0037571.html`],
+    [`${X}r/{tenancyRef|digits}`, `${X}r/37571`],
+    [`${X}r/{tenancyRef|noprefix:HH-}`, `${X}r/37571`],
+    [`${X}r/{n|prefix:HH-}`, `${X}r/HH-37571`],
+    [`${X}r/{tenancyRef|prefix:HH-}`, `${X}r/HH-37571`],
+    [`${X}c/{claim|unpad}`, `${X}c/12345`],
+    [`${X}p?id={nino|nospace|upper}`, `${X}p?id=QQ123456C`],
+    [`${X}p/{nino|lower}`, `${X}p/qq%2012%2034%2056%20c`],
+    [`${X}p/{caseRef|lower}`, `${X}p/hsg%2F2026%2F1042`],
+  ]) assert.equal(fillTemplate(tpl, vars).url, want, tpl);
+  // A value the filters can't write is missing, as no value is: the link isn't made.
+  assert.deepEqual(fillTemplate(`${X}r/{t|digits}`, { t: 'HH-' }), { url: null, missing: ['t'] });
+  for (const bad of ['a//b', 'a/../b', 'a/./b', '/a', 'a/', 'a\\b/c']) assert.deepEqual(fillTemplate(`${X}l/{r|path}/x`, { r: bad }), { url: null, missing: ['r'] }, bad);
+  assert.equal(fillTemplate(`${X}l/{r|path}/x`, { r: 'a b/c?d#e' }).url, `${X}l/a%20b/c%3Fd%23e/x`, 'each folder encoded');
+  // The names and errors.
+  assert.deepEqual(linkNames(`${X}a/{caseRef|path}/{nino}/{*}`), ['caseRef', 'nino']);
+  assert.equal(linkUsesFilters(`${X}a/{caseRef}`), false);
+  assert.equal(linkUsesFilters(`${X}a/{caseRef|path}`), true);
+  assert.equal(linkUsesFilters(`${X}a/{*}`), true);
+  const fields = { caseRef: {}, t: {} };
+  assert.deepEqual(templateErrors(`${X}a/{caseRef|path}/{t|digits|pad:7}/{*}`, fields), []);
+  assert.deepEqual(templateErrors(`${X}a/{caseRef|bogus}`, fields), ['{caseRef|bogus}: “bogus” isn’t a link filter (path, digits, pad, unpad, upper, lower, nospace, prefix, noprefix)']);
+  assert.equal(templateErrors(`${X}a/{t|pad:0}`, fields).length, 1);
+  assert.equal(templateErrors(`${X}a/{t|prefix:a/b}`, fields).length, 1, 'a prefix can’t add a /');
+  assert.equal(templateErrors(`${X}a/{t|upper:x}`, fields).length, 1);
+  assert.deepEqual(templateErrors(`${X}a/{zz|digits}`, fields), ['uses {zz}, which isn’t a field']);
+  assert.equal(templateErrors(`https://{t|digits}.example/a`, fields).length, 1, 'never in the site');
+});
+
+test('{*}: a part no value fills, so the step says to open the page yourself instead of asking for the case reference (F11)', async () => {
+  const { chooseTemplateErrors, fetchTemplateErrors, nextStepAction, OPEN_YOURSELF } = await import('../../extension/lib/journey.js');
+  assert.deepEqual(fillTemplate(`${X}rents/{*}.html`, { ref: 'X' }), { url: null, missing: [], unknown: true });
+  assert.deepEqual(fillFetchUrl(`${X}rents/{*}.html`, {}), { url: null, missing: [], error: 'template' });
+  assert.ok(fetchTemplateErrors(`${X}rents/{*}.html`, {}).some((e) => /\{\*\}/.test(e)));
+  assert.deepEqual(chooseTemplateErrors(`${X}case/{ref|digits}`), ['can use only {ref}, as it is: no | filters or {*}']);
+  assert.deepEqual(addressNeeds(`${X}rents/{*}.html`), { vars: [], ref: false, same: false, yourself: true });
+  const lib = { fields: {}, forms: {}, profiles: [{ id: 'rents', urlPattern: `${X}rents/{*}.html`, fields: {} }], steps: [{ id: 's1', name: 'Rent statement', role: 'input', profileId: 'rents' }] };
+  const c = newCase(lib, [], { noForms: true });
+  c.ref = 'HSG/2026/1042';
+  assert.deepEqual(nextStepAction(c, lib, { url: `${X}elsewhere` }), { kind: 'yourself', label: '', text: OPEN_YOURSELF, stepId: 's1' });
+  assert.equal(sameForEveryCase(lib, lib.steps[0]), false, 'not the same page for every case');
+});
+
+test('filtered parts read back from an address: {x|path} is the value, a part written another way is no url.x', () => {
+  const L = globalThis.PowerLoaderLocators;
+  assert.deepEqual(L.urlVars(`${B}ledger/case/{caseRef|path}/index.html`, `${B}ledger/case/HSG/2026/1042/index.html`), { caseRef: 'HSG/2026/1042' });
+  assert.deepEqual(L.urlVars(`${B}plans/clients/{clientId}/s/{t|digits|pad:7}.html`, `${B}plans/clients/NC-1/s/0037571.html`), { clientId: 'NC-1' });
+  assert.deepEqual(L.urlVars(`${B}x/{*}/{clientId}`, `${B}x/abc/NC-1`), { clientId: 'NC-1' });
+  assert.deepEqual(L.urlVars(`${B}x/{clientId}`, `${B}x/NC-1?tab=a`), { clientId: 'NC-1' }, 'as before');
+});
+
+test('versions: a template whose address uses a filter or {*} is profile 3, a flow whose link does is flow 2; others as before', async () => {
+  const { exportBody } = await import('../../extension/lib/drafts.js');
+  const { exportFlow, importFlow, addPage: add, FLOW_SCHEMA_2 } = await import('../../extension/lib/flows.js');
+  const d = newPageDraft({ url: `${B}rents/statement/0037571.html`, title: 'Rent' });
+  assert.equal(exportBody(d).schema, 'powerloader-profile/2');
+  d.profile.urlPattern = `${B}rents/statement/{tenancyRef|digits|pad:7}.html`;
+  assert.equal(exportBody(d).schema, 'powerloader-profile/3');
+  d.profile.urlPattern = `${B}rents/statement/{*}.html`;
+  assert.equal(exportBody(d).schema, 'powerloader-profile/3');
+  const flow = newFlow({ name: 'Links' });
+  addField(flow, { key: 'tenancyRef', label: 'Tenancy reference' });
+  const g = add(flow, 'guide');
+  g.url = `${B}rents/statement/{tenancyRef}.html`;
+  assert.equal(exportFlow(flow).schema, 'powerloader-flow/1', 'no filter: as before');
+  g.url = `${B}rents/statement/{tenancyRef|digits|pad:7}.html`;
+  const doc = exportFlow(flow);
+  assert.equal(doc.schema, FLOW_SCHEMA_2);
+  const back = importFlow(doc);
+  assert.equal(back.pages.find((p) => p.role === 'guide').url, g.url, 'read back');
+  assert.throws(() => importFlow({ ...doc, schema: 'powerloader-flow/3' }), /flow/);
+});
+
+test('a library template’s link pattern with a filter it doesn’t know is refused; one without filters is checked as before', async () => {
+  const { validateLibraryProfile } = await import('../../extension/lib/library.js');
+  const base = { schema: 'powerloader-profile/3', id: 'rents', kind: 'extract', name: 'Rent', version: 'v1', match: [`${B}rents/*`], fields: { balance: "page.valueFor('Statement balance')" } };
+  const hosts = { approvedHosts: ['localhost:8787'] };
+  assert.deepEqual(validateLibraryProfile({ ...base, urlPattern: `${B}rents/statement/{tenancyRef|digits|pad:7}.html` }, hosts), []);
+  assert.deepEqual(validateLibraryProfile({ ...base, urlPattern: `${B}rents/statement/{tenancyRef|zeros}.html` }, hosts), ['"urlPattern" {tenancyRef|zeros}: “zeros” isn’t a link filter (path, digits, pad, unpad, upper, lower, nospace, prefix, noprefix)']);
+  assert.deepEqual(validateLibraryProfile({ ...base, schema: 'powerloader-profile/2', urlPattern: `${B}rents/statement/{ref}.html` }, hosts), []);
+});
+
+test('old files read as before: the demo library’s flows (flow 1) open, and are written as flow 1 again, uses no filter', async () => {
+  const { exportFlow, importFlow } = await import('../../extension/lib/flows.js');
+  const dir = new URL('../../demo/library/flows/', import.meta.url);
+  for (const f of readdirSync(dir).filter((x) => x.endsWith('.json'))) {
+    const doc = JSON.parse(readFileSync(new URL(f, dir), 'utf8'));
+    assert.equal(doc.schema, 'powerloader-flow/1', f);
+    assert.equal(exportFlow(importFlow(doc, { keepIds: true })).schema, 'powerloader-flow/1', f);
+  }
 });

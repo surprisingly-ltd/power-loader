@@ -40,6 +40,9 @@ import { fieldState, settled } from './case.js';
 import { display, norm } from './fields.js';
 import { annotationErrors } from './annotations.js';
 import { literalOrigin } from './access.js';
+import { DOTS, encodeLinkValue, LINK_FILTERS, parseLinkFilter } from './value-rules.js';
+
+export { LINK_FILTERS };
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const str = (v, max = 200) => typeof v === 'string' && v.trim() && v.length <= max;
@@ -73,8 +76,37 @@ const colourOk = (c) => c === undefined || c in COLOURS || /^#[0-9a-f]{6}$/i.tes
 
 // ------------------------------------------------------------------ templated links
 
+// A text's {name}s (an email's parts, a note): the value as it is.
 const VAR = /\{([A-Za-z][A-Za-z0-9_]*)\}/g;
 export const templateVars = (tpl) => [...new Set([...String(tpl || '').matchAll(VAR)].map((m) => m[1]))];
+
+// A link's parts (profile /3, flow /2): {name} as in a text, {name|filter|…} the value written another way for the
+// address, and {*} a part no value fills, which the caseworker opens themselves. A link without | or {*} fills
+// exactly as before.
+const LINK_VAR = /\{(?:([A-Za-z][A-Za-z0-9_]*)((?:\|[^{}|]*)*)|(\*))\}/g;
+/** The names a link uses, filtered or not. */
+export const linkNames = (tpl) => [...new Set([...String(tpl || '').matchAll(LINK_VAR)].filter((m) => m[1]).map((m) => m[1]))];
+/** Does a link have a part no value fills ({*}), for the caseworker to open themselves? */
+export const linkUnknown = (tpl) => /\{\*\}/.test(String(tpl || ''));
+/** Does a link use what only profile /3 and flow /2 have: a filter or {*}? */
+export const linkUsesFilters = (tpl) => [...String(tpl || '').matchAll(LINK_VAR)].some((m) => m[3] || m[2]);
+
+// A filter's text argument: up to 6 characters, letters and one - _ or . at the end (HH-), so it can't add a / ? # or %
+// to an address, or hold a case's value (an NI number, a reference).
+const FILTER_TEXT = /^(?=.{1,6}$)[A-Za-z]+[._-]?$/;
+/** Problems with a {name|…}'s filters (the text after the name), [] for none. */
+function linkFilterErrors(spec) {
+  const out = [];
+  for (const f of spec.split('|').slice(1)) {
+    const { name, arg } = parseLinkFilter(f);
+    if (!Object.hasOwn(LINK_FILTERS, name)) out.push(`“${name}” isn’t a link filter (${Object.keys(LINK_FILTERS).join(', ')})`);
+    else if (name === 'pad' && !(/^\d{1,2}$/.test(arg || '') && Number(arg) >= 1 && Number(arg) <= 20)) out.push('pad needs a length from 1 to 20 (pad:7)');
+    else if (['prefix', 'noprefix'].includes(name) && !FILTER_TEXT.test(arg || '')) out.push(`${name} needs up to 6 letters, and a - _ or . after them (${name}:HH-)`);
+    else if (!['pad', 'prefix', 'noprefix'].includes(name) && arg != null) out.push(`${name} takes nothing after a :`);
+  }
+  return out;
+}
+/** A value through a link's filters, encoded for the address; null when it gives none. */
 
 /**
  * Problems with a link template: not a web address, a {name} in its scheme or host (a case value could send
@@ -82,12 +114,15 @@ export const templateVars = (tpl) => [...new Set([...String(tpl || '').matchAll(
  */
 export function templateErrors(tpl, fields) {
   const out = [];
-  if (!/^https?:\/\/[^/\s{}]+/i.test(String(tpl || '').replace(VAR, 'x'))) out.push('must be a web address (http or https)');
+  if (!/^https?:\/\/[^/\s{}]+/i.test(String(tpl || '').replace(LINK_VAR, 'x'))) out.push('must be a web address (http or https)');
   else if (!literalOrigin(tpl)) out.push('must have its site written out: a {name} can go in the path or query, not in https://… before the first /');
-  const unknown = templateVars(tpl).filter((v) => v !== 'ref' && !fields[v]);
+  const unknown = linkNames(tpl).filter((v) => v !== 'ref' && !fields[v]);
   if (unknown.length) out.push(`uses ${unknown.map((v) => `{${v}}`).join(', ')}, which ${unknown.length === 1 ? 'isn’t a field' : 'aren’t fields'}`);
-  return out;
+  return out.concat(linkFilterProblems(tpl));
 }
+
+/** Problems with a link's filters alone ({name|…}), [] for none: for a template's urlPattern too. */
+export const linkFilterProblems = (tpl) => [...String(tpl || '').matchAll(LINK_VAR)].flatMap((m) => (m[2] ? linkFilterErrors(m[2]).map((e) => `{${m[1]}${m[2]}}: ${e}`) : []));
 
 /** Names in a text template (an email's parts) that are neither ref nor a field. */
 export function textTemplateErrors(tpl, fields) {
@@ -112,13 +147,19 @@ export function caseVars(c, lib, { text = false } = {}) {
  * Fill a link template. Every value is URL-encoded. { url: string | null, missing: [name] }. A template with
  * a {name} in its scheme or host gives no address, whatever the values.
  */
+// unknown: the link has a part no value fills ({*}): no address, for the caseworker to open the page themselves.
+// A value its filters can't write (no digits for digits, a path part that is empty) is missing, as no value is.
 export function fillTemplate(tpl, vars) {
   const missing = [];
-  if (templateVars(tpl).length && !literalOrigin(tpl)) return { url: null, missing: [] };
-  const url = String(tpl).replace(VAR, (m, k) => {
+  if (linkNames(tpl).length && !literalOrigin(tpl)) return { url: null, missing: [] };
+  if (linkUnknown(tpl)) return { url: null, missing: [], unknown: true };
+  const url = String(tpl).replace(LINK_VAR, (m, k, spec) => {
     const v = vars[k];
     if (v == null || v === '') { missing.push(k); return m; }
-    return encodeURIComponent(v);
+    if (!spec) return encodeURIComponent(v);
+    const out = encodeLinkValue(v, spec);
+    if (out == null) { missing.push(k); return m; }
+    return out;
   });
   return { url: missing.length ? null : url, missing: [...new Set(missing)] };
 }
@@ -134,19 +175,18 @@ export function fetchTemplateErrors(tpl, fields) {
   const m = /^https?:\/\/([^/?#]*)(.*)$/i.exec(String(tpl));
   if (m[1].includes('@')) out.push('can’t have a user name in it');
   if (!m[2].startsWith('/')) out.push('must have a / straight after the site name');
+  if (linkUnknown(tpl)) out.push('can’t have {*}: a request needs its whole address');
   return out;
 }
 
-// A value that is only dots is a "." or ".." path segment once filled in: the URL parser would go up a folder.
-const DOTS = /^\.+$/;
 
 /**
  * Fill a fetch request's address. Like fillTemplate(), and then: a value that is only dots is refused, and the
  * filled address must parse with the template's own origin. { url, missing, error: null | 'template' | 'dots' | 'origin' }
  */
 export function fillFetchUrl(tpl, vars) {
-  if (!literalOrigin(tpl)) return { url: null, missing: [], error: 'template' };
-  const used = templateVars(tpl);
+  if (!literalOrigin(tpl) || linkUnknown(tpl)) return { url: null, missing: [], error: 'template' };
+  const used = linkNames(tpl);
   if (used.some((k) => DOTS.test(String(vars[k] ?? '')))) return { url: null, missing: [], error: 'dots' };
   const f = fillTemplate(tpl, vars);
   if (!f.url) return { ...f, error: null };
@@ -185,6 +225,7 @@ export function chooseTemplateErrors(tpl) {
   const t = String(tpl || '');
   const out = templateErrors(t, {});
   if (out.length) return out;
+  if (linkUsesFilters(t)) return ['can use only {ref}, as it is: no | filters or {*}'];
   const vars = [...t.matchAll(VAR)].map((m) => m[1]);
   if (!vars.includes('ref')) return ['has no {ref} for the case reference'];
   if (vars.filter((v) => v === 'ref').length > 1) out.push('has {ref} more than once');
@@ -675,6 +716,9 @@ export function openStep(c, lib, { url, chosen = null } = {}) {
   return auto ? { ...auto, chosen: false } : null;
 }
 
+/** What a step whose address has a part no value fills ({*}) says. */
+export const OPEN_YOURSELF = 'Open this page yourself: its address can’t be made for a case.';
+
 /** Where a step's page is for this case: { url, missing } (url null when it needs a value the case lacks, or has none). */
 export function stepUrl(c, lib, step, vars = caseVars(c, lib)) {
   const tpl = stepAddress(lib, step);
@@ -698,7 +742,7 @@ export function nextStepAfter(c, lib, step) {
  * { kind, label, stepId, url?, missing?, text?, linkIndex? } or null for no main button. kind is one of
  * 'go' (to the step's page), 'needs' (its address needs a value the case lacks: no button), 'clip', 'fill',
  * 'on-page' (the step is done on the page: no button, text says what), 'link' (a page to visit's first link),
- * 'email', 'fetch', 'next' (to the next step not done), 'finish', 'blocked' (no button), 'back' (go back to toId: goBack())
+ * 'email', 'fetch', 'yourself' (its address has a part no value fills: no button, text says to open it), 'next' (to the next step not done), 'finish', 'blocked' (no button), 'back' (go back to toId: goBack())
  * and 'carry-on' (a step that has gone back the most times: mark it done).
  */
 export function nextStepAction(c, lib, { url = null, info = {}, chosen = null, blocked = () => false, navigable = () => true } = {}) {
@@ -745,9 +789,12 @@ export function nextStepAction(c, lib, { url = null, info = {}, chosen = null, b
     return navigable(own.url) ? { kind: 'go', label: link?.label || `Go to ${s.name}`, url: own.url, ...base } : { kind: 'blocked', label: '', ...base };
   }
   if (own.missing.length) return { kind: 'needs', label: '', missing: own.missing, ...base };
+  // Its address has a part no value fills ({*}): the caseworker opens the page themselves.
+  if (own.unknown) return { kind: 'yourself', label: '', text: OPEN_YOURSELF, ...base };
   if (s.role === 'guide' && (s.links || []).length) {
     const f = fillTemplate(s.links[0].url, vars);
     if (f.url) return navigable(f.url) ? { kind: 'link', label: s.links[0].label, url: f.url, linkIndex: 0, ...base } : { kind: 'blocked', label: '', ...base };
+    if (f.unknown) return { kind: 'yourself', label: '', text: OPEN_YOURSELF, ...base };
     return { kind: 'needs', label: '', missing: f.missing, ...base };
   }
   return null;
@@ -843,7 +890,7 @@ export function wantStep(c, id) {
 export function sameForEveryCase(lib, step) {
   if (step.role !== 'input') return false;
   const p = lib.profiles.find((x) => x.id === step.profileId);
-  if (!p?.urlPattern || templateVars(p.urlPattern).length) return false;
+  if (!p?.urlPattern || linkNames(p.urlPattern).length || linkUnknown(p.urlPattern)) return false;
   return Object.entries(p.fields || {}).some(([k, v]) => typeof v === 'string' && lib.fields[k]);
 }
 

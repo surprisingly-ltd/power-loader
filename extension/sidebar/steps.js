@@ -298,7 +298,7 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
   if (s.role === 'fetch' && (cur.here || st === 'done')) parts.push(fetchBlock(context, s, { done: st === 'done', main: isMain('fetch'), then: !next }));
   // A step that goes back: what going back does, and its button (or, after the most rounds, Carry on).
   if (isBackStep(s) && st === 'todo' && stepNeeded(c, lib, s) === true) parts.push(backBlock(context, s, { main }));
-  if (main?.stepId === s.id && main.kind === 'on-page') parts.push(Paragraph({ class: 'on-page', 'data-key': 'step-on-page' }, h('span', { 'aria-hidden': 'true' }, '☞ '), main.text));
+  if (main?.stepId === s.id && (main.kind === 'on-page' || main.kind === 'yourself')) parts.push(Paragraph({ class: 'on-page', 'data-key': 'step-on-page' }, h('span', { 'aria-hidden': 'true' }, '☞ '), main.text));
   // Its own page, when the caseworker isn't on it.
   if (own.url && st !== 'done') {
     parts.push(blockedLink(data, own.url, 'step-open') || Button({
@@ -318,7 +318,7 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
   if (links.length) {
     (st === 'done' ? after : parts).push(h('div', { class: 'row', style: 'gap:6px' }, links.map(({ l, i, f }) => blockedLink(data, f.url, `step-link-${i}`, l.label) || Button({
       class: linkMain(i) ? 'primary big' : 'sm', 'data-key': `step-link-${i}`, disabled: !f.url, 'data-main': linkMain(i) ? '' : undefined,
-      title: f.url ? f.url : `Needs ${f.missing.map((k) => varLabel(lib, k)).join(', ')}`,
+      title: f.url ? f.url : f.unknown ? 'Open it yourself' : `Needs ${f.missing.map((k) => varLabel(lib, k)).join(', ')}`,
       onclick: () => {
         if (linkMain(i)) { main.run(); return; }
         // A page to visit is done once the caseworker follows its link to the next page.

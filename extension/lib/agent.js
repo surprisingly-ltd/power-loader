@@ -136,8 +136,8 @@
   // Asked for powerloader-profile/2 (lib/locators.js), the picker and describeForm() give locators, checked here to
   // find exactly the element they were made for: a box by its label (getByLabel), a value by its label
   // (valueFor), else page.locator(css). Never by a value.
-  const SCHEMA_2 = 'powerloader-profile/2';
-  const isV2 = (schema) => schema === SCHEMA_2;
+  // /3 is /2 with some keys more (lib/schemas.js): its boxes are named the same way.
+  const isV2 = (schema) => schema === 'powerloader-profile/2' || schema === 'powerloader-profile/3';
   const L = () => root.PowerLoaderLocators;
   const hitEl = (h) => (h && h.nodeType === 1 ? h : h && h.el) || null;
   function hitsOf(expr, scope = document) {
@@ -163,6 +163,34 @@
       }
     }
     return `${r}.locator(${L().str(selectorFor(el, scope))})`;
+  }
+
+  // ---- questions that add boxes when answered ("Are you working?" then Employer): a radio group, drop-down or
+  // checkbox that names a part with boxes in it (aria-controls, as a conditional reveal does), or one that, when
+  // answered on this page, was followed by boxes appearing or going within a moment. Said in describeForm(), so the
+  // boxes it adds can be asked for before a template is made (they aren't on the page until then).
+  const revealing = new Set();
+  const choiceKey = (el) => (el.type === 'radio' && el.name ? `radio:${el.name}` : el);
+  const shownBoxes = () => Array.from(document.querySelectorAll('input, select, textarea')).filter((b) => !SKIP_TYPES.has((b.type || '').toLowerCase()) && b.getClientRects().length).length;
+  function namesBoxes(el) {
+    const ids = `${el.getAttribute('aria-controls') || ''} ${el.getAttribute('data-aria-controls') || ''}`.split(/\s+/).filter(Boolean);
+    return ids.some((id) => document.getElementById(id)?.querySelector('input, select, textarea'));
+  }
+  function revealsBoxes(el) {
+    if (!['radio', 'checkbox', 'select-one', 'select-multiple'].includes(el.type)) return false;
+    if (revealing.has(choiceKey(el))) return true;
+    const group = el.type === 'radio' && el.name ? Array.from(document.querySelectorAll(`input[type=radio][name=${quoted(el.name)}]`)) : [el];
+    return group.some(namesBoxes);
+  }
+  if (root.document) {
+    root.document.addEventListener('change', (e) => {
+      const el = e.target;
+      if (!el || !['radio', 'checkbox', 'select-one', 'select-multiple'].includes(el.type) || el.closest?.('[data-powerloader-ui]')) return;
+      const before = shownBoxes();
+      let t = 0;
+      const look = () => { if (shownBoxes() !== before) revealing.add(choiceKey(el)); else if (++t < 15) setTimeout(look, 100); };
+      setTimeout(look, 100);
+    }, true);
   }
 
   // The heading a person would read this element under: a fieldset legend, or the nearest heading before it.
@@ -194,6 +222,7 @@
     if (el.localName === 'select') d.options = choicesOf(el).map((o) => clean(o.text)).filter(Boolean).slice(0, 40);
     if (el.required) d.required = true;
     if (d.type === 'radio' && el.name) d.name = el.name;
+    if (revealsBoxes(el)) d.reveals = true;
     const section = scope === document ? nearestHeading(el) : null;
     if (section) d.section = section;
     const v = el.type === 'checkbox' || el.type === 'radio' ? (el.checked ? 'checked' : '') : boxValue(el);
@@ -409,7 +438,9 @@
   // Kinds of value written with spaces a short box may leave out (QQ 12 34 56 C, NS1 4AB, 07700 900123).
   const SPACED = new Set(['nino', 'postcode', 'phone']);
 
-  function shape(el, value, { type = null, field = '', key = '' } = {}) {
+  // ruled: the template's own rule already made the value (lib/fill.js ruleValue(): a part, whole pounds, the box's
+  // words): it is put as it is, never split or reshaped again, and still only if the box takes it.
+  function shape(el, value, { type = null, field = '', key = '', ruled = false } = {}) {
     const text = typeof value === 'string' ? value : String(value);
     const kind = el.localName === 'input' ? (el.getAttribute('type') || 'text').toLowerCase() : el.localName;
     if (kind === 'checkbox' || kind === 'radio') {
@@ -433,7 +464,9 @@
     const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
     let out = text;
     let note = null;
-    if (type === 'date' && iso) {
+    if (ruled) {
+      // As the template made it.
+    } else if (type === 'date' && iso) {
       const [, y, m, d] = iso;
       const part = datePart(w);
       if (part) { out = { day: d, month: m, year: y }[part]; note = `the ${part} from ${text}`; } else {
@@ -626,7 +659,7 @@
   const word = (x, n) => (typeof x === 'string' ? x.slice(0, n) : '');
   const planOf = (msg) => ({
     schema: msg.plan?.schema || null,
-    items: (msg.plan?.items || []).map(({ target, value, type, field, key, put }) => ({ target: String(target), value, type: typeof type === 'string' ? type : null, field: word(field, 120), key: word(key, 60), ...(put !== undefined ? { put: String(put) } : {}) })),
+    items: (msg.plan?.items || []).map(({ target, value, type, field, key, put, ruled }) => ({ target: String(target), value, type: typeof type === 'string' ? type : null, field: word(field, 120), key: word(key, 60), ...(put !== undefined ? { put: String(put) } : {}), ...(ruled === true ? { ruled: true } : {}) })),
   });
   const findTargets = (target, schema) => {
     if (isV2(schema)) return hitsOf(target) || [];
@@ -638,9 +671,9 @@
   // { target: { value, note } | { refuse } }, for the boxes found on the page now.
   function shapeItems(plan) {
     const out = {};
-    for (const { target, value, type, field, key } of plan.items || []) {
+    for (const { target, value, type, field, key, ruled } of plan.items || []) {
       const els = findTargets(target, plan.schema);
-      if (els.length === 1) out[target] = shape(els[0], value, { type, field, key });
+      if (els.length === 1) out[target] = shape(els[0], value, { type, field, key, ruled });
     }
     return out;
   }
@@ -669,13 +702,13 @@
   async function fill(plan) {
     const report = { filled: [], failed: [], notHere: [] };
     const done = [];
-    const one = async ({ target, value, type, field, key, put }, els) => {
+    const one = async ({ target, value, type, field, key, put, ruled }, els) => {
       if (els.length !== 1) { report.failed.push({ target, label: target, reason: `${els.length} boxes match` }); return; }
       const el = els[0];
       const label = labelFor(el);
       if (el.localName === 'input' && (el.getAttribute('type') || '').toLowerCase() === 'file') { report.failed.push({ target, label, reason: 'A file: attach it yourself' }); return; }
       if (!isBox(el) || el.disabled || el.readOnly) { report.failed.push({ target, label, reason: 'Not a box Power Loader can fill' }); return; }
-      const s = shape(el, value, { type, field, key });
+      const s = shape(el, value, { type, field, key, ruled });
       if (s.refuse) { report.failed.push({ target, label, reason: `Fill it yourself: ${s.refuse[0].toLowerCase()}${s.refuse.slice(1)}` }); return; }
       if (put !== undefined && s.value !== put) { report.failed.push({ target, label, reason: 'This box takes the value written another way than the plan showed: choose Fill again on this page to see it first' }); return; }
       const wasInvalid = el.getAttribute('aria-invalid') === 'true';

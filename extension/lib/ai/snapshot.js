@@ -187,7 +187,7 @@ function cut(doc, members, first, last, kept, said, left) {
 
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
 export function formForPrompt(form) {
-  const control = (c) => pick(c, ['selector', 'label', 'tag', 'type', 'options', 'required', 'name', 'section']);
+  const control = (c) => pick(c, ['selector', 'label', 'tag', 'type', 'options', 'required', 'name', 'section', 'reveals']);
   return {
     controls: (form.controls || []).map(control),
     groups: (form.groups || []).map((g) => ({ ...pick(g, ['rows', 'rowCount', 'heading']), controls: (g.controls || []).map(control) })),

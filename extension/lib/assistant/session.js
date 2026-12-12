@@ -634,7 +634,11 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const named = [...new Set(lefts.filter((l) => l.length <= 80 && shown.includes(l)))].slice(0, 8);
     const others = lefts.length - lefts.filter((l) => named.includes(l)).length;
     const left = lefts.length ? ` ${[...named.map((l) => `“${l}”`), ...(others ? [`${others} other${others === 1 ? '' : 's'}`] : [])].join(', ')}: ${lefts.length === 1 ? 'a box' : 'boxes'} of the form for no value of the steps, left empty for the caseworker.` : '';
-    return `Template made for ${tag(p.id)}: ${out.found} field${out.found === 1 ? '' : 's'} found${finds.length ? ` (it finds ${keysSaid(flow, finds)})` : ''}.${left} ${out.test?.ok ? 'The test passed.' : `The test failed${failed.size ? ` for ${keysSaid(flow, [...failed])}` : ''}.`}${unbound.length ? ` Unbound: ${keysSaid(flow, unbound)}.` : ''}${twice}${hidden}${absent}${leak}${addressSaid(await host.flow(), out.address)}`;
+    // Questions on the form that add boxes once answered: named as the tab showed them, the others counted.
+    const asks = Array.isArray(out.reveals) ? out.reveals.filter((x) => typeof x === 'string' && x.trim()) : [];
+    const askNamed = [...new Set(asks.filter((l) => l.length <= 80 && shown.includes(l)))].slice(0, 4);
+    const reveal = asks.length ? ` ${askNamed.length ? askNamed.map((l) => `“${l}”`).join(', ') : `${asks.length === 1 ? 'A question' : `${asks.length} questions`} on the form`} ${asks.length === 1 ? 'adds boxes when it is' : 'add boxes when they are'} answered: if the steps fill a value whose box isn’t on the page yet, ask the person to answer ${asks.length === 1 ? 'it' : 'them'} so the box shows (open_page, the same page), then make_template again.` : '';
+    return `Template made for ${tag(p.id)}: ${out.found} field${out.found === 1 ? '' : 's'} found${finds.length ? ` (it finds ${keysSaid(flow, finds)})` : ''}.${left}${reveal} ${out.test?.ok ? 'The test passed.' : `The test failed${failed.size ? ` for ${keysSaid(flow, [...failed])}` : ''}.`}${unbound.length ? ` Unbound: ${keysSaid(flow, unbound)}.` : ''}${twice}${hidden}${absent}${leak}${addressSaid(await host.flow(), out.address)}`;
   }
   // The fields a form's template puts into more than one box (its fill profile's { target, value: 'CaseData.key' }).
   function manyBoxes(page, flow) {
@@ -657,9 +661,10 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   }
   function addressWhy(flow, a) {
     if (a.same) return ' Its address is the same for every case: a case opens it there, and the caseworker finds the record (a search). Tell the person, in a line, when you finish.';
-    if (!(a.ref || a.unknown) || flow.pages.some((q) => q.choose)) return '';
+    if (!(a.ref || a.unknown || a.yourself) || flow.pages.some((q) => q.choose)) return '';
     if (a.ambiguous) return ' Part of its address is more than one of the values the pages before it read, so it can’t tell which, and a case can’t open this page by itself. Tell the person, in a line, when you finish.';
-    if (a.padded?.length) return ` Its address writes ${keysSaid(flow, a.padded)} another way (with leading zeros or without its letters), which a flow can’t: a case can’t open this page by itself. Tell the person, in a line, when you finish.`;
+    if (a.padded?.length) return ` Its address writes ${keysSaid(flow, a.padded)} another way (with leading zeros or without its letters), but not plainly enough to fill it for a case: a case can’t open this page by itself. Tell the person, in a line, when you finish.`;
+    if (a.yourself) return ' Part of its address is none of the values the pages before it read, so a case’s step says to open this page yourself. If a page before it shows that id, bind it there and make_template on that page, then make_template on this page again; otherwise tell the person, in a line, when you finish.';
     return ' Part of its address is none of the values the pages before it read, so a case can’t open it by itself. If a page before it shows that id, bind it there and make_template on that page, then make_template on this page again; otherwise tell the person, in a line, when you finish.';
   }
   // Why the test found nothing, from what the page shows (lib/agent.js pageHints()), and what the person can do.

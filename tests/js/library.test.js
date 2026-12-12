@@ -85,7 +85,7 @@ test('the demo library’s procedures and context note are indexed: procedures r
     ['procedures/northshire-handbook/arrears-chase.json', 'arrears-chase', 'Arrears chase', '2026-12-11', []],
     ['procedures/northshire-handbook/arrears-recovery.json', 'arrears-recovery', 'Rent arrears recovery', '2026-12-10', []],
     ['procedures/northshire-handbook/change-of-circumstances.json', 'change-of-circumstances', 'Change of circumstances', '4', []],
-    ['procedures/northshire-handbook/council-tax-support.json', 'council-tax-support', 'Council Tax Support application', '2026-12-11', []],
+    ['procedures/northshire-handbook/council-tax-support.json', 'council-tax-support', 'Council Tax Support application', '2026-12-12', []],
     ['procedures/northshire-handbook/hardship-fund.json', 'hardship-fund', 'Hardship fund award', '2026-12-11', []],
     ['procedures/northshire-handbook/housing-costs-check.json', 'housing-costs-check', 'Housing costs check', '1', []],
     ['procedures/northshire-handbook/rent-support-review.json', 'rent-support-review', 'Rent support review', '2026-12-09', []],

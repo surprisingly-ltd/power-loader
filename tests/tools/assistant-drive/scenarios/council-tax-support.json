@@ -70,7 +70,7 @@
     "form": {
       "from": "cm/case-1019.html",
       "link": "Apply for Council Tax Support",
-      "atLeast": 8,
+      "atLeast": 9,
       "boxes": {
         "First name": "tenantName.first",
         "Last name": "tenantName.last",
@@ -79,20 +79,16 @@
         "Year": "dob.year",
         "National Insurance number": "nino",
         "Landlord": "=Harbour Homes Ltd",
-        "When did their tenancy start?": "tenancyStart"
-      },
-      "yourself": {
+        "When did their tenancy start?": "tenancyStart",
         "Monthly rent": "monthlyRent.pounds"
       },
       "next": {
         "button": "Continue",
-        "atLeast": 3,
+        "atLeast": 4,
         "boxes": {
           "Employed (full-time)": "=ft",
           "Employer or business name": "currentEmployer",
-          "Universal Credit": "=uc"
-        },
-        "yourself": {
+          "Universal Credit": "=uc",
           "Weekly take-home pay": "weeklyIncome.pounds"
         }
       }

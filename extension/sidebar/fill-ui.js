@@ -79,7 +79,7 @@ async function openFillPlan(context, form) {
         : Paragraph({ class: 'notice warn' }, later.length ? 'None of its boxes is on this page.' : 'Nothing can be filled yet.'),
       later.length ? h('details', {}, h('summary', {}, `Not on this page (${later.length})`),
         Paragraph({ muted: true }, 'Filled with the value shown if they appear once other boxes are answered and take it as it is. Otherwise choose Fill again on the page that has them, to see their values first.'),
-        h('ul', { class: 'impact' }, later.map((r) => h('li', {}, h('b', {}, r.label), `: ${shownPut(r)}`)))) : null,
+        h('ul', { class: 'impact' }, later.map((r) => h('li', {}, h('b', {}, r.label), `${r.page ? ` (page ${r.page})` : ''}: ${shownPut(r)}`)))) : null,
       plan.files.length ? h('div', {}, h('b', {}, 'Attach yourself: '), plan.files.join(', ')) : null,
       skipped.length ? h('div', {}, h('b', {}, `Left empty (${skipped.length})`), h('ul', { class: 'impact' }, skipped.map((r) => h('li', {}, h('b', {}, r.label), `: ${STATUS[r.status]}. ${r.reason}`)))) : null,
       plan.unmatched.length ? h('details', {}, h('summary', {}, `Boxes on the page the template doesn’t fill (${plan.unmatched.length})`), h('ul', { class: 'impact' }, plan.unmatched.map((u) => h('li', {}, u.label)))) : null,

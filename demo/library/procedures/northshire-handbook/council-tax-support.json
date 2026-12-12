@@ -2,7 +2,7 @@
   "schema": "powerloader-procedure/1",
   "id": "council-tax-support",
   "name": "Council Tax Support application",
-  "version": "2026-12-11",
+  "version": "2026-12-12",
   "summary": "Apply for Council Tax Support on a Harbour Homes tenant's behalf, from what the council's systems already hold",
   "tags": [
     "housing",
@@ -10,7 +10,7 @@
     "applications"
   ],
   "source": {
-    "updated": "2026-12-11"
+    "updated": "2026-12-12"
   },
   "systems": [
     {
@@ -64,7 +64,7 @@
       "id": "monthlyRent",
       "name": "Monthly rent",
       "type": "money",
-      "note": "The form takes whole pounds"
+      "note": "The form takes whole pounds: round it to the nearest pound"
     },
     {
       "id": "employmentStatus",
@@ -78,7 +78,7 @@
       "id": "weeklyIncome",
       "name": "Weekly income",
       "type": "money",
-      "note": "The form takes whole pounds"
+      "note": "The form takes whole pounds: round it to the nearest pound"
     },
     {
       "id": "ucClaim",
@@ -154,7 +154,7 @@
       "id": "s7",
       "kind": "fill",
       "system": "cts",
-      "text": "Open Apply for Council Tax Support from the case's Forms and fill in both pages: the client's name, date of birth, NI number, landlord, tenancy start and monthly rent on the first, then Continue; their work, employer, weekly pay and benefits on the second.",
+      "text": "Open Apply for Council Tax Support from the case's Forms and fill in both pages: the client's name, date of birth, NI number, landlord, tenancy start and monthly rent on the first, then Continue; their work, employer, weekly pay and benefits on the second. The form takes the rent and pay in whole pounds: round each to the nearest pound.",
       "url": "http://localhost:8787/demo/handbook/council-tax-support/s7.html",
       "fills": [
         "tenantName",

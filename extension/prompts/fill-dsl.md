@@ -1,85 +1,71 @@
-# Power Loader fill profiles
+# Power Loader fill templates
 
-A fill profile is the reverse of an extraction profile. It says which web form it applies to and,
-for each form control, where in the caseworker's collected case data the value comes from. The
-extension resolves the values and fills the form in the browser. Nothing is submitted.
+A fill template is the reverse of a page template. It says which web form it applies to and, for each box on the
+form, which case field fills it. Power Loader shows the caseworker every value exactly as it will go in, fills only
+when they choose to, presses no button and never submits.
 
 ```json
 {
+  "schema": "powerloader-profile/3",
+  "id": "fill/cts",
   "kind": "fill",
-  "name": "Northshire housing referral",
-  "match": ["https://forms.example.gov.uk/referral*"],
-  "when": "form#referral",
-  "fields": {
-    "#firstName": ["Person.givenName", "Person.name | regex:^(\\S+)"],
-    "#dob": "Person.birthDate",
-    "#nino": "Person.identifier[propertyID=NI number].value",
-    "#address": "Person.address.streetAddress | join:\\n",
-    "#consent": "Person.consentToShare",
-    "#orgName": "Organization.legalName"
-  },
-  "lists": [
-    {
-      "source": "Person.relatedTo",
-      "rows": "#household > tr",
-      "add": "#addMember",
-      "fields": {
-        "input[name=memberName]": ".name",
-        "input[name=memberDob]": ".birthDate"
-      }
-    }
+  "name": "Council Tax Support application",
+  "version": "v1",
+  "form": { "id": "cts", "version": "1" },
+  "match": ["https://forms.example.gov.uk/cts/apply.html*"],
+  "fields": [
+    { "target": "page.getByLabel('First name')", "value": "CaseData.tenantName", "part": "first" },
+    { "target": "page.getByLabel('Last name')", "value": "CaseData.tenantName", "part": "last" },
+    { "target": "page.getByLabel('Day')", "value": "CaseData.dob" },
+    { "target": "page.getByLabel('Monthly rent')", "value": "CaseData.monthlyRent", "round": "nearest" },
+    { "target": "page.getByLabel('Are you working?')", "value": "CaseData.employmentStatus", "map": { "Not working": "No", "Employed (full-time)": "Yes", "Employed (part-time)": "Yes" } }
   ]
 }
 ```
 
 | key | meaning |
 |-----|---------|
+| `schema` | `powerloader-profile/2`, or `/3` when an item has `part`, `round`, `map` or `page`, the template has `pages`, or its `urlPattern` writes a value another way (`{key|filter}`) or has `{*}`. A template is written in the lowest version that holds what it uses. |
 | `kind` | Always `"fill"`. |
-| `name`, `match`, `when` | As in extraction profiles: a name, URL globs, and an optional selector the page must contain. |
-| `fields` | `{ "css selector of a form control": value }`. |
-| `lists` | Repeating sections such as table rows. `source` is a path to a list in the case data. `rows` selects the existing rows. `add` is an optional button the extension clicks to add rows until there is one per item. `fields` are selectors *inside a row*, with values usually relative to the item (`.name`). |
+| `id`, `name`, `version` | As in page templates. |
+| `form` | The form (`forms/<id>.json`) whose values it fills. |
+| `match`, `urlPattern`, `expect` | As in page templates (`locators.md`): the addresses it applies to, the link to the form, and page checks. |
+| `fields` | A list of items, one per box. |
+| `pages` | (/3) A form of more than one page at one address (up to 10): for each page, a locator that finds what only that page shows (its step's heading, say), in order. |
 
-## Values
+## Items
 
-A value is a **path expression**, or a list of them: the first that yields something wins. So
-use a list when different records name things differently (`["Person.givenName", "Person.name | regex:^(\\S+)"]`).
+| key | meaning |
+|-----|---------|
+| `target` | The box: a locator (`locators.md`) that finds exactly one box, by its label where it has one. A radio button stands for its group. |
+| `value` | `CaseData.<field>`: the case field whose value goes in. Nothing else: a fill template never reshapes a value with filters or paths. |
+| `part` | (/3) The box takes one part of the value: `first` or `last` (a person's whole name of two words, after any title), `day`, `month` or `year` (a date: two-digit day and month, four-digit year), `pounds` or `pence` (an amount, for a box of each). |
+| `round` | (/3) The box takes whole pounds, rounded `down`, to the `nearest` pound (a half up) or `up`. Only for money, and only when the procedure or the form says how to round. |
+| `map` | (/3) The box's words for each of the case's values: `{ "Not working": "No", "Employed (full-time)": "Yes" }`, matched ignoring case and spacing. A value not in the map is left for the caseworker, never guessed. |
+| `page` | (/3) The page of the form the box is on, a number into `pages`. |
 
-```
-Type.key.key[selector].key | filter | filter
-```
+An item has at most one of `part`, `round` and `map`. A list's rows (`lists`) are not filled yet.
 
-- The first segment is a record's schema.org `@type` (`Person`, `Organization`, …), meaning the
-  first record of that type in the case. `Person[1]` is the second Person, and
-  `Person[name=Jane Doe]` is the Person whose `name` is that. `*` is the first record of any type.
-- Then keys, as found in the data. A key applied to a list collects it from every item
-  (`Person.relatedTo.name`).
-- `[n]` picks an item from a list (`[-1]` is the last). `[key=value]` picks the first item whose
-  `key` equals `value`, ignoring case: `Person.identifier[propertyID=NI number].value`.
-- A path starting with `.` is relative to the current list item (only inside `lists[].fields`).
-- `=text` is a literal value.
+## How a value goes in
 
-Whatever the path ends on is turned into the control's value: text and numbers as they are,
-`true`/`false` for checkboxes, a list as `a, b, c`, and an object as its values joined with `, `.
+Without a rule, Power Loader puts a value in the shape its box asks for plainly, and leaves the box to the caseworker,
+with the reason, when the box doesn't say:
 
-### Filters
+- a date into a box labelled just Day, Month or Year takes that part; into a text box that names a format (DD/MM/YYYY)
+  it is written that way; into a date box it goes as a date;
+- a person's whole name of two words into a box labelled First name or Last name takes that word; three words, a
+  title or a comma are the caseworker's;
+- money into a box that says whole pounds goes in only when it has no pence: it is never rounded without `round`;
+- an NI number, postcode or phone number too long for its box goes in without its spaces when the box takes that;
+- a drop-down gets the option whose value or words are the value, or the only one that starts with it; a radio
+  group the button whose value or words are the value, else Yes or No for a plain yes or no; a checkbox is ticked
+  for yes and cleared for no;
+- in a box that offers a list of suggestions, the suggestion with exactly that value is chosen;
+- a file upload and a declaration are always the caseworker's.
 
-All extraction filters work (`date`, `upper`, `regex:…`, `before:…`, `after:…`, `remove:…`,
-`split:…`, `default:…`, …), plus two for lists:
+With a rule (`part`, `round`, `map`), the value is made by the rule and put in as it is, if the box takes it. The plan
+the caseworker sees before filling shows the value and what was done ("813 (813.05 rounded to the nearest pound, as
+the template says)").
 
-| filter | effect |
-|--------|--------|
-| `join:SEP` | join a list into text with SEP (default `, `; `\n` means a new line) |
-| `first` | the first item of a list |
-
-## How controls are set
-
-- Text inputs and textareas: the value as text.
-- Editable regions (`contenteditable`, such as a web email's To box and message body): the value as text,
-  typed in as a person would, then the region loses focus, so a recipient box turns it into addresses.
-- `type=date`: needs `YYYY-MM-DD`. Other date formats are converted where possible.
-- `<select>`: the option whose value or visible text matches (ignoring case). Failing that, an
-  option whose text starts with the value.
-- Checkboxes: `true`/`yes`/`1` ticks, `false`/`no`/`0` unticks.
-- Radio buttons: target any button in the group; the one whose value or label matches is chosen.
-
-Every filled control is outlined in green, and the caseworker reviews the form before submitting it.
+With `pages`, the page whose locator finds something is the page open: a test there checks its boxes, and passes a
+box of another page that a test of this template found on that page. Filling on each page keeps one record.

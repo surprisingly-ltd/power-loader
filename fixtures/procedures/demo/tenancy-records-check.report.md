@@ -14,7 +14,7 @@ heading rows, pounds and pence in two elements, text drawn 2 and 6 seconds late,
   the figures. No decision: every case takes the one route.
 
 ## Unsure
-- s10's housing element is written as pounds and pence in two elements with no point between them: no template
-  reads it whole (a value for the caseworker to type, or a proposal: see the stress run's findings).
+- s10's housing element is written as pounds and pence in two elements with no point between them: a template reads
+  it from its parts (`$parts`, powerloader-profile/3); read as one number it fails its test rather than read wrong.
 - s14's letter is on page 1, 2 or 3 of the list, depending on the tenant: a page's template reads only the page
   open.

@@ -1,7 +1,7 @@
 // Case fields: types, validation and comparison. The library defines each field once
 // (fields.json) and forms list which fields they need. Pure functions, no browser APIs.
 
-const X = () => globalThis.PowerLoaderExtract;
+import { isoDate, money, yesNo } from './value-rules.js';
 
 export const TYPES = ['text', 'longtext', 'date', 'money', 'number', 'nino', 'postcode', 'phone', 'email', 'choice', 'boolean'];
 
@@ -20,20 +20,6 @@ export function typeOf(def) {
   return def && TYPES.includes(def.type) ? def.type : def && def.options ? 'choice' : 'text';
 }
 
-function isoDate(v) {
-  const s = squash(v);
-  const iso = /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : X().parseDate(s);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
-  const [y, m, d] = iso.split('-').map(Number);
-  const t = new Date(Date.UTC(y, m - 1, d));
-  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? iso : null;
-}
-
-function money(v) {
-  if (typeof v === 'number') return Number.isFinite(v) ? v.toFixed(2) : null;
-  const s = squash(v).replace(/^£\s*/, '').replace(/,/g, '');
-  return /^-?\d+(\.\d{1,2})?$/.test(s) ? Number(s).toFixed(2) : null;
-}
 
 /**
  * Check a value against its field definition. Returns { ok, value, error }: value is the
@@ -69,10 +55,10 @@ export function validateValue(def, raw) {
     }
     case 'email':
       return EMAIL.test(s) ? { ok: true, value: s } : bad('Not an email address');
-    case 'boolean':
-      if (/^(yes|true|y)$/i.test(s)) return { ok: true, value: 'Yes' };
-      if (/^(no|false|n)$/i.test(s)) return { ok: true, value: 'No' };
-      return bad('Not yes or no');
+    case 'boolean': {
+      const b = yesNo(s);
+      return b ? { ok: true, value: b } : bad('Not yes or no');
+    }
     case 'choice': {
       // No options to choose from (a procedure's value says it is a choice, and only its note says of what): as written.
       if (!def.options?.length) return { ok: true, value: s };

@@ -3,6 +3,7 @@
 // Pure functions, no browser APIs.
 import { fieldState, settled } from './case.js';
 import { display, norm, typeOf } from './fields.js';
+import { partFits, ruleValue } from './value-rules.js';
 
 // The fill profile for a form, from the case's library (its flow's set).
 export function fillProfileForCase(lib, formId) {
@@ -21,13 +22,22 @@ export function fillProfileForCase(lib, formId) {
 // A fill template's fields as [target, value]: an object of them (powerloader-profile/1) or a list of
 // { target, value } (powerloader-profile/2), as lib/extract.js fillEntries().
 export const fillPairs = (fields) => (Array.isArray(fields) ? fields.filter((f) => f && typeof f === 'object').map((f) => [f.target, f.value]) : Object.entries(fields || {}));
+// The same as items: { target, value } and, in a /3 template, how its value goes in (part, round, map) and its page.
+export const fillItems = (fields) => (Array.isArray(fields) ? fields.filter((f) => f && typeof f === 'object').map((f) => ({ ...f }))
+  : Object.entries(fields || {}).map(([target, value]) => ({ target, value })));
+
+// What the template says about a box's value (powerloader-profile/3): only then is a value split, rounded or
+// translated (lib/value-rules.js ruleValue()). Without a rule, the page's own reading of the box decides, and refuses
+// what isn't plain (lib/agent.js shape()).
+export { partFits, ruleValue };
 
 // From describeForm too: files, the labels of the page's file uploads, which are the person's to attach; present,
 // the template's boxes found on the page now (null: not known).
 export function buildFillPlan(c, lib, formId, profile, controls = [], resolved = {}, { files = [], present = null } = {}) {
   const byTarget = new Map(controls.map((ctl) => [ctl.selector, ctl]));
   const boxOf = (target) => byTarget.get(target) || byTarget.get(resolved?.[target]);
-  const rows = fillPairs(profile.fields).map(([target, path]) => {
+  const rows = fillItems(profile.fields).map((item) => {
+    const { target, value: path } = item;
     const key = String(path).replace(/^CaseData\./, '');
     const def = lib.fields[key];
     const label = boxOf(target)?.label || def?.label || target;
@@ -39,7 +49,11 @@ export function buildFillPlan(c, lib, formId, profile, controls = [], resolved =
     if (!st.valid) return { target, label, key, status: 'invalid', reason: `Needs fixing: ${st.error}` };
     const clips = st.status === 'manual' ? [] : st.cands.filter((x) => x.n === norm(def, st.value)).flatMap((x) => x.sources);
     const sources = st.status === 'manual' ? ['typed by you'] : clips.map((id) => c.clips.find((cl) => cl.id === id)?.name).filter(Boolean);
-    return { target, label, key, value: st.normalised, display: display(def, st.normalised), type: typeOf(def), field: def.label || key, here, sources: st.status === 'resolved' ? ['your choice', ...sources] : sources, clips, status: 'fill' };
+    const row = { target, label, key, value: st.normalised, display: display(def, st.normalised), type: typeOf(def), field: def.label || key, here, sources: st.status === 'resolved' ? ['your choice', ...sources] : sources, clips, status: 'fill', ...(item.page ? { page: item.page } : {}) };
+    // The template's own rule for this box: the value it puts, said, or why it is the person's.
+    const rule = ruleValue(item, row.value, row.type, row.display);
+    if (rule?.refuse) return { ...row, status: 'yourself', reason: rule.refuse };
+    return rule ? { ...row, rule, put: rule.value, note: rule.note } : row;
   });
   const covered = new Set(rows.flatMap((r) => [r.target, resolved?.[r.target]].filter(Boolean)));
   const unmatched = controls.filter((ctl) => !covered.has(ctl.selector)).map((ctl) => ({ target: ctl.selector, label: ctl.label }));
@@ -52,8 +66,9 @@ export function buildFillPlan(c, lib, formId, profile, controls = [], resolved =
 // What is sent to the page: only the boxes the plan fills, each with its field's type, label and key, so the page
 // puts a value in the shape its box asks for (lib/agent.js shape()), and put: the value the plan shows for it, the
 // only value the page fills it with (a box not on the page when the plan was made: its value as the case holds it).
+// A value the template's rule made (ruled) is put as it is: the page doesn't reshape it again.
 export const approvedItems = (plan) => plan.rows.filter((r) => r.status === 'fill')
-  .map((r) => ({ target: r.target, value: r.value, type: r.type, field: r.field, key: r.key, put: r.put ?? String(r.value) }));
+  .map((r) => ({ target: r.target, value: r.rule ? r.rule.value : r.value, type: r.type, field: r.field, key: r.key, put: r.put ?? String(r.value), ...(r.rule ? { ruled: true } : {}) }));
 
 // The value a row puts in its box, exactly, and how the person sees it: the case's value when they differ.
 export const putOf = (r) => r.put ?? String(r.value);
@@ -70,7 +85,8 @@ export function shapeRows(plan, shaped) {
     const s = r.status === 'fill' ? shaped[r.target] : null;
     if (!s) return r;
     if (s.refuse) return { ...r, status: 'yourself', reason: s.refuse };
-    return { ...r, put: s.value, ...(s.note ? { note: s.note } : {}) };
+    const note = [r.rule?.note, s.note].filter(Boolean).join('; ');
+    return { ...r, put: s.value, ...(note ? { note } : {}) };
   });
   return plan;
 }
@@ -87,7 +103,7 @@ export function fillRecord(plan, report, at = new Date().toISOString(), previous
   const kept = same ? (previous.items || []).filter((i) => notHere.has(i.box) && !done.has(i.box)) : [];
   const keptBoxes = new Set(kept.map((i) => i.box));
   const keptReport = same ? (previous.report.filled || []).filter((f) => f.box && keptBoxes.has(f.box)) : [];
-  const shown = (r) => { const d = done.get(r.target); return shownPut({ ...r, put: d.put ?? String(r.value) }, d.note); };
+  const shown = (r) => { const d = done.get(r.target); return shownPut({ ...r, put: d.put ?? (r.rule ? r.rule.value : String(r.value)) }, [r.rule?.note, d.note].filter(Boolean).join('; ') || undefined); };
   return {
     at, profile: plan.profile,
     items: [...kept, ...plan.rows.filter((r) => done.has(r.target)).map((r) => ({ box: r.target, key: r.key, value: r.value, clips: r.clips }))],

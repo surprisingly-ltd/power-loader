@@ -13,7 +13,7 @@ import '../../extension/lib/locators.js';
 import { demoSet } from './helpers/library.js';
 import { registerStorageWriter } from '../../extension/lib/storage.js';
 import { draftFromProcedure, flattenSteps } from '../../extension/lib/procedures.js';
-import { newPageDraft } from '../../extension/lib/drafts.js';
+import { newPageDraft, readdress } from '../../extension/lib/drafts.js';
 import { bindPage } from '../../extension/lib/flows.js';
 import { scriptedGateway } from '../tools/fake-gateway.mjs';
 import { flowsOf, storeFlows } from './helpers/stored-flows.js';
@@ -886,7 +886,10 @@ test('A page made after others were tested: its address uses their values (this 
   rents.draft = newPageDraft({ url: 'http://localhost:8787/demo/rents/statement/0037571.html', title: 'Rent' });
   rents.draft.tested = { ok: true, url: 'http://localhost:8787/demo/rents/statement/0037571.html' };
   rememberValues(context, flow, 'p-case2', { tenancyRef: { count: 1, value: 'HH-37571' } });
-  assert.deepEqual(addressNote(context, 'f-addr', rents), { vars: [], ref: true, same: false, unknown: true, padded: ['tenancyRef'], ambiguous: false, shown: false, held: false }, 'leading zeros: said, by field key');
+  assert.deepEqual(addressNote(context, 'f-addr', rents), { vars: [], ref: true, same: false, yourself: false, unknown: false, padded: [], ambiguous: false, shown: false, held: false }, 'leading zeros: written by filters now, so nothing is unknown');
+  assert.equal(readdress(rents.draft, rents.draft.tested.url, knownValues(context, 'f-addr', 'p-rent')), true);
+  assert.equal(rents.draft.profile.urlPattern, 'http://localhost:8787/demo/rents/statement/{tenancyRef|digits|pad:7}.html', 'the tenancy number’s digits, padded to 7 (profile 3)');
+  assert.deepEqual(addressNote(context, 'f-addr', rents), { vars: ['tenancyRef'], ref: false, same: false, yourself: false, unknown: false, padded: [], ambiguous: false, shown: false, held: false });
   // A case opened (or ended) since: what was read before is forgotten.
   context.data.case = { id: 'case-1', library: { commit: 'abc' } };
   assert.deepEqual(knownValues(context, 'f-addr', 'p-plan'), {}, 'forgotten when the case changes');

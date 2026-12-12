@@ -10,7 +10,6 @@ import { assistantAllowed, ASSISTANT_OFF_TEXT } from '../ai/settings.js';
 import { checkAllowed } from '../policy.js';
 import { WHOLE_AFTER, WHOLE_BEFORE, detect, effectiveSettings } from '../privacy-detect.js';
 import { isAddress } from '../journey.js';
-import { conditionFields, waySources, waysOf } from '../logic.js';
 import { escapeRe } from '../pii.js';
 import { leaksIn } from '../drafts.js';
 import { ROLES, isBackPage as goesBack, isWaitPage, keysOf, pageOf, renamePage, testCurrent, validateFlow } from '../flows.js';
@@ -826,11 +825,9 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const key = restored?.ok && decides(restored.value) ? restored.value : said;
     const f = flow.fields[key];
     if (!decides(key)) throw new Refusal(`${tag(said)} isn’t a decision’s field: decision is the key of the field a decision sets`);
-    // Worked out from the case's values: answered by the person, it would stay as the caseworker's change on the case.
-    if (f.derive !== undefined) {
-      const from = [...new Set(waysOf(f.derive).flatMap((d) => [...waySources(d), ...(Array.isArray(d?.choose) ? d.choose.flatMap((c) => conditionFields(c?.when)) : [])]))].filter((k) => Object.hasOwn(flow.fields, k));
-      throw new Refusal(`${tag(said)} is worked out from the case’s values${from.length ? ` (${from.map((k) => flow.fields[k].label || k).join(', ')})` : ''}, and this conversation can’t answer it: don’t ask it. Work on the pages both answers share, then tell the person, in a line, to clip the page with those values on the case and ground the rest with ✦ Ground this route with this case`);
-    }
+    // Worked out from the case's values: the person says which way this case goes, for the route only. It never goes
+    // into the case, where it would stay as the caseworker's change: the case works it out once its pages are clipped.
+    const worked = f.derive !== undefined;
     if (grounding.route.answers.some((a) => a.field === key)) throw new Refusal(`The case has answered ${tag(said)} already: ${JSON.stringify(grounding.route.answers.find((a) => a.field === key).value)}`);
     const shown = plainWords(question, flow, { pages: true });
     const reply = await host.askUser({ question: shown, options: [...f.options], multiple: false });
@@ -838,12 +835,13 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const value = [...(Array.isArray(reply?.chosen) ? reply.chosen : []), own].find((x) => f.options.includes(x));
     if (!value) throw new Refusal(reply ? 'The person’s answer isn’t one of the decision’s answers' : 'The person didn’t answer');
     grounding.route.answers.push({ field: key, value });
-    if (grounding.route.caseId) await host.setCaseValue?.(key, value);
+    if (grounding.route.caseId && !worked) await host.setCaseValue?.(key, value);
     await host.updateFlow((fl) => { confirmRoute(fl); });
     const now = await host.flow();
     const decisions = grounding.route ? decisionFieldsOf(now) : null;
     const on = now.pages.filter((p) => ['on', 'if'].includes(routeMark(now, p, grounding, decisions)?.mark) && !grounding.locked.has(p.id)).map((p) => tag(p.id));
-    return `The case answers “${value}” for ${tag(said)}${grounding.route.caseId ? ', put into the case' : ''}. Pages on this route not locked now: ${on.join(', ') || 'none'}.`;
+    const into = !grounding.route.caseId ? '' : worked ? ', for this route only: the flow works it out on the case from its values once its pages are clipped, so it isn’t put into the case' : ', put into the case';
+    return `The case answers “${value}” for ${tag(said)}${into}. Pages on this route not locked now: ${on.join(', ') || 'none'}.`;
   }
 
   // ---------------------------------------------------------------- the filesystem

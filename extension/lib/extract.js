@@ -399,11 +399,18 @@
     },
     lines: (v) => v.split('\n').map((s) => s.trim()).filter(Boolean),
     split: (v, arg) => v.split(arg || ',').map((s) => s.trim()).filter(Boolean),
-    bool: (v) => {
+    // bool:first (a yes/no field that reads its first word, as the case reads it: lib/fields.js yesNoFirst): "Yes,
+    // since 14 Jul 2026" is yes and "No, but applied" no; one that says until, ended, expired or stopped, or anything
+    // else, is kept as the page says it, for the caseworker to fix.
+    bool: (v, arg) => {
       const k = v.trim().toLowerCase();
       if (TRUE_WORDS.has(k)) return true;
       if (FALSE_WORDS.has(k)) return false;
-      return null;
+      if (arg !== 'first') return null;
+      if (/\b(until|ended|expired|stopped)\b/i.test(k)) return v;
+      if (/^yes,\s/.test(k)) return true;
+      if (/^no,\s/.test(k)) return false;
+      return v;
     },
     abs: (v, arg, ctx) => {
       if (!ctx.baseUrl) return v;

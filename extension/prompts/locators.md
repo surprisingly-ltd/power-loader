@@ -77,7 +77,7 @@ After the locator, `| filter` changes the value, left to right:
 | `number` | the first number, without thousands separators or currency (`£1,234.50` → `1234.5`) |
 | `int` | the first whole number |
 | `date` | an ISO date `YYYY-MM-DD` from `12/03/2020` (day first), `12 March 2020`, `2020-03-12`… |
-| `bool` | yes/no/true/false → true or false |
+| `bool` | yes/no/true/false → true or false (`bool:first`, which Power Loader sets on a yes/no read by its first word: "Yes, since …" → true) |
 | `after:TEXT`, `before:TEXT` | the text after or before TEXT |
 | `remove:TEXT` | without TEXT |
 | `regex:REGEX` | the first group of the first match: `regex:^(\S+)` the first word, `regex:(\S+)$` the last |

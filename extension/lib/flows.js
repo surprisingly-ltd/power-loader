@@ -1040,7 +1040,15 @@ export function applyFormAnswer(flow, pageId, answer, boxes, { passed = {}, url 
 // A value read from parts ({ $parts }, /3) isn't a pick: it goes into the template's fields as it is, and one the AI
 // now finds as a locator replaces it.
 const isPartsSpec = (s) => isObj(s) && Array.isArray(s.$parts);
-export function applyPageAnswer(page, fields, { only = null } = {}) {
+/**
+ * A yes/no field that reads its first word (yesNoFirst: "Yes, since 14 Jul 2026" is yes) reads it so on the page
+ * too: its locator's `| bool` is `| bool:first` (lib/extract.js), so the template's test, a clip and the case agree.
+ * Any other field's locator is as it was.
+ */
+export const firstWordBool = (spec, def) => (def?.yesNoFirst === true && typeof spec === 'string' ? spec.replace(/\|\s*bool(?=\s*(\||$))/g, '| bool:first') : spec);
+
+export function applyPageAnswer(page, fields, { only = null, defs = null } = {}) {
+  if (defs) fields = Object.fromEntries(Object.entries(fields).map(([k, s]) => [k, firstWordBool(s, defs[k])]));
   let taken = new Set();
   const swept = Object.keys(fields).filter((k) => isPartsSpec(page.draft.profile.fields?.[k]));
   if (swept.length) editDraft(page.draft, (p) => { for (const k of swept) delete p.fields[k]; });

@@ -367,7 +367,7 @@ async function askAi(context, keys = flowUi.aiKeys, { presentFor = null, viewsFo
   const views = viewsFor && typeof now === 'string' ? viewsFor(now).filter((v) => v.html !== snap.html) : [];
   await runAi(ai, 'profile', { html: snap.html, views, url: ui.page.url, title: ui.page.title, document, keys: want, targets, guidance: flow.guidance, procedure: procedureGuidance(flow, page) }, async (out) => {
     redactedFor.set(`${flow.id}:${page.id}`, { texts: out.redacted || [], modelReady: modelReady(), caseId: caseNow(context), url: ui.page.url });
-    await updateFlow(flow.id, (f) => applyPageAnswer(pageOf(f, page.id), out.fields, { only: keys?.length ? keys : null }));
+    await updateFlow(flow.id, (f) => applyPageAnswer(pageOf(f, page.id), out.fields, { only: keys?.length ? keys : null, defs: f.fields }));
     Object.assign(flowUi, { manual: true, aiKeys: null, probes: {} });
     found = Object.keys(out.fields).length;
     announce(`The AI found ${plural(Object.keys(out.fields).length, 'field')} on this page${out.dropped.length ? `; ${out.dropped.length} left out` : ''}${out.problems?.length ? `; ${plural(out.problems.length, 'problem')} reading it` : ''}. Check them, then test.`);

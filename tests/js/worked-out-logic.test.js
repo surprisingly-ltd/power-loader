@@ -8,7 +8,7 @@ import '../../extension/lib/extract.js';
 import '../../extension/lib/locators.js';
 import { addDays, ageOn, compare, compareText, conditionText, deriveErrors, todayIso, workOut } from '../../extension/lib/logic.js';
 import { KINDS, SCHEMA, SCHEMA_2, deriveWords, draftFromProcedure, flattenSteps, kindOf, messWarnings, procedureFromAnswer, procedureSchemaFor, readProcedure, validateProcedure, whenWords } from '../../extension/lib/procedures.js';
-import { FLOW_SCHEMA, FLOW_SCHEMA_2, addWaitPage, compileFlow, exportFlow, flowSchemaFor, importFlow, isWaitPage, newFlow, setWait, validateFlow } from '../../extension/lib/flows.js';
+import { FLOW_SCHEMA, FLOW_SCHEMA_2, addWaitPage, addPage, applyPageAnswer, firstWordBool, compileFlow, exportFlow, flowSchemaFor, importFlow, isWaitPage, newFlow, setWait, validateFlow } from '../../extension/lib/flows.js';
 import { caseWaiting, goBack, markStep, nextStepAction, startWait, stepNeeded, waitOf, whenErrors } from '../../extension/lib/journey.js';
 import { validateValue } from '../../extension/lib/fields.js';
 import { buildFillPlan } from '../../extension/lib/fill.js';
@@ -18,6 +18,8 @@ import { indexLibrary } from '../../extension/lib/library.js';
 import { writeSteps } from '../../extension/lib/assistant/tools.js';
 import { procedureText } from '../../extension/lib/assistant/view.js';
 import { demoSet } from './helpers/library.js';
+import { JSDOM } from 'jsdom';
+import { judgeTest, newPageDraft } from '../../extension/lib/drafts.js';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 const HARDSHIP = JSON.parse(read('demo/library/procedures/northshire-handbook/hardship-fund.json'));
@@ -391,4 +393,40 @@ test('a wait that is over keeps its dates when marked not done; its day is the l
   markStep(c, wait.id, true);
   markStep(c, wait.id, false);
   assert.deepEqual(waitOf(c, wait), { at: '2026-06-12T23:30:00.000Z', on: '2026-06-13', until: '2026-06-27' });
+});
+
+// ------------------------------------------------------------------ yes/no by its first word, on the page too
+
+test('a yes/no read by its first word reads so through its template’s | bool too: the test, the clip and the case agree', () => {
+  const E = globalThis.PowerLoaderExtract;
+  const doc = new JSDOM('<div id="person"><dl><dt>Universal Credit</dt><dd>Yes, since 1 Feb 2024</dd><dt>Housing Benefit</dt><dd>Yes, until 3 Mar 2025 (ended)</dd><dt>Carer</dt><dd>No</dd></dl></div>').window.document;
+  const read = (spec) => E.probe(doc, spec, { schema: 'powerloader-profile/2' });
+  const UC = "page.locator('#person').valueFor('Universal Credit') | bool";
+  // Without the mark, as before: nothing.
+  assert.equal(read(UC).value, null);
+  assert.equal(read("page.locator('#person').valueFor('Carer') | bool").value, false);
+  // Drafted from Hardship (procedure 2), the Universal Credit question is marked, and its | bool reads the first word.
+  const { flow } = draftFromProcedure(HARDSHIP, { at });
+  const key = Object.keys(flow.fields).find((k) => /universal credit/i.test(flow.fields[k].label) && flow.fields[k].type === 'boolean');
+  assert.equal(flow.fields[key].yesNoFirst, true, key);
+  const spec = firstWordBool(UC, flow.fields[key]);
+  assert.equal(spec, "page.locator('#person').valueFor('Universal Credit') | bool:first");
+  assert.equal(firstWordBool(UC, { type: 'boolean' }), UC, 'a field without the mark: as it was');
+  assert.equal(firstWordBool("x | bool | default:No", flow.fields[key]), 'x | bool:first | default:No');
+  assert.equal(read(spec).value, true);
+  assert.equal(read("page.locator('#person').valueFor('Carer') | bool:first").value, false);
+  // Until or ended: kept as the page says it, which the case says needs fixing.
+  const ended = read("page.locator('#person').valueFor('Housing Benefit') | bool:first").value;
+  assert.equal(ended, 'Yes, until 3 Mar 2025 (ended)');
+  assert.equal(validateValue(flow.fields[key], ended).ok, false);
+  // The AI's answer applied to a page: its | bool made bool:first for that field only; the template test passes.
+  const page = addPage(flow, 'input');
+  page.draft = newPageDraft({ url: 'http://localhost:8787/demo/hardship/person.html', title: 'Person' });
+  applyPageAnswer(page, { [key]: UC }, { defs: flow.fields });
+  const made = page.draft.profile.fields[key];
+  assert.match(made, /\| bool:first$/);
+  const lib = { fields: flow.fields };
+  const t = judgeTest(page.draft, { [key]: E.probe(doc, made, { profile: page.draft.profile }) }, { url: 'u', lib });
+  assert.equal(t.fields[key].ok, true, JSON.stringify(t.fields[key]));
+  assert.deepEqual(validateValue(flow.fields[key], true), { ok: true, value: 'Yes' });
 });

@@ -64,7 +64,7 @@ test('X4 taking out everything after a wait doesn’t leave the wait as the last
 });
 
 // X5 (W1 worked-out decisions × per-case grounding prompt/tools): a worked-out decision isn't asked and set by hand.
-test('X5 ask_user decision refuses a decision the flow works out (it would freeze it as changed by the caseworker)', async () => {
+test('X5 ask_user decision on a decision the flow works out doesn’t freeze it in the case as changed by the caseworker', async () => {
   const ARREARS = proc('arrears-recovery');
   const flow = draftOf(ARREARS, { cm: 'http://localhost:8787/demo/cm/' });
   const k5 = Object.keys(flow.fields).find((k) => flow.fields[k].procedure === 'r5');
@@ -114,19 +114,21 @@ void coverage; void pageOf;
 
 // ------------------------------------------------------------------ round 2 of the cross review
 
-test('XR2-1 a worked-out decision’s refusal says this conversation can’t answer it, and how the person grounds the rest', async () => {
+test('XR2-1 a worked-out decision asked while grounding sets the route only: grounding goes on, and the case works it out', async () => {
   const ARREARS = proc('arrears-recovery');
   const flow = draftOf(ARREARS, { cm: 'http://localhost:8787/demo/cm/' });
   const k5 = Object.keys(flow.fields).find((k) => flow.fields[k].procedure === 'r5');
   const gw = scriptedGateway([{ calls: [call('ask_user', { question: 'Over two months?', decision: k5 })] }, { text: 'Done.' }]);
   const host = makeHost({ api: 'openai-completions', gateway: gw.fetch, flow, systems: { cm: 'http://localhost:8787/demo/cm/' }, answers: [{ chosen: ['Yes'] }] });
+  const set = [];
   host.caseOpen = async () => 'case-1';
-  host.setCaseValue = async () => {};
-  await createSession({ bundle, host, flowId: flow.id, systemPrompt: PROMPT, route: { caseId: 'case-1', answers: [] } }).start();
+  host.setCaseValue = async (k, v) => { set.push([k, v]); };
+  const route = { caseId: 'case-1', answers: [] };
+  await createSession({ bundle, host, flowId: flow.id, systemPrompt: PROMPT, route }).start();
   const said = JSON.stringify(gw.requests.at(-1));
-  assert.match(said, /this conversation can’t answer it/);
-  assert.match(said, /Ground this route with this case/);
-  assert.doesNotMatch(PROMPT, /clip the page that has them first/);
+  assert.match(said, /for this route only: the flow works it out on the case/);
+  assert.deepEqual(set, [], 'not put into the case');
+  assert.match(PROMPT, /For a decision the flow works out, their answer sets this route only/);
 });
 
 test('XR2-2 a wait added in the Flow builder (no step) left with nothing after it: the change is made, and the person told to remove it', () => {

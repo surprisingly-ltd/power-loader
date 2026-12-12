@@ -261,3 +261,13 @@ test('a made page whose template doesn’t find a value on another tab: the step
   assert.deepEqual([contact.role, contact.url, contact.draft], ['input', p.url, null], 'a page to clip at the same address, to make with the Contact tab open');
   assert.ok(pageOf(flow, p.id).draft, 'the made page keeps its template');
 });
+
+test('a step whose note or check value a made page’s template finds stays on it too', () => {
+  const flow = demoDraft('tenancy-records-check');
+  const p = flow.pages.find((q) => q.procedure?.includes('s2') && q.procedure.includes('s3'));
+  const s3 = flattenSteps(flow.procedure.doc).find(({ step }) => step.id === 's3').step;
+  // As if step 3 wrote its value down (a note) rather than reading it: the template finds that value.
+  s3.notes = s3.reads[0]; delete s3.reads;
+  p.draft = { kind: 'page', profile: { fields: { [s3.notes]: '#x' } }, picks: [{ key: s3.notes, selector: '#x', part: 'all' }] };
+  refused(() => splitPage(flow, { page: p.id, steps: ['s3'] }), new RegExp(`template finds \`${s3.notes}\``));
+});

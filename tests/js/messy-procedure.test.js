@@ -353,3 +353,10 @@ test('the procedure the assistant reads says whether each email has words, and w
   const ts = JSON.parse(read('demo/library/procedures/northshire-handbook/tenancy-sustainment.json'));
   assert.match(procedureText(ts), /^ +the procedure gives it no words: you write its subject and body with the person$/m);
 });
+
+test('the email line lists only the procedure’s values and the case reference, never another {name} in its words', () => {
+  const doc = { schema: 'powerloader-procedure/1', id: 'mail', name: 'Mail', values: [{ id: 'arrears', name: 'Arrears', type: 'money' }],
+    steps: [{ id: 's1', kind: 'email', text: 'Email the team.', email: { to: 'team@example.org', subject: 'Case {ref}', body: 'Arrears {arrears}. {JaneDoe}' } }] };
+  const line = procedureText(doc).split('\n').find((l) => /written in the procedure/.test(l));
+  assert.equal(line.trim(), 'its subject and body are written in the procedure, with the case reference, Arrears (arrears): the flow sends them as written');
+});

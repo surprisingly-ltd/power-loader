@@ -93,7 +93,8 @@ export function procedureText(doc, { source = '', group = groupOf(doc), others =
     // they use: given, they are the procedure's, and the flow sends them as written.
     if (kind === 'email') {
       const words = isObj(step.email) ? ['subject', 'body'].filter((k) => typeof step.email[k] === 'string' && step.email[k].trim()) : [];
-      const uses = [...new Set(words.flatMap((k) => [...step.email[k].matchAll(/\{(\w+)\}/g)].map((m) => m[1])))];
+      // Only the procedure's values and the case reference: any other {name} in the words is the words'.
+      const uses = [...new Set(words.flatMap((k) => [...step.email[k].matchAll(/\{(\w+)\}/g)].map((m) => m[1])))].filter((id) => id === 'ref' || names.has(id));
       parts.push(words.length
         ? `${pad}   its ${words.join(' and ')} are written in the procedure${uses.length ? `, with ${uses.map((id) => (id === 'ref' ? 'the case reference' : val(id))).join(', ')}` : ''}: the flow sends them as written`
         : `${pad}   the procedure gives it no words: you write its subject and body with the person`);

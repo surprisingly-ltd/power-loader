@@ -187,7 +187,8 @@ test('a value bound from another tab of the page, not the one open, and not read
   host.askOpen = async (r) => { const out = await ask(r); if (host.asked.length === 2) page = summary; return out; };
   assert.equal((await session.start()).ok, true);
   const said = told(gw, 3);
-  assert.match(said, /`arrears` is on another tab or part of this page you saw before, not the one open now, so its template can’t read it: a page is clipped with one tab open, and nothing opens another\. Put the steps that read it on a page of their own \(split_page\)/);
+  assert.match(said, /`arrears` is on another tab or part of this page you saw before, not the one open now, so its template can’t read it: a page is clipped with one tab open, and nothing opens another\. Split them off: write a new page’s file with the steps that read it \(rule 3\), then open_page that page/);
+  assert.doesNotMatch(said, /split_page/, 'no tool the model doesn’t have');
   assert.doesNotMatch(said, /ask the person to open the tab the values are on/, 'not: open the other tab and make it again');
   assert.equal(host.flowNow.fields.arrears.bound, undefined, 'unbound, as a failed value is');
 });

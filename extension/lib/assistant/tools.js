@@ -247,7 +247,7 @@ export function splitPage(flow, { page, steps }) {
   // A made page's template stays as it is: steps whose values it finds stay with it. Steps whose values it doesn't
   // (on another tab of the page) can go to a page of their own.
   if (foundOn(p)) {
-    const found = [...new Set(moved.flatMap((s) => [...(s.step.reads || []), ...(s.step.fills || [])]).map((v) => fieldOfValue(flow, v)).filter((k) => k && keysOf(p).includes(k)))];
+    const found = [...new Set(moved.flatMap((s) => valuesOfStep(s.step)).map((v) => fieldOfValue(flow, v)).filter((k) => k && keysOf(p).includes(k)))];
     if (found.length) refuse(`${tag(p.id)}’s template finds ${found.map(tag).join(', ')}: a step whose values its template finds stays on it (a page is split before its values are bound)`);
   }
   const sorted = [...moved].sort((a, b) => a.i - b.i);

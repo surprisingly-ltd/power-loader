@@ -44,6 +44,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PROVIDERS, complete, evalModel } from './eval-model.mjs';
+import { tabsFor } from './assistant-drive/tabs.mjs';
 import '../../extension/lib/extract.js';
 import '../../extension/lib/locators.js';
 import { compileFlow, routesOfFlow, validateFlow } from '../../extension/lib/flows.js';
@@ -660,7 +661,8 @@ async function runCase(s, flow, report) {
     for (const k of wrong) report.problems.push(`Case: ${url} clipped ${k} as “${values[k]}”, not “${want[k]}”`);
     say(`  ✂ ${url}: ${got.length} of ${reads.length} values${wrong.length ? `, ${wrong.length} wrong` : ''}`);
   };
-  // A page to clip: its address, or { url, then }: links or buttons clicked once it is open (a closed section).
+  // A page to clip: its address, or { url, then, tabs }: links or buttons clicked once it is open (a closed section);
+  // tabs: the tabs of a page clipped with one open at a time, a page of the flow for each (tabsFor()).
   for (const entry of c.clip) {
     const url = typeof entry === 'string' ? entry : entry.url;
     // open: 'steps': each page is opened as the caseworker would, with its step's own Go to button on the Case tab,
@@ -668,7 +670,16 @@ async function runCase(s, flow, report) {
     const byStep = c.open === 'steps' && entry.byStep !== false;
     if (!byStep || !(await openByStep(flow, url, entry, report))) await visit(s, url);
     if (typeof entry !== 'string') await onPage(entry);
-    await clipHere(url);
+    if (typeof entry === 'string' || !entry.tabs?.length) { await clipHere(url); continue; }
+    // { tabs }: a page clipped with one tab open at a time (Power Loader never opens a tab), so each page of the flow
+    // at this address is clipped with the tab its template reads (named in its selectors), as the caseworker opens it.
+    // A template that names no tab reads the page as it opens: opened again for it, when another tab was opened before.
+    let moved = false;
+    for (const tab of tabsFor(flow, new URL(url, DEMO).href, entry.tabs)) {
+      if (tab) { await cmd({ op: 'pageclick', text: tab }).catch(() => {}); await sleep(1500); moved = true; }
+      else if (moved) { await visit(s, url); await onPage(entry); moved = false; }
+      await clipHere(url);
+    }
   }
   if (c.form) {
     await cmd({ op: 'go', url: c.form.from });

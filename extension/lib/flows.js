@@ -1235,7 +1235,7 @@ export function validateFlow(flow, { access = null } = {}) {
     // A field a page not visited yet will gather or fill isn't unused: its route is still to ground.
     if (later.has(row.key)) continue;
     if (row.gathered.length && !row.needed.length && !elsewhere.has(row.key)) {
-      out.push(issue('warn', 'not-used', `${row.label} is gathered, but no form uses it${toDecide.has(row.key) ? '. If you need it to decide, leave it.' : ''}`, { key: row.key }));
+      out.push(issue('warn', 'not-used', `${row.label} is gathered, but no form or email uses it${toDecide.has(row.key) ? '. If you need it to decide, leave it.' : ''}`, { key: row.key }));
     }
     if (!row.gathered.length && !row.needed.length && !elsewhere.has(row.key)) out.push(issue('warn', 'unused', `${row.label} isn’t used by any page`, { key: row.key }));
   }

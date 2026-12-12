@@ -707,7 +707,7 @@ test('a flow from a deep procedure, partly grounded: its routes, and pages not v
   // The procedure reads a value nothing uses: a real warning, still said. The employment status works out whether
   // the client is in work (r23), so it is used.
   assert.equal(pill().textContent, '1 warning');
-  assert.deepEqual(all('.notice.warn').map((n) => n.textContent.split(/(?<=it)\b/)[0]).filter((t) => /gathered, but no form uses it/.test(t)).length, 1);
+  assert.deepEqual(all('.notice.warn').map((n) => n.textContent.split(/(?<=it)\b/)[0]).filter((t) => /gathered, but no form or email uses it/.test(t)).length, 1);
   assert.ok(!all('.notice.warn').some((n) => /^Employment status is gathered/.test(n.textContent)));
   await updateFlow(flow.id, (f) => { f.fields.clientId.manual = true; });
   await until(() => pill().textContent === '✓ Ready for 6 of 9 routes', 'ready for the routes grounded');

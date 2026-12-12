@@ -27,7 +27,7 @@
     "no": 1020,
     "start": "records/record-1020.html",
     "clip": [
-      { "url": "records/record-1020.html", "then": ["Contact", "Show more"] },
+      { "url": "records/record-1020.html", "then": ["Show more"], "tabs": ["Identity", "Contact", "Summary"] },
       "records/letters-1020-3.html"
     ],
     "expect": {

@@ -68,7 +68,7 @@ test('a value read for the caseworker’s own decision or note: still “not use
   assert.ok(notUsed.every((i) => i.level === 'warn'));
   const hinted = notUsed.filter((i) => i.text.endsWith('. If you need it to decide, leave it.')).map((i) => i.key);
   assert.deepEqual(hinted, ['weeklyIncome']);
-  assert.equal(notUsed[0].text, 'Email address is gathered, but no form uses it', 'the email, read and used by nothing: no hint');
+  assert.equal(notUsed[0].text, 'Email address is gathered, but no form or email uses it', 'the email, read and used by nothing: no hint');
 });
 
 test('E4 review: a value read and used by nothing is a warning whatever follows its read; only a decision or note after it adds the hint', async () => {

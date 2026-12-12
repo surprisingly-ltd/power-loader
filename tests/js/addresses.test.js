@@ -224,7 +224,7 @@ test('a page made before the values were known gets its address again once they 
   assert.equal(readdress(published, url, v), false, 'a library’s template keeps its address');
 });
 
-test('a value read only to open another page (in its address) isn’t “gathered, but no form uses it”', () => {
+test('a value read only to open another page (in its address) isn’t “gathered, but no form or email uses it”', () => {
   const flow = newFlow({ name: 'Addresses' });
   flow.pages = [];
   addField(flow, { key: 'tenancyRef', label: 'Landlord reference' });

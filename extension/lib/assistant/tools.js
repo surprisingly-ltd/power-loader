@@ -238,13 +238,18 @@ export function mergePages(flow, { pages }) {
 export function splitPage(flow, { page, steps }) {
   const p = pageNamed(flow, page);
   if (isWaitPage(p)) refuse(`${tag(p.id)} is a wait: its step is on a page of its own, and nothing else should be on it (place other steps elsewhere)`);
-  if (foundOn(p)) refuse(`${tag(p.id)}’s template has found values: a page is split before its values are bound`);
   if (!p.drafted) refuse(`${tag(p.id)} was changed by the person: only pages as drafted can be split`);
   const ids = [...new Set((Array.isArray(steps) ? steps : []).map(String))];
   if (!ids.length) refuse('Name the steps to move to the new page');
   const moved = ids.map((id) => stepInfo(flow, id));
   for (const s of moved) if (!(p.procedure || []).includes(s.step.id)) refuse(`Step ${s.number} isn’t on ${tag(p.id)}`);
   if (moved.length >= (p.procedure || []).length) refuse(`Leave at least one step on ${tag(p.id)}`);
+  // A made page's template stays as it is: steps whose values it finds stay with it. Steps whose values it doesn't
+  // (on another tab of the page) can go to a page of their own.
+  if (foundOn(p)) {
+    const found = [...new Set(moved.flatMap((s) => [...(s.step.reads || []), ...(s.step.fills || [])]).map((v) => fieldOfValue(flow, v)).filter((k) => k && keysOf(p).includes(k)))];
+    if (found.length) refuse(`${tag(p.id)}’s template finds ${found.map(tag).join(', ')}: a step whose values its template finds stays on it (a page is split before its values are bound)`);
+  }
   const sorted = [...moved].sort((a, b) => a.i - b.i);
   // A page made from the person's tab stays that page: a step it is made for stays on it.
   if (p.draft && !p.procedure.some((x) => !ids.includes(x) && PAGE_ROLE[stepInfo(flow, x).kind] === p.role)) refuse(`${tag(p.id)} is made from the page in the tab as ${an(ROLES[p.role])}: leave on it a step that page is for, and move the others`);

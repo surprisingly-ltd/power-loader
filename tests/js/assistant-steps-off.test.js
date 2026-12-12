@@ -247,3 +247,17 @@ test('a yes to a change the flow has moved on from since it was asked does nothi
   assert.ok(pageOf(host.flowNow, 'p-s3').procedure.includes('s3'), 'nothing changed');
   assert.ok(host.flowNow.fields.previousTransfer);
 });
+
+test('a made page whose template doesn’t find a value on another tab: the step that reads it can go to a page of its own', () => {
+  const flow = demoDraft('tenancy-records-check');
+  const p = flow.pages.find((q) => q.procedure?.includes('s2') && q.procedure.includes('s3'));
+  assert.ok(p, 'the record page, with the steps for both tabs');
+  // Made on the Identity tab: its template finds the NI number, not the email (on the Contact tab).
+  p.draft = { kind: 'page', profile: { fields: { nino: '#nino' } }, picks: [{ key: 'nino', selector: '#nino', part: 'all' }] };
+  refused(() => splitPage(structuredClone(flow), { page: p.id, steps: ['s2'] }), /template finds `nino`/);
+  splitPage(flow, { page: p.id, steps: ['s3'] });
+  const contact = flow.pages.find((q) => q.procedure?.includes('s3'));
+  assert.notEqual(contact.id, p.id);
+  assert.deepEqual([contact.role, contact.url, contact.draft], ['input', p.url, null], 'a page to clip at the same address, to make with the Contact tab open');
+  assert.ok(pageOf(flow, p.id).draft, 'the made page keeps its template');
+});

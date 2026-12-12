@@ -177,7 +177,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   // page id → { url, texts }: each view of a page at one address, in turn (a tab of it opened, then another: the
   // labels of both can be bound). Opened at another address, it starts again.
   const views = new Map();
-  const VIEWS_KEPT = 3; // a record's three tabs, say: a template made on one reads values on the others too (look.js)
+  const VIEWS_KEPT = 3; // a record's three tabs, say: what the template request sees of the page (look.js); a value bound is on the one open (makePage)
   const EARLIER = '--- Above: the page as it is now. Below: how it looked before, at the same address (another of its tabs or parts open) ---';
   const confirmed = new Map(); // system id → the address the person set or confirmed in this conversation
   const previewed = new Map(); // library file → its text as let in
@@ -639,6 +639,13 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const p = pageOf(flow, page);
     if (!p) throw new Refusal('There is no page with that id in the flow');
     if (!['input', 'output'].includes(p.role)) throw new Refusal(`${tag(p.id)} isn’t a page to clip or a form to fill: it has no template`);
+    // Values whose label is only on another view of the page (a tab open before, not now): a page is clipped with one
+    // tab open, and nothing opens another, so a template can read them only if the page has them as it is now.
+    const view = views.get(p.id);
+    const onView = (t, label) => String(t).replace(/\s+/g, ' ').toLowerCase().includes(String(label).replace(/\s+/g, ' ').trim().toLowerCase());
+    const offView = view && view.texts.length > 1
+      ? Object.keys(flow.fields).filter((k) => { const b = flow.fields[k].bound; return isObj(b) && b.page === p.id && !onView(view.texts[0], b.label) && view.texts.slice(1).some((t) => onView(t, b.label)); })
+      : [];
     const out = await host.makeTemplate(p.id);
     // Field keys (the sidebar maps a form's boxes to its fields), never anything else.
     const failed = new Set((out.test?.failed || []).filter((k) => Object.hasOwn(flow.fields, k)));
@@ -669,7 +676,10 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const rowsSaid = (rowKeys.length ? ` It fills ${keysSaid(flow, rowKeys)} in each row of a table, a row for each ${flow.fields[rowKeys[0]].each}: a case’s rows go in, in order, and the caseworker fills them when the form has fewer rows than the case.` : '')
       + (notRows.length ? ` ${keysSaid(flow, notRows)} ${notRows.length === 1 ? 'is' : 'are'} one for each ${flow.fields[notRows[0]].each}, and the form has no table whose rows ${notRows.length === 1 ? 'it' : 'they'} can go in (a row each, its boxes labelled with the row’s number): tell the person the caseworker types ${notRows.length === 1 ? 'it' : 'them'} into the form.` : '');
     const absent = misread.length ? ` Where ${keysSaid(flow, misread)} ${misread.length === 1 ? 'is' : 'are'} looked for, the page shows something that isn’t one: if the person said only some cases have ${misread.length === 1 ? 'it' : 'them'} and this case hasn’t, write ${misread.length === 1 ? 'its field file' : 'their field files'} with bound again and "sometimes": true, then make_template again; otherwise the label is wrong.` : '';
-    const hidden = out.test?.ok ? '' : hiddenSaid(out.test?.why || []);
+    // Not read because it is on another tab: said as such, with what to do (a page of its own), not as a page to open again.
+    const tabbed = offView.filter((k) => failed.has(k));
+    const otherView = tabbed.length ? ` ${keysSaid(flow, tabbed)} ${tabbed.length === 1 ? 'is' : 'are'} on another tab or part of this page you saw before, not the one open now, so its template can’t read ${tabbed.length === 1 ? 'it' : 'them'}: a page is clipped with one tab open, and nothing opens another. Put the steps that read ${tabbed.length === 1 ? 'it' : 'them'} on a page of their own (split_page), then open_page that page with its tab open and make_template it there.` : '';
+    const hidden = out.test?.ok || (tabbed.length && tabbed.length === failed.size) ? '' : hiddenSaid(out.test?.why || []);
     // A form's boxes for nothing the steps name, left for the caseworker: by their labels where the text the person
     // let in from the tab shows them, the others counted.
     const lefts = Array.isArray(out.left) ? out.left.filter((x) => typeof x === 'string' && x.trim()) : [];
@@ -681,7 +691,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const asks = Array.isArray(out.reveals) ? out.reveals.filter((x) => typeof x === 'string' && x.trim()) : [];
     const askNamed = [...new Set(asks.filter((l) => l.length <= 80 && shown.includes(l)))].slice(0, 4);
     const reveal = asks.length ? ` ${askNamed.length ? askNamed.map((l) => `“${l}”`).join(', ') : `${asks.length === 1 ? 'A question' : `${asks.length} questions`} on the form`} ${asks.length === 1 ? 'adds boxes when it is' : 'add boxes when they are'} answered: if the steps fill a value whose box isn’t on the page yet, ask the person to answer ${asks.length === 1 ? 'it' : 'them'} so the box shows (open_page, the same page), then make_template again.` : '';
-    return `Template made for ${tag(p.id)}: ${out.found} field${out.found === 1 ? '' : 's'} found${finds.length ? ` (it finds ${keysSaid(flow, finds)})` : ''}.${left}${reveal} ${out.test?.ok ? 'The test passed.' : `The test failed${failed.size ? ` for ${keysSaid(flow, [...failed])}` : ''}.`}${unbound.length ? ` Unbound: ${keysSaid(flow, unbound)}.` : ''}${twice}${rowsSaid}${hidden}${absent}${leak}${addressSaid(await host.flow(), out.address)}`;
+    return `Template made for ${tag(p.id)}: ${out.found} field${out.found === 1 ? '' : 's'} found${finds.length ? ` (it finds ${keysSaid(flow, finds)})` : ''}.${left}${reveal} ${out.test?.ok ? 'The test passed.' : `The test failed${failed.size ? ` for ${keysSaid(flow, [...failed])}` : ''}.`}${unbound.length ? ` Unbound: ${keysSaid(flow, unbound)}.` : ''}${twice}${rowsSaid}${otherView}${hidden}${absent}${leak}${addressSaid(await host.flow(), out.address)}`;
   }
   // The fields a form's template puts into more than one box (its fill profile's { target, value: 'CaseData.key' }).
   function manyBoxes(page, flow) {
@@ -714,7 +724,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   function hiddenSaid(why) {
     const said = {
       busy: 'part of the page was still loading: ask the person to wait until it has drawn, then make_template again',
-      tabs: 'the page has a tab that isn’t open: ask the person to open the tab the value is on (open_page, saying which), then make_template again: it is made from every view of the page they let you see',
+      tabs: 'the page has a tab that isn’t open: a page is clipped with one tab open, and nothing opens another. If the page’s other values are on the tab open now, put the steps that read this one on a page of their own (split_page) and open_page that page with its tab open; otherwise ask the person to open the tab the values are on (open_page, saying which), then make_template again',
       closed: 'the page has a part closed behind a button (such as Show more): ask the person to open it, then make_template again',
       pages: 'the page is one page of a longer list: a value on another of its pages isn’t read: tell the person the caseworker must open the page of the list it is on',
       frame: 'part of the page is another site’s page shown inside it, which can’t be read from here: ask the person whether that page opens on its own, to make it a page of the flow; otherwise give the value as "typed"',

@@ -556,7 +556,7 @@ export function setUse(d, on) {
 // What on the page may be why a value isn't read (lib/agent.js pageHints()), as the person reads it.
 export const HINTS = {
   busy: 'the page was still loading',
-  tabs: 'it may be on a tab that isn’t open: open it, then test again',
+  tabs: 'it may be on a tab that isn’t open: test with that tab open, or, if the other values are on the tab open now, clip that tab as a page of its own',
   closed: 'it may be in a part that is closed (such as Show more): open it, then test again',
   pages: 'the list goes on over other pages, and only the page open is read',
   frame: 'part of the page is another site’s page shown inside it, which can’t be read',

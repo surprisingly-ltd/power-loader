@@ -169,6 +169,29 @@ test('a page opened again at the same address, another of its tabs showing: the 
   assert.match(told(gw, 5), /isn’t in what the person let in/, 'another tenancy: only what it shows');
 });
 
+test('a value bound from another tab of the page, not the one open, and not read by the test: said as such, with a page of its own to make', async () => {
+  const flow = draftOf(RSR, { harbourHomes: HARBOUR });
+  const identity = { ...tab, url: `${tab.url}#identity`, text: 'Tenancy HH-10234\nIdentity\nArrears (£) 120.00' };
+  const summary = { ...tab, text: 'Tenancy HH-10234\nSummary\nMonthly rent (£) 850.00' };
+  let page = identity;
+  const script = [
+    { calls: [call('open_page', { page: 'p-s15', request: 'Open a tenancy, Identity tab.' })] },
+    { calls: [call('open_page', { page: 'p-s15', request: 'Now its Summary tab.' })] },
+    { calls: [call('make_template', { page: 'p-s15', values: { monthlyRent: 'Monthly rent (£)', arrears: 'Arrears (£)' } })] },
+    { text: 'OK' },
+  ];
+  const { gw, host, session } = conversation('openai-completions', script, { flow, answers: [true, true], template: () => ({ found: 1, test: { ok: false, failed: ['arrears'], why: ['tabs'] } }) });
+  host.tab = async () => page;
+  host.pageText = async (t) => ({ text: t.text, url: t.url, title: t.title });
+  const ask = host.askOpen;
+  host.askOpen = async (r) => { const out = await ask(r); if (host.asked.length === 2) page = summary; return out; };
+  assert.equal((await session.start()).ok, true);
+  const said = told(gw, 3);
+  assert.match(said, /`arrears` is on another tab or part of this page you saw before, not the one open now, so its template can’t read it: a page is clipped with one tab open, and nothing opens another\. Put the steps that read it on a page of their own \(split_page\)/);
+  assert.doesNotMatch(said, /ask the person to open the tab the values are on/, 'not: open the other tab and make it again');
+  assert.equal(host.flowNow.fields.arrears.bound, undefined, 'unbound, as a failed value is');
+});
+
 test('views of one page: the one now first, the ones before it below a line that says so, at most three; the line count and offsets are the file’s', async () => {
   const flow = draftOf(RSR, { harbourHomes: HARBOUR });
   const views = ['Letters\nLetter sent', 'Summary\nMonthly rent (£) 850.00', 'Identity\nArrears (£) 120.00', 'Contact\nEmail on file'].map((text, i) => ({ ...tab, url: `${tab.url}#v${i}`, text }));

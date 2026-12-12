@@ -104,7 +104,9 @@ test('split_page refuses: an unknown page or step; a step not on it; a made page
   refused(() => splitPage(flow, { page: 'p-s9', steps: ['nope'] }), /no step/);
   refused(() => splitPage(flow, { page: 'p-s9', steps: ['s15'] }), /isn’t on `p-s9`/);
   refused(() => splitPage(flow, { page: 'p-s9', steps: ['s6', 's7', 's8', 's9'] }), /Leave at least one step/);
-  refused(() => splitPage(found(draftOf(), 'p-s9'), { page: 'p-s9', steps: ['s6'] }), /template has found values: a page is split before/);
+  // Made, its template finding values: a step whose values it finds stays (s9 reads what it finds).
+  const findsCase = (flow) => { pageOf(flow, 'p-s9').draft = { kind: 'page', profile: { fields: { caseRef: '#ref' } }, picks: [{ key: 'caseRef', selector: '#ref', part: 'all' }] }; return flow; };
+  refused(() => splitPage(findsCase(draftOf()), { page: 'p-s9', steps: ['s9'] }), /template finds `caseRef`: a step whose values its template finds stays on it/);
   // Made from the tab with no value found yet: the step it is made for stays on it.
   refused(() => splitPage(made(draftOf(), 'p-s9'), { page: 'p-s9', steps: ['s9'] }), /made from the page in the tab as a page to clip: leave on it a step/);
   const changed = draftOf();

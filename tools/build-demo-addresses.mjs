@@ -24,7 +24,7 @@ export const ADDRESS_DIRS = ['ledger', 'claims', 'plans', 'credits', 'rents', 'c
 
 const SYSTEMS = {
   ledger: { name: 'Housing Ledger', nav: [['Cases', 'index.html']] },
-  claims: { name: 'Claims Hub', nav: [['Clients', 'app.html#/']] },
+  claims: { name: 'Claims Hub', nav: [['Clients', 'app.html']] },
   plans: { name: 'Support Plans', nav: [['Clients', 'index.html']] },
   credits: { name: 'Credits record', nav: [['Records', 'index.html']] },
   rents: { name: 'Rent statements', nav: [['Statements', 'index.html']] },

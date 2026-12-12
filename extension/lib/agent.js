@@ -369,7 +369,7 @@
   // doesn't say.
   function dateFormat(el, w, y, m, d) {
     const said = `${w.hint} ${w.label}`;
-    const named = FORMATS.map(([f, fn]) => ({ f, fn, at: said.search(new RegExp(`(^|[^a-z])${f.toLowerCase().replace(/[./]/g, '\\$&')}([^a-z]|$)`)) })).filter((x) => x.at >= 0).sort((a, b) => a.at - b.at);
+    const named = FORMATS.map(([f, fn]) => ({ f, fn, at: said.search(new RegExp(`(^|[^a-z])${f.toLowerCase().replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}([^a-z]|$)`)) })).filter((x) => x.at >= 0).sort((a, b) => a.at - b.at);
     if (named.length) return { ...named[0], how: 'as its hint says' };
     const ex = /\b(\d{1,2})([/.-])(\d{1,2})\2(\d{4})\b/.exec(said);
     if (ex) {

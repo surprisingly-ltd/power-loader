@@ -212,7 +212,7 @@
       'First name': values['first-name'], 'Last name': values['last-name'],
             Landlord: values.landlord, 'Tenancy start': values['tenancy-start'], 'Monthly rent': `£${values.rent}`,
       Work: work.nextElementSibling.textContent,
-      ...(WORKING.has(work.value) ? { Employer: val('employer'), 'Weekly take-home pay': `£${val('weekly-pay')}` } : {}),
+      ...(WORKING.has(work.value) ? { Employer: $('employer').value.trim(), 'Weekly take-home pay': `£${$('weekly-pay').value.trim()}` } : {}),
       Benefits: benefits.join(', ') || 'None', 'Proof of income': $('proof').files && $('proof').files.length ? $('proof').files[0].name : 'None',
     };
     // The reference is made from what was sent, so the same application gets the same one.

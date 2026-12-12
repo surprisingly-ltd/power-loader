@@ -180,7 +180,7 @@ test('a value bound from another tab of the page, not the one open, and not read
     { calls: [call('make_template', { page: 'p-s15', values: { monthlyRent: 'Monthly rent (£)', arrears: 'Arrears (£)' } })] },
     { text: 'OK' },
   ];
-  const { gw, host, session } = conversation('openai-completions', script, { flow, answers: [true, true], template: () => ({ found: 1, test: { ok: false, failed: ['arrears'], why: ['tabs'] } }) });
+  const { gw, host, session } = conversation('openai-completions', script, { flow, answers: [true, true], template: () => ({ found: 1, redacted: { byKind: { reference: 2 }, cut: 0, dropped: 0 }, test: { ok: false, failed: ['arrears'], why: ['tabs'] } }) });
   host.tab = async () => page;
   host.pageText = async (t) => ({ text: t.text, url: t.url, title: t.title });
   const ask = host.askOpen;
@@ -191,6 +191,8 @@ test('a value bound from another tab of the page, not the one open, and not read
   assert.doesNotMatch(said, /split_page/, 'no tool the model doesn’t have');
   assert.doesNotMatch(said, /ask the person to open the tab the values are on/, 'not: open the other tab and make it again');
   assert.equal(host.flowNow.fields.arrears.bound, undefined, 'unbound, as a failed value is');
+  // For the driver's metrics: what the template request redacted, as counts by kind (R10).
+  assert.deepEqual(session.metrics.templates, [{ page: 'p-s15', ok: false, leaks: false, redacted: { byKind: { reference: 2 }, cut: 0, dropped: 0 } }]);
 });
 
 test('views of one page: the one now first, the ones before it below a line that says so, at most three; the line count and offsets are the file’s', async () => {
@@ -286,6 +288,7 @@ test('what a conversation cost: each request’s tokens, cached apart, and each 
     assert.equal(m.usage.input, 10500);
     assert.equal(m.usage.cached, 5000);
     assert.equal(m.usage.requests, 3);
+    assert.deepEqual(m.templates, [], 'no template made');
     assert.deepEqual(m.calls, [
       { name: 'write_file', path: '/memory/notes.md', refused: 'tool' },
       { name: 'write_file', path: '/flow/flow.md', refused: 'blocked' },

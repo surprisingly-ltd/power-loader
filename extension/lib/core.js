@@ -648,16 +648,22 @@ export function labelWordCells(got, { modelReady = false, words = [], alone = nu
  * name's shape, a digit, an @: plainWords()); every other value beside a label, and every text the template request
  * on the page redacted (redacted), is always data.
  */
-export function leakInputsFrom({ values = [], words = [], detail = [], redacted: asRedacted = [], labelWords = [], knownWords = [], modelReady = true }) {
+export function leakInputsFrom({ values = [], words = [], detail = [], redacted: asRedacted = [], names = [], labelWords = [], knownWords = [], modelReady = true }) {
   const got = detail.filter((v) => v && typeof v === 'object');
   // A whole label of a value outside a table that the request redacted, though it is a word of the work the flow
   // already knows (knownWords, flowWords(): a field's label or key, a value of the procedure), is a false find: still
   // the page's word ("Arrears", which the model takes for a name beside "Rent account balance"). Never a name, which
   // no field is called ("Jordan", "Harbour Homes"), nor a text that is a value beside a label too, nor one with a
-  // digit or an @.
+  // digit or an @. Nor a whole word of such a label that the flow knows: "Tenancy" of "Tenancy start", what is left
+  // of the model's "Tenancy HH-39455" around the case's "HH-39455" (lib/pii.js unionCover()); never one redacted as
+  // a name (names: lib/ai/boundary.js redactedNames()), a client surnamed Ward where the library has a field "Ward".
   const texts = new Set(got.map((v) => clean(v.text)));
   const flowKnows = new Set(knownWords.map(asWord));
-  const falseFinds = new Set(asRedacted.map(clean).filter((l) => !texts.has(l) && !/[\d@]/.test(l) && flowKnows.has(asWord(l)) && got.some((v) => !v.cell && clean(v.label) === l)));
+  const asName = new Set(names.map(clean));
+  const lineLabels = [...new Set(got.filter((v) => !v.cell).map((v) => asWord(v.label)))].filter(Boolean);
+  const wholeLabel = (l) => got.some((v) => !v.cell && clean(v.label) === l);
+  const ofLabel = (l) => !asName.has(l) && lineLabels.some((x) => ` ${x} `.includes(` ${asWord(l)} `));
+  const falseFinds = new Set(asRedacted.map(clean).filter((l) => !texts.has(l) && !/[\d@]/.test(l) && flowKnows.has(asWord(l)) && (wholeLabel(l) || ofLabel(l))));
   const redacted = asRedacted.filter((t) => !falseFinds.has(clean(t)));
   const safe = (v) => v.cell && safeCell(v.text, v.label);
   // A heading (h1–h6, or a table's or list's: th, dt) is the page's own word only when the model read the template

@@ -220,6 +220,8 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   // call by its name (and a file tool's path) and whether it was refused. Never a call's arguments or result.
   const perRequest = [];
   const calls = [];
+  // Each make_template: its page, whether it passed, and what its request redacted, as counts by kind (metrics).
+  const templates = [];
   const callsById = new Map();
   const refusedCall = (id, how) => { const c = callsById.get(id); if (c && !c.refused) c.refused = how; };
   let limits = { context: 200000, page: 8000 };
@@ -647,6 +649,8 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
       ? Object.keys(flow.fields).filter((k) => { const b = flow.fields[k].bound; return isObj(b) && b.page === p.id && !onView(view.texts[0], b.label) && view.texts.slice(1).some((t) => onView(t, b.label)); })
       : [];
     const out = await host.makeTemplate(p.id);
+    // For the metrics: the page, whether it passed, and what its request redacted as counts by kind, never a text.
+    templates.push({ page: p.id, ok: !!out.test?.ok, leaks: !!out.test?.leaks, ...(isObj(out.redacted) ? { redacted: structuredClone(out.redacted) } : {}) });
     // Field keys (the sidebar maps a form's boxes to its fields), never anything else.
     const failed = new Set((out.test?.failed || []).filter((k) => Object.hasOwn(flow.fields, k)));
     let unbound = [];
@@ -1132,7 +1136,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     /** The conversation's size: { context, input, output, requests, trimming, trimmed, limit }. */
     get usage() { return { ...usage, limit: limits.context }; },
     /** What the conversation cost: { usage, requests: [{ input, cached, cacheWrite, output }], calls: [{ name, path?, refused }] }. */
-    get metrics() { return { usage: { ...usage, limit: limits.context }, requests: perRequest.map((r) => ({ ...r })), calls: calls.map((c) => ({ ...c })) }; },
+    get metrics() { return { usage: { ...usage, limit: limits.context }, requests: perRequest.map((r) => ({ ...r })), calls: calls.map((c) => ({ ...c })), templates: templates.map((t) => structuredClone(t)) }; },
     get busy() { return !!controller; },
     get started() { return started; },
     get closed() { return closed; },

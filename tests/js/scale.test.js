@@ -226,7 +226,7 @@ test('unionCover gives what it gave before, and thousands of findings in a momen
       const start = rng.int(0, text.length - 2);
       return { start, end: Math.min(text.length, start + rng.int(1, 40)), category: rng.pick(['person_name', 'date', 'postcode']), score: rng.pick([0.5, 0.9, 0.99]), by: rng.pick(['case', 'pattern', 'model', 'you']) };
     });
-    assert.deepEqual(unionCover(text, findings), unionCoverBefore(text, findings), `run ${run}`);
+    assert.deepEqual(unionCover(text, findings).map(({ cut, ...f }) => f), unionCoverBefore(text, findings), `run ${run}`);
   }
   const many = Array.from({ length: 8000 }, (_, i) => ({ start: i * 9, end: i * 9 + 5 + (i % 7), category: 'date', score: 0.9, by: 'pattern' }));
   const t = performance.now();

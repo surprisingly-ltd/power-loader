@@ -433,6 +433,60 @@ test('a label that is a name or an organisation, redacted whole, stays data: the
   }
 });
 
+// The council-tax-support drive at 72a4156 (round 2, final): "Tenancy figures" failed its leak check with every
+// template the assistant made for it, even one finding only the monthly rent. Its request is made here as the
+// sidebar makes it (sidebar/flows.js), on the page it was made on, with the model's spans in its HTML as WebGPU
+// may read them: "Tenancy HH-39455", around the case's "HH-39455", leaves "Tenancy", a word of three labels.
+test('council-tax-support: the drive’s templates pass the leak check, though the model’s span left a word of a label redacted (R10)', async () => {
+  const { knownFromLabelled, leakInputsFrom, flowWords } = await import('../../extension/lib/core.js');
+  const { judgeTest, newPageDraft } = await import('../../extension/lib/drafts.js');
+  const { buildRequest } = await import('../../extension/lib/ai/tasks.js');
+  const { prepare, approve, redactedIn, forget } = await import('../../extension/lib/ai/boundary.js');
+  const { effectiveSettings, patternsFor } = await import('../../extension/lib/privacy-detect.js');
+  const { demoLibrary } = await import('./helpers/library.js');
+  const lib = demoLibrary();
+  const url = 'http://localhost:8830/demo/harbour/tenancy-HH-39455.html';
+  const a = agentOn('harbour/tenancy-HH-39455.html');
+  const snap = await a.ask({ type: 'powerloader:capture', seen: true });
+  const values = await a.ask({ type: 'powerloader:values' });
+  const words = await a.ask({ type: 'powerloader:pageWords', detail: true });
+  const detail = await a.ask({ type: 'powerloader:labelledValues', detail: true });
+  const known = knownFromLabelled(detail, { modelReady: true, words });
+  const request = buildRequest('profile', { html: snap.html, views: [], url, title: 'Tenancy HH-39455', document: a.doc, keys: ['tenantName', 'tenancyStart', 'monthlyRent'], targets: [] }, { lib, system: '' });
+  const html = request.parts.find((p) => p.id === 'html').text;
+  const span = (t, label, score, from = 0) => { const start = html.indexOf(t, from); assert.ok(start >= 0, t); return { start, end: start + t.length, label, score, text: t }; };
+  const modelSpans = { html: [span('Tenancy HH-39455', 'account_number', 0.9, html.indexOf('<h1>')), span('Claire Hall', 'private_person', 1)] };
+  const payload = approve(prepare(request, { known, patterns: patternsFor(lib), modelSpans, settings: effectiveSettings({}, {}), identifierTypes: lib.identifierTypes, model: { ready: true, required: false } }));
+  const redacted = redactedIn(payload);
+  forget(payload);
+  assert.ok(redacted.includes('Tenancy') && redacted.includes('HH-39455'), redacted.join(' | '));
+  // The drive's flow: its library procedure and fields, as the drive's report has them.
+  const flow = { procedure: { id: 'council-tax-support', from: 'library', doc: procedureDoc('council-tax-support') }, fields: Object.fromEntries(['dob', 'nino', 'landlord', 'tenantName', 'tenancyStart', 'monthlyRent', 'employmentStatus', 'currentEmployer', 'weeklyIncome', 'ucClaim', 'ctsRef'].map((k) => [k, {}])) };
+  const base = { schema: 'powerloader-profile/2', id: 'localhost/note-the-tenant-s-name-the-tenancy-start-and-the-monthly-re', kind: 'extract', version: 'v1', match: ['http://localhost:8830/demo/harbour/tenancy-HH-*.html*'], urlPattern: 'http://localhost:8830/demo/harbour/tenancy-HH-{ref}.html' };
+  const made = [
+    ['Tenancy figures', { tenantName: "page.locator('#tenancy').valueFor('Tenant')", tenancyStart: "page.locator('#tenancy').valueFor('Tenancy start') | date", monthlyRent: "page.locator('#tenancy').valueFor('Monthly rent') | number" }],
+    ['Housing costs record', { tenantName: "page.locator('#tenancy').valueFor('Tenant')", tenancyStart: "page.locator('#tenancy').valueFor('Tenancy start') | date", monthlyRent: "page.locator('#tenancy').valueFor('Monthly rent') | number" }],
+    ['Tenancy rent record', { monthlyRent: "page.locator('#tenancy').valueFor('Monthly rent') | number" }],
+  ];
+  for (const [name, fields] of made) {
+    const d = newPageDraft({ url, title: name });
+    Object.assign(d.profile, { ...base, name, fields });
+    const judge = (knownWords) => judgeTest(d, {}, { url, lib, ...leakInputsFrom({ values, words, detail, redacted, labelWords: known.labelWords, knownWords, modelReady: true }) }).leaks;
+    assert.deepEqual(judge(flowWords({ lib, flow })), [], name);
+    assert.deepEqual(judge([]), ['1 value from this page'], `${name}: the drive’s failure, without the flow’s words`);
+  }
+  // A word of a label the library knows is never exempt when it was redacted as a name (R10-2: a client surnamed
+  // Ward, where the library has a field "Ward"); a whole label still is ("Arrears", the model's person: R8-2).
+  const [name, fields] = made[0];
+  const d = newPageDraft({ url, title: name });
+  Object.assign(d.profile, { ...base, name, fields });
+  const asNames = (names) => judgeTest(d, {}, { url, lib, ...leakInputsFrom({ values, words, detail, redacted, names, labelWords: known.labelWords, knownWords: flowWords({ lib, flow }), modelReady: true }) }).leaks;
+  assert.deepEqual(asNames(['Tenancy']), ['1 value from this page']);
+  assert.deepEqual(leakInputsFrom({ values, words, detail, redacted: ['Arrears'], names: ['Arrears'], knownWords: flowWords({ lib, flow }), modelReady: true }).labelled.includes('Arrears'), false);
+  // A name the model's span leaves is still data: no field is called by it.
+  assert.deepEqual(leakInputsFrom({ values, words, detail: [...detail, { text: '£40.00', label: 'Okafor household income', cell: false }], redacted: ['Okafor'], knownWords: flowWords({ lib, flow }), modelReady: true }).labelled.includes('Okafor'), true);
+});
+
 test('a box with a title is drawn as two: its value, then its title, each with its own placeholders', async () => {
   const a = previewOn('client-1042.html');
   a.doc.body.insertAdjacentHTML('beforeend', '<p><input id="pl-t1" value="Zed Okafor" title="Born 01/02/1990"></p>');

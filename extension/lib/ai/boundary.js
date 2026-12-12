@@ -2,7 +2,7 @@
 // personal data in it on this computer, swaps each finding for a placeholder, and shows the caseworker the
 // result. Only a payload it returns, frozen and registered here, can be sent by lib/ai/client.js.
 // The ref map lives in memory for the request only: it is never stored or logged.
-import { assignRefs, formatHint, neutralise, newNs, restoreAnswer, restoreString, shortToken, token } from '../pii.js';
+import { CATEGORIES, assignRefs, formatHint, neutralise, newNs, restoreAnswer, restoreString, shortToken, token } from '../pii.js';
 import { decide, detect } from '../privacy-detect.js';
 
 const approved = new WeakSet();
@@ -175,6 +175,36 @@ export function forget(payload) { secrets.delete(payload); }
 /**
  * The texts a payload redacted in the page's own parts (its HTML and other views: never the procedure's words, which a
  * template's id is made from), as on the page: the leak check counts each (sidebar/flows.js). Before forget().
+ * Never a piece of one word that a stronger finding cut from a weaker one (lib/pii.js unionCover(): cut): "notice-"
+ * and "html" of the model's "notice-HH-39455.html", a link's address, around the case's "HH-39455" are no values, and
+ * the leak check would find "html" in any template's address. A person's (a name, a date of birth, contact details, an
+ * address) always counts, cut or not: "Okafor" of "Okafor-HH-39455.pdf".
  */
-export const redactedIn = (payload) => [...new Set((secrets.get(payload)?.parts || []).filter((p) => /^(?:html|view\d+)$/.test(p.id))
-  .flatMap((p) => p.findings).filter((f) => f.redact).map((f) => f.text))];
+export const redactedIn = (payload) => [...new Set(countedIn(payload).map(textOf))];
+// A piece as a value: without the marks it was cut at ("Okafor" of "Okafor-").
+const textOf = (f) => (f.cut ? f.text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '') || f.text : f.text);
+/** The texts redacted as a person's name (redactedIn()'s), for the leak check: never a word of a label (lib/core.js). */
+export const redactedNames = (payload) => [...new Set(countedIn(payload).filter((f) => CATEGORIES[f.category]?.group === 'names').map(textOf))];
+/**
+ * What a template request redacted in the page's own parts, as counts only, never a text (the driver's metrics): by
+ * category, with the pieces cut from a longer finding (cut) and those of them the leak check doesn't count (dropped).
+ */
+export function redactedKinds(payload) {
+  const all = pageFindings(payload);
+  const counted = new Set(countedIn(payload));
+  const byKind = {};
+  for (const f of counted) byKind[f.category] = (byKind[f.category] || 0) + 1;
+  return { byKind, cut: all.filter((f) => f.cut).length, dropped: all.filter((f) => !counted.has(f)).length };
+}
+const pageParts = (payload) => (secrets.get(payload)?.parts || []).filter((p) => /^(?:html|view\d+)$/.test(p.id));
+const pageFindings = (payload) => pageParts(payload).flatMap((p) => p.findings.filter((f) => f.redact));
+const countedIn = (payload) => pageParts(payload).flatMap((p) => wholeFindings(p.text, p.findings.filter((f) => f.redact)));
+const rank = (f) => f.score + (f.by === 'you' ? 1 : 0);
+const PERSONAL = new Set(['names', 'dob', 'contact', 'address']);
+// In one word: nothing between, or one mark that is neither a space nor the HTML's own (a tag's or an attribute's edge).
+const glued = (text, a, b) => b.start - a.end <= 1 && !/[\s<>"'=\p{L}\p{N}]/u.test(text.slice(a.end, b.start));
+function wholeFindings(text, findings) {
+  const sorted = [...findings].sort((a, b) => a.start - b.start);
+  return sorted.filter((f, i) => !f.cut || PERSONAL.has(CATEGORIES[f.category]?.group)
+    || ![sorted[i - 1], sorted[i + 1]].some((n) => n && rank(n) > rank(f) && (n.start < f.start ? glued(text, n, f) : glued(text, f, n))));
+}

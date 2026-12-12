@@ -91,15 +91,18 @@ export function unionCover(text, findings) {
   for (const f of sorted) {
     const pieces = [];
     let a = f.start;
+    let cut = false;
     for (let k = firstEndingAfter(f.start); k < out.length && out[k].start < f.end; k++) {
+      cut = true;
       if (out[k].start > a) pieces.push([a, out[k].start]);
       a = Math.max(a, out[k].end);
     }
     if (a < f.end) pieces.push([a, f.end]);
+    // cut: what is left of it around a stronger finding ("html" of "notice-HH-39455.html" around "HH-39455").
     for (let [x, y] of pieces) {
       while (x < y && TRIM.test(text[x])) x++;
       while (y > x && TRIM.test(text[y - 1])) y--;
-      if (y > x && /[\p{L}\p{N}]/u.test(text.slice(x, y))) out.splice(firstEndingAfter(x), 0, { ...f, start: x, end: y, text: text.slice(x, y) });
+      if (y > x && /[\p{L}\p{N}]/u.test(text.slice(x, y))) out.splice(firstEndingAfter(x), 0, { ...f, start: x, end: y, text: text.slice(x, y), ...(cut ? { cut: true } : {}) });
     }
   }
   return out;

@@ -366,7 +366,7 @@ async function askAi(context, keys = flowUi.aiKeys, { presentFor = null, viewsFo
   // Not the view open now again (the page moved on only a little since it was let in, a clock on it).
   const views = viewsFor && typeof now === 'string' ? viewsFor(now).filter((v) => v.html !== snap.html) : [];
   await runAi(ai, 'profile', { html: snap.html, views, url: ui.page.url, title: ui.page.title, document, keys: want, targets, guidance: flow.guidance, procedure: procedureGuidance(flow, page) }, async (out) => {
-    redactedFor.set(`${flow.id}:${page.id}`, { texts: out.redacted || [], labelWords: extraKnown.labelWords || [], modelReady: modelReady(), caseId: caseNow(context), url: ui.page.url });
+    redactedFor.set(`${flow.id}:${page.id}`, { texts: out.redacted || [], names: out.redactedNames || [], kinds: out.redactedKinds || null, labelWords: extraKnown.labelWords || [], modelReady: modelReady(), caseId: caseNow(context), url: ui.page.url });
     await updateFlow(flow.id, (f) => applyPageAnswer(pageOf(f, page.id), out.fields, { only: keys?.length ? keys : null, defs: f.fields }));
     Object.assign(flowUi, { manual: true, aiKeys: null, probes: {} });
     found = Object.keys(out.fields).length;
@@ -390,7 +390,7 @@ async function leakInputs(tabId, at = '', { caseId = null, url = '', knownWords 
   const detail = (await ask(tabId, { type: 'powerloader:labelledValues', detail: true }).catch(() => [])) || [];
   const kept = redactedFor.get(at);
   const last = kept && kept.caseId === caseId && kept.url === url ? kept : null;
-  return leakInputsFrom({ values, words, detail, redacted: last?.texts || [], labelWords: last?.labelWords || [], knownWords, modelReady: !!last?.modelReady });
+  return leakInputsFrom({ values, words, detail, redacted: last?.texts || [], names: last?.names || [], labelWords: last?.labelWords || [], knownWords, modelReady: !!last?.modelReady });
 }
 
 // ------------------------------------------------------------------ the values read while a flow is made
@@ -611,7 +611,9 @@ export async function templateForAssistant(given, flowId, pageId, { presentFor =
   const why = [...new Set(Object.values(test.fields || {}).filter((f) => !f.ok).flatMap((f) => f.why || []))];
   // What its address needs for a case (field keys only), for the assistant to say plainly when a case can't open it.
   const address = page.role === 'input' ? addressNote(context, flowId, pageOf(now, pageId)) : null;
-  return { found, ...(left.length ? { left } : {}), ...(reveals.length ? { reveals } : {}), test: { ok: !!test.ok, failed: failedKeys(now, pageOf(now, pageId), test), misread, leaks: leaked, inName, why }, ...(address ? { address } : {}) };
+  // What its request redacted, as counts by kind only (never a text), for the driver's metrics.
+  const redacted = redactedFor.get(`${flowId}:${pageId}`)?.kinds || null;
+  return { found, ...(left.length ? { left } : {}), ...(reveals.length ? { reveals } : {}), ...(redacted ? { redacted } : {}), test: { ok: !!test.ok, failed: failedKeys(now, pageOf(now, pageId), test), misread, leaks: leaked, inName, why }, ...(address ? { address } : {}) };
 }
 
 // ------------------------------------------------------------------ problems and their fixes

@@ -5,7 +5,7 @@
 import '../extract.js';
 import '../locators.js';
 import { complete } from './client.js';
-import { previewBeforeSend, restore, restoreText, forget, redactedIn } from './boundary.js';
+import { previewBeforeSend, restore, restoreText, forget, redactedIn, redactedKinds, redactedNames } from './boundary.js';
 import { assertSafeData, review, validate } from './checks.js';
 import { cleanHtml, formForPrompt, parseSnapshot } from './snapshot.js';
 import { display, TYPES, validateValue } from '../fields.js';
@@ -367,6 +367,6 @@ export async function runTask(purpose, input, { lib, context, config, signal, co
         await new Promise((r) => setTimeout(r, attempt * 400));
       }
     }
-    return { payload, redacted: redactedIn(payload), ...parseAnswer(purpose, payload, text, { lib, request, input }) };
+    return { payload, redacted: redactedIn(payload), redactedNames: redactedNames(payload), redactedKinds: redactedKinds(payload), ...parseAnswer(purpose, payload, text, { lib, request, input }) };
   } finally { forget(payload); }
 }

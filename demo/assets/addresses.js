@@ -11,7 +11,9 @@
   const view = document.getElementById('view');
   const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   const dl = (pairs) => `<dl>${pairs.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
-  const nino = (s) => String(s || '').replace(/\s+/g, '').toUpperCase();
+  const nino = (s) => String(s || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  // Only this app's own data/ folder: an id is letters, digits and dashes, encoded into one path part.
+  const record = (id) => `data/${encodeURIComponent(String(id).replace(/[^A-Za-z0-9-]/g, ''))}.json`;
   const load = (path) => fetch(path).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const show = (html) => { view.hidden = false; view.innerHTML = html; };
   const none = (what) => show(`<h1>Not found</h1><p>No ${esc(what)} matches.</p>`);
@@ -26,7 +28,7 @@
       return;
     }
     show('<p>Loading…</p>');
-    const c = await load(`data/${m[1]}.json`);
+    const c = await load(record(m[1]));
     if (!c) return none('client');
     document.title = 'Claim details – Claims Hub';
     show(`<h1>Claim details</h1>${dl([['Client ID', c.clientId], ['Name', c.name], ['Claim number', c.claim.number], ['Claim status', c.claim.status], ['Claim start', c.claim.start]])}`);
@@ -34,7 +36,7 @@
 
   async function credits() {
     const q = new URLSearchParams(location.search);
-    const r = await load(`data/${nino(q.get('id'))}.json`);
+    const r = await load(record(nino(q.get('id'))));
     if (!r) return none('record');
     const tab = q.get('tab') || 'summary';
     const tabs = ['summary', 'income'].map((t) => (t === tab ? `<b>${t === 'summary' ? 'Summary' : 'Income'}</b>` : `<a href="?id=${encodeURIComponent(r.nino)}&tab=${t}">${t === 'summary' ? 'Summary' : 'Income'}</a>`)).join(' · ');
@@ -43,7 +45,7 @@
 
   async function ctax() {
     const asked = new URLSearchParams(location.search).get('nino') || '';
-    const r = asked ? await load(`data/${nino(asked)}.json`) : null;
+    const r = asked ? await load(record(nino(asked))) : null;
     if (!r) return none('account');
     show(`<h1>Council tax account</h1>${dl([['Account holder', r.name], ['Council tax band', r.band], ['Council tax support (weekly)', r.support]])}`);
   }
@@ -51,7 +53,7 @@
   function verify() {
     document.getElementById('check-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const r = await load(`data/${nino(document.getElementById('nino').value)}.json`);
+      const r = await load(record(nino(document.getElementById('nino').value)));
       if (!r) return none('person');
       show(`<h2>Result</h2>${dl([['Name', r.name], ['Identity check', r.result], ['Checked on', r.checkedOn]])}`);
     });

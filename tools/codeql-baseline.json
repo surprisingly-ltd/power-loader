@@ -33,15 +33,5 @@
     "finding": "js/http-to-file-access tests/tools/assistant-drive.mjs",
     "count": 2,
     "reason": "An opt-in developer tool, never in CI or the extension: it writes its own report of a run (what the sidebar of its test copy of the extension said) into the report folder the developer named or a new temporary one."
-  },
-  {
-    "finding": "js/clear-text-storage-of-sensitive-data demo/assets/cts.js",
-    "count": 1,
-    "reason": "A fictional demo form: it keeps the made-up values it sent in sessionStorage so its own confirmation screen can show them. No real data is ever in the demo."
-  },
-  {
-    "finding": "js/client-side-request-forgery demo/assets/addresses.js",
-    "count": 1,
-    "reason": "A fictional demo app reading its own JSON files (data/<id>.json, a relative path on the demo's own host) by the id in its address: the demo's hash routes and query ids are what it exists to show."
   }
 ]

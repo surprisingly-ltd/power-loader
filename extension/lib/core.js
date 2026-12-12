@@ -556,6 +556,20 @@ export async function labelledKnown(tabId, { modelReady = false, scan = null } =
   const words = modelReady ? (await ask(tabId, { type: 'powerloader:pageWords', detail: true }).catch(() => [])) || [] : [];
   return knownFromLabelled(got, { modelReady, words, alone: modelReady && scan ? await plainAlone(got, { words, scan }) : null });
 }
+// A word or name as the flow's words are compared: camelCase apart, lower case, single spaces, no brackets or marks.
+const asWord = (t) => String(t ?? '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/**
+ * The words of the work the flow already knows (for the leak check, leakInputsFrom() knownWords): each library field's
+ * key and label, each of the flow's fields' key and label, and each value's id and name in its procedure.
+ */
+export function flowWords({ lib = null, flow = null } = {}) {
+  const out = new Set();
+  const add = (t) => { const w = asWord(t); if (w) out.add(w); };
+  for (const [k, f] of Object.entries(lib?.fields || {})) { add(k); add(f?.label); }
+  for (const [k, f] of Object.entries(flow?.fields || {})) { add(k); add(f?.label); }
+  for (const v of Array.isArray(flow?.procedure?.doc?.values) ? flow.procedure.doc.values : []) { add(v?.id); add(v?.name); }
+  return [...out];
+}
 // At most this many cells are read by the model on their own, for a page's label words (labelWordCells()).
 export const LABEL_WORD_SCANS = 40;
 /**
@@ -631,8 +645,17 @@ export function labelWordCells(got, { modelReady = false, words = [], alone = nu
  * name's shape, a digit, an @: plainWords()); every other value beside a label, and every text the template request
  * on the page redacted (redacted), is always data.
  */
-export function leakInputsFrom({ values = [], words = [], detail = [], redacted = [], labelWords = [], modelReady = true }) {
+export function leakInputsFrom({ values = [], words = [], detail = [], redacted: asRedacted = [], labelWords = [], knownWords = [], modelReady = true }) {
   const got = detail.filter((v) => v && typeof v === 'object');
+  // A whole label of a value outside a table that the request redacted, though it is a word of the work the flow
+  // already knows (knownWords, flowWords(): a field's label or key, a value of the procedure), is a false find: still
+  // the page's word ("Arrears", which the model takes for a name beside "Rent account balance"). Never a name, which
+  // no field is called ("Jordan", "Harbour Homes"), nor a text that is a value beside a label too, nor one with a
+  // digit or an @.
+  const texts = new Set(got.map((v) => clean(v.text)));
+  const flowKnows = new Set(knownWords.map(asWord));
+  const falseFinds = new Set(asRedacted.map(clean).filter((l) => !texts.has(l) && !/[\d@]/.test(l) && flowKnows.has(asWord(l)) && got.some((v) => !v.cell && clean(v.label) === l)));
+  const redacted = asRedacted.filter((t) => !falseFinds.has(clean(t)));
   const safe = (v) => v.cell && safeCell(v.text, v.label);
   // A heading (h1–h6, or a table's or list's: th, dt) is the page's own word only when the model read the template
   // request (a one-word heading may be a surname, which only it tells from "Claim"); a box's label always is.

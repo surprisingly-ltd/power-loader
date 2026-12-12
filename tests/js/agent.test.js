@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 
 import { agentOn, agentOnDom } from './helpers/agent.js';
 import { JSDOM } from 'jsdom';
+import { readFileSync } from 'node:fs';
 import { eventually } from '../tools/test-time.mjs';
 
 // The on-device model, on a cell's text alone, as the real one reads them (review round 6 alone.mjs): a person or an
@@ -382,6 +383,50 @@ test('a name in a label goes as written nowhere (R6-1): the model on the cell al
   assert.deepEqual(judgeTest(td, { inc: { count: 1, value: '£250.00' } }, { url: 'u', lib: null, ...leakInputsFrom({ values: ['£250.00', 'Tesco'], words: tescoWords, detail: tesco, redacted: ['£250.00', 'Tesco'], labelWords: tescoKnown.labelWords, modelReady: true }) }).leaks, ['1 value from this page']);
   // Without the model, no cell is a label word.
   assert.equal(knownFromLabelled([{ text: 'Employment', label: 'Type', cell: true }, { text: 'x', label: 'Employment status', cell: false }], { modelReady: false, words: [] }).labelWords.length, 0);
+});
+
+// The round 2 drives' Harbour Homes templates (stress runs 3a77b2f), each on the demo page its drive tested it on, with
+// what its template request redacted: every value beside a label (core.js labelledKnown()), and the label the model,
+// reading the page, took for a name ("Arrears" after "Rent account balance", as the rent-support-review look shows,
+// and as the model does alone: review round 8). The flow's words are its procedure's values and the library's fields.
+const DRIVEN = {
+  'rent-support-review': ['harbour/tenancy-HH-44191.html', 'Housing costs summary', 'localhost/note-the-monthly-rent-the-arrears-the-tenancy-start-date-a', 'http://localhost:8830/demo/harbour/tenancy-{tenancyRef}.html', { firstName: "page.valueFor('Tenant') | regex:^(\\S+)", lastName: "page.valueFor('Tenant') | regex:(\\S+)$", address: "page.valueFor('Property')", postcode: "page.valueFor('Property') | regex:([A-Z]{1,2}[0-9][A-Z0-9]? ?[0-9][A-Z]{2})", tenancyRef: "page.valueFor('Tenancy reference')", monthlyRent: "page.valueFor('Monthly rent') | number", arrears: "page.valueFor('Arrears') | number", tenancyStart: "page.valueFor('Tenancy start') | date", tenancyType: "page.valueFor('Tenancy type')" }, ['Arrears']],
+  'council-tax-support': ['harbour/tenancy-HH-39455.html', 'Tenancy details', 'localhost/note-the-tenant-s-name-the-tenancy-start-and-the-monthly-re', 'http://localhost:8830/demo/harbour/tenancy-HH-{ref}.html', { tenantName: "page.locator('#tenancy').valueFor('Tenant')", tenancyStart: "page.locator('#tenancy').valueFor('Tenancy start') | date", monthlyRent: "page.locator('#tenancy').valueFor('Monthly rent') | number" }, ['Tenancy start', 'Monthly rent']],
+  'tenancy-sustainment': ['harbour/tenancy-HH-37571.html', 'Balance at referral', 'localhost/note-the-arrears-and-the-landlord-reference-from-the-rent-ac', 'http://localhost:8830/demo/harbour/tenancy-HH-{ref}.html', { arrears: "page.locator('#balance').valueFor('Arrears') | number", tenancyRef: "page.locator('#tenancy').valueFor('Tenancy reference')" }, ['Arrears']],
+};
+const procedureDoc = (id) => JSON.parse(readFileSync(new URL(`../../demo/library/procedures/northshire-handbook/${id}.json`, import.meta.url), 'utf8'));
+for (const [procedure, [page, name, id, urlPattern, fields, misread]] of Object.entries(DRIVEN)) {
+  test(`${procedure}: its drive's template passes the leak check on its page, though the model took a label of it for a name`, async () => {
+    const { knownFromLabelled, leakInputsFrom, flowWords } = await import('../../extension/lib/core.js');
+    const { judgeTest, newPageDraft } = await import('../../extension/lib/drafts.js');
+    const { demoLibrary } = await import('./helpers/library.js');
+    const a = agentOn(page);
+    const got = await a.ask({ type: 'powerloader:labelledValues', detail: true });
+    const words = await a.ask({ type: 'powerloader:pageWords', detail: true });
+    const values = await a.ask({ type: 'powerloader:values' });
+    const known = knownFromLabelled(got, { modelReady: true, words });
+    const knownWords = flowWords({ lib: demoLibrary(), flow: { fields: {}, procedure: { doc: procedureDoc(procedure) } } });
+    const d = newPageDraft({ url: `http://localhost:8830/demo/${page}`, title: name });
+    Object.assign(d.profile, { schema: 'powerloader-profile/2', id, name, urlPattern, match: [`${urlPattern.replace(/\{[^}]+\}/, '*')}*`], fields });
+    for (const label of misread) {
+      const judge = (kw) => judgeTest(d, {}, { url: 'u', lib: null, ...leakInputsFrom({ values, words, detail: got, redacted: [...known.map((k) => k.text), label], labelWords: known.labelWords, knownWords: kw, modelReady: true }) }).leaks;
+      assert.deepEqual(judge(knownWords), [], `${label}: no leak`);
+      assert.deepEqual(judge([]), ['1 value from this page'], `${label}: the drive’s failure, without the flow’s words`);
+    }
+  });
+}
+
+test('a label that is a name or an organisation, redacted whole, stays data: the flow knows no field by it (R8-1)', async () => {
+  const { leakInputsFrom, flowWords } = await import('../../extension/lib/core.js');
+  const { judgeTest, newPageDraft, editPicks } = await import('../../extension/lib/drafts.js');
+  const { demoLibrary } = await import('./helpers/library.js');
+  const knownWords = flowWords({ lib: demoLibrary(), flow: { fields: { tenantName: { label: 'Tenant’s name' } }, procedure: { doc: procedureDoc('rent-support-review') } } });
+  for (const [label, value] of [['Jordan', 'Son, 14'], ['Rose', 'Daughter, 9'], ['Hope', 'Partner'], ['Harbour Homes', 'Landlord since 2019'], ['Tesco pay', '£250.00'], ['Okafor household income', '£300.00']]) {
+    const got = [{ text: value, label, cell: false }];
+    const d = newPageDraft({ url: 'http://x/', title: 'X' });
+    editPicks(d, (p) => p.push({ key: 'v', selector: `page.valueFor('${label}')`, part: 'all' }));
+    assert.deepEqual(judgeTest(d, { v: { count: 1, value } }, { url: 'u', lib: null, ...leakInputsFrom({ values: [value], words: [{ text: label, heading: true }], detail: got, redacted: [label, value], knownWords, modelReady: true }) }).leaks, ['1 value from this page'], label);
+  }
 });
 
 test('a box with a title is drawn as two: its value, then its title, each with its own placeholders', async () => {

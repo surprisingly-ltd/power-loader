@@ -38,7 +38,7 @@ import { ANNOTATION_TYPES, STYLE_PRESETS } from '../lib/annotations.js';
 import { noteState } from './annotate.js';
 import { parseSnapshot } from '../lib/ai/snapshot.js';
 import {
-  ask, captureTab, changedFlowFor, currentAccess, describeForm, fetchFromTab, readListFromTab, pageValues, pageTextOf, pickAnyElement, pickNoteTarget, probeTab, readFlow, readFlows, showPicked, startPicking, stopPickAny, stopPicking, updateFlow, updateFlows, labelledKnown, leakInputsFrom,
+  ask, captureTab, changedFlowFor, currentAccess, describeForm, fetchFromTab, readListFromTab, pageValues, pageTextOf, pickAnyElement, pickNoteTarget, probeTab, readFlow, readFlows, showPicked, startPicking, stopPickAny, stopPicking, updateFlow, updateFlows, labelledKnown, leakInputsFrom, flowWords,
 } from '../lib/core.js';
 import { aiReady } from '../lib/ai/settings.js';
 import { runAi, scanStatus } from './privacy.js';
@@ -384,13 +384,13 @@ async function askAi(context, keys = flowUi.aiKeys, { presentFor = null, viewsFo
 // page, and forgotten when the case changes, the flow is deleted or the assistant's conversation ends.
 const redactedFor = new Map();
 export function forgetRedacted(flowId = null) { for (const k of [...redactedFor.keys()]) if (!flowId || k.startsWith(`${flowId}:`)) redactedFor.delete(k); }
-async function leakInputs(tabId, at = '', { caseId = null, url = '' } = {}) {
+async function leakInputs(tabId, at = '', { caseId = null, url = '', knownWords = [] } = {}) {
   const values = (await pageValues(tabId).catch(() => [])) || [];
   const words = (await ask(tabId, { type: 'powerloader:pageWords', detail: true }).catch(() => [])) || [];
   const detail = (await ask(tabId, { type: 'powerloader:labelledValues', detail: true }).catch(() => [])) || [];
   const kept = redactedFor.get(at);
   const last = kept && kept.caseId === caseId && kept.url === url ? kept : null;
-  return leakInputsFrom({ values, words, detail, redacted: last?.texts || [], labelWords: last?.labelWords || [], modelReady: !!last?.modelReady });
+  return leakInputsFrom({ values, words, detail, redacted: last?.texts || [], labelWords: last?.labelWords || [], knownWords, modelReady: !!last?.modelReady });
 }
 
 // ------------------------------------------------------------------ the values read while a flow is made
@@ -499,7 +499,7 @@ async function runTest(context) {
       const probes = await probeTab(ui.page.id, page.draft.profile, { light: Object.keys(page.draft.profile.fields || {}).filter((k) => lib?.fields[k]?.sometimes) });
       flowUi.probes = probes;
       rememberValues(context, flow, page.id, probes);
-      test = judgeTest(page.draft, probes, { url: ui.page.url, lib, ...(await leakInputs(ui.page.id, `${flow.id}:${page.id}`, { caseId: caseNow(context), url: ui.page.url })) });
+      test = judgeTest(page.draft, probes, { url: ui.page.url, lib, ...(await leakInputs(ui.page.id, `${flow.id}:${page.id}`, { caseId: caseNow(context), url: ui.page.url, knownWords: flowWords({ lib, flow }) })) });
     }
     await updateFlow(flow.id, (f) => { recordTest(pageOf(f, page.id).draft, test); boundChecked(f, page.id, test); });
     const failed = Object.values(test.fields).filter((x) => !x.ok).length;

@@ -1438,7 +1438,14 @@ function gatheredLater(flow, out) {
   const doc = isObj(flow.procedure?.doc) ? flow.procedure.doc : null;
   const steps = new Map(doc ? flattenSteps(doc).map(({ step }) => [step.id, step]) : []);
   const ofSteps = (p, k) => (p.procedure || []).flatMap((id) => { const s = steps.get(id); return s && kindOf(s) === k && Array.isArray(s[`${k}s`]) ? s[`${k}s`] : []; });
-  const gathers = (p) => new Set(p.role === 'input' ? [...keysOf(p), ...ofSteps(p, 'read'), ...Object.entries(flow.fields).filter(([, f]) => isObj(f.bound) && f.bound.page === p.id).map(([k]) => k)] : scanKeys(p));
+  // Fields bound to each page, and each page's set, worked out once: a flow near the limits has 300 pages and 500 fields.
+  const boundTo = new Map();
+  for (const [k, f] of Object.entries(flow.fields)) if (isObj(f.bound)) boundTo.set(f.bound.page, [...(boundTo.get(f.bound.page) || []), k]);
+  const gathered = new Map();
+  const gathers = (p) => {
+    if (!gathered.has(p)) gathered.set(p, new Set(p.role === 'input' ? [...keysOf(p), ...ofSteps(p, 'read'), ...(boundTo.get(p.id) || [])] : scanKeys(p)));
+    return gathered.get(p);
+  };
   const uses = (p) => (p.role === 'output' ? [...keysOf(p), ...(p.required || []), ...ofSteps(p, 'fill')]
     : p.role === 'email' ? Object.keys(EMAIL_PARTS).flatMap((k) => templateVars(p.email?.[k])) : []);
   const order = journeyOf(flow);
@@ -1447,9 +1454,11 @@ function gatheredLater(flow, out) {
   const routes = flowRoutes(flow, () => true);
   const conditioned = (p) => conditionsOf(p.step?.when).length > 0;
   const together = (a, b) => (routes ? routes.some((r) => r.pages.includes(a.id) && r.pages.includes(b.id)) : !conditioned(a) && !conditioned(b) ? true : null);
+  const before = new Set(); // what the pages before this one gather
+  let fetched = false; // a page before this one fetches pages
   order.forEach((p, i) => {
-    if (order.slice(0, i).some((q) => q.role === 'fetch')) return;
-    const before = new Set(order.slice(0, i).flatMap((q) => [...gathers(q)]));
+    if (i) { for (const k of gathers(order[i - 1])) before.add(k); fetched ||= order[i - 1].role === 'fetch'; }
+    if (fetched) return;
     const early = [...new Set(uses(p))].filter((k) => Object.hasOwn(flow.fields, k) && !flow.fields[k].manual && !before.has(k));
     // The later page that gathers each: one on this page's route first.
     const later = early.map((k) => {

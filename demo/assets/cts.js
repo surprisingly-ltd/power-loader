@@ -207,12 +207,11 @@
     if (errors.length) return;
     const work = form.querySelector('input[name=work]:checked');
     const benefits = Array.from(form.querySelectorAll('input[name=benefits]:checked')).map((b) => b.nextElementSibling.textContent);
-    // What the confirmation screen lists (kept in this tab's sessionStorage): never the date of birth or NI number.
+    // What the confirmation screen lists (kept in this tab's sessionStorage): never the date of birth, NI number, employer or pay.
     const sent = {
       'First name': values['first-name'], 'Last name': values['last-name'],
             Landlord: values.landlord, 'Tenancy start': values['tenancy-start'], 'Monthly rent': `£${values.rent}`,
       Work: work.nextElementSibling.textContent,
-      ...(WORKING.has(work.value) ? { Employer: $('employer').value.trim(), 'Weekly take-home pay': `£${$('weekly-pay').value.trim()}` } : {}),
       Benefits: benefits.join(', ') || 'None', 'Proof of income': $('proof').files && $('proof').files.length ? $('proof').files[0].name : 'None',
     };
     // The reference is made from what was sent, so the same application gets the same one.

@@ -101,7 +101,13 @@
       // An option hidden from its list (hidden, display: none) isn't one the person can choose or see.
       if (x.nodeType === Node.ELEMENT_NODE && x.localName === 'option' && (x.hidden || getComputedStyle(x).display === 'none')) { out.push(() => y.remove()); continue; }
       // A list's options and a box's words go with their box; an element holding nothing at all carries nothing.
-      if (x.nodeType !== Node.ELEMENT_NODE || x === body || holds.has(x) || x.parentElement?.closest('select, textarea')) continue;
+      if (x.nodeType !== Node.ELEMENT_NODE || x === body || x.parentElement?.closest('select, textarea')) continue;
+      // One the person can't see that holds something they can (a box with no height around floats) stays, but its
+      // title and aria-label don't: the look doesn't say them (lib/agent.js pageText).
+      if (holds.has(x)) {
+        if ((x.hasAttribute('title') || x.hasAttribute('aria-label')) && !x.matches(SHOWS) && box(x)) out.push(() => { y.removeAttribute('title'); y.removeAttribute('aria-label'); });
+        continue;
+      }
       if ((x.attributes.length || x.firstChild || (L() && L().shadowOf(x))) && box(x)) out.push(() => y.remove());
     }
     return out;

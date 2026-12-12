@@ -548,7 +548,11 @@ export const HINTS = {
 const why = (p) => (p.why || []).filter((k) => HINTS[k]).map((k) => HINTS[k]).join('; ');
 const withWhy = (error, p) => (why(p) ? `${error}: ${why(p)}` : error);
 
-export function judgeTest(d, probes, { url, lib, pageValues = [], at = now() }) {
+// pageValues: the values on the page that must never be in the template (a JSON response's values and data-like
+// keys; an HTML page's texts), whatever they look like. pageWords: the page's headings and labels, the words a
+// template finds values by (lib/core.js leakInputsFrom()): a page text that is the whole of one isn't counted (E3
+// F16: the heading "Claim"), unless it is in labelled: the values beside a label and what was redacted, always data.
+export function judgeTest(d, probes, { url, lib, pageValues = [], pageWords = [], labelled = [], at = now() }) {
   const fields = {};
   for (const [key, found] of Object.entries(probes)) {
     // A value only some cases have is never taken from inside a component or a frame: there it may be another's.
@@ -575,7 +579,12 @@ export function judgeTest(d, probes, { url, lib, pageValues = [], at = now() }) 
     // No page values are stored: drafts outlive the case.
     fields[key] = { count: p.count, ok, error, ...(p.from ? { from: p.from } : {}), ...(!ok && p.why?.length ? { why: p.why.filter((k) => HINTS[k]) } : {}) };
   }
-  const values = [...pageValues, ...Object.values(probes).flatMap((p) => (p.rows ? p.sample || [] : [p.value]))].filter((v) => v != null).map(String);
+  const norm = (v) => String(v).replace(/\s+/g, ' ').trim().toLowerCase();
+  const labels = new Set(pageWords.map(norm));
+  const isData = new Set(labelled.map(norm));
+  // Only a page text that is the whole of one of its headings or labels, never words inside one.
+  const ofLabel = (v) => { const n = norm(v); return !!n && !isData.has(n) && labels.has(n); };
+  const values = [...pageValues.filter((v) => !ofLabel(v)), ...labelled, ...Object.values(probes).flatMap((p) => (p.rows ? p.sample || [] : [p.value]))].filter((v) => v != null).map(String);
   // Reported as a count only, for the same reason.
   const leaked = literalLeaks(d.profile, values);
   const leaks = leaked.length ? [`${leaked.length} value${leaked.length === 1 ? '' : 's'} from this page`] : [];
@@ -602,6 +611,7 @@ const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export function literalLeaks(profile, values) {
   return leaksIn(JSON.stringify(exportBody({ profile })), values);
 }
+
 
 /** The values (longer than 3 characters) that appear in a text as whole words, each once. */
 export function leaksIn(text, values) {

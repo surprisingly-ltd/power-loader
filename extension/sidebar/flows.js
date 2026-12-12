@@ -34,10 +34,11 @@ import { ANNOTATION_TYPES, STYLE_PRESETS } from '../lib/annotations.js';
 import { noteState } from './annotate.js';
 import { parseSnapshot } from '../lib/ai/snapshot.js';
 import {
-  LABELLED_VALUE_MAX, ask, captureTab, changedFlowFor, currentAccess, describeForm, fetchFromTab, readListFromTab, pageValues, pageLabelledValues, pageTextOf, pickAnyElement, pickNoteTarget, probeTab, readFlow, readFlows, showPicked, startPicking, stopPickAny, stopPicking, updateFlow, updateFlows,
+  ask, captureTab, changedFlowFor, currentAccess, describeForm, fetchFromTab, readListFromTab, pageValues, pageTextOf, pickAnyElement, pickNoteTarget, probeTab, readFlow, readFlows, showPicked, startPicking, stopPickAny, stopPicking, updateFlow, updateFlows, labelledKnown, leakInputsFrom,
 } from '../lib/core.js';
 import { aiReady } from '../lib/ai/settings.js';
 import { runAi, scanStatus } from './privacy.js';
+import { modelReady } from '../lib/privacy-client.js';
 import { blockedCard } from './caseview.js';
 import { openTemplate } from './templates.js';
 import { procedurePanel, emailNotes, showMissingSteps } from './procedures.js';
@@ -308,7 +309,9 @@ function aiUnavailable(context) {
  * Resolves how many fields the answer had, or null when nothing was sent or the answer wasn't used.
  */
 // presentFor(pageText): another way to show the request (the assistant's, on the page), given the page's text now.
-async function askAi(context, keys = flowUi.aiKeys, { presentFor = null, newFields = true } = {}) {
+// viewsFor(pageText): the other views of this page the person let in (the assistant's looks: another tab open),
+// each { html } as it was captured then, sent with a page to clip's request so its template reads across them.
+async function askAi(context, keys = flowUi.aiKeys, { presentFor = null, viewsFor = null, newFields = true } = {}) {
   let found = null;
   let left = [];
   const { ui, data } = context;
@@ -319,10 +322,10 @@ async function askAi(context, keys = flowUi.aiKeys, { presentFor = null, newFiel
   // With no case there are no known values, so every value beside a label on the page is treated as personal: the
   // AI needs the page's layout and labels, never what it says about someone. A title or body text is left to the
   // detectors (the privacy model), and to the person, who can redact more in the preview.
-  const values = (await pageLabelledValues(ui.page.id).catch(() => [])) || [];
-  const extraKnown = [...new Set(values.map((v) => String(v).trim()).filter((v) => v.length > 2 && v.length <= LABELLED_VALUE_MAX))].map((text) => ({ category: 'reference', text }));
+  const extraKnown = await labelledKnown(ui.page.id, { modelReady: modelReady() });
   const ai = { ...context, lib, extraKnown };
-  const present = presentFor ? presentFor((await pageTextOf(ui.page.id).catch(() => null))?.text ?? null) : null;
+  const now = presentFor || viewsFor ? (await pageTextOf(ui.page.id).catch(() => null))?.text ?? null : null;
+  const present = presentFor ? presentFor(now) : null;
   if (page.role === 'output') {
     // The boxes the person can see, as the look shows them (lib/agent.js unseenIn()), each as a flow fills it.
     const form = flowForm(await describeForm(ui.page.id, { schema: PROFILE_SCHEMA, pageBoxes: true, seen: true }));
@@ -356,13 +359,34 @@ async function askAi(context, keys = flowUi.aiKeys, { presentFor = null, newFiel
   // What the person can see, as the look shows them (lib/agent.js unseenIn()).
   const snap = await captureTab(ui.page.id, { seen: true });
   const targets = pagesOf(flow, 'output').map((p) => p.name);
-  await runAi(ai, 'profile', { html: snap.html, url: ui.page.url, title: ui.page.title, document, keys: want, targets, guidance: flow.guidance, procedure: procedureGuidance(flow, page) }, async (out) => {
+  // Not the view open now again (the page moved on only a little since it was let in, a clock on it).
+  const views = viewsFor && typeof now === 'string' ? viewsFor(now).filter((v) => v.html !== snap.html) : [];
+  await runAi(ai, 'profile', { html: snap.html, views, url: ui.page.url, title: ui.page.title, document, keys: want, targets, guidance: flow.guidance, procedure: procedureGuidance(flow, page) }, async (out) => {
+    redactedFor.set(`${flow.id}:${page.id}`, { texts: out.redacted || [], modelReady: modelReady(), caseId: caseNow(context), url: ui.page.url });
     await updateFlow(flow.id, (f) => applyPageAnswer(pageOf(f, page.id), out.fields, { only: keys?.length ? keys : null }));
     Object.assign(flowUi, { manual: true, aiKeys: null, probes: {} });
     found = Object.keys(out.fields).length;
     announce(`The AI found ${plural(Object.keys(out.fields).length, 'field')} on this page${out.dropped.length ? `; ${out.dropped.length} left out` : ''}${out.problems?.length ? `; ${plural(out.problems.length, 'problem')} reading it` : ''}. Check them, then test.`);
   }, { present });
   return found;
+}
+
+// What the leak check needs of the page in the tab (lib/drafts.js judgeTest()): its values; its labels and a table's
+// safe-looking words (privacy-detect.js safeCell(), the rows a template finds a value by: "Tenancy agreement
+// signed", "Rent"), which aren't a person's; and the values beside a label, always counted.
+// What the last template request on each page redacted, by flow and page, with the case and the address it was made
+// on: in this sidebar's memory only, as the leak check's data (never exempt as a heading). Used only on that
+// address for that case (another record's test doesn't take its model's word), replaced by the next request on the
+// page, and forgotten when the case changes, the flow is deleted or the assistant's conversation ends.
+const redactedFor = new Map();
+export function forgetRedacted(flowId = null) { for (const k of [...redactedFor.keys()]) if (!flowId || k.startsWith(`${flowId}:`)) redactedFor.delete(k); }
+async function leakInputs(tabId, at = '', { caseId = null, url = '' } = {}) {
+  const values = (await pageValues(tabId).catch(() => [])) || [];
+  const words = (await ask(tabId, { type: 'powerloader:pageWords', detail: true }).catch(() => [])) || [];
+  const detail = (await ask(tabId, { type: 'powerloader:labelledValues', detail: true }).catch(() => [])) || [];
+  const kept = redactedFor.get(at);
+  const last = kept && kept.caseId === caseId && kept.url === url ? kept : null;
+  return leakInputsFrom({ values, words, detail, redacted: last?.texts || [], modelReady: !!last?.modelReady });
 }
 
 // ------------------------------------------------------------------ the values read while a flow is made
@@ -379,9 +403,10 @@ const caseNow = (context) => context.data.case?.id || null;
 export function forgetValuesBut(caseId, flows = null) {
   const ids = flows && new Set(flows.map((f) => f.id));
   for (const [flowId, got] of valuesRead) if (got.caseId !== caseId || (ids && !ids.has(flowId))) valuesRead.delete(flowId);
+  for (const [k, got] of redactedFor) if (got.caseId !== caseId || (ids && !ids.has(k.split(':')[0]))) redactedFor.delete(k);
 }
 const forgetStale = (context) => forgetValuesBut(caseNow(context), context.data.flows || null);
-export function forgetValues(flowId) { valuesRead.delete(flowId); }
+export function forgetValues(flowId) { valuesRead.delete(flowId); forgetRedacted(flowId); }
 export function rememberValues(context, flow, pageId, probes) {
   forgetStale(context);
   const got = {};
@@ -470,7 +495,7 @@ async function runTest(context) {
       const probes = await probeTab(ui.page.id, page.draft.profile, { light: Object.keys(page.draft.profile.fields || {}).filter((k) => lib?.fields[k]?.sometimes) });
       flowUi.probes = probes;
       rememberValues(context, flow, page.id, probes);
-      test = judgeTest(page.draft, probes, { url: ui.page.url, lib, pageValues: await pageValues(ui.page.id).catch(() => []) });
+      test = judgeTest(page.draft, probes, { url: ui.page.url, lib, ...(await leakInputs(ui.page.id, `${flow.id}:${page.id}`, { caseId: caseNow(context), url: ui.page.url })) });
     }
     await updateFlow(flow.id, (f) => { recordTest(pageOf(f, page.id).draft, test); boundChecked(f, page.id, test); });
     const failed = Object.values(test.fields).filter((x) => !x.ok).length;
@@ -540,7 +565,7 @@ function pageKeys(flow, page) {
  * use, which only the person chooses); the assistant never sets an address. { found, test: { ok, failed: [field keys] } }:
  * a form's test is by box, so only the fields' keys are said, never a selector.
  */
-export async function templateForAssistant(given, flowId, pageId, { presentFor = null } = {}) {
+export async function templateForAssistant(given, flowId, pageId, { presentFor = null, viewsFor = null } = {}) {
   // The flows as stored now: the assistant has just bound values on this page (its labels go in the request), and
   // the sidebar's copy catches up only when the storage change reaches it. Without this, the request went without
   // them, and the template keyed on the step's words, not the page's ("consent" for a note that says "agreed").
@@ -559,7 +584,7 @@ export async function templateForAssistant(given, flowId, pageId, { presentFor =
   // left for the caseworker, not made a field no page gathers, which only the person could clear. On a flow whose
   // steps the assistant wrote, or the person's own ✦ request, a box is a new field as before.
   const fromProcedure = isObj(flow.procedure?.doc) && flow.procedure.from !== DESCRIBED;
-  const answer = await askAi(context, page.role === 'input' ? pageKeys(flow, page) : null, { presentFor, newFields: page.role !== 'output' || !fromProcedure });
+  const answer = await askAi(context, page.role === 'input' ? pageKeys(flow, page) : null, { presentFor, viewsFor, newFields: page.role !== 'output' || !fromProcedure });
   if (answer === null || answer?.found === null) throw new Refusal('The person didn’t send the template request');
   const found = typeof answer === 'number' ? answer : answer.found;
   const left = typeof answer === 'number' ? [] : answer.left || [];

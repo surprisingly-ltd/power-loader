@@ -129,6 +129,31 @@ test('a label the on-device model finds a name in isn’t bound; a page name wit
   assert.notEqual(pageOf(host.flowNow, 'p-s9').name, 'Ioana Green record');
 });
 
+// The real on-device model (openai/privacy-filter, q4, in node), as measured on the demo's 458 labels: a word of the
+// work alone reads as a surname to it, in a sentence saying it is a label it doesn't; a name in a longer label it
+// finds alone, and not always in the sentence ("Kwame Green’s weekly income").
+const MEASURED = {
+  Arrears: 'Arrears', Grounds: 'Grounds', Tenancy: 'Tenancy', Okafor: 'Okafor',
+  'Kwame Green’s weekly income': 'Kwame Green', 'Maria Kowalska': 'Maria Kowalska', 'Claire Hall record': 'Claire Hall',
+  'The page shows a value labelled “Maria Kowalska”.': 'Maria Kowalska', 'A page of the flow is called “Claire Hall record”.': 'Claire Hall record',
+};
+const measuredScan = async (t) => { const w = MEASURED[t]; return w ? [{ start: t.indexOf(w), end: t.indexOf(w) + w.length, label: 'private_person', score: 1 }] : []; };
+
+test('a label or page name that is a word of the work isn’t taken for a name: the model checks it as a label, in a sentence (Arrears on Harbour Homes)', async () => {
+  const tab = { url: 'http://localhost:8787/demo/cm/case-1001.html', title: 'Case', text: 'Arrears\n£1,204.50\nGrounds\nGround 8\nTenancy\nStarter\nKwame Green’s weekly income\n£229.03\nMaria Kowalska\n£12.00' };
+  const script = [{ calls: [call('read_file', { file_path: '/tab/p-s9.txt' })] },
+    { calls: [bindWrite('firstName', 'p-s9', 'Arrears')] }, { calls: [bindWrite('firstName', 'p-s9', 'Kwame Green’s weekly income')] }, { calls: [bindWrite('firstName', 'p-s9', 'Maria Kowalska')] },
+    { calls: [pageWrite('p-s9', { name: 'Tenancy' })] }, { calls: [pageWrite('p-s9', { name: 'Claire Hall record' })] }, { text: 'ok' }];
+  const { gw, host } = await converse(script, { tab, scan: measuredScan, decide: () => 'accept' });
+  assert.match(told(gw, 2), /is bound/);
+  assert.match(told(gw, 3), /That label holds what may be someone’s name or address/);
+  assert.match(told(gw, 4), /That label holds what may be someone’s name or address/);
+  assert.equal(host.flowNow.fields.firstName.bound.label, 'Arrears');
+  assert.doesNotMatch(told(gw, 5), /someone’s details/);
+  assert.equal(pageOf(host.flowNow, 'p-s9').name, 'Tenancy');
+  assert.match(told(gw, 6), /That name holds what may be someone’s details/);
+});
+
 test('a long text beside a label is a value whole, never cut into a first 200 characters redacted alone', async () => {
   const note = `Client rang. ${'Her sister will call back about the hardship fund and the household. '.repeat(4)}Ring Ruth back.`;
   const a = agentOnDom(new JSDOM(`<!DOCTYPE html><body><dl><dt>Case reference</dt><dd>HSG/2026/1004</dd><dt>Last contact</dt><dd>${note}</dd></dl></body>`, { url: 'http://localhost/', runScripts: 'outside-only' }));
@@ -234,10 +259,22 @@ test('the patterns leave words that only look like details: an ordinal, a count 
     'Wait 28 days rent arrears court', 'Room 12 east wing court', 'over 6 weeks court', 'Read 2 payslips, step 3 drive', 'sent 5 reminder letters then close',
     'Write to the team at support dot example', 'Contact us at housing dot northshire dot gov dot uk', 'He is at work dot com', 'Look at the claim dot by dot',
     'one, two, three, four, five, six, seven steps', 'Double check the one two three four five six seven boxes',
-    'Rent account ab 12 34 56 c', 'line\n12\nhigh street', '12\tMarket\tWay', 'Step 1 Close the case', 'Rule 4 of the Fair Way']) {
+    'Rent account qq 12 34 56 c', 'Rent account ab 12 34 56 e', 'ref bg123456a', 'line\n12\nhigh street', '12\tMarket\tWay', 'Step 1 Close the case', 'Rule 4 of the Fair Way']) {
     assert.deepEqual(found(t), [], t);
   }
   assert.deepEqual(found('1 Main Street, NS2 1AB, N S 2 1 A B, NI ab 12 34 56 c'), ['address:1 Main Street', 'postcode:NS2 1AB', 'postcode:N S 2 1 A B', 'nino:ab 12 34 56 c']);
+});
+
+test('an NI number strictly shaped is found in any case, spaced or not, with no "NI" near it; one that isn’t needs "NI"', () => {
+  const found = (t) => detect(t, { patterns: DEFAULT_PATTERNS }).filter((f) => f.category === 'nino').map((f) => f.text);
+  for (const t of ['ab123456c', 'AB 12 34 56 C', 'Ab 12 34 56 c', 'ce 123456 d', 'jt123456a', 'wz 12 34 56 b']) assert.deepEqual(found(`Paste from the claim: ${t} as given`), [t], t);
+  // Letters HMRC never issues first (D F I Q U V) or second (and O), and the prefixes it doesn't use.
+  for (const t of ['qq 12 34 56 c', 'da123456a', 'ao123456a', 'bg 12 34 56 a', 'gb123456a', 'nk123456a', 'tn123456a', 'zz123456a', 'ab123456e', 'ab1234567c', 'ab12345c']) assert.deepEqual(found(`Paste from the claim: ${t} as given`), [], t);
+  assert.deepEqual(found('NI qq 12 34 56 c'), ['qq 12 34 56 c'], 'after "NI", as before');
+  assert.deepEqual(found('QQ123456C'), ['QQ123456C'], 'upper case, as before');
+  // A date or time after a short word isn't one (L7); an NI number at a sentence's end still is.
+  for (const t of ['Paid on 12 03 24 a sum', 'Seen at 10 30 00 a.m.', 'Moved in 01 02 03 a while ago', 'Due by 12 12 26 a.m.']) assert.deepEqual(found(t), [], t);
+  assert.deepEqual(found('Their number is ab123456c.'), ['ab123456c']);
 });
 
 test('no built-in pattern takes long on any text: 200 KB of what nearly matches, each under 200 ms', () => {

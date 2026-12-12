@@ -61,6 +61,8 @@ const release = () => { const h = held || []; held = null; h.forEach((tell) => t
 const sentToPage = []; // the messages to the page, by type: pick mode on and off
 const toPage = []; // the same messages, whole
 let pageText = 'Tenancy\nMonthly rent (£) 850.00';
+let captured = '<main><h1>Tenancy</h1><p>Monthly rent (£) 850.00</p></main>'; // the page as captured, what it shows
+let labelled = []; // the page's values beside a label (lib/agent.js labelledValues)
 let showFails = false; // the page can't show the look: the dialog instead
 const page = { id: 1, windowId: 1, active: true, url: 'http://localhost:8787/demo/harbour/tenancy-HH-10234.html', title: 'Tenancy HH-10234' };
 globalThis.browser = {
@@ -73,7 +75,7 @@ globalThis.browser = {
   tabs: {
     query: async () => [page], get: async () => page, onUpdated: events(), onActivated: events(), update: async () => {},
     sendMessage: async (id, msg) => (sentToPage.push(msg.type), toPage.push(msg), msg.type === 'powerloader:previewShow' && showFails ? Promise.reject(new Error('The page changed since it was read')) : {
-      'powerloader:ping': true, 'powerloader:values': [], 'powerloader:labelledValues': [], 'powerloader:capture': { html: '<main><h1>Tenancy</h1><p>Monthly rent (£) 850.00</p></main>', url: page.url, title: page.title },
+      'powerloader:ping': true, 'powerloader:values': [], 'powerloader:labelledValues': labelled, 'powerloader:pageWords': [], 'powerloader:capture': { html: captured, url: page.url, title: page.title },
       'powerloader:pageText': { text: pageText, url: page.url, title: page.title },
       'powerloader:pickStart': { candidates: [] },
     }[msg.type] ?? (msg.type === 'powerloader:applies' ? msg.profiles.map(() => false) : null)),
@@ -530,16 +532,59 @@ test('a template request on a page just let in, unchanged: the person’s choice
   const showLook = lookPresenter({ tab, page: text, ask: async (p) => { asked.push(p); p.look.state.extra.push({ text: 'B. Officer', category: 'person_name' }); return true; }, context: ctx, approved, pages });
   assert.equal(await showLook(look, { review, dialog }), true);
   // The template request on it: the same choices, nothing new sent as written, so not asked.
-  const template = (t = text) => prepare({ purpose: 'profile', title: 't', parts: [{ id: 'meta', label: 'Page', kind: 'text', text: 'Title: Client' }, { id: 'html', label: 'Reduced page HTML', kind: 'html', text: `<td>Sophie Harrison</td><td>Tenancy sustainment</td><td>B. Officer</td>` }], compose: () => [] }, context());
+  const template = (t = text) => prepare({ purpose: 'profile', title: 't', parts: [{ id: 'meta', label: 'Page', kind: 'text', text: 'Title: Client' }, { id: 'html', label: 'Reduced page HTML', kind: 'html', text: `<td>Sophie Harrison</td><td>Tenancy sustainment</td><td>B. Officer</td>${t === text ? '' : '<td>Priority</td><td>High</td>'}` }], compose: () => [] }, context());
   const showTemplate = (t = text) => lookPresenter({ tab, page: t, ask: async (p) => { asked.push(p); return true; }, context: ctx, match: true, approved, pages });
   const st = template();
   assert.equal(await showTemplate()(st, { review, dialog }), true);
   assert.equal(asked.length, 1, 'not asked twice for the same page');
   const sent = review(st).parts[1].sent;
   assert.doesNotMatch(sent, /B\. Officer|Sophie Harrison/, 'what the person redacted on the page is redacted here too');
-  // The page changed since: asked.
-  await showTemplate(`${text}\nPriority\tHigh`)(template(), { review, dialog });
+  // The page changed since: asked, with what the person chose on it still chosen.
+  const changed = `${text}\nPriority\tHigh`;
+  const st2 = template(changed);
+  await showTemplate(changed)(st2, { review, dialog });
   assert.equal(asked.length, 2);
+  assert.doesNotMatch(review(st2).parts[1].sent, /B\. Officer/);
+});
+
+test('views of a page: redaction wins where looks disagree; another person’s look at the same address, another case or another hash, and earlier views don’t go', async () => {
+  const { lookPresenter } = await import('../../extension/sidebar/look.js');
+  const { prepare, review } = await import('../../extension/lib/ai/boundary.js');
+  const { effectiveSettings } = await import('../../extension/lib/privacy-detect.js');
+  const context = () => ({ known: [], patterns: [], modelSpans: {}, settings: effectiveSettings({}), identifierTypes: {}, model: { ready: true } });
+  const dialog = async () => { throw new Error('no dialog'); };
+  const tab = { id: page.id, url: `${page.url}#x` };
+  const lookAt = async (pages, text, { redact = [], plain = [], at = tab, caseCtx = ctx } = {}) => {
+    const st = prepare({ purpose: 'assistant-look', title: 't', parts: [{ id: 'page', label: 'p', kind: 'text', text: `The page at x\n\n${text}` }], compose: () => [] }, context());
+    return lookPresenter({ tab: at, page: text, context: caseCtx, approved: new Set(), pages, ask: async (p) => {
+      for (const t of redact) p.look.state.extra.push({ text: t, category: 'person_name' });
+      for (const f of review(p.look.state).parts[0].findings) if (plain.includes(f.text)) p.look.state.over[f.key] = false;
+      return true;
+    } })(st, { review, dialog });
+  };
+  // Contacts keeps "Jordan" (an emergency contact) redacted; Summary ("Jordan Road" depot) sends it as written.
+  const pages = new Map();
+  await lookAt(pages, 'Contacts\nEmergency contact Jordan\nPhone 07700 900123', { redact: ['Jordan'] });
+  await lookAt(pages, 'Summary\nDepot Jordan Road\nPhone 07700 900123', { redact: ['Jordan'] });
+  const entry = pages.get(page.url.split('#')[0]);
+  for (const v of entry.views) v.decided.set('Jordan', v.page.startsWith('Summary') ? false : true);
+  entry.decided.set('Jordan', false);
+  entry.redacted = entry.redacted.filter((x) => x.text !== 'Jordan');
+  const asked = [];
+  const st = prepare({ purpose: 'profile', title: 't', parts: [{ id: 'html', label: 'h', kind: 'html', text: '<p>Depot Jordan Road</p>' }, { id: 'view1', label: 'v (at 10:00)', kind: 'html', text: '<dt>Emergency contact</dt><dd>Jordan</dd>' }], compose: () => [] }, context());
+  assert.equal(await lookPresenter({ tab, page: entry.page, context: ctx, match: true, approved: new Set(), pages, ask: async (p) => { asked.push(p); return true; } })(st, { review, dialog }), true);
+  assert.equal(asked.length, 1, 'asked: another view goes');
+  assert.doesNotMatch(review(st).parts[1].sent, /Jordan/, 'redacted in the view: redaction wins');
+  // Another person at the same address (nothing redacted in common): the earlier views go.
+  await lookAt(pages, 'Contacts\nEmergency contact Sam\nPhone 07700 900999', { redact: ['Sam'] });
+  assert.deepEqual(pages.get(page.url.split('#')[0]).views.map((v) => v.page.split('\n')[0]), ['Contacts'], 'only the new person’s view');
+  assert.match(pages.get(page.url.split('#')[0]).views[0].page, /Sam/);
+  // Another case open: likewise.
+  const other = () => ({ ...ctx(), data: { ...ctx().data, case: { id: 'another-case' } } });
+  await lookAt(pages, 'Summary\nPhone 07700 900999', { caseCtx: other });
+  assert.deepEqual(pages.get(page.url.split('#')[0]).views.map((v) => v.page.split('\n')[0]), ['Summary']);
+  // Each view keeps its full address, hash and all, for the sidebar to send only those at the address open now.
+  assert.equal(pages.get(page.url.split('#')[0]).views[0].url, tab.url);
 });
 
 test('a question with several answers: GOV.UK checkboxes, Something else opening a box; then Check the flow, opening the Flow builder', async () => {
@@ -943,4 +988,153 @@ test('make_template with a value to bind: the template request carries the label
   await until(() => /Done\./.test(byKey('as-log').textContent), 'the conversation goes on');
   byKey('as-close').click();
   await until(() => !byKey('as-pane'), 'closed');
+});
+test('make_template on a page with tabs: the request holds every view of it the person let in, each as captured then, its redactions kept; one refused isn’t sent; the card says so', async () => {
+  const { updateFlow } = await import('../../extension/lib/core.js');
+  byKey('fl-back')?.click();
+  await updateFlow(drafted.id, (f) => { f.pages.find((p) => p.id === 'p-s15').draft = newPageDraft({ url: page.url, title: 'Tenancy' }); });
+  await setSettings({ toolCalling: { baseUrl: AI.baseUrl, model: AI.model, api: AI.api, ok: true, at: '2026-12-04T09:00:00.000Z' } });
+  // Each tab of the record has its phone number at the top: the same record.
+  const top = 'Call 07700 900123';
+  const views = {
+    summary: [`Tenancy\n${top}\nSummary\nMonthly rent (£) 850.00`, `<main><h1>Tenancy</h1><p>${top}</p><section aria-label="Summary"><p>Monthly rent (£) 850.00</p></section></main>`, []],
+    // A note beside its label: redacted as a labelled value in the look, though nothing else would find it.
+    identity: [`Tenancy\n${top}\nIdentity\nNI number QQ 12 34 56 C\nNote ask for the caretaker first`, `<main><h1>Tenancy</h1><p>${top}</p><section aria-label="Identity"><dl><dt>NI number</dt><dd>QQ 12 34 56 C</dd><dt>Note</dt><dd>ask for the caretaker first</dd></dl></section></main>`, ['ask for the caretaker first']],
+    contact: [`Tenancy\n${top}\nContact\nEmail jo@example.org`, `<main><h1>Tenancy</h1><p>${top}</p><section aria-label="Contact"><dl><dt>Email</dt><dd>jo@example.org</dd></dl></section></main>`, []],
+  };
+  const show = (v) => { [pageText, captured] = views[v]; labelled.splice(0, labelled.length, ...views[v][2]); };
+  show('identity');
+  gateway = scriptedGateway([
+    { calls: [{ name: 'open_page', args: { request: 'Open the Identity tab.', page: 'p-s15' } }] },
+    { calls: [{ name: 'open_page', args: { request: 'Open the Contact tab.', page: 'p-s15' } }] },
+    { calls: [{ name: 'open_page', args: { request: 'Open the Summary tab.', page: 'p-s15' } }] },
+    { calls: [{ name: 'make_template', args: { page: 'p-s15' } }] },
+    { text: JSON.stringify({ name: 'Tenancy', fields: { monthlyRent: "page.valueFor('Monthly rent (£)') | number" } }) },
+    { text: 'Done.' },
+  ]);
+  await openFlow();
+  (await until(() => byKey('proc-assistant'), 'offered')).click();
+  await startSent();
+  byKey(await until(() => byKey('as-open-done') && 'as-open-done', 'the request for Identity')).click();
+  await letPageIn();
+  // The Contact tab: not let in.
+  show('contact');
+  byKey(await until(() => byKey('as-open-done') && 'as-open-done', 'the request for Contact')).click();
+  byKey(await until(() => byKey('as-look-cancel') && 'as-look-cancel', 'the look at Contact')).click();
+  await until(() => gateway.requests.length >= 3, 'the refusal told');
+  show('summary');
+  byKey(await until(() => byKey('as-open-done') && 'as-open-done', 'the request for Summary')).click();
+  await letPageIn();
+  // The page is as it was let in, but another view goes with it: the card is shown, saying so.
+  await until(() => byKey('as-look-views') && /make the template/.test(byKey('as-pending-title')?.textContent || ''), 'the template request’s card');
+  assert.match(byKey('as-look-views').textContent, /^Also sends an earlier view of this page you let it see \(\d\d:\d\d\)\.$/);
+  byKey('as-look-send').click();
+  const sent = JSON.stringify((await until(() => gateway.requests.find((r) => /Case fields:/.test(JSON.stringify(r.body))), 'the template request sent')).body);
+  assert.match(sent, /aria-label=\\"Summary\\"/, 'the view open now');
+  assert.match(sent, /aria-label=\\"Identity\\"[^]*NI number/, 'the Identity tab as it was let in');
+  assert.doesNotMatch(sent, /QQ 12 34 56 C/, 'its NI number redacted, as in the look');
+  assert.doesNotMatch(sent, /caretaker/, 'its note redacted, as in the look, though nothing finds it now');
+  assert.doesNotMatch(sent, /Contact|jo@example/, 'not the view the person refused');
+  await until(() => /Done\./.test(byKey('as-log').textContent), 'the conversation goes on');
+  byKey('as-close').click();
+  await until(() => !byKey('as-pane'), 'closed');
+  [pageText, captured] = ['Tenancy\nMonthly rent (£) 850.00', '<main><h1>Tenancy</h1><p>Monthly rent (£) 850.00</p></main>'];
+  labelled.splice(0);
+});
+test('another person at the same address, sharing only who is signed in: their earlier view isn’t sent with the template request (R2-3)', async () => {
+  const { updateFlow } = await import('../../extension/lib/core.js');
+  byKey('fl-back')?.click();
+  await updateFlow(drafted.id, (f) => { f.pages.find((p) => p.id === 'p-s15').draft = newPageDraft({ url: page.url, title: 'Tenancy' }); });
+  const NOTE = 'Prefers visits after school run, ex partner not to be told new address';
+  const views = {
+    summary: ['Tenancy\nSigned in as Bea Officer\nTenant John Smith\nSummary\nMonthly rent (£) 850.00', '<main><h1>Tenancy</h1><p>Signed in as Bea Officer</p><p>Tenant John Smith</p><section aria-label="Summary"><p>Monthly rent (£) 850.00</p></section></main>', [{ text: '850.00', label: 'Monthly rent (£)', cell: false }, { text: 'John Smith', label: 'Tenant', cell: false }, { text: 'Bea Officer', label: 'Signed in as', cell: false }]],
+    notes: [`Tenancy\nSigned in as Bea Officer\nTenant Maria Kowalska\nNotes\nCase note ${NOTE}`, `<main><h1>Tenancy</h1><p>Signed in as Bea Officer</p><p>Tenant Maria Kowalska</p><section aria-label="Notes"><dl><dt>Case note</dt><dd>${NOTE}</dd></dl></section></main>`, [{ text: NOTE, label: 'Case note', cell: false }, { text: 'Maria Kowalska', label: 'Tenant', cell: false }, { text: 'Bea Officer', label: 'Signed in as', cell: false }]],
+  };
+  const show = (v) => { [pageText, captured] = views[v]; labelled.splice(0, labelled.length, ...views[v][2]); };
+  show('notes');
+  gateway = scriptedGateway([
+    { calls: [{ name: 'open_page', args: { request: 'Open the Notes tab.', page: 'p-s15' } }] },
+    { calls: [{ name: 'open_page', args: { request: 'Open the Summary tab.', page: 'p-s15' } }] },
+    { calls: [{ name: 'make_template', args: { page: 'p-s15' } }] },
+    { text: JSON.stringify({ name: 'Tenancy', fields: { monthlyRent: "page.valueFor('Monthly rent (£)') | number" } }) },
+    { text: 'Done.' },
+  ]);
+  await openFlow();
+  (await until(() => byKey('proc-assistant'), 'offered')).click();
+  await startSent();
+  byKey(await until(() => byKey('as-open-done') && 'as-open-done', 'the request for Notes')).click();
+  await letPageIn();
+  show('summary');
+  byKey(await until(() => byKey('as-open-done') && 'as-open-done', 'the request for Summary')).click();
+  await letPageIn();
+  // The page now, as let in, and no other view: sent without asking again.
+  const sent = JSON.stringify((await until(() => gateway.requests.find((r) => /Case fields:/.test(JSON.stringify(r.body))), 'the template request sent')).body);
+  assert.doesNotMatch(sent, /aria-label=\\"Notes\\"/, 'Maria Kowalska’s Notes view isn’t sent with John Smith’s page');
+  assert.ok(!sent.includes('school run'));
+  await until(() => /Done\./.test(byKey('as-log').textContent), 'the conversation goes on');
+  byKey('as-close').click();
+  await until(() => !byKey('as-pane'), 'closed');
+  [pageText, captured] = ['Tenancy\nMonthly rent (£) 850.00', '<main><h1>Tenancy</h1><p>Monthly rent (£) 850.00</p></main>'];
+  labelled.splice(0);
+});
+test('another person at the same address, their name a heading with no label, sharing only who is signed in: their earlier view isn’t sent (R3-2)', async () => {
+  const { updateFlow } = await import('../../extension/lib/core.js');
+  byKey('fl-back')?.click();
+  await updateFlow(drafted.id, (f) => { f.pages.find((p) => p.id === 'p-s15').draft = newPageDraft({ url: page.url, title: 'Tenancy' }); });
+  const NOTE = 'Prefers visits after school run, ex partner not to be told new address';
+  const views = {
+    summary: ['Tenancy\nSigned in as Bea Officer\nJohn Smith\nSummary\nMonthly rent (£) 850.00', '<main><h1>Tenancy</h1><p>Signed in as Bea Officer</p><h2>John Smith</h2><section aria-label="Summary"><p>Monthly rent (£) 850.00</p></section></main>', [{ text: '850.00', label: 'Monthly rent (£)', cell: false }, { text: 'Bea Officer', label: 'Signed in as', cell: false }]],
+    notes: [`Tenancy\nSigned in as Bea Officer\nMaria Kowalska\nNotes\nCase note ${NOTE}`, `<main><h1>Tenancy</h1><p>Signed in as Bea Officer</p><h2>Maria Kowalska</h2><section aria-label="Notes"><dl><dt>Case note</dt><dd>${NOTE}</dd></dl></section></main>`, [{ text: NOTE, label: 'Case note', cell: false }, { text: 'Bea Officer', label: 'Signed in as', cell: false }]],
+  };
+  const show = (v) => { [pageText, captured] = views[v]; labelled.splice(0, labelled.length, ...views[v][2]); };
+  show('notes');
+  gateway = scriptedGateway([
+    { calls: [{ name: 'open_page', args: { request: 'Open the Notes tab.', page: 'p-s15' } }] },
+    { calls: [{ name: 'open_page', args: { request: 'Open the Summary tab.', page: 'p-s15' } }] },
+    { calls: [{ name: 'make_template', args: { page: 'p-s15' } }] },
+    { text: JSON.stringify({ name: 'Tenancy', fields: { monthlyRent: "page.valueFor('Monthly rent (£)') | number" } }) },
+    { text: 'Done.' },
+  ]);
+  await openFlow();
+  (await until(() => byKey('proc-assistant'), 'offered')).click();
+  await startSent();
+  byKey(await until(() => byKey('as-open-done') && 'as-open-done', 'the request for Notes')).click();
+  await letPageIn();
+  show('summary');
+  byKey(await until(() => byKey('as-open-done') && 'as-open-done', 'the request for Summary')).click();
+  await letPageIn();
+  // The page now, as let in, and no other view: sent without asking again.
+  const sent = JSON.stringify((await until(() => gateway.requests.find((r) => /Case fields:/.test(JSON.stringify(r.body))), 'the template request sent')).body);
+  assert.doesNotMatch(sent, /aria-label=\\"Notes\\"/, 'Maria Kowalska’s Notes view isn’t sent with John Smith’s page');
+  assert.ok(!sent.includes('school run'));
+  await until(() => /Done\./.test(byKey('as-log').textContent), 'the conversation goes on');
+  byKey('as-close').click();
+  await until(() => !byKey('as-pane'), 'closed');
+  [pageText, captured] = ['Tenancy\nMonthly rent (£) 850.00', '<main><h1>Tenancy</h1><p>Monthly rent (£) 850.00</p></main>'];
+  labelled.splice(0);
+});
+
+
+
+test('a client’s name on a line that only mentions a team isn’t staff: another person’s view at the same address goes (R4-1)', async () => {
+  const { lookPresenter } = await import('../../extension/sidebar/look.js');
+  const { prepare, review } = await import('../../extension/lib/ai/boundary.js');
+  const { effectiveSettings } = await import('../../extension/lib/privacy-detect.js');
+  const known = [{ category: 'person_name', text: 'Maria Kowalska' }, { category: 'person_name', text: 'John Smith' }, { category: 'person_name', text: 'Bea Officer' }, { category: 'date', text: '12/12/2026' }, { category: 'reference', text: 'Harbour Homes' }];
+  const context = () => ({ known, patterns: [], modelSpans: {}, settings: effectiveSettings({}), identifierTypes: {}, model: { ready: true } });
+  const tab = { id: page.id, url: 'http://localhost:8787/demo/probe5.html' };
+  const dialog = async () => { throw new Error('no dialog'); };
+  const A = 'Maria Kowalska · Rent team\nLandlord Harbour Homes\nUpdated 12/12/2026\nNotes\nCase note Prefers visits after school run';
+  const B = 'John Smith · Rent team\nLandlord Harbour Homes\nUpdated 12/12/2026\nSummary\nMonthly rent 850.00';
+  const look = (t) => prepare({ purpose: 'assistant-look', title: 't', parts: [{ id: 'page', label: 'p', kind: 'text', text: `The page at x\n\n${t}` }], compose: () => [] }, context());
+  const kept = async (texts) => {
+    const pages = new Map();
+    for (const t of texts) assert.equal(await lookPresenter({ tab, page: t, ask: async () => true, context: ctx, approved: new Set(), pages })(look(t), { review, dialog }), true);
+    return pages.get(tab.url).views.map((v) => v.page.split('\n')[0]);
+  };
+  assert.deepEqual(await kept([A, B]), ['John Smith · Rent team'], 'Maria’s view goes');
+  assert.deepEqual(await kept([A, B].map((x) => x.replace(' · Rent team', ''))), ['John Smith']);
+  // A name after a staff label is staff: two tabs of one record, the same officer signed in, stay together.
+  const tabs = ['Signed in as Bea Officer\nMaria Kowalska\nNotes', 'Officer: Bea Officer\nMaria Kowalska\nSummary'];
+  assert.equal((await kept(tabs)).length, 2);
 });

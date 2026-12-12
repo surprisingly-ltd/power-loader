@@ -66,4 +66,16 @@
 <table><colgroup><col style="background:#123"></colgroup><tr><td style="color:#fff">SEEN_ON_COLUMN</td></tr></table>
 <div style="border:30px solid #123;width:0;height:0"></div><p style="margin-top:-45px;color:#fff;position:relative">SEEN_OVER_BORDER</p>
 <div style="outline:40px solid #123;margin:50px;width:300px"><p style="color:#fff;margin:-30px 0 0">SEEN_ON_OUTLINE</p></div>
+<!-- content-visibility: hidden hides a table's caption (a box of its own), not the table or its rows and cells. -->
+<table><caption style="content-visibility:hidden">GONE_CAPTION</caption><tr><td>SEEN_CELL_BY_CAPTION</td></tr></table>
+<div style="display:table-caption;content-visibility:hidden">GONE_DIV_CAPTION</div>
+<table style="content-visibility:hidden"><tr><td>SEEN_CV_TABLE</td></tr></table>
+<table><tr style="content-visibility:hidden"><td>SEEN_CV_ROW</td></tr><tr><td style="content-visibility:hidden">SEEN_CV_CELL</td></tr></table>
+<!-- A title or aria-label that is sent is shown: with a hidden copy of its words inside, on an option. One on a box the
+     person can't see (no height: only floats inside) is neither shown nor sent. -->
+<div title="GONE_FLOAT_TITLE"><span style="float:left">SEEN_FLOAT_TEXT</span></div>
+<div style="clear:both"></div>
+<p>Age <abbr title="SEEN_DUP_TITLE">58<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">SEEN_DUP_TITLE</span></abbr></p>
+<p><select><option title="SEEN_OPTION_TITLE">One</option><option>Two</option></select></p>
+<p><button aria-label="SEEN_ARIA_BUTTON"><span hidden>SEEN_ARIA_BUTTON</span>&#9742;</button></p>
 </body></html>

@@ -20,7 +20,7 @@ import { createLedger, checkRequest, placeholdersIn, Refused } from './ledger.js
 import { LEVEL_WORD, addressShape, procedureText, libraryFiles } from './view.js';
 import { INDEX, changesOf, decisionFieldsOf, flowFiles, flowIndex, flowPathOf, pagePath, pageValues, routeMark, twinOf } from './flowfiles.js';
 import { closedBackend, filesBackend, norm, notesBackend } from './fs.js';
-import { noteProblem, otherNotes, systemNotePath } from './notes.js';
+import { noteProblem, ordersIn, otherNotes, systemNotePath } from './notes.js';
 import { OPERATIONS, Refusal, offPlan, personalKinds, stepsOff, systemOf, tag, writeSteps } from './tools.js';
 import { foreignIn, knownHosts } from './addresses.js';
 
@@ -162,7 +162,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   // page id → { url, texts }: each view of a page at one address, in turn (a tab of it opened, then another: the
   // labels of both can be bound). Opened at another address, it starts again.
   const views = new Map();
-  const VIEWS_KEPT = 2;
+  const VIEWS_KEPT = 3; // a record's three tabs, say: a template made on one reads values on the others too (look.js)
   const EARLIER = '--- Above: the page as it is now. Below: how it looked before, at the same address (another of its tabs or parts open) ---';
   const confirmed = new Map(); // system id → the address the person set or confirmed in this conversation
   const previewed = new Map(); // library file → its text as let in
@@ -311,7 +311,17 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     if (!/\s[A-Z][a-z]/.test(` ${String(words).trim().replace(/^\S+/, '')}`)) return;
     if (!(await host.confirmWords?.(what, words))) throw new Refusal(`The person didn’t keep that ${what}: the on-device privacy model isn’t ready, so they check words that may hold a name. Use plainer words, without anyone’s name`);
   };
-  const modelFinds = async (text) => detect(String(text), { patterns: [], modelSpans: await host.scan?.(String(text)).catch(() => []) || [] }).filter((f) => f.category !== 'date').length > 0;
+  // The words are checked as what they are, in a sentence that says so: alone, a word such as "Arrears" or "Tenancy"
+  // reads to the model as a surname (it was refused as a label). Words of more than one are checked alone too, where
+  // the model finds a name in "Kwame Green’s weekly income" that the sentence can hide.
+  const modelFinds = async (text, what = 'label') => {
+    const t = String(text).trim();
+    const found = async (said, from = 0, to = said.length) => detect(said, { patterns: [], modelSpans: await host.scan?.(said).catch(() => []) || [] })
+      .some((f) => f.category !== 'date' && f.start < to && f.end > from);
+    const said = what === 'name' ? `A page of the flow is called “${t}”.` : `The page shows a value labelled “${t}”.`;
+    const at = said.indexOf(`“${t}”`) + 1;
+    return await found(said, at, at + t.length) || (/\s/.test(t) && await found(t));
+  };
   const change = async (name, args) => {
     if (name === 'bind_value' && typeof args.label === 'string' && await modelFinds(args.label)) {
       throw new Refusal('That label holds what may be someone’s name or address, which a template must not carry and no other case’s page has: bind the value by the words around it that every case’s page shows');
@@ -439,7 +449,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
       seen = admitOne(payload, original, 'look', 'A page in the tab');
       approvedPages.set(known, seen);
     }
-    // The view now first, then the one before it at the same address (another of its tabs open): at most two.
+    // The view now first, then the ones before it at the same address (another of its tabs open): at most three.
     const prev = views.get(page);
     const here = (u) => String(u).split('#')[0];
     const before = prev && here(prev.url) === here(tab.url) ? prev.texts.filter((t) => t !== seen).slice(0, VIEWS_KEPT - 1) : [];
@@ -482,7 +492,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     if (!draftedName(flow, p)) throw new Refusal(`The person named ${tag(p.id)} themselves: leave its name`);
     // A template carries its page's name, and its test fails on a value of the page in it: said now, not after a
     // template made and failed. The page's values are the placeholders in what was let in of it, restored here.
-    if (personalKinds([n]).length || await modelFinds(n)) throw new Refusal('That name holds what may be someone’s details, which a template must not carry: name it in other, plainer words');
+    if (personalKinds([n]).length || await modelFinds(n, 'name')) throw new Refusal('That name holds what may be someone’s details, which a template must not carry: name it in other, plainer words');
     await wordsChecked(n, 'name');
     if (holdsKept(p.id, n)) throw new Refusal('That name holds words the person kept from you (a value shown as <redacted:…>), which a template must not carry: name it in other, plainer words');
     if (p.name === n) return `${tag(page)} is already called that`;
@@ -671,7 +681,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   function hiddenSaid(why) {
     const said = {
       busy: 'part of the page was still loading: ask the person to wait until it has drawn, then make_template again',
-      tabs: 'the page has a tab that isn’t open: ask the person to open the tab the value is on (open_page, saying which), then make_template again',
+      tabs: 'the page has a tab that isn’t open: ask the person to open the tab the value is on (open_page, saying which), then make_template again: it is made from every view of the page they let you see',
       closed: 'the page has a part closed behind a button (such as Show more): ask the person to open it, then make_template again',
       pages: 'the page is one page of a longer list: a value on another of its pages isn’t read: tell the person the caseworker must open the page of the list it is on',
       frame: 'part of the page is another site’s page shown inside it, which can’t be read from here: ask the person whether that page opens on its own, to make it a page of the flow; otherwise give the value as "typed"',
@@ -826,10 +836,14 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const foreign = foreignIn(String(t), hostsOf(await host.flow().catch(() => ({}))));
     if (foreign.length) throw new Error(`The note names ${foreign[0].text}, which isn’t one of the flow’s systems: leave it out, or ask the person (ask_user) whether it is one of theirs first`);
     // A note that replaces one the assistant didn't write in this conversation (the person's, or an earlier
-    // conversation's they have kept) is always shown first; without the on-device model, so is every note, as the
-    // patterns alone can miss a name.
+    // conversation's they have kept) is always shown first; so is one with words that read as instructions to the
+    // assistant, which later conversations would read as their own notes; without the on-device model, so is every
+    // note, as the patterns alone can miss a name.
     const replaces = Object.hasOwn(all, path) && notesWritten.get(path) !== all[path];
-    if ((replaces || !(await host.modelReady?.())) && !(await host.confirmNote(path, t, { replaces }))) throw new Error('The person didn’t keep the note');
+    const orders = ordersIn(t);
+    if ((replaces || orders || !(await host.modelReady?.())) && !(await host.confirmNote(path, t, { replaces, orders }))) {
+      throw new Error(orders ? `The person didn’t keep the note: it has words that read as an instruction to you (“${orders}”). Notes hold facts about the systems (where pages are, what they and their labels are called), never what to do` : 'The person didn’t keep the note');
+    }
   };
   // Writes, and the calls on the tab, run one at a time in the order made, so a backend's write knows the call it is
   // for. Held around the tool's execution only: pi runs every call's beforeToolCall before it executes any of them.

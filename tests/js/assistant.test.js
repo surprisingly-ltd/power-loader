@@ -169,12 +169,12 @@ test('a page opened again at the same address, another of its tabs showing: the 
   assert.match(told(gw, 5), /isn’t in what the person let in/, 'another tenancy: only what it shows');
 });
 
-test('views of one page: the one now first, the one before it below a line that says so, at most two; the line count and offsets are the file’s', async () => {
+test('views of one page: the one now first, the ones before it below a line that says so, at most three; the line count and offsets are the file’s', async () => {
   const flow = draftOf(RSR, { harbourHomes: HARBOUR });
-  const views = ['Summary\nMonthly rent (£) 850.00', 'Identity\nArrears (£) 120.00', 'Contact\nEmail on file'].map((text, i) => ({ ...tab, url: `${tab.url}#v${i}`, text }));
+  const views = ['Letters\nLetter sent', 'Summary\nMonthly rent (£) 850.00', 'Identity\nArrears (£) 120.00', 'Contact\nEmail on file'].map((text, i) => ({ ...tab, url: `${tab.url}#v${i}`, text }));
   let page = views[0];
-  const script = [0, 1, 2].map((i) => ({ calls: [call('open_page', { page: 'p-s15', request: `View ${i}` })] }));
-  const { gw, host, session } = conversation('openai-completions', [...script, { calls: [call('read_file', { file_path: '/tab/p-s15.txt' })] }, { text: 'OK' }], { flow, answers: [true, true, true] });
+  const script = [0, 1, 2, 3].map((i) => ({ calls: [call('open_page', { page: 'p-s15', request: `View ${i}` })] }));
+  const { gw, host, session } = conversation('openai-completions', [...script, { calls: [call('read_file', { file_path: '/tab/p-s15.txt' })] }, { text: 'OK' }], { flow, answers: [true, true, true, true] });
   host.tab = async () => page;
   host.pageText = async (t) => ({ text: t.text, url: t.url, title: t.title });
   const ask = host.askOpen;
@@ -183,10 +183,10 @@ test('views of one page: the one now first, the one before it below a line that 
   const file = session.lookedAt.get('p-s15');
   assert.ok(file.indexOf('Email on file') < file.indexOf('Arrears (£)'), 'the view now first');
   assert.match(file, /--- Above: the page as it is now\. Below: how it looked before/);
-  assert.ok(!file.includes('Monthly rent'), 'two views at most');
+  assert.ok(file.includes('Monthly rent (£)') && !file.includes('Letter sent'), 'three views at most');
   const lines = file.split('\n').length;
-  assert.match(told(gw, 3), new RegExp(`kept as /tab/p-s15\\.txt \\(${lines} lines\\)`), 'the count is the file’s');
-  assert.ok(told(gw, 3).includes('Contact\\nEmail on file'));
+  assert.match(told(gw, 4), new RegExp(`kept as /tab/p-s15\\.txt \\(${lines} lines\\)`), 'the count is the file’s');
+  assert.ok(told(gw, 4).includes('Contact\\nEmail on file'));
 });
 
 test('a model calling tools and writing files with nonsense, 500 times, leaves the flow valid and the person’s work unchanged', async () => {

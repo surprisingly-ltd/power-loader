@@ -61,6 +61,45 @@ test('a test fails on ambiguous, empty or invalid fields and on literal values',
   assert.equal(lt.ok, false);
 });
 
+test('the leak check: every text on the page counts, whatever it looks like; only one that is the whole of a heading or label doesn’t (E3 F16)', async () => {
+  const d = newPageDraft({ url: 'http://localhost:8787/demo/x.html', title: 'X' });
+  editPicks(d, (p) => p.push({ key: 'claimRef', selector: "page.valueFor('Claim number')", part: 'all' }));
+  // The heading "Claim", words of the label "Claim number" a template finds a value by: not a leak.
+  const ok = judgeTest(d, { claimRef: { count: 1, value: 'CL-30417' } }, { url: 'u', lib: null, pageValues: ['Claim', 'CL-30417'], pageWords: ['Claim', 'Claim number', 'Date'] });
+  assert.deepEqual(ok.leaks, []);
+  // Anything else on the page is data, one word, lower case or no digit: in a template, a leak.
+  for (const [sel, v] of [
+    ["page.locator('section:has-text(\"Kowalska\")').valueFor('Claim number')", 'Kowalska'],
+    ["page.valueFor('Patel')", 'Patel'],
+    ["page.locator('section:has-text(\"Maria de la Cruz\")').valueFor('Claim number')", 'Maria de la Cruz'],
+    ["page.locator('section:has-text(\"maria kowalska\")').valueFor('Claim number')", 'maria kowalska'],
+    ["page.locator('section:has-text(\"Rose Cottage, Mill Lane\")').valueFor('Claim number')", 'Rose Cottage, Mill Lane'],
+  ]) {
+    const leaky = newPageDraft({ url: 'http://localhost:8787/demo/x.html', title: 'X' });
+    editPicks(leaky, (p) => p.push({ key: 'claimRef', selector: sel, part: 'all' }));
+    assert.deepEqual(judgeTest(leaky, { claimRef: { count: 1, value: 'CL-30417' } }, { url: 'u', lib: null, pageValues: [v], pageWords: ['Claim number'] }).leaks, ['1 value from this page'], v);
+  }
+  // Words inside a heading or label are never exempt (R2-2): the name in "Case: Maria Kowalska", "Household of Ama
+  // Mensah"; nor a one-word surname heading the template request redacted.
+  const { leakInputsFrom } = await import('../../extension/lib/core.js');
+  const headings = ['Case: Maria Kowalska', 'Household of Ama Mensah', 'Kowalska', 'Monthly rent', 'With', 'Detail'];
+  const detail = [{ text: 'Patel', label: 'With', cell: true }, { text: 'maria kowalska', label: 'Seen by', cell: true }, { text: 'Muslim', label: 'Religion', cell: true },
+    { text: 'Amara', label: 'Who', cell: true }, { text: 'Rose Cottage, Mill Lane', label: 'Where', cell: true }];
+  const inputs = leakInputsFrom({ values: ['Patel', 'maria kowalska', 'Muslim', 'Amara', 'Rose Cottage, Mill Lane', 'Maria Kowalska', 'Kowalska', 'Ama Mensah'], words: headings, detail, redacted: ['Kowalska'] });
+  for (const lit of ['Patel', 'maria kowalska', 'Muslim', 'Amara', 'Rose Cottage, Mill Lane', 'Maria Kowalska', 'Kowalska', 'Ama Mensah']) {
+    const leaky = newPageDraft({ url: 'http://localhost:8787/demo/x.html', title: 'X' });
+    editPicks(leaky, (p) => p.push({ key: 'claimRef', selector: `page.locator('tr:has-text("${lit}")').valueFor('Claim number')`, part: 'all' }));
+    assert.match(judgeTest(leaky, { claimRef: { count: 1, value: 'CL-30417' } }, { url: 'u', lib: null, ...inputs }).leaks.join(), /values? from this page/, lit);
+  }
+  // A value beside a label counts even when it is also a label's text.
+  const named = newPageDraft({ url: 'http://localhost:8787/demo/x.html', title: 'X' });
+  editPicks(named, (p) => p.push({ key: 'claimRef', selector: "page.locator('section:has-text(\"Kwame Green\")').valueFor('Claim number')", part: 'all' }));
+  assert.deepEqual(judgeTest(named, { claimRef: { count: 1, value: 'CL-30417' } }, { url: 'u', lib: null, pageValues: ['Kwame Green'], pageWords: ['Kwame Green'], labelled: ['Kwame Green'] }).leaks, ['1 value from this page']);
+  // A value the template reads is checked whatever it looks like.
+  const read = newPageDraft({ url: 'http://localhost:8787/demo/x.html', title: 'X' });
+  editPicks(read, (p) => p.push({ key: 'lastName', selector: "page.getByText('Kowalska')", part: 'all' }));
+  assert.deepEqual(judgeTest(read, { lastName: { count: 1, value: 'Kowalska' } }, { url: 'u', lib: null }).leaks, ['1 value from this page']);
+});
 test('a value only some cases have: found with something else in its place passes, empty; found nowhere still fails', () => {
   const d = newPageDraft({ url: 'http://localhost:8787/demo/x.html', title: 'X' });
   editPicks(d, (p) => p.push({ key: 'dob', selector: "page.valueFor('Date asked')", part: 'all' }));

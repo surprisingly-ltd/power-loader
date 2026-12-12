@@ -172,3 +172,5 @@ export function restoreText(payload, str) {
 
 // Drop the request's ref map once its answer has been handled.
 export function forget(payload) { secrets.delete(payload); }
+/** The texts a payload redacted, as on the page (the leak check counts each: sidebar/flows.js). Before forget(). */
+export const redactedIn = (payload) => [...new Set((secrets.get(payload)?.parts || []).flatMap((p) => p.findings).filter((f) => f.redact).map((f) => f.text))];

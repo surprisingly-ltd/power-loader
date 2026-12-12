@@ -11,6 +11,7 @@ import { markGrounded } from './procedures.js';
 import { contentHash } from './hash.js';
 import { Blocked, PAGE_ACTIONS, accessLayers, allowed, originVerdict } from './access.js';
 import { getPolicy } from './policy.js';
+import { plainWords, safeCell } from './privacy-detect.js';
 import { abortInPage, fetchInPage } from './fetch-steps.js';
 import { addImported, removeImported, setSystemAddress } from './procedures.js';
 
@@ -545,6 +546,42 @@ export const pageValues = (tabId) => ask(tabId, { type: 'powerloader:values' });
 // The longest value beside a label the in-page agent gives (lib/agent.js labelledValues), all treated as personal.
 export const LABELLED_VALUE_MAX = 2000;
 export const pageLabelledValues = (tabId) => ask(tabId, { type: 'powerloader:labelledValues' });
+/**
+ * The page's values beside a label, as known values to redact while a flow is authored: every one, except a table
+ * cell's safe-looking words (privacy-detect.js safeCell()) when the on-device model is ready to read them in place.
+ */
+export async function labelledKnown(tabId, { modelReady = false } = {}) {
+  return knownFromLabelled((await ask(tabId, { type: 'powerloader:labelledValues', detail: true }).catch(() => [])) || [], { modelReady });
+}
+export function knownFromLabelled(got, { modelReady = false } = {}) {
+  const all = got.map((v) => (typeof v === 'string' ? { text: v, label: '', cell: false } : v)).map((v) => ({ ...v, text: String(v.text ?? '').trim() }))
+    .filter((v) => v.text.length > 2 && v.text.length <= LABELLED_VALUE_MAX);
+  // A text that is also somewhere else beside a label, or in a cell that isn't safe, stays redacted everywhere.
+  // Each with the label it is beside (the first, when it is beside several), for a look to tell one record from another.
+  const kept = new Map();
+  for (const v of all.filter((x) => !(modelReady && x.cell && safeCell(x.text, x.label)))) if (!kept.has(v.text)) kept.set(v.text, v.label || '');
+  return [...kept].map(([text, label]) => ({ category: 'reference', text, ...(label ? { label } : {}) }));
+}
+/**
+ * The leak check's inputs from what the agent gives (sidebar/flows.js): the page's headings and labels, whole, and a
+ * table's safe cells (safeCell()) are words a template may find a value by, unless they look like a person's (a
+ * name's shape, a digit, an @: plainWords()); every other value beside a label, and every text the template request
+ * on the page redacted (redacted), is always data.
+ */
+export function leakInputsFrom({ values = [], words = [], detail = [], redacted = [], modelReady = true }) {
+  const got = detail.filter((v) => v && typeof v === 'object');
+  const safe = (v) => v.cell && safeCell(v.text, v.label);
+  // A heading (h1–h6, or a table's or list's: th, dt) is the page's own word only when the model read the template
+  // request (a one-word heading may be a surname, which only it tells from "Claim"); a box's label always is.
+  const kept = words.map((w) => (typeof w === 'string' ? { text: w, heading: false } : w)).filter((w) => plainWords(w.text) && (modelReady || !w.heading));
+  return {
+    pageValues: values,
+    pageWords: [...kept.map((w) => w.text), ...got.filter(safe).map((v) => v.text)],
+    // Always data: every other value beside a label, and whatever the template request on the page redacted.
+    labelled: [...new Set([...got.filter((v) => !safe(v)).map((v) => v.text), ...redacted])],
+  };
+}
+export const pageWords = (tabId) => ask(tabId, { type: 'powerloader:pageWords' });
 export const pageLabels = (tabId, schema = null) => ask(tabId, { type: 'powerloader:labels', schema });
 export const startPicking = (tabId, selected, fields = {}, mode = 'values', schema = null) => ask(tabId, { type: 'powerloader:pickStart', selected, fields, mode, schema });
 export const showPicked = (tabId, selected, fields = {}, current = null) => ask(tabId, { type: 'powerloader:pickSelected', selected, fields, current });

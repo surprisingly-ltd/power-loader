@@ -5,7 +5,7 @@
 import '../extract.js';
 import '../locators.js';
 import { complete } from './client.js';
-import { previewBeforeSend, restore, restoreText, forget } from './boundary.js';
+import { previewBeforeSend, restore, restoreText, forget, redactedIn } from './boundary.js';
 import { assertSafeData, review, validate } from './checks.js';
 import { cleanHtml, formForPrompt, parseSnapshot } from './snapshot.js';
 import { display, TYPES, validateValue } from '../fields.js';
@@ -66,6 +66,8 @@ const pageShapeFull = (url) => { try { return /\{/.test(url) ? url.split('?')[0]
 // (fields people fill in themselves are left out for pages, but a form can have boxes for them).
 const wanted = (lib, input, manual = false) => (input.keys?.length ? input.keys.filter((k) => lib.fields[k]) : Object.keys(lib.fields).filter((k) => manual || !lib.fields[k].manual));
 // The author's guidance for a flow goes as a part of its own, so it is scanned and previewed like the page.
+// A template request holds the page as it is now and at most this many other views of it (lib/ai/tasks.js profile).
+export const MAX_VIEWS = 3;
 const guidancePart = (input) => (String(input.guidance || '').trim() ? [{ id: 'guidance', label: 'Flow guidance', kind: 'text', text: String(input.guidance).trim().slice(0, 5000) }] : []);
 const guidanceLine = (sent) => (sent.guidance ? `Guidance from the flow's author:\n${sent.guidance}\n\n` : '');
 // A page drafted from a procedure: the procedure's steps for it and the values to find, with their keys
@@ -177,14 +179,19 @@ export function buildRequest(purpose, input, { lib, system, maxHtmlChars = 12000
   if (purpose === 'profile') {
     const doc = parseSnapshot(input.html, input.document);
     // A long page is shortened keeping what has a label of the values asked for (snapshot.js shortenRuns()).
-    const cleaned = cleanHtml(doc, maxHtmlChars, { keep: wanted(lib, input).map((k) => lib.fields[k].label) });
+    const keep = { keep: wanted(lib, input).map((k) => lib.fields[k].label) };
+    const cleaned = cleanHtml(doc, maxHtmlChars, keep);
+    // The same page as the person let it be seen before, with another of its tabs or parts open: each as it was
+    // then (seen: what the look showed them), reduced the same way, so a template can read values across views.
+    const views = (Array.isArray(input.views) ? input.views : []).filter((v) => typeof v?.html === 'string').slice(0, MAX_VIEWS)
+      .map((v, i) => ({ id: `view${i + 1}`, label: `The same page, another view you let in (${Number.isFinite(v.at) ? `at ${new Date(v.at).toTimeString().slice(0, 5)}` : i + 1})`, kind: 'html', text: cleanHtml(parseSnapshot(v.html, input.document), maxHtmlChars, keep).html }));
     return {
       purpose, title: PURPOSES.profile.title, doc,
-      parts: [...procedurePart(input), ...guidancePart(input), meta, { id: 'html', label: 'Reduced page HTML (shown as it will be sent)', kind: 'html', text: cleaned.html }],
+      parts: [...procedurePart(input), ...guidancePart(input), meta, { id: 'html', label: 'Reduced page HTML (shown as it will be sent)', kind: 'html', text: cleaned.html }, ...views],
       truncated: cleaned.truncated,
       compose: (sent) => [
         { role: 'system', content: system },
-        { role: 'user', content: `${procedureLine(sent)}${guidanceLine(sent)}${targetsLine(input)}Case fields:\n${JSON.stringify(fieldList(lib, wanted(lib, input)))}\n\n${sent.meta}\n${cleaned.truncated ? 'The HTML was cut short.\n' : ''}\nHTML:\n${sent.html}` },
+        { role: 'user', content: `${procedureLine(sent)}${guidanceLine(sent)}${targetsLine(input)}Case fields:\n${JSON.stringify(fieldList(lib, wanted(lib, input)))}\n\n${sent.meta}\n${cleaned.truncated ? 'The HTML was cut short.\n' : ''}\nHTML:\n${sent.html}${views.map((v, i) => `\n\nThe same page with another of its tabs or parts open (view ${i + 1}):\n${sent[v.id]}`).join('')}` },
       ],
     };
   }
@@ -360,6 +367,6 @@ export async function runTask(purpose, input, { lib, context, config, signal, co
         await new Promise((r) => setTimeout(r, attempt * 400));
       }
     }
-    return { payload, ...parseAnswer(purpose, payload, text, { lib, request, input }) };
+    return { payload, redacted: redactedIn(payload), ...parseAnswer(purpose, payload, text, { lib, request, input }) };
   } finally { forget(payload); }
 }

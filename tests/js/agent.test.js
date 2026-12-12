@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { agentOn } from './helpers/agent.js';
+import { agentOn, agentOnDom } from './helpers/agent.js';
+import { JSDOM } from 'jsdom';
 import { eventually } from '../tools/test-time.mjs';
 
 test('pick mode offers readable values with selectors that use labels and structure, not values', async () => {
@@ -119,7 +120,11 @@ test('what the assistant would read is drawn over the page, values covered by th
   assert.deepEqual(covers.map((c) => c.querySelector('b')?.textContent), ['Name 1', '[Email 1]'], 'text covered by its placeholder; a field by its value as sent');
   assert.ok(covers.every((c) => c.classList.contains('on')));
   assert.equal(layer.querySelectorAll('.plain').length, 1, 'sent as written: outlined');
-  assert.equal(layer.querySelectorAll('.field').length, a.doc.querySelectorAll('input[value]:not([type=checkbox]), textarea, select').length, 'each filled field read is outlined (a list too, read with its options)');
+  // Each filled field read is outlined (a list too, read with its options), and each element whose label is read (a
+  // nav's aria-label, "(Case Manager)" in the text).
+  const labelled = [...a.doc.querySelectorAll('[aria-label], [title]')].filter((e) => text.includes(`(${e.getAttribute('aria-label') || e.getAttribute('title')})`));
+  assert.ok(labelled.length >= 2);
+  assert.equal(layer.querySelectorAll('.field').length, a.doc.querySelectorAll('input[value]:not([type=checkbox]), textarea, select').length + labelled.length);
   assert.match(layer.querySelector('.banner').textContent, /Highlighted: what the assistant will read/);
   // Only what can be switched answers a click; a page script's click is never trusted.
   assert.ok(covers[0].hasAttribute('data-toggle'));
@@ -190,4 +195,97 @@ test('while a look is on the page, the page is paused: its buttons, links, forms
   await a.ask({ type: 'powerloader:previewEnd', id: 'p3', outcome: 'cancelled' });
   fire();
   assert.deepEqual(said, ['button', 'submit', 'key'], 'put back as it was');
+});
+
+// What isn't seen isn't read, its labels with it: in Firefox, tests/tools/visibility-firefox.mjs (jsdom has no layout).
+test('a control’s title and aria-label that a request sends are in the text the look shows: an age reads with its date of birth', async () => {
+  const { JSDOM } = await import('jsdom');
+  const { cleanHtml, parseSnapshot } = await import('../../extension/lib/ai/snapshot.js');
+  const flat = (s) => String(s).replace(/\s+/g, ' ').trim();
+  for (const page of ['records/record-1010.html', 'client-1042.html']) {
+    const a = agentOn(page);
+    const { text } = await a.ask({ type: 'powerloader:pageText' });
+    const snap = await a.ask({ type: 'powerloader:capture', seen: true });
+    const sent = new JSDOM(cleanHtml(parseSnapshot(snap.html, new JSDOM('').window.document), 500000).html).window.document;
+    let said = 0;
+    for (const el of sent.querySelectorAll('[title],[aria-label]')) {
+      for (const at of ['title', 'aria-label']) {
+        const v = flat(el.getAttribute(at) || '');
+        if (!v) continue;
+        said++;
+        assert.ok(flat(text).includes(v.replace(/…$/, '')), `${page}: ${el.tagName.toLowerCase()} ${at}="${v}" is sent, so shown`);
+      }
+    }
+    if (page.startsWith('records/')) {
+      assert.ok(said > 0);
+      assert.match(text, /58 \(Born 09\/10\/1968\)/, 'the age with its date of birth');
+      assert.match(text, /\(Call 07700 900037\)/, 'the Call button’s number');
+    }
+  }
+});
+
+test('a table’s safe-looking words go as written with the model ready (R18): the Letters list’s letter names; its dates, and every cell without the model, redacted', async () => {
+  const { knownFromLabelled } = await import('../../extension/lib/core.js');
+  const { safeCell } = await import('../../extension/lib/privacy-detect.js');
+  const a = agentOn('records/letters-1010-2.html');
+  const got = await a.ask({ type: 'powerloader:labelledValues', detail: true });
+  assert.ok(got.some((v) => v.text === 'Tenancy agreement signed' && v.label === 'Letter' && v.cell));
+  const known = (ready) => knownFromLabelled(got, { modelReady: ready }).map((k) => k.text);
+  assert.ok(!known(true).includes('Tenancy agreement signed') && !known(true).includes('Offer of tenancy'), 'the letter names: sent as written');
+  assert.ok(known(true).includes('12/05/2018'), 'a date: redacted');
+  assert.ok(known(false).includes('Tenancy agreement signed'), 'without the model, every cell redacted');
+  // The leak check: a template finding the row by its letter's name is no leak; by its date it is.
+  const { leakInputsFrom } = await import('../../extension/lib/core.js');
+  const { judgeTest, newPageDraft, editPicks } = await import('../../extension/lib/drafts.js');
+  const inputs = leakInputsFrom({ values: await a.ask({ type: 'powerloader:values' }), words: await a.ask({ type: 'powerloader:pageWords', detail: true }), detail: got });
+  const judge = (sel) => {
+    const d = newPageDraft({ url: 'http://localhost:8787/demo/records/letters-1010-2.html', title: 'Letters' });
+    editPicks(d, (p) => p.push({ key: 'agreementDate', selector: sel, part: 'all' }));
+    return judgeTest(d, { agreementDate: { count: 1, value: '12/05/2018' } }, { url: 'u', lib: null, ...inputs }).leaks;
+  };
+  assert.deepEqual(judge("page.locator('#letters tbody tr').filter({ hasText: 'Tenancy agreement signed' }).cell({ column: 'Date' })"), []);
+  assert.deepEqual(judge("page.locator('#letters tbody tr').filter({ hasText: '28/04/2018' }).cell({ column: 'Date' })"), ['1 value from this page']);
+  // A heading that is someone's name isn't one of the page's words; nor is what the template request redacted.
+  assert.deepEqual(leakInputsFrom({ values: ['Maria Kowalska', 'Letters'], words: ['Maria Kowalska', 'Letters'] }).pageWords, ['Letters']);
+  assert.deepEqual(leakInputsFrom({ words: ['Kowalska'], redacted: ['Kowalska'] }).labelled, ['Kowalska']);
+  // Without the model on the template request, a heading isn't the page's word at all; a label still is.
+  assert.deepEqual(leakInputsFrom({ words: [{ text: 'Kowalska', heading: true }, { text: 'Rent due', heading: false }], modelReady: false }).pageWords, ['Rent due']);
+  // A table's row heading (a household's first names) is a heading too (R3-4).
+  const kin = agentOnDom(new JSDOM('<table><tr><th>Amara</th><td>12</td></tr></table><label for="x">Rent due</label><input id="x">', { url: 'http://localhost:8787/demo/x.html', runScripts: 'outside-only' }));
+  const kinWords = await kin.ask({ type: 'powerloader:pageWords', detail: true });
+  assert.deepEqual(leakInputsFrom({ words: kinWords, modelReady: false }).pageWords, ['Rent due']);
+  // Plain strings, as before, are all known.
+  assert.deepEqual(knownFromLabelled(['Tenancy agreement signed'], { modelReady: true }).map((k) => k.text), ['Tenancy agreement signed']);
+  // Only under a heading for a kind of document or record, and a short phrase: never a free-text or person's
+  // column, health, religion, immigration or a safeguarding note (R2-1), whatever the model finds in it.
+  for (const [t, l] of [['Offer of tenancy', 'Letter'], ['Rent', 'Charge'], ['Notice to quit', 'Document type'], ['Housing benefit claim', 'Form']]) assert.equal(safeCell(t, l), true, t);
+  // Not under a heading that can say what happened to someone (R3-1); a sensitive phrase under none of the headings.
+  const SENSITIVE = ['Sectioned', 'HIV positive', 'Domestic abuse', 'Asylum seeker', 'Admitted to ward', 'Refer to social services', 'Child protection', 'Evicted', 'Mental health',
+    'Methadone prescription', 'Drug treatment referral', 'Hate crime report', 'Court summons', 'Bankruptcy order', 'Debt relief order', 'Benefit sanction notice', 'Food bank voucher',
+    'Eviction notice', 'Possession order', 'CCJ', 'Probation report', 'Police report'];
+  for (const l of ['Status', 'Category', 'Type', 'Kind', 'Item', 'Action', 'Stage', 'Outcome']) assert.equal(safeCell('Open', l), false, l);
+  const { SAFE_CELL_HEADINGS } = await import('../../extension/lib/privacy-detect.js');
+  for (const l of SAFE_CELL_HEADINGS) for (const t of SENSITIVE) assert.equal(safeCell(t, l), false, `${t} / ${l}`);
+  for (const [t, l] of [['Flat 3', 'Letter'], ['jo@example.org', 'Letter'], ['Maria Kowalska', 'Letter'], ['Maria de la Cruz', 'Letter'], ['MARIA KOWALSKA', 'Letter'],
+    ['Schizophrenia, takes clozapine', 'Detail'], ['Muslim', 'Religion'], ['No recourse to public funds', 'Immigration'], ['Uses a wheelchair', 'Notes'],
+    ['Attends Kiln Primary', 'Notes'], ['Lives with violent ex partner, do not visit alone', 'Details'], ['Patel', 'With'], ['maria kowalska', 'Seen by'], ['Amara', 'Who'],
+    ['Rose Cottage, Mill Lane', 'Where'], ['Sean', 'Visited'], ['Patel', ''], ['Kiln Primary School', 'School'], ['pending', 'Reason'], ['kitchen', 'Description'],
+    ['Do not visit alone, see the note.', 'Letter'], ['a b c d e f g', 'Letter']]) assert.equal(safeCell(t, l), false, `${t} / ${l}`);
+});
+
+test('a box with a title is drawn as two: its value, then its title, each with its own placeholders', async () => {
+  const a = previewOn('client-1042.html');
+  a.doc.body.insertAdjacentHTML('beforeend', '<p><input id="pl-t1" value="Zed Okafor" title="Born 01/02/1990"></p>');
+  const { text } = await a.ask({ type: 'powerloader:pageText' });
+  const at = (v) => text.indexOf(v);
+  assert.ok(at('Zed Okafor') >= 0 && at('(Born 01/02/1990)') > at('Zed Okafor'));
+  const spans = [
+    { key: 'k-zed', start: at('Zed Okafor'), end: at('Zed Okafor') + 10, redact: true, label: 'Name 9', toggle: false },
+    { key: 'k-dob', start: at('01/02/1990'), end: at('01/02/1990') + 10, redact: true, label: 'Date 9', toggle: false },
+  ];
+  await a.ask({ type: 'powerloader:previewShow', id: 'p9', text, spans });
+  const labels = [...a.layer().querySelectorAll('.cover b')].map((b) => b.textContent);
+  assert.ok(labels.includes('[Name 9]'), labels.join(' | '));
+  assert.ok(labels.includes('(Born [Date 9])'), labels.join(' | '));
+  await a.ask({ type: 'powerloader:previewEnd', id: 'p9', outcome: 'cancelled' });
 });

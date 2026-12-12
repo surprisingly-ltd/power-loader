@@ -5,7 +5,8 @@ import { CATEGORIES, DEFAULT_GROUPS, MODEL_LABELS, escapeRe, sameValue, unionCov
 import { display } from './fields.js';
 
 // Built-in patterns, used where the library's privacy.json doesn't define a category.
-// Written as people paste them too: an NI number in lower case after "NI" or "national insurance", a postcode in
+// Written as people paste them too: an NI number in any case when strictly shaped (prefix letters HMRC issues, six
+// digits, A–D; spaced or not), or after "NI" or "national insurance" when its letters aren't, a postcode in
 // lower case (not an ordinal: "B1 1st") or with every character spaced ("N S 2 1 A B"), a phone with +44 (0) or its
 // area code in brackets or in words from its first "oh" ("oh seven seven double oh, nine hundred…"), an email address
 // spelt out ("jo dot bloggs at example dot org"), and a house number and street on one line ("43 kiln close"), not
@@ -20,6 +21,7 @@ const BEFORE_COUNT = 'room|step|rule|section|page|para|paragraph|item|question|b
 const AFTER_STREET = 'the|a|an|it|this|that|them|actions?|orders?|hearings?|cases?|fees?|costs?|dates?|claims?|papers|referral';
 export const DEFAULT_PATTERNS = [
   { category: 'nino', pattern: R`\b[A-Z]{2}\s?\d{2}\s?\d{2}\s?\d{2}\s?[A-D]\b`, score: 0.99 },
+  { category: 'nino', pattern: R`\b(?!(?:bg|gb|kn|nk|nt|tn|zz) ?\d)(?!(?:on|at|as|by|in|is|or|an|am|pm|to|of|we|he|me|be|up|so|no|go|do) \d)[a-ceghj-pr-tw-z][a-ceghj-npr-tw-z] ?\d{2} ?\d{2} ?\d{2} ?[a-d]\b(?!\.[a-z])`, score: 0.95, flags: 'i' },
   { category: 'nino', pattern: R`(?<=\b(?:ni|nino|n\.i\.|national insurance)\b[^\n]{0,24})\b[a-z]{2} ?\d{2} ?\d{2} ?\d{2} ?[a-d]\b`, score: 0.95, flags: 'i' },
   { category: 'postcode', pattern: R`\b[A-Z]{1,2}\d[A-Z\d]?\s?\d[A-Z]{2}\b`, score: 0.95 },
   { category: 'postcode', pattern: R`\b[a-z]{1,2}\d[a-z\d]? ?(?!\d(?:st|nd|rd|th)\b)\d[abd-hjlnp-uw-z]{2}\b`, score: 0.9, flags: 'i' },
@@ -164,6 +166,30 @@ export function detect(text, { known = [], patterns = DEFAULT_PATTERNS, modelSpa
  * Settings after policy: { groups, threshold, format, allowSendAsWritten, lockedGroups }.
  * policy: values.redaction from lib/policy.js.
  */
+// The column (or row) headings whose cells the system writes itself, naming a kind of document, charge or form, never
+// a person or what happened to one: the only cells sent as written (R18). Status, Type, Category, Outcome, Action and
+// the like aren't: they can say what happened to someone ("Sectioned", "Child protection").
+export const SAFE_CELL_HEADINGS = ['letter', 'letters', 'letter type', 'document', 'documents', 'document type', 'charge', 'charges', 'charge type',
+  'form', 'form type', 'payment type', 'record type'];
+// Words of a person's health, beliefs, status or safety: never sent as written, whatever the column.
+const SENSITIVE = /\b(?:health|mental|medical|hiv|aids|pregnan\w*|section(?:ed)?|asylum|refugee|immigration|abuse\w*|violen\w*|disab\w*|wheelchair|religio\w*|muslim|christian|jewish|hindu|sikh|buddhist|police|prison|probation|arrest\w*|evict\w*|child protection|safeguard\w*|social services|admitted|ward|hospital|diagnos\w*|therap\w*|drug\w*|alcohol\w*|suicid\w*|self-harm|sexual\w*|gender|ethnic\w*|race|criminal|offen[cs]e\w*|methadone|prescri\w*|crime\w*|court\w*|summons|conviction\w*|ccj|county court|possession order|eviction\w*|bankrupt\w*|debt relief|insolvenc\w*|iva|sanction\w*|food ?bank\w*|bailiff\w*|enforcement)\b/i;
+const headingOf = (label) => String(label || '').toLowerCase().replace(/[^\p{L}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
+// A name's shape: two to five words each capitalised (with "de", "van", "la" and the like between), or in capitals.
+const NAME_SHAPE = /^\p{Lu}[\p{L}'’.-]*(?:\s+(?:(?:de|del|der|di|da|du|la|le|van|von|den|bin|al|el)\s+)*\p{Lu}[\p{L}'’.-]*){1,4}$|^[\p{Lu}'’.-]{2,}(?:\s+[\p{Lu}'’.-]{2,})+$/u;
+/** Words that can't be a person's details by their shape alone: no digit, no @, not a name's shape. */
+export const plainWords = (text) => { const t = String(text || '').trim(); return !!t && !/[\d@]/.test(t) && !NAME_SHAPE.test(t); };
+/**
+ * A table cell's words that may be sent as written (R18): its column (or row) heading is one of SAFE_CELL_HEADINGS,
+ * and the words are a short phrase (six words at most, no sentence punctuation) of plain words, none of them a
+ * person's health, beliefs, status or safety (SENSITIVE). The on-device model
+ * still reads it in its place on the page: anything it finds there is redacted. The caller keeps every cell redacted
+ * when the model isn't ready.
+ */
+export function safeCell(text, label) {
+  const t = String(text || '').trim();
+  return SAFE_CELL_HEADINGS.includes(headingOf(label)) && plainWords(t) && t.split(/\s+/).length <= 6 && !/[.,;:!?()]/.test(t) && !SENSITIVE.test(t);
+}
+
 export function effectiveSettings(mine = {}, policy = {}) {
   const groups = { ...DEFAULT_GROUPS, ...(mine.groups || {}) };
   for (const g of policy.lockedGroups || []) groups[g] = true;

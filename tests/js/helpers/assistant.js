@@ -33,7 +33,7 @@ export function makeHost({ flow = draftOf(), api = 'openai-completions', gateway
     // The on-device model: ready unless a test says not; without it, each note is shown to the person (confirmed).
     modelReadyNow: true, keepNotes: true, confirmed: [], caseOpenNow: false,
     modelReady: async () => host.modelReadyNow,
-    async confirmNote(path, text, { replaces = false } = {}) { host.confirmed.push({ path, text, replaces }); return host.keepNotes; },
+    async confirmNote(path, text, { replaces = false, orders = null } = {}) { host.confirmed.push({ path, text, replaces, ...(orders ? { orders } : {}) }); return host.keepNotes; },
     async confirmWords(what, words) { host.confirmed.push({ what, words }); return host.keepNotes; },
     caseOpen: async () => host.caseOpenNow,
     get flowNow() { return current; },

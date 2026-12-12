@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { bindValue, markSometimes, markTyped, mergePages, placeStep, Refusal, setCondition, setRule, splitPage, stepsOff, writeEmail, writeSteps, OPERATIONS } from '../../extension/lib/assistant/tools.js';
 import { DESCRIBED, coverage } from '../../extension/lib/procedures.js';
 import { JSDOM } from 'jsdom';
-import { buildRequest } from '../../extension/lib/ai/tasks.js';
+import { MAX_VIEWS, buildRequest } from '../../extension/lib/ai/tasks.js';
 import { procedureGuidance } from '../../extension/lib/procedures.js';
 import { newFlow, applyStepsAnswer, boundChecked, failedKeys, keepEmailPart, testByKey, setEmail, setField, compileFlow, flowLib, pageOf, renamePage, setStepWhen, validateFlow, exportFlow, importFlow } from '../../extension/lib/flows.js';
 import { noteProblem } from '../../extension/lib/assistant/notes.js';
@@ -300,6 +300,25 @@ test('bind_value reaches the template request: the page’s Procedure steps for 
   assert.match(request.compose(Object.fromEntries(request.parts.map((p) => [p.id, p.text])))[1].content, /next to “Arrears \(£\)”/);
   // Only on the page it is bound to.
   assert.doesNotMatch(procedureGuidance(flow, pageOf(flow, 'p-s9')), /next to/);
+});
+
+test('a template request with the page’s other views: each a part of its own, reduced as the page is, after it in what is sent; at most MAX_VIEWS', () => {
+  const flow = draftOf();
+  const document = new JSDOM('').window.document;
+  const views = ['identity', 'contact', 'letters', 'notes'].map((v) => ({ html: `<section aria-label="${v}" style="color:red"><script>x()</script><p>${v} panel</p></section>` }));
+  const request = buildRequest('profile', { html: '<p>summary</p>', views, url: 'http://localhost:8787/demo/records/r.html', title: 'T', document, keys: ['monthlyRent'], guidance: '' }, { lib: flowLib(flow), system: '' });
+  const ids = request.parts.map((p) => p.id);
+  assert.deepEqual(ids.slice(-1 - MAX_VIEWS), ['html', ...Array.from({ length: MAX_VIEWS }, (_, i) => `view${i + 1}`)]);
+  const view = request.parts.find((p) => p.id === 'view1');
+  assert.equal(view.kind, 'html');
+  assert.match(view.text, /identity panel/);
+  assert.doesNotMatch(view.text, /script|style=/, 'reduced as the page is');
+  const content = request.compose(Object.fromEntries(request.parts.map((p) => [p.id, p.text])))[1].content;
+  assert.ok(content.indexOf('summary') < content.indexOf('identity panel') && content.includes('(view 3)'));
+  assert.doesNotMatch(content, /notes panel/, 'no more than MAX_VIEWS');
+  // Without views, as before.
+  const plain = buildRequest('profile', { html: '<p>summary</p>', url: 'http://localhost:8787/demo/records/r.html', title: 'T', document, keys: ['monthlyRent'], guidance: '' }, { lib: flowLib(flow), system: '' });
+  assert.ok(!plain.parts.some((p) => /^view/.test(p.id)));
 });
 
 test('the assistant’s marks go once the person has seen to them: a passing test, an edit, Keep it, an email part set', () => {

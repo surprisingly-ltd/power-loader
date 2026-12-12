@@ -798,6 +798,8 @@
   const CLIPS = /^(hidden|clip)$/;
   // A box draws its own background and value: its colours are never a reason to leave it out.
   const FIELD_TAG = /^(input|textarea|select|button)$/;
+  // The boxes of a table that content-visibility doesn't apply to: the table and its rows, cells, columns and groups.
+  const TABLE_BOXES = /^(?:inline-)?table$|^table-(?:row|cell|column|row-group|header-group|footer-group|column-group)$/;
   function unseenIn() {
     const doc = document;
     // The box an element or text is in, across a shadow root's edge to its host: a component's text is read (pageText),
@@ -888,7 +890,8 @@
       const parent = up(el);
       const p = parent ? info(parent) : TOP;
       const s = css(el);
-      const o = s.opacity === '' ? 1 : +s.opacity;
+      const so = s.opacity;
+      const o = so === '' ? 1 : +so;
       const f = s.filter;
       const op = p.op * (o >= 0 ? o : 1) * (f === 'none' || !f ? 1 : filterOpacity(f));
       const skipped = p.hides || (p.closed && el.localName !== 'summary');
@@ -896,15 +899,20 @@
       // Fixed or sticky, or in a box that is: where it is drawn follows the window as the page scrolls.
       const pinned = p.pinned || pos === 'fixed' || pos === 'sticky';
       const closed = el.localName === 'details' && !el.open;
-      const hides = skipped || s.contentVisibility === 'hidden';
-      i = { s, display: s.display, pinned, op, skipped, closed, hides, bare: hides || closed, box: null, area: null, scrolls: p.scrolls, bg: undefined, hid: undefined };
+      const display = s.display;
+      // An inline box (not inline-block) or one with no box of its own: overflow and content-visibility don't apply
+      // to it, nor content-visibility to a table or its internal boxes (rows, cells, groups), so they aren't read. A
+      // table's caption is a box of its own: content-visibility hides it (Firefox).
+      const flat = display === 'inline' || display === 'contents';
+      const hides = skipped || (!flat && !TABLE_BOXES.test(display) && s.contentVisibility === 'hidden');
+      i = { s, display, pinned, op, skipped, closed, hides, bare: hides || closed, box: null, area: null, scrolls: p.scrolls, bg: undefined, hid: undefined };
       if (laidOut) {
         let box = pos === 'absolute' || pos === 'fixed' ? escaped(el, pos) : p.area;
         const cp = s.clipPath;
         if ((cp && cp !== 'none') || ((pos === 'absolute' || pos === 'fixed') && s.clip !== 'auto')) box = drawnCut(el, s, box);
         let area = box;
         // overflow first: one read for the most usual, visible.
-        const ov = s.overflow;
+        const ov = flat ? 'visible' : s.overflow;
         const ox = ov === 'visible' ? ov : s.overflowX;
         const oy = ov === 'visible' ? ov : s.overflowY;
         const x = ox === 'hidden' || ox === 'clip';
@@ -1049,11 +1057,24 @@
       if (i.hid === undefined) i.hid = colourOf(el);
       return i.hid;
     };
+    // The opaque background colours of the boxes an element is in, and the page's own white: text not of one of
+    // them can't be hidden by its colour (it is judged on the nearest opaque one, behind()), so nothing more is read.
+    const backsOf = (el) => {
+      if (!el) return [WHITE];
+      const i = info(el);
+      if (!i.backs) {
+        const list = backsOf(up(el));
+        const c = colour(i.s.backgroundColor);
+        i.backs = c && c[3] >= 0.99 ? [...list, c] : list;
+      }
+      return i.backs;
+    };
     const colourOf = (el) => {
       if (!colourCounts || FIELD_TAG.test(el.localName)) return false;
       const s = css(el);
-      // The letters are painted in their fill colour (most often the colour itself).
-      if (!looksLike(colour(s.webkitTextFillColor || s.color), behind(el))) return false;
+      // The letters are painted in their fill colour (most often the colour itself, which the fill then says).
+      const fg = colour(s.webkitTextFillColor || s.color);
+      if (!fg || (fg[3] >= 0.05 && !backsOf(el).some((b) => looksLike(fg, b))) || !looksLike(fg, behind(el))) return false;
       return none(s.textShadow) && !(parseFloat(prop(s, '-webkit-text-stroke-width')) > 0) && plain(el) && plainUnder(el);
     };
     // A pseudo-element painting under the text, in it or any box it is in.
@@ -1079,8 +1100,11 @@
       let i = info(el);
       while (el !== top && i.display === 'contents') { el = up(el); i = info(el); }
       const s = i.s;
-      if (s.visibility === 'hidden' || s.visibility === 'collapse' || i.op < 0.05 || (field ? i.skipped : i.bare)) return true;
-      if (s.fontSize.endsWith('px') && parseFloat(s.fontSize) < 4) return true;
+      // Each style read once: a read costs, and there is one for each text on the page.
+      const vis = s.visibility;
+      if (vis === 'hidden' || vis === 'collapse' || i.op < 0.05 || (field ? i.skipped : i.bare)) return true;
+      const size = s.fontSize;
+      if (size.endsWith('px') && parseFloat(size) < 4) return true;
       if (!laidOut) return !el.getClientRects().length || colourHides(el);
       let r;
       if (field) r = node.getBoundingClientRect();
@@ -1094,8 +1118,8 @@
       if (area && (Math.min(area.r, r.right) - Math.max(area.l, r.left) < 4 || Math.min(area.b, r.bottom) - Math.max(area.t, r.top) < 4)) return true;
       return colourHides(el) && !pseudoUnder(el) && !painted(el, r);
     };
-    // How an element is laid out (display), as it read it: for the caller's blocks (pageText).
-    unseen.display = (el) => info(el).display;
+    // Whether an element is laid out as a block (not inline), as it read it: for the caller's blocks (pageText).
+    unseen.block = (el) => !info(el).display.startsWith('inline');
     return unseen;
   }
 
@@ -1115,7 +1139,6 @@
   }
 
   const cellOf = (el) => el.closest?.('td, th');
-  const sameRow = (a, b) => { const x = cellOf(a); const y = cellOf(b); return !!x && !!y && x !== y && x.parentElement === y.parentElement; };
   // The page as the person sees it: a web component's shadow root is part of it (lib/locators.js reads it too),
   // never one of Power Loader's own. A frame isn't: what is read of the page to be sent anywhere (the assistant,
   // a template request) is what the preview can show on the page, and it can't show a frame's text in its place.
@@ -1133,58 +1156,80 @@
     }
     return null;
   };
-  // Every node under node, in reading order: a host's shadow root (its slots showing what is put in them, or their
-  // own content when nothing is) in place of its children.
-  function deepNodes(node, out = []) {
-    const kids = (n) => {
-      const sr = n.nodeType === 1 && shadowOf(n);
-      if (sr) return sr.childNodes;
-      if (n.localName === 'slot' && n.assignedNodes && n.getRootNode().host) {
-        const put = n.assignedNodes();
-        if (put.length) return put;
-      }
-      return n.childNodes;
-    };
-    for (const c of kids(node)) {
-      out.push(c);
-      if (c.nodeType === 1) deepNodes(c, out);
+  // The nodes under node, in reading order, one level: a host's shadow root (its slots showing what is put in them,
+  // or their own content when nothing is) in place of its children. Called for each: fn(child).
+  function eachKid(n, fn) {
+    const sr = n.nodeType === 1 ? shadowOf(n) : null;
+    if (!sr && n.localName === 'slot' && n.assignedNodes && n.getRootNode().host) {
+      const put = n.assignedNodes();
+      if (put.length) { for (const c of put) fn(c); return; }
     }
-    return out;
+    for (let c = (sr || n).firstChild; c; c = c.nextSibling) fn(c);
   }
+  // Elements whose text is never read (PII_SKIP): all are tag names. And those a template request leaves out whole
+  // (lib/ai/snapshot.js cleanHtml()), whose attributes are never sent.
+  const SKIP_TAGS = new Set(PII_SKIP.split(/\s*,\s*/));
+  const UNSENT_TAGS = new Set('style noscript svg iframe link meta template canvas object embed video audio source picture base script'.split(' '));
   function pageText() {
     const nodes = [];
     let text = '';
     let lastBlock = null;
     // What the person can't see is left out (unseenIn()), in a component's shadow root too.
     const unseen = unseenIn();
-    const blocks = new Map();
     const blockOf = (el) => {
-      for (let e = el; e && e !== document.body; e = upOf(e)) {
-        if (!blocks.has(e)) blocks.set(e, !unseen.display(e).startsWith('inline'));
-        if (blocks.get(e)) return e;
-      }
+      for (let e = el; e && e !== document.body; e = upOf(e)) if (unseen.block(e)) return e;
       return document.body;
     };
-    const accept = (n) => {
-      if (n.nodeType === Node.ELEMENT_NODE) return FIELD_NAMES.has(n.localName) && n.matches(PII_FIELDS) && fieldText(n).trim() && !unseen(n);
-      if (n.nodeType !== Node.TEXT_NODE) return false;
-      const p = n.parentElement;
-      return !!(n.nodeValue.trim() && p && !closestDeep(p, PII_SKIP) && !unseen(n));
-    };
-    // Text in a field (a textarea's own text) is read as its value, never twice.
-    for (const n of deepNodes(document.body)) {
-      if (!accept(n) || (n.nodeType === Node.TEXT_NODE && closestDeep(n.parentElement, PII_FIELDS))) continue;
-      const field = n.nodeType === Node.ELEMENT_NODE;
-      // A field is its own block, so its value never runs into the label text.
-      const block = field ? n : blockOf(n.parentElement);
+    let lastCell = null;
+    const put = (node, block, value, field) => {
       // A table's cells in one row are joined by a tab, as the browser's own text of a page has them: a value is
       // then in its heading's column (a date of birth in a Date of birth column, privacy-detect.js).
-      if (lastBlock && block !== lastBlock) text += sameRow(lastBlock, block) ? '\t' : '\n';
+      if (block !== lastBlock) {
+        const cell = cellOf(block) || null;
+        if (lastBlock) text += cell && lastCell && cell !== lastCell && cell.parentElement === lastCell.parentElement ? '\t' : '\n';
+        lastCell = cell;
+      }
       lastBlock = block;
-      const value = field ? fieldText(n) : n.nodeValue;
-      nodes.push({ node: n, start: text.length, length: value.length, field });
+      nodes.push(field ? { node, start: text.length, length: value.length, field, value } : { node, start: text.length, length: value.length, field });
       text += value;
-    }
+    };
+    // A seen element's title or aria-label, after its text in brackets ("58 (Born 09/10/1968)", "☎ Call (Call 07700
+    // 900037)"): a template request sends them (lib/ai/snapshot.js keeps both, cut as there), so the person sees
+    // them in the look too, and the element is drawn as a box is. Not where its own text already says it.
+    // from: where the element's own text, as this walk read it (what is seen of it), starts. A list's options'
+    // titles are sent with it (cleanHtml keeps them), so they are said after its value. An element judged unseen
+    // isn't said: the copy a template request sends has its title and aria-label taken out (lib/capture.js).
+    const ATTRS = ['title', 'aria-label'];
+    const said = (el, from) => {
+      const opts = el.localName === 'select' ? [...el.options].filter((o) => !o.hidden && ATTRS.some((a) => o.hasAttribute(a))) : [];
+      if (!opts.length && !ATTRS.some((a) => el.hasAttribute(a))) return;
+      const own = clean(text.slice(from)).toLowerCase();
+      const words = [...new Set([el, ...opts].flatMap((e) => ATTRS.map((a) => clean(e.getAttribute(a) || ''))).filter(Boolean))]
+        .map((t) => (t.length > 120 ? `${t.slice(0, 120)}…` : t)).filter((t) => !own.includes(t.toLowerCase()));
+      if (!words.length || unseen(el)) return;
+      const block = blockOf(el);
+      if (text && !/\s$/.test(text) && lastBlock === block) text += ' ';
+      put(el, block, `(${words.join('; ')})`, true);
+    };
+    // One walk of the page, in reading order. skip: in an element whose text is never read (a script, a list's
+    // options, a field's own text). unsent: in one a template request leaves out. A field (a box, a list, a picture
+    // shown by its words) is read as its value.
+    const walk = (n, skip, unsent) => eachKid(n, (c) => {
+      if (c.nodeType === Node.TEXT_NODE) {
+        const p = c.parentElement;
+        if (!skip && p && c.nodeValue.trim() && !unseen(c)) put(c, blockOf(p), c.nodeValue, false);
+        return;
+      }
+      if (c.nodeType !== Node.ELEMENT_NODE) return;
+      const gone = unsent || UNSENT_TAGS.has(c.localName);
+      const from = text.length;
+      if (FIELD_NAMES.has(c.localName) && c.matches(PII_FIELDS)) {
+        // A field is its own block, so its value never runs into the label text.
+        if (fieldText(c).trim() && !unseen(c)) put(c, c, fieldText(c), true);
+      } else walk(c, skip || SKIP_TAGS.has(c.localName), gone);
+      if (!gone) said(c, from);
+    });
+    walk(document.body, false, false);
     return { text, nodes };
   }
 
@@ -1363,16 +1408,18 @@
     const fields = new Map();
     spans.forEach((s, i) => {
       for (const p of piecesOf(nodes, s.start, s.end)) {
+        // By the entry, not the element: a box with a title is two entries (its value, then its title, said()).
         if (p.field) {
-          if (!fields.has(p.node)) fields.set(p.node, []);
-          fields.get(p.node).push(s);
+          if (!fields.has(p.ni)) fields.set(p.ni, []);
+          fields.get(p.ni).push(s);
           continue;
         }
         items.push({ kind: s.redact ? 'cover' : 'plain', range: rangeOf(p.node, p.from, p.to), clippers: clippersOf(p.node.parentElement), key: s.key, i, span: s, label: s.label, toggle: s.toggle, first: !items.some((x) => x.i === i) });
       }
     });
-    for (const [el, list] of fields) {
-      const n = nodes.find((x) => x.node === el);
+    for (const [ni, list] of fields) {
+      const n = nodes[ni];
+      const el = n.node;
       const covers = list.filter((s) => s.redact);
       const clippers = clippersOf(el.parentElement);
       if (covers.length) {
@@ -1380,10 +1427,10 @@
         let at = 0;
         for (const s of [...covers].sort((a, b) => a.start - b.start)) {
           const from = Math.max(s.start - n.start, at);
-          text += el.value.slice(at, from) + (from < s.end - n.start ? `[${s.label}]` : '');
+          text += n.value.slice(at, from) + (from < s.end - n.start ? `[${s.label}]` : '');
           at = Math.max(at, s.end - n.start);
         }
-        text += el.value.slice(at);
+        text += n.value.slice(at);
         // One redaction in the field: a click switches it. More: switched in the sidebar, one by one.
         items.push({ kind: 'cover', el, clippers, key: covers.length === 1 ? covers[0].key : null, i: spans.indexOf(covers[0]), span: covers[0], label: text, toggle: covers.length === 1 && covers[0].toggle, first: true, field: true });
       } else {
@@ -2545,7 +2592,7 @@
     return probes;
   }
   // frames: listed once the page has settled, so a frame still loading is listed with the rest.
-  const SETTLES = new Set(['applies', 'extract', 'capture', 'describeForm', 'probe', 'values', 'labelledValues', 'labels', 'pageText', 'fill', 'shapeFill', 'frames'].map((t) => `powerloader:${t}`));
+  const SETTLES = new Set(['applies', 'extract', 'capture', 'describeForm', 'probe', 'values', 'labelledValues', 'pageWords', 'labels', 'pageText', 'fill', 'shapeFill', 'frames'].map((t) => `powerloader:${t}`));
 
   // A page just loaded may draw a value a moment later into a place already there and empty (a script's timer, a
   // late request, with nothing saying it is coming). A read or a test that finds such a place empty while the page
@@ -2641,7 +2688,22 @@
         // A long text beside a label (a note, a pasted email) is a value too, whole, up to 2,000 characters
         // (LABELLED_VALUE_MAX, lib/core.js): never its first 200 characters, which were redacted alone and the rest
         // sent as written.
-        return Promise.resolve(candidates(2000).filter((el) => isControl(el) || (!el.closest(PAGE_WORDS) && describeValue(el).label)).map((el) => (isControl(el) ? el.value : clean(el.textContent))).filter((t) => t.length <= 2000));
+        // detail: each { text, label, cell } (cell: in a table's cell, by its column or row heading), for the sidebar
+        // to send a table's safe-looking words as written (lib/privacy-detect.js safeCell()).
+        return Promise.resolve(candidates(2000).flatMap((el) => {
+          if (isControl(el)) return [{ text: el.value, label: labelFor(el) || '', cell: false }];
+          if (el.closest(PAGE_WORDS)) return [];
+          const { label } = describeValue(el);
+          return label ? [{ text: clean(el.textContent), label, cell: !!el.closest('td, [role=cell], [role=gridcell]') }] : [];
+        }).filter((v) => v.text.length <= 2000).map((v) => (msg.detail ? v : v.text)));
+      // The page's headings and labels, the words a template finds values by (the leak check's exemption, lib/drafts.js
+      // judgeTest(); those that look like a person's are taken out, lib/core.js leakInputsFrom()).
+      case 'powerloader:pageWords':
+        // detail: each { text, heading }: heading, a heading or a table's or list's heading (th, dt), which may be a
+        // person's name (a household's rows by first name), unlike a box's label, a legend or a caption.
+        return Promise.resolve([...new Map([...document.querySelectorAll('h1, h2, h3, h4, h5, h6, [role=heading], th, dt, label, legend, caption, [role=columnheader], [role=rowheader]')]
+          .map((el) => ({ text: clean(el.textContent), heading: el.matches('h1, h2, h3, h4, h5, h6, [role=heading], th, dt, [role=columnheader], [role=rowheader]') })).filter((w) => w.text && w.text.length <= 200)
+          .map((w) => [w.text, w])).values()].map((w) => (msg.detail ? w : w.text)));
       case 'powerloader:labels':
         return Promise.resolve(pageLabels(msg.schema || null));
       case 'powerloader:pageText':

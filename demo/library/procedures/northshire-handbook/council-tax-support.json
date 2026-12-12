@@ -190,6 +190,17 @@
       "reads": [
         "ctsRef"
       ]
+    },
+    {
+      "id": "s11",
+      "kind": "email",
+      "text": "Email the council tax team at ctax.team@example.org with the reference, so they can match the application to the account.",
+      "url": "http://localhost:8787/demo/handbook/council-tax-support/s11.html",
+      "email": {
+        "to": "ctax.team@example.org",
+        "subject": "Council Tax Support application {ctsRef}",
+        "body": "We have applied for Council Tax Support for {tenantName}, NI number {nino}. The application reference is {ctsRef}.\n\nHousing Support Team\nNorthshire Council"
+      }
     }
   ]
 }

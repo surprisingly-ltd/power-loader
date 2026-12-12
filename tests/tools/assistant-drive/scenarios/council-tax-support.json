@@ -104,6 +104,13 @@
       "before": [
         "My client has told me this information is correct, and agrees to my sending it"
       ]
+    },
+    "email": {
+      "has": [
+        "ctsRef",
+        "tenantName",
+        "nino"
+      ]
     }
   }
 }

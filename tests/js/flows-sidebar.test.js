@@ -197,7 +197,7 @@ test('with no library, a flow is authored: the form by hand, the page with the A
   assert.equal(out().name, pageDoc(page.url).title.split(/ [–|-] /)[0].trim(), 'named after the form');
   assert.equal(out().url, 'http://localhost:8787/demo/dhp.html');
   // No AI configured: the line and the button itself lead to where it's turned on, and the manual tool is there.
-  assert.match(doc.body.textContent, /The ✦ Remote AI is off\. Turn it on in Settings, or make it by hand/);
+  assert.match(doc.body.textContent, /The ✦ Remote AI is off\. Turn it on in Settings, or make it manually/);
   byKey('fl-ai').click();
   await until(() => doc.querySelector('[data-key="sb-tab-settings"]').getAttribute('aria-pressed') === 'true', 'sent to Settings');
   assert.equal(doc.getElementById('ai-setup').open, true, 'its section open');

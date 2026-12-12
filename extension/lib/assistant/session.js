@@ -1038,7 +1038,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     undoBlocked(flow) {
       const last = changes.at(-1);
       if (!last) return 'The assistant hasn’t changed anything';
-      if (!flow || flowState(flow) !== flowState(last.after)) return 'The flow has changed since the assistant’s last change: undo your own changes first, or change it back by hand';
+      if (!flow || flowState(flow) !== flowState(last.after)) return 'The flow has changed since the assistant’s last change: undo your own changes first, or change it back manually';
       return null;
     },
     /** Undo the assistant's last change, when the flow is still as it left it. */

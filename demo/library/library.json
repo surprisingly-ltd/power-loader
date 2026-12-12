@@ -4,7 +4,7 @@
   "older": {
     "1": "older/1/"
   },
-  "commit": "0e5710f",
+  "commit": "5c942a4",
   "message": "Demo library for the fictional Northshire pages",
   "approvedHosts": [
     "localhost:8787",
@@ -86,7 +86,7 @@
     },
     {
       "path": "procedures/northshire-handbook/council-tax-support.json",
-      "sha256": "43044df29145e50115bdbd9081be5d30afbd3ae9cba3ce5f09181382dcd1c528"
+      "sha256": "5f9bf4f9956608affecf439802f74cec65b055578bd99b2b8ea6c8acf5f15051"
     },
     {
       "path": "procedures/northshire-handbook/hardship-fund.json",
@@ -94,7 +94,7 @@
     },
     {
       "path": "procedures/northshire-handbook/housing-costs-check.json",
-      "sha256": "c243a7333a2bef7838b42b7713039dd96a9fd243af26f4c1c41fcc339cffe818"
+      "sha256": "9c955a4bd1723f0ce71f7066928cf52c9c0d5d2e41d165c2bcfe43d473538ba8"
     },
     {
       "path": "procedures/northshire-handbook/rent-support-review.json",

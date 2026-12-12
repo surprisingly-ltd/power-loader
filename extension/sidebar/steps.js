@@ -167,7 +167,7 @@ export function stepsCard(context) {
     const blocked = stepBlocked(data, lib, s);
     const a = !isCur && !here && !blocked ? addressOf(s) : null;
     const ifNeeded = s.when && st === 'todo' && !c.steps?.[s.id]?.wanted && stepNeeded(c, lib, s) === null;
-    const tag = blocked ? 'Blocked' : here ? 'This page' : s.notVisited && st === 'todo' ? 'By hand' : st === 'done' ? (s.role === 'guide' && s.choose && c.ref ? c.ref : 'Done') : st === 'filled' ? 'Filled' : st === 'skipped' ? 'Not needed' : ifNeeded ? 'If needed' : '';
+    const tag = blocked ? 'Blocked' : here ? 'This page' : s.notVisited && st === 'todo' ? 'Manually' : st === 'done' ? (s.role === 'guide' && s.choose && c.ref ? c.ref : 'Done') : st === 'filled' ? 'Filled' : st === 'skipped' ? 'Not needed' : ifNeeded ? 'If needed' : '';
     const words = st === 'done' ? 'done' : st === 'filled' ? 'filled, not submitted' : st === 'skipped' ? 'not needed' : 'to do';
     return h('li', { class: `step ${st}${isCur ? ' open' : ''}${here ? ' here' : ''}` },
       h('div', { class: 'step-row' },
@@ -368,7 +368,7 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
       }, skip),
     cur.chosen ? Button({ variant: 'link', size: 's', 'data-key': 'step-current', onclick: () => { ui.view.step = null; act.render(); } }, 'Back to where you are') : null);
   const body = h('div', { class: 'step-body', 'data-key': 'step-body', id: 'step-body' },
-    h('div', { class: 'step-kind muted' }, `${s.notVisited && !undecided.length ? 'By hand: not automated yet' : STEP_ROLE[s.role]}${cur.here ? ' · you’re on it now' : ''}`),
+    h('div', { class: 'step-kind muted' }, `${s.notVisited && !undecided.length ? 'Manually: not automated yet' : STEP_ROLE[s.role]}${cur.here ? ' · you’re on it now' : ''}`),
     s.text ? Paragraph({ class: 'step-text' }, s.text) : null,
     sourceLinks(context, s.sources, 'step-sources'),
     // An error from the last action stays here, where the work is, until the next one.
@@ -423,7 +423,7 @@ function byHandBlock(context, s, steps, status) {
           size: 's', 'data-key': 'step-by-hand-go',
           onclick: () => act.update((cs) => { cs.byHand = [...new Set([...(Array.isArray(cs.byHand) ? cs.byHand : []), s.id])]; logEvent(cs, 'by_hand', { detail: s.name }); }, 'Carrying on alone: each step has the procedure’s words. Mark each as done when it’s done').then(() => { ui.focusMain = true; act.render(); }),
         }, 'Carry on alone'))) : null,
-    !starts || chosen ? Paragraph({ muted: true, 'data-key': 'step-by-hand-chosen' }, 'By hand for this case: no automation from here yet. ',
+    !starts || chosen ? Paragraph({ muted: true, 'data-key': 'step-by-hand-chosen' }, 'Manually for this case: no automation from here yet. ',
       Button({ variant: 'link', size: 's', 'data-key': 'step-ground', onclick: () => act.fixInBuild(s.id, { ground: true }) }, '✦ Ground this route with this case')) : null,
     missing.length ? h('div', { class: 'stack needs', style: 'gap:4px', 'data-key': 'step-by-hand-types' },
       h('span', {}, `Type what this step would clip: the ${missing.map((k) => varLabel(lib, k)).join(' and ')}.`),

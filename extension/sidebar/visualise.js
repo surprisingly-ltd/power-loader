@@ -54,7 +54,7 @@ function pathsLook(graph, paths, { many = false } = {}) {
   for (const x of graph.nodes) {
     const n = counts.nodes[x.id];
     if (!n.cases) nodes[x.id] = { away: true };
-    else if (many && x.type === 'page') nodes[x.id] = { note: `${plural(n.cases, 'case')}${n.byHand ? `, ${n.byHand} by hand` : ''}` };
+    else if (many && x.type === 'page') nodes[x.id] = { note: `${plural(n.cases, 'case')}${n.byHand ? `, ${n.byHand} manually` : ''}` };
   }
   for (const e of graph.edges) {
     const n = counts.edges[e.id];
@@ -108,7 +108,7 @@ export function flowVisual(context, flow, issues, { openPage, status = true }) {
       h('select', { 'data-key': 'vis-cases', value: which, onchange: (e) => { visUi.cases[flow.id] = e.target.value; act.render(); } },
         h('option', { value: '' }, 'Don’t show cases'),
         h('option', { value: 'all' }, `All ${plural(kept.length, 'case')}`),
-        [...kept].reverse().map((l) => h('option', { value: l.case_id }, `${day(l.ended)} · ${l.outcome}${l.path.grounding ? ' · grounded a route' : ''}${l.path.steps.some((s) => s.how === 'byHand') ? ' · by hand' : ''}`)))) : null,
+        [...kept].reverse().map((l) => h('option', { value: l.case_id }, `${day(l.ended)} · ${l.outcome}${l.path.grounding ? ' · grounded a route' : ''}${l.path.steps.some((s) => s.how === 'byHand') ? ' · manually' : ''}`)))) : null,
     graphView({
       key: `flow-${flow.id}`, graph, look, selected, onSelect: select, label: `${flow.name || 'The flow'} as a graph`,
       describe: (x) => (status && x.type === 'page' ? STATE_WORDS[states[x.id]] || '' : ''),
@@ -164,7 +164,7 @@ export function caseVisual(context, { steps, status, cur, body }) {
   return h('div', { class: 'stack', style: 'gap:8px', 'data-key': 'steps-visual' },
     graphView({
       key: `case-${c.id}`, graph, look, centre: cur?.step.id || null, label: 'This case’s steps as a graph',
-      describe: (x) => ({ done: 'done', byHand: 'done by hand', notNeeded: 'not needed', notVisited: 'no automation yet' }[nodes[x.id]?.state] || (nodes[x.id] ? 'to do' : '')),
+      describe: (x) => ({ done: 'done', byHand: 'done manually', notNeeded: 'not needed', notVisited: 'no automation yet' }[nodes[x.id]?.state] || (nodes[x.id] ? 'to do' : '')),
       onSelect: (id) => { if (!steps.some((s) => s.id === id)) return; ui.view.step = id; act.render(); if (steps.find((s) => s.id === id)?.role === 'input') void act.refresh?.(); },
       legend: caseLegend(nodes),
     }),
@@ -174,7 +174,7 @@ export function caseVisual(context, { steps, status, cur, body }) {
 }
 
 // What the colours mean on the Case tab: only those the case's graph shows.
-const CASE_KEYS = [['done', 's-done', 'Done'], ['current', 'current', 'Open'], ['byHand', 's-byHand', 'By hand'], ['notNeeded', 's-notNeeded', 'Not needed'], ['notVisited', 's-notVisited', 'No automation yet']];
+const CASE_KEYS = [['done', 's-done', 'Done'], ['current', 'current', 'Open'], ['byHand', 's-byHand', 'Manually'], ['notNeeded', 's-notNeeded', 'Not needed'], ['notVisited', 's-notVisited', 'No automation yet']];
 function caseLegend(nodes) {
   const shown = new Set(Object.values(nodes).flatMap((n) => [n.state, n.current ? 'current' : null]));
   return CASE_KEYS.filter(([k]) => shown.has(k)).map(([, cls, words]) => [cls, words]);

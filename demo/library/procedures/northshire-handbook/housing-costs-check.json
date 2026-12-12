@@ -209,7 +209,7 @@
       "email": {
         "to": "income.team@example.org",
         "subject": "Housing costs check for case {caseRef}",
-        "body": "Case {caseRef}: weekly housing costs award {weeklyAward}; claim {claimNo} ({claimStatus}), plan review {reviewDate}; weekly credit {weeklyCredit}; rent statement balance {statementBalance}; council tax band {ctaxBand}; identity check: {idCheck}."
+        "body": "Case {caseRef}, tenancy {tenancyRef}: weekly housing costs award {weeklyAward}; claim {claimNo} ({claimStatus}), plan review {reviewDate}; weekly credit {weeklyCredit}; rent statement balance {statementBalance}; council tax band {ctaxBand}; identity check: {idCheck}."
       }
     }
   ]

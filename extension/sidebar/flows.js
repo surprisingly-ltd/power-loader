@@ -297,7 +297,7 @@ function toAiSettings(context) {
 
 function aiUnavailable(context) {
   return aiReady(context.data.settings) ? null : Paragraph({ muted: true }, 'The ✦ Remote AI is off. ',
-    Button({ variant: 'link', size: 's', 'data-key': 'fl-ai-settings', onclick: () => toAiSettings(context) }, 'Turn it on in Settings'), ', or make it by hand.');
+    Button({ variant: 'link', size: 's', 'data-key': 'fl-ai-settings', onclick: () => toAiSettings(context) }, 'Turn it on in Settings'), ', or make it manually.');
 }
 
 /**
@@ -868,7 +868,7 @@ function contractTable(context, flow) {
             icon: 'trash', variant: 'link-warning', size: 's', 'data-key': `${id}-rm`,
             onclick: async () => { if (await confirmDialog({ title: `Remove ${r.label}?`, text: 'It’s removed from the flow and from every page that maps it.', confirm: 'Remove it', danger: true })) change(context, (f) => removeField(f, r.key), 'Field removed'); },
           }, 'Remove')));
-    }) : Paragraph({ muted: true }, 'No fields yet. They come from the forms to fill: open one and let the AI work out what it collects, or add them by hand.'));
+    }) : Paragraph({ muted: true }, 'No fields yet. They come from the forms to fill: open one and let the AI work out what it collects, or add them manually.'));
 }
 
 async function exportNow(context, flow, issues) {
@@ -1213,7 +1213,7 @@ function pageEditorBody(context, flow, page, issues) {
           : 'Find, on this page, the fields the forms need.'),
         h('div', { class: 'row' },
           Button({ class: `sm magic${mapped ? '' : ' primary'}`, 'data-key': 'fl-ai', disabled: busy, onclick: () => (aiReady(context.data.settings) ? askAi(context) : toAiSettings(context)) }, aiLabel),
-          !showTool ? Button({ size: 's', 'data-key': 'fl-manual', onclick: () => { flowUi.manual = true; act.render(); } }, 'Make it by hand') : null),
+          !showTool ? Button({ size: 's', 'data-key': 'fl-manual', onclick: () => { flowUi.manual = true; act.render(); } }, 'Make it manually') : null),
         aiUnavailable(context),
         aiReady(context.data.settings) ? h('span', { class: 'muted' }, `Sends ${page.role === 'output' ? 'the form’s boxes (labels and options, not what’s typed in)' : 'the page’s HTML and the flow’s fields, with every value on the page replaced by a placeholder'}${procedureGuidance(flow, page) ? ', the procedure’s steps for this page' : ''}${flow.guidance ? ', and your guidance' : ''}. You see exactly what will be sent first.`) : null) : null,
       showTool ? [
@@ -2091,7 +2091,7 @@ function revealCard(context, flow, page, here) {
             picks.map((p) => h('option', { value: p.key, selected: r?.key === p.key }, flow.fields[p.key]?.label || p.key))),
           Button({ size: 's', 'data-key': 'fl-reveal-start', disabled: !picks.length, onclick: start }, 'It’s in a closed part')))
         : r.step === 'opening' ? h('div', { class: 'notice magic stack', style: 'gap:6px', role: 'status' },
-          Paragraph({}, h('b', {}, `Open the part of the page ${flow.fields[r.key]?.label || r.key} is in, by hand. `), 'Power Loader watches only which class names change.'),
+          Paragraph({}, h('b', {}, `Open the part of the page ${flow.fields[r.key]?.label || r.key} is in, manually. `), 'Power Loader watches only which class names change.'),
           h('div', { class: 'row' },
             Button({ variant: 'primary', size: 's', 'data-key': 'fl-reveal-done', onclick: after }, 'I’ve opened it'),
             Button({ variant: 'link', size: 's', 'data-key': 'fl-reveal-cancel', onclick: () => { flowUi.reveal = null; act.render(); } }, 'Cancel')))

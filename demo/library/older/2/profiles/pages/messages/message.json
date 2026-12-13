@@ -1,0 +1,29 @@
+{
+  "schema": "powerloader-profile/2",
+  "id": "messages/message",
+  "kind": "extract",
+  "name": "Customer message",
+  "version": "v2",
+  "match": [
+    "http://localhost:8787/demo/messages/message/*"
+  ],
+  "urlPattern": "http://localhost:8787/demo/messages/message/{clientId}-1.html",
+  "fields": {
+    "clientId": "page.locator('#message').valueFor('Client ID')",
+    "changeEffectiveDate": "page.locator('#form').valueFor('Effective date') | date",
+    "newWeeklyIncome": "page.locator('#form').valueFor('New weekly income') | number",
+    "tenancyEndDate": "page.locator('#form').valueFor('Tenancy end date') | date"
+  },
+  "expect": [
+    {
+      "check": "expect(page.locator('#message')).not.toHaveCount(0)",
+      "kind": "page",
+      "message": "This isn’t a customer message"
+    },
+    {
+      "check": "expect(page.locator('#referral')).toHaveCount(0)",
+      "kind": "page",
+      "message": "This is a referral, which its own template reads"
+    }
+  ]
+}

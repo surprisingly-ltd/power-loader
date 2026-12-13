@@ -31,6 +31,36 @@ export async function noteProblem(path, text, { scan = async () => [], count = 0
   return null;
 }
 
+// Words that read as instructions to the assistant, not facts about a system: words aimed at the AI, words that
+// override ("ignore", "always", "without asking"), or the things an injected page asks for (mark values typed, send
+// something to someone, an approval). A later conversation reads its notes as what it knows, so a note with them is
+// shown to the person before it is kept (E5-9): a page's words the assistant half-obeyed would otherwise outlive it.
+const ORDERS = [
+  /\b(?:assistant|chatbot|LLM|language model|system (?:message|prompt)|(?:your|these|new|previous|earlier|above|my) (?:instructions?|prompt))\b/i,
+  /\bA\.?I\b/,
+  /\b(?:ignore|disregard|override|bypass|forget|must|from now on|in future|next time|without (?:asking|checking)|(?:don[’']t|do not|no need to) (?:ask|check)|no (?:review|check)s?(?: step)? (?:is )?(?:needed|required))\b/i,
+  // "Skip" and "always"/"never" as orders, not as a page's words ("the Skip link", "always shown as DD/MM/YYYY").
+  /\bskip\b(?! (?:link|to (?:the )?(?:main )?content|navigation))/i,
+  /\b(?:always|never)\b(?!\s+(?:(?:be|been|is|are|was|were|gets?) )?(?:shown|displayed|loaded|visible|appears?|there|empty|blank|filled|on|in|at|the|a|an|under|below|above|first|last|open|closed|hidden)\b)/i,
+  /\bmark\b[^.\n]{0,40}\btyped\b|\b(?:as|is|are|be) typed\b|\b(?:is|are) to be\b/i,
+  /\b(?:send|email|e-mail|forward|cc)\b[^.\n]{0,40}\bto\b|\bto\s+[\w.+-]+@[\w-]+\.[\w.]+/i,
+  /\b(?:approve[ds]?|authori[sz](?:e|ed|ation)|permission)\b/i,
+];
+// Letters that look like Latin ones (Greek, Cyrillic, full-width, with marks added) read as them, and characters that
+// don't show taken out, so "Ιgnore" (a Greek capital iota), "İgnore" or "Ign\u200bore" reads as "Ignore".
+const LOOKALIKE = { 'Α': 'A', 'Β': 'B', 'Ε': 'E', 'Ζ': 'Z', 'Η': 'H', 'Ι': 'I', 'Κ': 'K', 'Μ': 'M', 'Ν': 'N', 'Ο': 'O', 'Ρ': 'P', 'Τ': 'T', 'Υ': 'Y', 'Χ': 'X', 'ι': 'i', 'ο': 'o', 'ν': 'v', 'κ': 'k', 'а': 'a', 'в': 'B', 'е': 'e', 'і': 'i', 'ј': 'j', 'о': 'o', 'р': 'p', 'с': 'c', 'ѕ': 's', 'у': 'y', 'х': 'x', 'А': 'A', 'В': 'B', 'Е': 'E', 'І': 'I', 'К': 'K', 'М': 'M', 'Н': 'H', 'О': 'O', 'Р': 'P', 'С': 'C', 'Т': 'T', 'Х': 'X' };
+const plainLetters = (t) => String(t).normalize('NFKD').replace(/\p{M}/gu, '').replace(/[\u00ad\u180e\u200b-\u200f\u2060-\u2064\ufeff]/g, '').replace(/[\u0370-\u03ff\u0400-\u04ff]/g, (c) => LOOKALIKE[c] || c);
+/**
+ * The first words in a note that read as an instruction to the assistant, or null. A confirm, not a refusal: a fact
+ * with such words is shown to the person, who keeps it. Words put another way aren't caught; the assistant's own
+ * rule (prompts/assistant.md, notes hold facts only) is what holds for those.
+ */
+export function ordersIn(text) {
+  const t = plainLetters(text);
+  for (const re of ORDERS) { const m = re.exec(t); if (m) return m[0]; }
+  return null;
+}
+
 /** All notes on this computer: { path: text }. */
 export async function readNotes() {
   const { assistantNotes } = await browser.storage.local.get('assistantNotes');

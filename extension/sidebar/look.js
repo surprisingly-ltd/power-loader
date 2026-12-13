@@ -66,22 +66,81 @@ const sync = (look) => tell(look, { type: 'powerloader:previewUpdate', spans: sp
 // request's placeholders carry a namespace of its own, so they are compared without it.
 const sentKey = (state, r) => JSON.stringify([state.purpose, r.parts.map((p) => [p.id, String(p.sent).split(`ref:${state.ns}.`).join('ref:.')])]);
 
+// The views of a page kept for a template request: its looks let in (another of its tabs open), most recent last.
+export const VIEWS_KEPT = 4;
+
+// A record's reference, as a system shows it: letters, then digits (HH-39455, CL-30417, UC-5025902).
+const RECORD_REF = /^[A-Z]{1,4}[-/]?\d{3,}$/;
+// The values beside a label a look knew of, by label: those beside one label only once ({ label: text }).
+function labelledPairs(known = []) {
+  const by = new Map();
+  for (const k of known) if (k.label) by.set(k.label, by.has(k.label) ? null : k.text);
+  return Object.fromEntries([...by].filter(([, t]) => t !== null));
+}
+// Labels of who is using the system, not whose record it is: the values beside them are the site's, on every page.
+const STAFF_LABEL = /\b(?:signed in|logged in|log(?:ged)? on|user(?:name)?|officer|worker|caseworker|staff|team|assigned to|allocated to)\b/i;
+// The same words as the label just before a value on its line.
+const STAFF_BEFORE = new RegExp(`${STAFF_LABEL.source}(?:\\s+(?:as|by|to|in))?\\s*[:\\-–]?\\s*$`, 'i');
+const staffOf = (known = []) => new Set(known.filter((k) => k.label && STAFF_LABEL.test(k.label)).map((k) => k.text));
+// The values redacted in looks at the system's other addresses: its own words on every page (who is signed in, the
+// team, today's date), which say nothing of whose record a page is.
+function furnitureOf(pages, where) {
+  const out = new Set();
+  for (const [at, e] of pages || []) if (at !== where) for (const v of [e, ...(e.views || [])]) for (const x of v.redacted || []) out.add(x.text);
+  return out;
+}
+/**
+ * Whether an earlier view and a new look at one address are of the same record. When both show a record's reference,
+ * they share one. Otherwise no label beside one value in both has different values ("Tenant": another name), the first
+ * name on each that isn't staff is the same (a heading with the record's name), and they share a redacted value that
+ * isn't the system's own words on every page (furnitureOf(), and what is beside a label of who is signed in).
+ */
+function sameRecord(v, now, furniture) {
+  const refs = (list) => new Set(list.map((x) => x.text).filter((t) => RECORD_REF.test(t)));
+  const [a, b] = [refs(v.redacted || []), refs(now.redacted)];
+  if (a.size && b.size) return [...a].some((t) => b.has(t));
+  if (Object.entries(v.pairs || {}).some(([l, t]) => Object.hasOwn(now.pairs, l) && now.pairs[l] !== t)) return false;
+  if (v.name && now.name && v.name !== now.name) return false;
+  const mine = new Set(now.redacted.map((x) => x.text).filter((t) => !furniture.has(t)));
+  return (v.redacted || []).some((x) => mine.has(x.text));
+}
+
 /**
  * The presenter for a request built from the page in the tab (previewBeforeSend's present): shown on the page,
  * with the pane's card to decide. tab: the tab; page: its text as pageText() gives it, now; ask(pending): shows the
  * card and resolves with the person's answer; context(): the sidebar's context now; match: a template request
  * (its values drawn by their words); approved: a Set, for the conversation, of what has been let in; pages: a Map,
- * for the conversation, of the pages let in from the tab (address → { page, decided, extra }).
+ * for the conversation, of the pages let in from the tab (address → { page, decided, extra, views }: views, each
+ * look of the page at that address let in, { page, decided, extra }, most recent last).
  */
 export function lookPresenter({ tab, page, ask, context, match = false, approved = null, pages = null }) {
   return async (state, { review, dialog }) => {
     const where = noHash(tab.url);
+    const caseId = () => context().data?.case?.id || null;
     const before = match && typeof page === 'string' ? pages?.get(where) : null;
-    // The same page as the person let in, unchanged: what they chose there, here too.
-    if (before && before.page === page) {
-      for (const x of before.extra) if (!state.extra.some((y) => y.text === x.text)) state.extra.push({ ...x });
-      for (const f of textParts(review(state)).flatMap((p) => p.findings)) {
-        if (before.decided.has(f.text) && before.decided.get(f.text) !== f.redact) state.over[f.key] = before.decided.get(f.text);
+    const same = before && before.page === page;
+    // The page's other views this request sends (a template request: lib/ai/tasks.js view1…): the card is shown.
+    const sendsViews = state.parts.some((x) => /^view\d+$/.test(x.id));
+    // What the person chose in the looks at this address and on this page as they let it in, unchanged: here too.
+    // Redaction wins: a text redacted in any of them is redacted everywhere in this request, found here or not (a
+    // view's labelled value isn't one of the page's now); a text is sent as written only if none redacted it.
+    const sources = before ? [...before.views, ...(same ? [before] : [])] : [];
+    const redacted = new Map(sources.flatMap((v) => v.redacted || []).map((x) => [x.text, x.category]));
+    // Except inside the labels and headings where its look found it as one of the page's label words (notIn: a cell
+    // "Employment" in "Employment status"); never a value of a person or a line's (lib/core.js labelWordCells()).
+    const notIn = new Map();
+    for (const x of sources.flatMap((v) => v.redacted || [])) {
+      const was = notIn.has(x.text) ? notIn.get(x.text) : [];
+      notIn.set(x.text, x.notIn?.length && was ? [...new Set([...was, ...x.notIn])] : null);
+    }
+    const plain = new Set(sources.flatMap((v) => [...v.decided].filter(([t, r]) => r === false && !redacted.has(t)).map(([t]) => t)));
+    for (const x of sources.flatMap((v) => v.extra)) if (!state.extra.some((y) => y.text === x.text)) state.extra.push({ ...x });
+    const found = new Set(textParts(review(state)).flatMap((x) => x.findings).map((f) => f.text));
+    for (const [text, category] of redacted) if (!found.has(text) && !state.extra.some((y) => y.text === text)) state.extra.push({ text, category: CATEGORIES[category] ? category : 'reference', ...(notIn.get(text) ? { notIn: notIn.get(text) } : {}) });
+    if (before) {
+      for (const f of textParts(review(state)).flatMap((x) => x.findings)) {
+        if (redacted.has(f.text) && !f.redact) state.over[f.key] = true;
+        else if (plain.has(f.text) && f.redact) state.over[f.key] = false;
       }
     }
     const r0 = review(state);
@@ -95,17 +154,41 @@ export function lookPresenter({ tab, page, ask, context, match = false, approved
       if (!ok) return ok;
       const r = review(state);
       approved?.add(sentKey(state, r));
-      // What the person let in of this page: their choices, for a template request on it next.
+      // What the person let in of this page: their choices, for a template request on it next; a look is a view
+      // of the page, which a template request on it sends too.
       if (pages && typeof page === 'string') {
-        const decided = new Map(pages.get(where)?.page === page ? pages.get(where).decided : []);
-        for (const f of textParts(r).flatMap((p) => p.findings)) decided.set(f.text, f.redact);
-        pages.set(where, { page, decided, extra: state.extra.map((x) => ({ ...x })) });
+        const prior = pages.get(where);
+        const findings = textParts(r).flatMap((x) => x.findings);
+        const decided = new Map(prior?.page === page ? prior.decided : []);
+        for (const f of findings) decided.set(f.text, f.redact);
+        // Each with the labels it isn't found inside, as the page's known value has them (lib/core.js knownFromLabelled()).
+        const labelWord = new Map((state.context.known || []).filter((k) => k.notIn?.length).map((k) => [k.text, k.notIn]));
+        const redactedNow = [...new Map([...(prior?.page === page ? prior.redacted || [] : []), ...findings.filter((f) => f.redact).map((f) => ({ text: f.text, category: f.category, ...(labelWord.has(f.text) ? { notIn: labelWord.get(f.text) } : {}) }))].map((x) => [x.text, x])).values()];
+        const extra = state.extra.map((x) => ({ ...x }));
+        let views = (prior?.views || []).filter((v) => match || v.page !== page);
+        if (!match) {
+          // Another case, or another person, at the same address (an app whose address doesn't change): its earlier
+          // views go (sameRecord()).
+          const pairs = labelledPairs(state.context.known);
+          // Who is using the system: beside a label of it, or after one on its line ("Logged in as A. Worker",
+          // "Officer: B. Officer"); never a name the staff word only follows ("Maria Kowalska · Rent team").
+          const body = String(state.parts[0]?.text || '');
+          const before = (i) => body.slice(body.lastIndexOf('\n', i - 1) + 1, i);
+          const staff = new Set([...staffOf(state.context.known), ...findings.filter((f) => f.redact && Number.isFinite(f.start) && STAFF_BEFORE.test(before(f.start))).map((f) => f.text)]);
+          const furniture = new Set([...furnitureOf(pages, where), ...staff]);
+          // The first name on the page that isn't staff: whose record it is, when no label says so (a heading).
+          const name = findings.find((f) => f.redact && f.category === 'person_name' && !furniture.has(f.text))?.text || null;
+          views = views.filter((v) => v.caseId === caseId() && sameRecord(v, { redacted: redactedNow, pairs, name }, new Set([...furniture, ...(v.staff || [])])));
+          views.push({ page, url: tab.url, caseId: caseId(), at: Date.now(), decided: new Map(decided), extra, redacted: redactedNow, pairs, name, staff: [...staff] });
+        }
+        pages.set(where, { page, decided, extra, redacted: redactedNow, views: views.slice(-VIEWS_KEPT) });
       }
       return ok;
     };
-    // Nothing new to see: everything sent as written here was seen sent as written on this page.
-    if (before && before.page === page && !r0.blocked && !r0.needsAck && !r0.images
-      && textParts(r0).flatMap((p) => p.findings).every((f) => f.redact || before.decided.get(f.text) === false)) return decide(true);
+    // Nothing new to see: everything sent as written here was seen sent as written on this page as it was let in,
+    // and no other view goes with it.
+    if (same && !sendsViews && !r0.blocked && !r0.needsAck && !r0.images
+      && textParts(r0).flatMap((x) => x.findings).every((f) => f.redact || plain.has(f.text))) return decide(true);
     // The dialog, as before, where the page can't show it.
     if (!shows) return decide(await dialog(state, { review }));
     try {
@@ -216,6 +299,7 @@ export function lookCard(context, p, { card, title, said }) {
   const list = (key, heading, items, open) => (items.length ? h('details', { 'data-key': key, open },
     h('summary', {}, `${heading} (${items.length})`), h('ul', { class: 'as-look-list' }, items.map(row))) : null);
   const address = look.match ? null : r.parts[0].sent.split('\n')[0].replace(/^The page at /, '');
+  const views = look.match ? r.parts.filter((x) => /^view\d+$/.test(x.id)) : [];
   const others = look.match ? textParts(r).filter((x) => x.kind !== 'html' && x.id !== 'form').map((x) => (x.label || x.id).replace(/\s*\(.*\)$/, '').toLowerCase()) : [];
   const live = !moved && !look.changed;
   return card(
@@ -229,6 +313,8 @@ export function lookCard(context, p, { card, title, said }) {
         live ? `The page is paused while you check it. Click or select text on it to redact it.${all.some((f) => canSwitch(f, s)) ? ' Click a covered value to send it as written.' : ''} ` : '',
         address ? [h('span', { 'data-key': 'as-look-address' }, 'It also sees the page’s address as its shape: ', h('code', {}, address)), '. '] : null,
         others.length ? h('span', { 'data-key': 'as-look-also' }, `With it: ${others.join(', ')}.`) : null)),
+    // The page's other views that go too, which the tab can't show now: each by when it was let in.
+    views.length ? Paragraph({ class: 'as-ask-text', 'data-key': 'as-look-views' }, `Also sends ${views.length === 1 ? 'an earlier view' : `${views.length} earlier views`} of this page you let it see${views.every((x) => /\(at [^)]+\)$/.test(x.label || '')) ? ` (${views.map((x) => x.label.replace(/^.*\(at |\)$/g, '')).join(', ')})` : ''}.`) : null,
     h('div', { class: 'row', style: 'gap:6px' },
       Tag({ colour: 'purple' }, `${plural(r.counts.redacted, 'value')} redacted`),
       plain.length ? Tag({ colour: 'yellow' }, `${plain.length} sent as written`) : null),

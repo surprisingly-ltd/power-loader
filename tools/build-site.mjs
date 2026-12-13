@@ -255,10 +255,13 @@ for (const entry of await fs.readdir(src, { withFileTypes: true })) {
 // The demo, as served locally by `pnpm demo`, with every address moved to this site: the library's and its
 // flows' (written for localhost:8787) and the pages' links to the guide (written for the live site). SITE is
 // the one setting, so a copy built for another address (tools/serve-site.mjs) is the same site throughout.
+// demo/scale/ (tools/build-demo-scale.mjs: pages and procedures for testing size, 6.7 MB) stays local, for the probes.
+const LOCAL_ONLY = new Set([path.join(root, 'demo/scale')]);
 async function copyDemo(from, to) {
   await fs.mkdir(to, { recursive: true });
   for (const entry of await fs.readdir(from, { withFileTypes: true })) {
     const [inFile, outFile] = [path.join(from, entry.name), path.join(to, entry.name)];
+    if (LOCAL_ONLY.has(inFile)) continue;
     if (entry.isDirectory()) await copyDemo(inFile, outFile);
     else if (entry.name.endsWith('.json')) await fs.writeFile(outFile, (await fs.readFile(inFile, 'utf8')).replaceAll('http://localhost:8787', SITE));
     // Pages can't send X-Robots-Tag, so the hosted demo pages say it themselves.
@@ -315,8 +318,10 @@ process.stdout.write(`dist/site/films/ (${Object.values(films).map((f) => `${f.n
 
 // The procedure format's JSON Schema, served at its $id for conversions written in other languages.
 await fs.mkdir(path.join(out, 'schemas'), { recursive: true });
-await fs.copyFile(path.join(root, 'fixtures/procedures/powerloader-procedure-1.schema.json'), path.join(out, 'schemas/powerloader-procedure-1.schema.json'));
-process.stdout.write('dist/site/schemas/powerloader-procedure-1.schema.json\n');
+for (const v of [1, 2]) {
+  await fs.copyFile(path.join(root, `fixtures/procedures/powerloader-procedure-${v}.schema.json`), path.join(out, `schemas/powerloader-procedure-${v}.schema.json`));
+  process.stdout.write(`dist/site/schemas/powerloader-procedure-${v}.schema.json\n`);
+}
 
 // The add-on's icon (extension/icons/icon.svg) is the favicon and the header mark.
 await fs.copyFile(path.join(root, 'extension/icons/icon.svg'), path.join(out, 'favicon.svg'));

@@ -1,5 +1,5 @@
 {
-  "schema": "powerloader-procedure/1",
+  "schema": "powerloader-procedure/2",
   "id": "arrears-recovery",
   "name": "Rent arrears recovery",
   "version": "2026-12-10",
@@ -94,6 +94,18 @@
       "id": "arrears",
       "name": "Arrears",
       "type": "money"
+    },
+    {
+      "id": "twoMonthsRent",
+      "name": "Two months’ rent",
+      "type": "money",
+      "note": "The monthly rent twice over",
+      "derive": {
+        "sum": [
+          "monthlyRent",
+          "monthlyRent"
+        ]
+      }
     },
     {
       "id": "noticeServed",
@@ -231,6 +243,10 @@
         },
         {
           "answer": "Yes",
+          "when": {
+            "value": "arrears",
+            "above": "twoMonthsRent"
+          },
           "steps": [
             {
               "id": "r7",
@@ -452,6 +468,26 @@
                                               "answers": [
                                                 {
                                                   "answer": "Yes",
+                                                  "when": {
+                                                    "any": [
+                                                      {
+                                                        "value": "employmentStatus",
+                                                        "equals": "Employed (full-time)"
+                                                      },
+                                                      {
+                                                        "value": "employmentStatus",
+                                                        "equals": "Employed (part-time)"
+                                                      },
+                                                      {
+                                                        "value": "employmentStatus",
+                                                        "equals": "Employed (zero-hours)"
+                                                      },
+                                                      {
+                                                        "value": "employmentStatus",
+                                                        "equals": "Self-employed"
+                                                      }
+                                                    ]
+                                                  },
                                                   "steps": [
                                                     {
                                                       "id": "r24a",

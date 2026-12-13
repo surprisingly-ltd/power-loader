@@ -14,6 +14,7 @@ import { compileFlow, exportFlow, importFlow, pagesOf, validateFlow } from '../.
 import { registerStorageWriter } from '../../extension/lib/storage.js';
 import { demoLibrary } from './helpers/library.js';
 import { DEMO_FLOWS, makeDemoFlow } from '../../tools/build-demo-flows.mjs';
+import { flowsOf } from './helpers/stored-flows.js';
 
 const B = 'http://localhost:8787/demo/';
 const step = (url) => ({ id: 's1', name: 'Choose a case', role: 'guide', choose: { label: 'Choose a case', next: 's2', url } });
@@ -188,7 +189,7 @@ const go = async (file) => {
   tabsActivated.listeners.forEach((fn) => fn({ windowId: 1, tabId: 1 }));
   await tick(); await tick();
 };
-const flow = local.flows[0];
+const flow = flowsOf(local)[0];
 
 test('in the sidebar: no reference to type, the case page sets it, Change, then another case only warns', async () => {
   const card = await until(() => byKey(`start-flow-${flow.id}`), 'flow start card');

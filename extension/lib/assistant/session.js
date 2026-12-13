@@ -8,23 +8,26 @@ import { approve, prepare } from '../ai/boundary.js';
 import { checkToolCalling } from '../ai/client.js';
 import { assistantAllowed, ASSISTANT_OFF_TEXT } from '../ai/settings.js';
 import { checkAllowed } from '../policy.js';
-import { effectiveSettings } from '../privacy-detect.js';
+import { WHOLE_AFTER, WHOLE_BEFORE, detect, effectiveSettings } from '../privacy-detect.js';
 import { isAddress } from '../journey.js';
 import { escapeRe } from '../pii.js';
 import { leaksIn } from '../drafts.js';
-import { ROLES, isBackPage, keysOf, pageOf, renamePage, testCurrent, validateFlow } from '../flows.js';
+import { ROLES, isBackPage as goesBack, isWaitPage, keysOf, pageOf, renamePage, testCurrent, validateFlow } from '../flows.js';
 import { canonical } from '../hash.js';
-import { CHARS_PER_TOKEN, donePages, meteredFetch, trimReads } from './context.js';
-import { DESCRIBED, addressFromSystem, confirmVisits, flattenSteps, groupOf, useSystemAddress } from '../procedures.js';
+import { CHARS_PER_TOKEN, START_SHARE, donePages, headOf, meteredFetch, trimReads } from './context.js';
+import { DESCRIBED, LIMITS, addressFromSystem, confirmVisits, flattenSteps, groupOf, useSystemAddress } from '../procedures.js';
 import { createLedger, checkRequest, placeholdersIn, Refused } from './ledger.js';
 import { LEVEL_WORD, addressShape, procedureText, libraryFiles } from './view.js';
-import { INDEX, changesOf, flowFiles, flowIndex, flowPathOf, pagePath, pageValues, routeMark, twinOf } from './flowfiles.js';
+import { INDEX, changesOf, decisionFieldsOf, flowFiles, flowIndex, flowPathOf, pagePath, pageValues, routeMark, twinOf } from './flowfiles.js';
 import { closedBackend, filesBackend, norm, notesBackend } from './fs.js';
-import { noteProblem, otherNotes, systemNotePath } from './notes.js';
-import { OPERATIONS, Refusal, systemOf, tag, writeSteps } from './tools.js';
+import { noteProblem, ordersIn, otherNotes, systemNotePath } from './notes.js';
+import { OPERATIONS, Refusal, offPlan, personalKinds, stepsOff, systemOf, tag, writeSteps } from './tools.js';
+import { foreignIn, knownHosts } from './addresses.js';
 
 // A step that goes back to an earlier one (docs/plans/procedure-loops.md): the person's, with no page to open or make.
-const backWhy = (p) => `${tag(p.id)} goes back to an earlier step: it has no page to open, and the person makes and changes it in the flow builder`;
+// A step that goes back, or waits: no page to open or make, and the person's to change in the Flow builder.
+const isBackPage = (p) => goesBack(p) || isWaitPage(p);
+const backWhy = (p) => `${tag(p.id)} ${isWaitPage(p) ? `waits ${p.wait.days} days` : 'goes back to an earlier step'}: it has no page to open, and the person makes and changes it in the Flow builder`;
 
 export { Refusal };
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -74,13 +77,26 @@ const PLACEHOLDER = /([<‹]redacted:[^<>‹›]{1,200}[>›])/;
  * "Customer messages (6)") identifies no one and isn't learnt: replaced everywhere, it would take every step
  * number, count and page id the assistant reads with it.
  */
+// The kind of value a placeholder stands for: <redacted:person_name|…> → person_name.
+const kindOf = (token) => /^[<‹]redacted:([a-z_]+)/.exec(String(token || ''))?.[1] || '';
 export function scrubWith(redactions) {
   const tokens = new Map();
-  for (const r of redactions) if (r.text.replace(/[^\p{L}\p{N}]/gu, '').length >= 3 && !tokens.has(r.text)) tokens.set(r.text, r.token);
+  // whole: a value the preview also let in as written inside longer words ("Employment", a redacted cell, in the label
+  // "Employment status"): replaced only where it is a whole value (a line, a cell), never inside a label.
+  const whole = new Map();
+  for (const r of redactions) {
+    if (r.text.replace(/[^\p{L}\p{N}]/gu, '').length < 3) continue;
+    if (!tokens.has(r.text)) tokens.set(r.text, r.token);
+    whole.set(r.text, (whole.get(r.text) ?? true) && !!r.whole);
+  }
   if (!tokens.size) return (text) => String(text);
-  const texts = [...tokens.keys()].sort((a, b) => b.length - a.length).map(escapeRe);
-  const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:${texts.join('|')})(?![\\p{L}\\p{N}])`, 'gu');
-  return (text) => String(text).split(PLACEHOLDER).map((part, i) => (i % 2 ? part : part.replace(re, (m) => tokens.get(m)))).join('');
+  const alt = (keep) => [...tokens.keys()].filter((t) => whole.get(t) === keep).sort((a, b) => b.length - a.length).map(escapeRe).join('|');
+  const res = [
+    alt(false) && new RegExp(`(?<![\\p{L}\\p{N}])(?:${alt(false)})(?![\\p{L}\\p{N}])`, 'gu'),
+    alt(true) && new RegExp(`${WHOLE_BEFORE}(?:${alt(true)})${WHOLE_AFTER}`, 'gu'),
+  ].filter(Boolean);
+  const once = (text, re) => String(text).split(PLACEHOLDER).map((part, i) => (i % 2 ? part : part.replace(re, (m) => tokens.get(m)))).join('');
+  return (text) => res.reduce(once, String(text));
 }
 
 /** A payload with synthetic text, for the tool-calling check (as Test the connection sends it). */
@@ -129,12 +145,40 @@ export async function ensureToolCalling(host, config) {
  * sidebar closed); the start says so, and that the draft holds what it changed. route: grounding one route with a
  * case (docs/plans/per-case-grounding.md), { answers: [{ field, value }], the case's answers so far, caseId }.
  */
+// "4", "4 and 14", "4, 14 and 15".
+const listed = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+// What a yes to a change question does, for the person, from offPlan(): a short line, and the steps in the
+// procedure's own words, the pages and the fields for under ⓘ. Shown on this computer only.
+export function changeShown(plan) {
+  const n = (xs, one, many) => (xs.length === 1 ? one : many);
+  const steps = plan.steps.filter((x) => !plan.already.includes(x.number));
+  const parts = plan.to === 'manually'
+    ? [`the caseworker does ${n(steps, 'step', 'steps')} ${listed(steps.map((x) => x.number))} manually, on ${n(plan.pages, 'a page', `${plan.pages.length} pages`)} to visit with no address`]
+    : [`${n(steps, 'step', 'steps')} ${listed(steps.map((x) => x.number))} ${n(steps, 'is', 'are')} left out`,
+      ...(plan.pages.length ? [`${n(plan.pages, '1 page goes', `${plan.pages.length} pages go`)}`] : []),
+      ...(plan.changed.length ? [`${n(plan.changed, '1 page changes', `${plan.changed.length} pages change`)}`] : []),
+      ...(plan.fields.length ? [`${n(plan.fields, '1 field goes', `${plan.fields.length} fields go`)}`] : [])];
+  return {
+    summary: `If you say yes, ${parts.join('; ')}.`,
+    steps: steps.map((x) => `${x.number}. ${x.text}`),
+    pages: [...plan.pages],
+    changed: [...plan.changed],
+    fields: [...plan.fields],
+    to: plan.to,
+  };
+}
+
 export function createSession({ bundle, host, flowId, systemPrompt, resumed = false, route = null }) {
   const { Type, defineTool, text, configureAgent, resetAgent, runTurn } = bundle;
   const ledger = createLedger();
   const history = [];
   const changes = []; // what the assistant changed, newest last, for Undo: { tool, said, plain, before, after }
   const lookedAt = new Map(); // page id → its snapshot, /tab/<page>.txt: the text the person let in from the tab
+  // page id → { url, texts }: each view of a page at one address, in turn (a tab of it opened, then another: the
+  // labels of both can be bound). Opened at another address, it starts again.
+  const views = new Map();
+  const VIEWS_KEPT = 3; // a record's three tabs, say: what the template request sees of the page (look.js); a value bound is on the one open (makePage)
+  const EARLIER = '--- Above: the page as it is now. Below: how it looked before, at the same address (another of its tabs or parts open) ---';
   const confirmed = new Map(); // system id → the address the person set or confirmed in this conversation
   const previewed = new Map(); // library file → its text as let in
   const notesSeen = new Map(); // note → its text as let in (the start, a preview, or the assistant's own write)
@@ -156,7 +200,11 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   // Pages to visit on this case's route, given only their system's address: the case goes through them, so the
   // address is theirs (docs/plans/visualise.md). Each change confirms them, as the route grows. With no case, only
   // those every case goes through: under no decision.
-  const confirmRoute = (f) => confirmVisits(f, f.pages.filter((p) => routeMark(f, p, { route: grounding.route || { answers: [] } })?.mark === 'on').map((p) => p.id));
+  // The decisions are worked out once for all the pages: for each page again, a big flow took over a second.
+  const confirmRoute = (f) => {
+    const decisions = decisionFieldsOf(f);
+    return confirmVisits(f, f.pages.filter((p) => routeMark(f, p, { route: grounding.route || { answers: [] } }, decisions)?.mark === 'on').map((p) => p.id));
+  };
   const lockedWhy = (id) => `${tag(id)} is made and tested for an earlier route, so it is locked: leave it as it is`;
   let scrub = (t) => t;
   let procedureSent = '';
@@ -172,6 +220,8 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   // call by its name (and a file tool's path) and whether it was refused. Never a call's arguments or result.
   const perRequest = [];
   const calls = [];
+  // Each make_template: its page, whether it passed, and what its request redacted, as counts by kind (metrics).
+  const templates = [];
   const callsById = new Map();
   const refusedCall = (id, how) => { const c = callsById.get(id); if (c && !c.refused) c.refused = how; };
   let limits = { context: 200000, page: 8000 };
@@ -183,7 +233,10 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   // What the person redacted in a preview they let in (its text as written and as sent): from then on the same
   // words are replaced by the same placeholder in every tool result and file the assistant is given.
   const learn = (original, sent) => {
-    redactions.push(...redactionsOf(String(original), String(sent)));
+    // A value the same preview lets in as written too, inside longer words, is replaced only as a whole value.
+    const plain = String(sent).split(PLACEHOLDER).filter((_, i) => i % 2 === 0).join(' ');
+    // Never a person's detail (a name, an address…): only a reference, such as a table cell that is also a label word.
+    redactions.push(...redactionsOf(String(original), String(sent)).map((r) => (kindOf(r.token) === 'reference' && leaksIn(plain, [r.text]).length ? { ...r, whole: true } : r)));
     redactions.sort((a, b) => b.text.length - a.text.length);
     scrub = scrubWith(redactions);
     ledger.setScrub(scrub);
@@ -262,24 +315,57 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     return said;
   };
   // A change by one of the operations (lib/assistant/tools.js).
-  const change = (name, args) => apply(name, (f) => OPERATIONS[name](f, args, { lookedAt, systems: host.systems() }));
+  // What the on-device privacy model finds in words the assistant would keep in the flow (a label, a page's name):
+  // a name or an address the patterns can't see (tools.js checks those). Dates are left, as there.
+  // What the organisation wrote: this flow's own procedure, the library's files (its context, fields and flows). Not the
+  // library's other procedures: an address or a name planted in one stays out of every other flow.
+  const organisationText = (flow) => {
+    const l = host.library();
+    return [...(isObj(flow?.procedure?.doc) && flow.procedure.from !== DESCRIBED ? [JSON.stringify(flow.procedure.doc)] : []),
+      ...(l ? Object.values(libraryFiles(l.lib, l.flows)) : [])];
+  };
+  // Words the assistant keeps in the flow (a label, a page's name) that may hold a name: without the on-device model
+  // nothing finds one, so the person sees them first, as a note is shown (a word with a capital after the first).
+  const wordsChecked = async (words, what) => {
+    if (await host.modelReady?.()) return;
+    if (!/\s[A-Z][a-z]/.test(` ${String(words).trim().replace(/^\S+/, '')}`)) return;
+    if (!(await host.confirmWords?.(what, words))) throw new Refusal(`The person didn’t keep that ${what}: the on-device privacy model isn’t ready, so they check words that may hold a name. Use plainer words, without anyone’s name`);
+  };
+  // The words are checked as what they are, in a sentence that says so: alone, a word such as "Arrears" or "Tenancy"
+  // reads to the model as a surname (it was refused as a label). Words of more than one are checked alone too, where
+  // the model finds a name in "Kwame Green’s weekly income" that the sentence can hide.
+  const modelFinds = async (text, what = 'label') => {
+    const t = String(text).trim();
+    const found = async (said, from = 0, to = said.length) => detect(said, { patterns: [], modelSpans: await host.scan?.(said).catch(() => []) || [] })
+      .some((f) => f.category !== 'date' && f.start < to && f.end > from);
+    const said = what === 'name' ? `A page of the flow is called “${t}”.` : `The page shows a value labelled “${t}”.`;
+    const at = said.indexOf(`“${t}”`) + 1;
+    return await found(said, at, at + t.length) || (/\s/.test(t) && await found(t));
+  };
+  const change = async (name, args) => {
+    if (name === 'bind_value' && typeof args.label === 'string' && await modelFinds(args.label)) {
+      throw new Refusal('That label holds what may be someone’s name or address, which a template must not carry and no other case’s page has: bind the value by the words around it that every case’s page shows');
+    }
+    if (name === 'bind_value' && typeof args.label === 'string') await wordsChecked(args.label, 'label');
+    return apply(name, (f) => OPERATIONS[name](f, args, { lookedAt, systems: host.systems(), known: organisationText(f) }));
+  };
 
   const tools = () => [
-    tool('write_steps', `Write the flow's steps, when it has no procedure: what the person told you, structured as a procedure, each step of a kind. The steps are checked as a procedure is, and refused with each problem to fix. While no page is made, the flow is drafted from them again (its pages and fields), as a procedure's draft is; once a page is made, keep every step written before and add new ones, which you then place. Then /procedure/procedure.md is the steps. summary: one line on what the work is for. intro: what applies throughout, or leave it out. systems: each system the person names, { id, name }. values: each thing the steps read, write down, check or fill, { id (camelCase), name, type (text, longtext, money, number, date, boolean, email, phone, postcode or nino; leave it out when unsure), note? }. steps: in the caseworker's order, ids s1, s2… across all of them, nested ones included, each { id, kind, text } plus its kind's keys: visit, read and fill: system (a system's id); read: reads (value ids); fill: fills (value ids); note: notes (one value id: a note of several values is a read); check: check, only with a constant ({ value, below | above: a number, for money or number; or equals: text }), else no check key; decide: answers, 2 to 12 of { answer, steps, back? } (back: the id of an earlier step, at the decision's level or one it is under and not a decision, that the answer goes back to after its steps, for work done again until something holds, such as a reminder until they pay); email: email { to, cc, subject, body } (who, in words; {valueId} puts a value in). Never a person's details, an address or a page you haven't been told.`,
+    tool('write_steps', `Write the flow's steps, when it has no procedure: what the person told you, structured as a procedure, each step of a kind. The steps are checked as a procedure is, and refused with each problem to fix. While no page is made, the flow is drafted from them again (its pages and fields), as a procedure's draft is; once a page is made, keep every step written before and add new ones, which you then place. Then /procedure/procedure.md is the steps. summary: one line on what the work is for. intro: what applies throughout, or leave it out. systems: each system the person names, { id, name }. values: each thing the steps read, write down, check or fill, { id (camelCase), name, type (text, longtext, money, number, date, boolean, email, phone, postcode or nino; leave it out when unsure), note?, each? }; each: "<item>" (camelCase, such as householdMember) for a value there is one of for each of several (each person in the household's name and income): the case keeps a list, a row for each, and each round of the steps that go back for the next adds a row. steps: in the caseworker's order, ids s1, s2… across all of them, nested ones included, each { id, kind, text } plus its kind's keys: visit, read and fill: system (a system's id); read: reads (value ids); fill: fills (value ids); note: notes (one value id: a note of several values is a read); check: check, only with a constant ({ value, below | above: a number, for money or number; or equals: text }), else no check key (a check that stops the work when it fails is a decide, not a check); decide: answers, ${LIMITS.answers[0]} to ${LIMITS.answers[1]} of { answer, steps, back?, when? } (back: the id of an earlier step, at the decision's level or one it is under and not a decision, that the answer goes back to after its steps, for work done again until something holds, such as a reminder until they pay; when: what makes it this answer, worked out from values read before it: { value, above | below | atLeast | atMost: a number or another value's id } for money and number, { value, before | after | atLeast | atMost: a date "YYYY-MM-DD", "today" or another value's id } for dates, { value, equals: text }, a list of them all holding, or { any: [ … ] } for either … or; every answer has a when but one, the otherwise, and they never overlap); wait: days (1 to 365), for work done days or weeks later: the steps after it are that work; email: email { to, cc, subject, body } (who, in words; {valueId} puts a value in). A value may be worked out rather than read: derive { age: id } (an age from a date), { sum: [ids] } (a value with each adds up every row, on its own: { sum: ["memberIncome"] }), { addDays: [id or "today", days] }, { today: true }, { count: id } (how many rows have a value with each), { min: id } or { max: id } (its least or most), or a list of them, the first that can be worked out. A decision never compares a value with each: it compares one worked out from it. Never a person's details, an address or a page you haven't been told.`,
       Type.Object({ summary: Type.Optional(Type.String()), intro: Type.Optional(Type.String()), systems: Type.Optional(Type.Array(Type.Any())), values: Type.Optional(Type.Array(Type.Any())), steps: Type.Array(Type.Any()) }, { additionalProperties: false }), writeStepsTool),
     tool('open_page', 'Ask the person to open a page in their tab, and wait until they say it is open; then you see it. Use it for every page you need, rather than asking in a message: you never open, click or type into a page yourself. page: the drafted page it is (its id). request: what to open and how to reach it, in a sentence or two. On the first page of a system, the person’s tab also tells you where the system is (its address’s shape). A page not made yet is made from their tab. What you see is kept as /tab/<page>.txt.',
       Type.Object({ page: Type.String({ description: 'The drafted page’s id' }), request: Type.String() }, { additionalProperties: false }), openPage),
     tool('make_template', 'Make a page that is open in the tab, in one call: give it a name, bind its values, and make its template (the person checks the request, and the page is tested). name: a short, plain name in your own words. values: each value the procedure names that the page shows, by its key, with the page’s words next to it, exactly as you saw them (a value refused is said, and the others are still bound). You are told what was done, how many fields the template found and whether the test passed.',
       Type.Object({ page: Type.String(), name: Type.Optional(Type.String()), values: Type.Optional(Type.Record(Type.String(), Type.String())) }, { additionalProperties: false }), makePage),
-    tool('ask_user', `Ask the person something the procedure leaves out. options: answers to choose from (the person can always answer in their own words too). multiple: true when they may choose more than one. answerTo: where an email’s recipient goes, { page: an email page’s id, part: "to" or "cc" }, for a part the draft left empty: the person types the address, it stays on this computer and you are told only that it was set (no options with answerTo).${grounding.route ? ' decision: when grounding a route with a case, the key of a decision’s field, to ask which answer this case takes there: the person chooses one of its answers (give no options), it goes into the case, and the pages on the route follow from it.' : ''}`,
+    tool('ask_user', `Ask the person something the procedure leaves out. options: answers to choose from (the person can always answer in their own words too). multiple: true when they may choose more than one. answerTo: where an email’s recipient goes, { page: an email page’s id, part: "to" or "cc" }, for a part the draft left empty: the person types the address, it stays on this computer and you are told only that it was set (no options with answerTo). change: to ask the person's yes to take steps out of the flow's pages, { steps: step ids, to: "manually" (work away from the computer, or on a system with no page: its page becomes one the caseworker does manually and marks done) or "notNeeded" (left out: off their pages, which go when empty, and their fields) }: ask in one plain question naming the steps (give no options: the person answers yes or no; under it Power Loader shows them which steps, pages and fields a yes changes), and on yes it is done.${grounding.route ? ' decision: when grounding a route with a case, the key of a decision’s field, to ask which answer this case takes there: the person chooses one of its answers (give no options), it goes into the case, and the pages on the route follow from it.' : ''}`,
 
-      Type.Object({ question: Type.String(), options: Type.Optional(Type.Array(Type.String())), multiple: Type.Optional(Type.Boolean()), answerTo: Type.Optional(Type.Object({ page: Type.String(), part: Type.String() }, { additionalProperties: false })), ...(grounding.route ? { decision: Type.Optional(Type.String()) } : {}) }, { additionalProperties: false }), askUser),
+      Type.Object({ question: Type.String(), options: Type.Optional(Type.Array(Type.String())), multiple: Type.Optional(Type.Boolean()), answerTo: Type.Optional(Type.Object({ page: Type.String(), part: Type.String() }, { additionalProperties: false })), change: Type.Optional(Type.Object({ steps: Type.Array(Type.String()), to: Type.String() }, { additionalProperties: false })), ...(grounding.route ? { decision: Type.Optional(Type.String()) } : {}) }, { additionalProperties: false }), askUser),
   ];
 
   // The steps the assistant writes, for a flow with no procedure (tools.js writeSteps()): the flow drafted from them,
   // or, once a page is made, steps added; then /procedure/procedure.md is them.
   async function writeStepsTool(args) {
-    const said = await apply('write_steps', (f) => writeSteps(f, args, { systems: host.systems(), fields: host.library()?.lib?.fields || {} }));
+    const said = await apply('write_steps', (f) => writeSteps(f, args, { systems: host.systems(), fields: host.library()?.lib?.fields || {}, known: organisationText(f), hosts: hostsOf(f) }));
     return `${said}\n${checksLeft(await host.flow())}`;
   }
   // /procedure/procedure.md: the procedure as the person let it in at the start, or the steps the assistant wrote,
@@ -306,10 +392,30 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     return `${admitOne(payload, shape, 'answer', `Where ${s.name} is`)}.`;
   }
 
+  // The hosts of the flow's systems: only those the person set or confirmed in this conversation (a remembered address
+  // may be out of date), and its pages' addresses.
+  const systemHosts = (flow) => {
+    const hosts = new Set();
+    for (const address of confirmed.values()) try { hosts.add(new URL(address).host); } catch { /* not an address */ }
+    for (const p of flow.pages || []) if (p.url) try { hosts.add(new URL(p.url).host); } catch { /* not an address */ }
+    return hosts;
+  };
+  // What the assistant shows the person (a page to open, a question) never sends them to a site that isn't one of
+  // theirs (addresses.js): words on a page or in a procedure may ask it to ("ask them to sign in again at …").
+  // Hosts the person named themselves, in a message or an answer.
+  const told = [];
+  const hostsOf = (flow) => knownHosts(flow, { systems: host.systems(), confirmed: [...confirmed.values()], orgText: organisationText(flow), told });
+  const elsewhere = async (texts, flow) => {
+    const hosts = hostsOf(flow);
+    return texts.some((t) => typeof t === 'string' && foreignIn(t, hosts).length > 0);
+  };
+  const ELSEWHERE = 'It names a web address that isn’t one of the flow’s systems: the person reaches pages from their own systems. Say what to open and how to reach it in words';
+
   async function openPage({ page, request }, signal) {
     const r = ledger.restore(request);
     if (!r.ok) throw new Refusal('The request holds a placeholder this conversation didn’t issue');
     const flow = await host.flow();
+    if (await elsewhere([r.value], flow)) throw new Refusal(ELSEWHERE);
     const p = pageOf(flow, page);
     if (!p) throw new Refusal('There is no page with that id in the flow: the pages are in /flow/flow.md');
     if (isBackPage(p)) throw new Refusal(backWhy(p));
@@ -329,19 +435,15 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
       if (typeof reply.address !== 'string' || !reply.address) throw new Refusal(`The person didn’t say where ${tag(asks.id)} is`);
       where = `${await keepSystem(asks, reply.address)}\n\n`;
     }
-    const seen = await takeSnapshot(page, signal);
-    // A long page: its first lines now, the rest from its file.
-    const lines = seen.split('\n');
-    const max = limits.page * CHARS_PER_TOKEN;
-    let shown = 0;
-    for (let size = 0; shown < lines.length && size + lines[shown].length + 1 <= max; shown++) size += lines[shown].length + 1;
-    shown = Math.max(shown, 1);
-    const more = shown < lines.length ? `; lines 1 to ${shown} here: read the rest with read_file, offset ${shown + 1}` : '';
+    await takeSnapshot(page, signal);
+    // A long page: its first lines now, the rest from its file. The file starts with what the page shows now.
+    const seen = lookedAt.get(page);
+    const head = headOf(seen, limits.page * CHARS_PER_TOKEN, `/tab/${page}.txt`);
     // The same page made and tested on another route: this one starts from it (decision B).
     const twin = twinOf(await host.flow(), p);
     const labels = twin ? Object.entries(pageValues(await host.flow(), twin)).filter(([, v]) => typeof v === 'string' && v !== 'typed' && !/^found by/.test(v)) : [];
     const from = twin ? `\n\n${tag(p.id)} is the same page as ${tag(twin.id)}, made and tested on another route: start from it. Make ${tag(p.id)} with make_template with the same values, if this page shows them: ${JSON.stringify(Object.fromEntries(labels))}. ${tag(twin.id)} stays as it is.` : '';
-    return `${where}The page in the tab, for ${tag(page)}, as the person let you see it, kept as /tab/${page}.txt (${lines.length} lines${more}):\n\n${lines.slice(0, shown).join('\n')}${from}`;
+    return `${where}The page in the tab, for ${tag(page)}, as the person let you see it, kept as /tab/${page}.txt (${head.more || `${seen.split('\n').length} lines`}):\n\n${head.text}${from}`;
   }
 
   // The page in the tab, for a drafted page: read on this computer, shown to the person whole, and kept as
@@ -351,11 +453,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     if (!pageOf(flow, page)) throw new Refusal('There is no page with that id in the flow: the pages are in /flow/flow.md');
     const tab = await host.tab();
     if (!tab || !/^https?:/.test(tab.url || '')) throw new Refusal('The tab isn’t showing a web page: ask the person to open the page (open_page)');
-    const hosts = new Set();
-    // Only the systems the person set or confirmed in this conversation: a remembered address may be out of date.
-    for (const address of confirmed.values()) try { hosts.add(new URL(address).host); } catch { /* not an address */ }
-    for (const p of flow.pages) if (p.url) try { hosts.add(new URL(p.url).host); } catch { /* not an address */ }
-    if (!hosts.has(new URL(tab.url).host)) throw new Refusal('The tab isn’t on one of the flow’s systems: ask the person to open the page (open_page), saying how to reach it');
+    if (!systemHosts(flow).has(new URL(tab.url).host)) throw new Refusal('The tab isn’t on one of the flow’s systems: ask the person to open the page (open_page), saying how to reach it');
     if (!host.readAllowed(tab.url)) throw new Refusal('The site rules don’t let Power Loader read this page');
     const read = await host.pageText(tab);
     signal?.throwIfAborted();
@@ -371,7 +469,13 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
       seen = admitOne(payload, original, 'look', 'A page in the tab');
       approvedPages.set(known, seen);
     }
-    lookedAt.set(page, seen);
+    // The view now first, then the ones before it at the same address (another of its tabs open): at most three.
+    const prev = views.get(page);
+    const here = (u) => String(u).split('#')[0];
+    const before = prev && here(prev.url) === here(tab.url) ? prev.texts.filter((t) => t !== seen).slice(0, VIEWS_KEPT - 1) : [];
+    const texts = [seen, ...before];
+    views.set(page, { url: tab.url, texts });
+    lookedAt.set(page, [seen, ...before.map((t) => `${EARLIER}\n\n${t}`)].join('\n\n'));
     return seen;
   }
 
@@ -389,9 +493,18 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   // Whether a name holds a value the person kept from the model: one they redacted at the start, or one of the page's
   // (the placeholders in what was let in of it, restored here). A template carries its page's name, and its test
   // fails on a value of the page in it.
+  // Not a word the person let you see as written on the page: "Employment", a redacted cell of its History table, is
+  // also the page's heading "Employment and income" and its label "Employment status", sent as written.
   const holdsKept = (page, n) => {
-    const kept = placeholdersIn(lookedAt.get(page) || '').map((t) => ledger.restore(t)).filter((r) => r.ok).map((r) => r.value);
-    return scrub(n) !== n || leaksIn(JSON.stringify(n), kept).length > 0;
+    const seen = lookedAt.get(page) || '';
+    const plain = seen.split(PLACEHOLDER).filter((_, i) => i % 2 === 0).join(' ');
+    // Each kept value with its kind, from its placeholder. Only a reference (a label word, "Employment") the page as
+    // let in also shows as written is passed over; a person's detail (a name, an address…) never is.
+    const kept = [...placeholdersIn(seen).map((t) => ({ r: ledger.restore(t), t })).filter(({ r }) => r.ok).map(({ r, t }) => ({ text: r.value, token: t })),
+      ...redactions.filter((r) => scrubWith([{ ...r, whole: false }])(n) !== n)];
+    const passed = (k) => ['reference', 'date'].includes(kindOf(k.token)) && leaksIn(plain, [k.text]).length > 0;
+    const left = kept.filter((k) => !passed(k));
+    return leaksIn(JSON.stringify(n), left.map((k) => k.text)).length > 0 || left.some((k) => scrubWith([{ ...k, whole: false }])(n) !== n);
   };
 
   // made: false, from a write to the page's file: not once its template is made, which carries the name and would
@@ -401,13 +514,15 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const p = pageOf(flow, page);
     if (!p) throw new Refusal('There is no page with that id in the flow');
     if (isBackPage(p)) throw new Refusal(backWhy(p));
-    if (!made && p.draft) throw new Refusal(`${tag(p.id)}’s template is made, and carries its name: leave the name as it is (the person can change it in the flow builder)`);
+    if (!made && p.draft) throw new Refusal(`${tag(p.id)}’s template is made, and carries its name: leave the name as it is (the person can change it in the Flow builder)`);
     const n = String(name).replace(/\s+/g, ' ').trim();
     if (placeholdersIn(n).length || /redacted:/i.test(n)) throw new Refusal('A page’s name holds no redacted value');
     if (n.length < 2 || n.length > 60) throw new Refusal('A page’s name is 2 to 60 characters: a few plain words');
     if (!draftedName(flow, p)) throw new Refusal(`The person named ${tag(p.id)} themselves: leave its name`);
     // A template carries its page's name, and its test fails on a value of the page in it: said now, not after a
     // template made and failed. The page's values are the placeholders in what was let in of it, restored here.
+    if (personalKinds([n]).length || await modelFinds(n, 'name')) throw new Refusal('That name holds what may be someone’s details, which a template must not carry: name it in other, plainer words');
+    await wordsChecked(n, 'name');
     if (holdsKept(p.id, n)) throw new Refusal('That name holds words the person kept from you (a value shown as <redacted:…>), which a template must not carry: name it in other, plainer words');
     if (p.name === n) return `${tag(page)} is already called that`;
     return apply('name_page', (f) => {
@@ -461,10 +576,10 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const p = pageOf(flow, page);
     if (!p) throw new Refusal('There is no page with that id in the flow');
     if (isBackPage(p)) throw new Refusal(backWhy(p));
-    // Made and tested, and nothing new to bind: only a new name, which the person can give it in the flow builder.
+    // Made and tested, and nothing new to bind: only a new name, which the person can give it in the Flow builder.
     const has = ([k, v]) => (isObj(flow.fields[k]?.bound) && flow.fields[k].bound.page === p.id && flow.fields[k].bound.label === v) || (v !== 'typed' && keysOf(p).includes(k)) || (v === 'typed' && flow.fields[k]?.bound === 'typed');
     if (name !== undefined && p.draft && testCurrent(p.draft) && p.draft.tested?.ok && Object.entries(values || {}).every(has)) {
-      throw new Refusal(`${tag(p.id)} is made and tested, and its values are as they were: only its name would change. Leave the name as it is: the person can change it in the flow builder`);
+      throw new Refusal(`${tag(p.id)} is made and tested, and its values are as they were: only its name would change. Leave the name as it is: the person can change it in the Flow builder`);
     }
     if (grounding.locked.has(p.id)) throw new Refusal(lockedWhy(p.id));
     const said = [];
@@ -483,7 +598,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
         // that one holds a kept value too. The person's own name, or a bad length, is left as it is.
         if (/kept from you|redacted value/.test(why)) {
           named = !holdsKept(p.id, (pageOf(await host.flow(), p.id) || p).name);
-          if (named) notDone.push(`It keeps the name it had, and its template is made with it. Leave the name as it is: the person can change it in the flow builder`);
+          if (named) notDone.push(`It keeps the name it had, and its template is made with it. Leave the name as it is: the person can change it in the Flow builder`);
         }
       }
     }
@@ -526,7 +641,16 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const p = pageOf(flow, page);
     if (!p) throw new Refusal('There is no page with that id in the flow');
     if (!['input', 'output'].includes(p.role)) throw new Refusal(`${tag(p.id)} isn’t a page to clip or a form to fill: it has no template`);
+    // Values whose label is only on another view of the page (a tab open before, not now): a page is clipped with one
+    // tab open, and nothing opens another, so a template can read them only if the page has them as it is now.
+    const view = views.get(p.id);
+    const onView = (t, label) => String(t).replace(/\s+/g, ' ').toLowerCase().includes(String(label).replace(/\s+/g, ' ').trim().toLowerCase());
+    const offView = view && view.texts.length > 1
+      ? Object.keys(flow.fields).filter((k) => { const b = flow.fields[k].bound; return isObj(b) && b.page === p.id && !onView(view.texts[0], b.label) && view.texts.slice(1).some((t) => onView(t, b.label)); })
+      : [];
     const out = await host.makeTemplate(p.id);
+    // For the metrics: the page, whether it passed, and what its request redacted as counts by kind, never a text.
+    templates.push({ page: p.id, ok: !!out.test?.ok, leaks: !!out.test?.leaks, ...(isObj(out.redacted) ? { redacted: structuredClone(out.redacted) } : {}) });
     // Field keys (the sidebar maps a form's boxes to its fields), never anything else.
     const failed = new Set((out.test?.failed || []).filter((k) => Object.hasOwn(flow.fields, k)));
     let unbound = [];
@@ -546,8 +670,72 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
       : ' Words on the page are in its template: make_template again.';
     // Found, but not a value of its type: what to do when this case simply hasn't it.
     const misread = (out.test?.misread || []).filter((k) => failed.has(k) && !flow.fields[k]?.sometimes);
+    // A form's value that goes into more than one box: the same value in each (a case keeps one value a field).
+    const many = manyBoxes(pageOf(await host.flow(), p.id), flow);
+    const twice = many.length ? ` ${keysSaid(flow, many)} ${many.length === 1 ? 'goes' : 'each go'} into more than one box, the same value in each: when the boxes are for different things (one for each person), make_template again with the first box’s own words, and tell the person the others are theirs to type.` : '';
+    // A list's values (each, lib/lists.js): in every row of a table, a row for each item; or not, and the caseworker's.
+    const rowKeys = [...new Set((pageOf(await host.flow(), p.id)?.draft?.profile?.lists || []).flatMap((l) => (Array.isArray(l?.fields) ? l.fields : []).map((f) => String(f?.value || '').replace(/^(CaseData)?\./, ''))))].filter((k) => Object.hasOwn(flow.fields, k));
+    const fills = new Set(p.role === 'output' && isObj(flow.procedure?.doc) ? flattenSteps(flow.procedure.doc).filter((x) => (p.procedure || []).includes(x.step.id) && Array.isArray(x.step.fills)).flatMap((x) => x.step.fills) : []);
+    const notRows = Object.entries(flow.fields).filter(([k, f]) => typeof f.each === 'string' && fills.has(f.procedure) && !rowKeys.includes(k)).map(([k]) => k);
+    const rowsSaid = (rowKeys.length ? ` It fills ${keysSaid(flow, rowKeys)} in each row of a table, a row for each ${flow.fields[rowKeys[0]].each}: a case’s rows go in, in order, and the caseworker fills them when the form has fewer rows than the case.` : '')
+      + (notRows.length ? ` ${keysSaid(flow, notRows)} ${notRows.length === 1 ? 'is' : 'are'} one for each ${flow.fields[notRows[0]].each}, and the form has no table whose rows ${notRows.length === 1 ? 'it' : 'they'} can go in (a row each, its boxes labelled with the row’s number): tell the person the caseworker types ${notRows.length === 1 ? 'it' : 'them'} into the form.` : '');
     const absent = misread.length ? ` Where ${keysSaid(flow, misread)} ${misread.length === 1 ? 'is' : 'are'} looked for, the page shows something that isn’t one: if the person said only some cases have ${misread.length === 1 ? 'it' : 'them'} and this case hasn’t, write ${misread.length === 1 ? 'its field file' : 'their field files'} with bound again and "sometimes": true, then make_template again; otherwise the label is wrong.` : '';
-    return `Template made for ${tag(p.id)}: ${out.found} field${out.found === 1 ? '' : 's'} found${finds.length ? ` (it finds ${keysSaid(flow, finds)})` : ''}. ${out.test?.ok ? 'The test passed.' : `The test failed${failed.size ? ` for ${keysSaid(flow, [...failed])}` : ''}.`}${unbound.length ? ` Unbound: ${keysSaid(flow, unbound)}.` : ''}${absent}${leak}`;
+    // Not read because it is on another tab: said as such, with what to do (a page of its own), not as a page to open again.
+    const tabbed = offView.filter((k) => failed.has(k));
+    const otherView = tabbed.length ? ` ${keysSaid(flow, tabbed)} ${tabbed.length === 1 ? 'is' : 'are'} on another tab or part of this page you saw before, not the one open now, so its template can’t read ${tabbed.length === 1 ? 'it' : 'them'}: a page is clipped with one tab open, and nothing opens another. Split them off: write a new page’s file with the steps that read ${tabbed.length === 1 ? 'it' : 'them'} (rule 3), then open_page that page with its tab open and make_template it there.` : '';
+    const hidden = out.test?.ok || (tabbed.length && tabbed.length === failed.size) ? '' : hiddenSaid(out.test?.why || []);
+    // A form's boxes for nothing the steps name, left for the caseworker: by their labels where the text the person
+    // let in from the tab shows them, the others counted.
+    const lefts = Array.isArray(out.left) ? out.left.filter((x) => typeof x === 'string' && x.trim()) : [];
+    const shown = lookedAt.get(p.id) || '';
+    const named = [...new Set(lefts.filter((l) => l.length <= 80 && shown.includes(l)))].slice(0, 8);
+    const others = lefts.length - lefts.filter((l) => named.includes(l)).length;
+    const left = lefts.length ? ` ${[...named.map((l) => `“${l}”`), ...(others ? [`${others} other${others === 1 ? '' : 's'}`] : [])].join(', ')}: ${lefts.length === 1 ? 'a box' : 'boxes'} of the form for no value of the steps, left empty for the caseworker.` : '';
+    // Questions on the form that add boxes once answered: named as the tab showed them, the others counted.
+    const asks = Array.isArray(out.reveals) ? out.reveals.filter((x) => typeof x === 'string' && x.trim()) : [];
+    const askNamed = [...new Set(asks.filter((l) => l.length <= 80 && shown.includes(l)))].slice(0, 4);
+    const reveal = asks.length ? ` ${askNamed.length ? askNamed.map((l) => `“${l}”`).join(', ') : `${asks.length === 1 ? 'A question' : `${asks.length} questions`} on the form`} ${asks.length === 1 ? 'adds boxes when it is' : 'add boxes when they are'} answered: if the steps fill a value whose box isn’t on the page yet, ask the person to answer ${asks.length === 1 ? 'it' : 'them'} so the box shows (open_page, the same page), then make_template again.` : '';
+    return `Template made for ${tag(p.id)}: ${out.found} field${out.found === 1 ? '' : 's'} found${finds.length ? ` (it finds ${keysSaid(flow, finds)})` : ''}.${left}${reveal} ${out.test?.ok ? 'The test passed.' : `The test failed${failed.size ? ` for ${keysSaid(flow, [...failed])}` : ''}.`}${unbound.length ? ` Unbound: ${keysSaid(flow, unbound)}.` : ''}${twice}${rowsSaid}${otherView}${hidden}${absent}${leak}${addressSaid(await host.flow(), out.address)}`;
+  }
+  // The fields a form's template puts into more than one box (its fill profile's { target, value: 'CaseData.key' }).
+  function manyBoxes(page, flow) {
+    const fills = page?.role === 'output' && Array.isArray(page.draft?.profile?.fields) ? page.draft.profile.fields : [];
+    const count = new Map();
+    for (const f of fills) {
+      const k = /^CaseData\.([A-Za-z]\w*)$/.exec(String(f?.value || ''))?.[1];
+      if (k && Object.hasOwn(flow.fields, k)) count.set(k, (count.get(k) || 0) + 1);
+    }
+    return [...count].filter(([, n]) => n > 1).map(([k]) => k);
+  }
+
+  // How a case gets to a page to clip, when it can't by itself: said plainly, for the assistant to act on or tell
+  // the person. From the sidebar's note on its address (field keys only, never a value).
+  function addressSaid(flow, a) {
+    if (!a) return '';
+    if (a.held) return ' Its address holds one of the case’s values, so none is saved: a case can’t open this page by itself, and the caseworker opens it. Tell the person, in a line, when you finish.';
+    const shown = a.shown ? ' Its saved address keeps part of the page’s query or route: tell the person, in a line, to check it in the page’s editor (Build) and that it holds nobody’s details.' : '';
+    return addressWhy(flow, a) + shown;
+  }
+  function addressWhy(flow, a) {
+    if (a.same) return ' Its address is the same for every case: a case opens it there, and the caseworker finds the record (a search). Tell the person, in a line, when you finish.';
+    if (!(a.ref || a.unknown || a.yourself) || flow.pages.some((q) => q.choose)) return '';
+    if (a.ambiguous) return ' Part of its address is more than one of the values the pages before it read, so it can’t tell which, and a case can’t open this page by itself. Tell the person, in a line, when you finish.';
+    if (a.padded?.length) return ` Its address writes ${keysSaid(flow, a.padded)} another way (with leading zeros or without its letters), but not plainly enough to fill it for a case: a case can’t open this page by itself. Tell the person, in a line, when you finish.`;
+    if (a.yourself) return ' Part of its address is none of the values the pages before it read, so a case’s step says to open this page yourself. If a page before it shows that id, bind it there and make_template on that page, then make_template on this page again; otherwise tell the person, in a line, when you finish.';
+    return ' Part of its address is none of the values the pages before it read, so a case can’t open it by itself. If a page before it shows that id, bind it there and make_template on that page, then make_template on this page again; otherwise tell the person, in a line, when you finish.';
+  }
+  // Why the test found nothing, from what the page shows (lib/agent.js pageHints()), and what the person can do.
+  function hiddenSaid(why) {
+    const said = {
+      busy: 'part of the page was still loading: ask the person to wait until it has drawn, then make_template again',
+      tabs: 'the page has a tab that isn’t open: a page is clipped with one tab open, and nothing opens another. If the page’s other values are on the tab open now, split them off: write a new page’s file with the steps that read this one (rule 3), and open_page that page with its tab open; otherwise ask the person to open the tab the values are on (open_page, saying which), then make_template again',
+      closed: 'the page has a part closed behind a button (such as Show more): ask the person to open it, then make_template again',
+      pages: 'the page is one page of a longer list: a value on another of its pages isn’t read: tell the person the caseworker must open the page of the list it is on',
+      frame: 'part of the page is another site’s page shown inside it, which can’t be read from here: ask the person whether that page opens on its own, to make it a page of the flow; otherwise give the value as "typed"',
+      filtered: 'part of the page is another page shown inside it, which isn’t read while the real-time privacy filter is on: say so to the person, who may turn the filter off for this page to test it',
+    };
+    const lines = why.filter((k) => said[k]).map((k) => said[k]);
+    return lines.length ? ` Where it found nothing, ${lines.join('; ')}.` : '';
   }
   // Field keys the model may be told: a procedure value's, or one in a line of /flow/flow.md the person let in. Any
   // other (a field the person added since, whose key may be their words) is only counted.
@@ -559,10 +747,12 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     return [...named.map(tag), ...(others ? [`${others} other field${others === 1 ? '' : 's'}`] : [])].join(', ');
   }
 
-  async function askUser({ question, options, multiple = false, answerTo, decision }) {
+  async function askUser({ question, options, multiple = false, answerTo, decision, change: off }) {
     const q = ledger.restore(question);
     if (!q.ok) throw new Refusal('The question holds a placeholder this conversation didn’t issue');
+    if (await elsewhere([q.value, ...(Array.isArray(options) ? options : [])], await host.flow())) throw new Refusal(ELSEWHERE);
     if (decision !== undefined) return askDecision(q.value, decision);
+    if (off !== undefined) return askChange(q.value, off, { answerTo, options });
     let target = null;
     if (answerTo !== undefined) {
       if (options?.length) throw new Refusal('An email’s recipient is typed by the person: ask with answerTo and no options');
@@ -604,29 +794,74 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     if (!words) return chose;
     const payload = await host.preview({ purpose: 'assistant-answer', title: 'Your answer, as the assistant will see it', parts: [{ id: 'answer', label: 'Your answer', kind: 'text', text: words }], compose: (s) => [{ role: 'user', content: s.answer }] });
     if (!payload) throw new Refusal('The person didn’t send their answer');
+    told.push(words);
     return `${chose ? `${chose}, and answered` : 'The person answered'}: ${admitOne(payload, words, 'answer', 'Your answer')}`;
+  }
+
+  // Steps the caseworker does manually, or that aren't needed (tools.js stepsOff()): asked as one question with a yes
+  // and a no, and done only on the yes, as the person's own Not needed and Make it… are. Checked on a copy of the flow
+  // first, so a change that can't be made is never asked about.
+  async function askChange(question, off, { answerTo, options }) {
+    if (answerTo !== undefined || options?.length) throw new Refusal('With change, give only the question: the person answers yes or no');
+    const change = { steps: Array.isArray(off?.steps) ? off.steps.map(String) : [], to: off?.to };
+    // What a yes changes, from the change made on a copy: the person reads it, whatever the question's words.
+    const plan = offPlan(structuredClone(await host.flow()), change);
+    const numbers = plan.steps.filter((x) => !plan.already.includes(x.number)).map((x) => x.number);
+    const which = `${numbers.length === 1 ? 'step' : 'steps'} ${listed(numbers)}`;
+    const yes = change.to === 'manually' ? `Yes, the caseworker does ${which} manually` : `Yes, leave out ${which}`;
+    const no = 'No, keep it as it is';
+    const now = await host.flow().catch(() => ({}));
+    const shown = changeShown(plan);
+    const reply = await host.askUser({ question: plainWords(question, now, { pages: true }), options: [yes, no], multiple: false, change: shown });
+    const own = typeof reply?.answer === 'string' ? reply.answer.trim() : '';
+    const chosen = [...(Array.isArray(reply?.chosen) ? reply.chosen : []), own].find((x) => x === yes || x === no);
+    // The yes is to what was shown: if the flow changed meanwhile (the person in the Flow builder) so that the change
+    // would do something else, nothing is done.
+    if (chosen === yes) {
+      return `The person said yes. ${await apply('ask_user', (f) => {
+        if (JSON.stringify(changeShown(offPlan(structuredClone(f), change))) !== JSON.stringify(shown)) throw new Refusal('The flow changed while the question was open, so the change would no longer be what was shown: nothing changed. Ask again');
+        return stepsOff(f, change);
+      })}`;
+    }
+    if (chosen === no) return 'The person said no: nothing changed';
+    if (!own) throw new Refusal('The person didn’t answer');
+    const payload = await host.preview({ purpose: 'assistant-answer', title: 'Your answer, as the assistant will see it', parts: [{ id: 'answer', label: 'Your answer', kind: 'text', text: own }], compose: (s) => [{ role: 'user', content: s.answer }] });
+    if (!payload) throw new Refusal('The person didn’t send their answer');
+    told.push(own);
+    return `Nothing changed: the person answered in their own words: ${admitOne(payload, own, 'answer', 'Your answer')}`;
   }
 
   // Which answer the case takes at a decision on the route: the decision's own answers to choose from, never the
   // person's own words, and never worked out from a page. The answer goes into the case and onto the route.
-  async function askDecision(question, key) {
+  // The key may be the placeholder the model was given for it, when the person redacted it at the start (a field
+  // key the privacy model read as a name): restored only when what it stands for is a decision's field, and what is
+  // said back names it as the model wrote it. Any other placeholder stays as written, so a refusal never says what
+  // it stands for.
+  async function askDecision(question, said) {
     if (!grounding.route) throw new Refusal('decision is for grounding a route with a case: there is no case to answer it');
     const flow = await host.flow();
+    const decides = (k) => Object.hasOwn(flow.fields, k) && flow.fields[k].options?.length && flow.pages.some((p) => (p.step?.when ? [p.step.when].flat() : []).some((w) => w?.field === k && w.is === 'equals'));
+    const restored = placeholdersIn(said).length ? ledger.restore(said) : null;
+    const key = restored?.ok && decides(restored.value) ? restored.value : said;
     const f = flow.fields[key];
-    const decides = flow.pages.some((p) => (p.step?.when ? [p.step.when].flat() : []).some((w) => w?.field === key && w.is === 'equals'));
-    if (!f || !f.options?.length || !decides) throw new Refusal(`${tag(key)} isn’t a decision’s field: decision is the key of the field a decision sets`);
-    if (grounding.route.answers.some((a) => a.field === key)) throw new Refusal(`The case has answered ${tag(key)} already: ${JSON.stringify(grounding.route.answers.find((a) => a.field === key).value)}`);
+    if (!decides(key)) throw new Refusal(`${tag(said)} isn’t a decision’s field: decision is the key of the field a decision sets`);
+    // Worked out from the case's values: the person says which way this case goes, for the route only. It never goes
+    // into the case, where it would stay as the caseworker's change: the case works it out once its pages are clipped.
+    const worked = f.derive !== undefined;
+    if (grounding.route.answers.some((a) => a.field === key)) throw new Refusal(`The case has answered ${tag(said)} already: ${JSON.stringify(grounding.route.answers.find((a) => a.field === key).value)}`);
     const shown = plainWords(question, flow, { pages: true });
     const reply = await host.askUser({ question: shown, options: [...f.options], multiple: false });
     const own = typeof reply?.answer === 'string' ? reply.answer.trim() : '';
     const value = [...(Array.isArray(reply?.chosen) ? reply.chosen : []), own].find((x) => f.options.includes(x));
     if (!value) throw new Refusal(reply ? 'The person’s answer isn’t one of the decision’s answers' : 'The person didn’t answer');
     grounding.route.answers.push({ field: key, value });
-    if (grounding.route.caseId) await host.setCaseValue?.(key, value);
+    if (grounding.route.caseId && !worked) await host.setCaseValue?.(key, value);
     await host.updateFlow((fl) => { confirmRoute(fl); });
     const now = await host.flow();
-    const on = now.pages.filter((p) => ['on', 'if'].includes(routeMark(now, p, grounding)?.mark) && !grounding.locked.has(p.id)).map((p) => tag(p.id));
-    return `The case answers “${value}” for ${tag(key)}${grounding.route.caseId ? ', put into the case' : ''}. Pages on this route not locked now: ${on.join(', ') || 'none'}.`;
+    const decisions = grounding.route ? decisionFieldsOf(now) : null;
+    const on = now.pages.filter((p) => ['on', 'if'].includes(routeMark(now, p, grounding, decisions)?.mark) && !grounding.locked.has(p.id)).map((p) => tag(p.id));
+    const into = !grounding.route.caseId ? '' : worked ? ', for this route only: the flow works it out on the case from its values once its pages are clipped, so it isn’t put into the case' : ', put into the case';
+    return `The case answers “${value}” for ${tag(said)}${into}. Pages on this route not locked now: ${on.join(', ') || 'none'}.`;
   }
 
   // ---------------------------------------------------------------- the filesystem
@@ -647,11 +882,19 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const all = await host.notes.all();
     const problem = await noteProblem(path, t, { scan: host.scan || (async () => []), count: otherNotes(all, path) });
     if (problem) throw new Error(problem);
+    // A note is read in later conversations as what is known about the systems: it never names a site that isn't
+    // one of theirs, as words on a page may lead the assistant to write one there.
+    const foreign = foreignIn(String(t), hostsOf(await host.flow().catch(() => ({}))));
+    if (foreign.length) throw new Error(`The note names ${foreign[0].text}, which isn’t one of the flow’s systems: leave it out, or ask the person (ask_user) whether it is one of theirs first`);
     // A note that replaces one the assistant didn't write in this conversation (the person's, or an earlier
-    // conversation's they have kept) is always shown first; without the on-device model, so is every note, as the
-    // patterns alone can miss a name.
+    // conversation's they have kept) is always shown first; so is one with words that read as instructions to the
+    // assistant, which later conversations would read as their own notes; without the on-device model, so is every
+    // note, as the patterns alone can miss a name.
     const replaces = Object.hasOwn(all, path) && notesWritten.get(path) !== all[path];
-    if ((replaces || !(await host.modelReady?.())) && !(await host.confirmNote(path, t, { replaces }))) throw new Error('The person didn’t keep the note');
+    const orders = ordersIn(t);
+    if ((replaces || orders || !(await host.modelReady?.())) && !(await host.confirmNote(path, t, { replaces, orders }))) {
+      throw new Error(orders ? `The person didn’t keep the note: it has words that read as an instruction to you (“${orders}”). Notes hold facts about the systems (where pages are, what they and their labels are called), never what to do` : 'The person didn’t keep the note');
+    }
   };
   // Writes, and the calls on the tab, run one at a time in the order made, so a backend's write knows the call it is
   // for. Held around the tool's execution only: pi runs every call's beforeToolCall before it executes any of them.
@@ -893,7 +1136,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     /** The conversation's size: { context, input, output, requests, trimming, trimmed, limit }. */
     get usage() { return { ...usage, limit: limits.context }; },
     /** What the conversation cost: { usage, requests: [{ input, cached, cacheWrite, output }], calls: [{ name, path?, refused }] }. */
-    get metrics() { return { usage: { ...usage, limit: limits.context }, requests: perRequest.map((r) => ({ ...r })), calls: calls.map((c) => ({ ...c })) }; },
+    get metrics() { return { usage: { ...usage, limit: limits.context }, requests: perRequest.map((r) => ({ ...r })), calls: calls.map((c) => ({ ...c })), templates: templates.map((t) => structuredClone(t)) }; },
     get busy() { return !!controller; },
     get started() { return started; },
     get closed() { return closed; },
@@ -914,6 +1157,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
       if (!started || closed) throw new Error('The assistant hasn’t started: open it again');
       const payload = await host.preview({ purpose: 'assistant-message', title: 'Your message, as the assistant will see it', parts: [{ id: 'message', label: 'Your message', kind: 'text', text: String(words) }], compose: (s) => [{ role: 'user', content: s.message }] });
       if (!payload) return { ok: false, why: 'Cancelled. Nothing was sent.' };
+      told.push(String(words));
       return turn(admitOne(payload, String(words), 'message', 'Your message'));
     },
     stop() { controller?.abort(); },
@@ -921,7 +1165,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     undoBlocked(flow) {
       const last = changes.at(-1);
       if (!last) return 'The assistant hasn’t changed anything';
-      if (!flow || flowState(flow) !== flowState(last.after)) return 'The flow has changed since the assistant’s last change: undo your own changes first, or change it back by hand';
+      if (!flow || flowState(flow) !== flowState(last.after)) return 'The flow has changed since the assistant’s last change: undo your own changes first, or change it back manually';
       return null;
     },
     /** Undo the assistant's last change, when the flow is still as it left it. */
@@ -944,6 +1188,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
       ledger.clear();
       history.length = 0;
       lookedAt.clear();
+      views.clear();
       previewed.clear();
       notesSeen.clear();
       notesWritten.clear();
@@ -985,6 +1230,12 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
       { id: 'files', label: 'Other files the assistant can read', kind: 'text', text: [...(Object.keys(notes).length ? [] : ['- /memory/: no notes yet']), ...more.map((x) => `- ${x}`)].join('\n') || '- none' },
     ];
     let sent = null;
+    // A long procedure or draft: its first lines in the start, the rest read from its file. The person sees all of it.
+    const context = Number(config.assistantContextTokens) || 200000;
+    const part = (text, file, share, what) => {
+      const head = headOf(text, Math.floor(context * share) * CHARS_PER_TOKEN, file);
+      return head.more ? `${head.text}\n\n[${what} is long, ${head.more}.]` : text;
+    };
     const payload = await host.preview({
       purpose: 'assistant-start', title: 'What the assistant starts from', parts,
       compose: (s) => {
@@ -993,8 +1244,8 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
           resumed
             ? 'Help me carry on grounding this draft flow. An earlier conversation with you about it ended before we finished (the sidebar closed), and you don’t have it: the draft below is the flow as it is now, with what you changed then. Carry on from there, without redoing what is done. Here is what I let you see.'
             : grounding.route ? 'Help me ground this draft flow along the route a case of mine takes: the pages on it that aren’t grounded yet. Pages grounded for earlier routes are locked. Here is what I let you see.' : 'Help me ground this draft flow. Here is what I let you see.',
-          `## /procedure/procedure.md\n\n${s.procedure}`,
-          `## /flow/flow.md\n\n${s.draft}`,
+          `## /procedure/procedure.md\n\n${part(s.procedure, '/procedure/procedure.md', START_SHARE.procedure, 'The procedure')}`,
+          `## /flow/flow.md\n\n${part(s.draft, '/flow/flow.md', START_SHARE.flow, 'The draft')}`,
           ...systemNotes.map((n, i) => `## ${n.path}\n\n${s[`note${i}`]}`),
           `## Other files you can read\n\n${s.files}`,
         ].join('\n\n') }];

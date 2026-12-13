@@ -11,7 +11,8 @@
 //
 // Called by tools/build-demo-systems.mjs, whose page() and esc() it uses. Pure: the same procedures give the same pages.
 import { readFileSync, readdirSync } from 'node:fs';
-import { KINDS, flattenSteps, kindOf } from '../extension/lib/procedures.js';
+import { KINDS, deriveWords, flattenSteps, kindOf, whenWords } from '../extension/lib/procedures.js';
+import { itemWords } from '../extension/lib/lists.js';
 import { esc, page, uk } from './build-demo-systems.mjs';
 
 /** Where the demo's procedures are, and the address the handbook is served at by `pnpm demo`. */
@@ -53,7 +54,9 @@ function stepPage(doc, at, { step, path, n, after }) {
   const values = new Map((doc.values || []).map((v) => [v.id, v.name]));
   const systems = new Map((doc.systems || []).map((s) => [s.id, s.name]));
   const kind = kindOf(step);
-  const list = (ids) => `<ul>${ids.map((id) => `<li>${esc(values.get(id) || id)}</li>`).join('')}</ul>`;
+  // A value for each item (procedure 2 each): said, as the caseworker notes one for each.
+  const each = (id) => (doc.values || []).find((v) => v.id === id)?.each;
+  const list = (ids) => `<ul>${ids.map((id) => `<li>${esc(values.get(id) || id)}${each(id) ? ` <i>(one for each ${esc(itemWords(each(id)))})</i>` : ''}</li>`).join('')}</ul>`;
   const parts = [];
   if (path.length) {
     parts.push(`<p class="meta">Only when: ${path.map((x) => `${stepLink(at, x.step, at.get(x.step).step.text)} <b>${esc(x.answer)}</b>`).join(', then ')}</p>`);
@@ -70,6 +73,12 @@ function stepPage(doc, at, { step, path, n, after }) {
     const how = 'below' in c ? `less than ${num(c.below)}` : 'above' in c ? `more than ${num(c.above)}` : `“${c.equals}”`;
     parts.push(`<p><b>Check:</b> ${esc(values.get(c.value) || c.value)} is ${esc(how)}</p>`);
   }
+  if (kind === 'wait' && Number.isInteger(step.days)) parts.push(`<p><b>Wait:</b> ${step.days} days, then carry on with the next step.</p>`);
+  // A value this step writes down that can be worked out: how.
+  for (const id of kind === 'note' && typeof step.notes === 'string' ? [step.notes] : []) {
+    const v = (doc.values || []).find((x) => x.id === id);
+    if (v?.derive !== undefined) parts.push(`<p><b>Worked out:</b> ${esc(deriveWords(v.derive, (x) => values.get(x) || x))}.</p>`);
+  }
   if (kind === 'email' && step.email) {
     const e = step.email;
     parts.push(`<div class="template"><dl>${[['To', e.to], ['Cc', e.cc], ['Subject', e.subject]].filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>${e.body ? `<p>${esc(e.body).replaceAll('\n', '<br>')}</p>` : ''}</div>`);
@@ -77,7 +86,10 @@ function stepPage(doc, at, { step, path, n, after }) {
   if (kind === 'decide') {
     // An answer that goes back: after its own steps, back to an earlier step to do the steps from there again.
     const where = (a) => (a.steps?.length ? `go to ${stepLink(at, a.steps[0].id)}${a.back ? `, then back to ${stepLink(at, a.back)}` : ''}` : a.back ? `go back to ${stepLink(at, a.back)}` : `go to ${stepLink(at, after)}`);
-    parts.push(`<h2>Answers</h2><ul class="answers">${step.answers.map((a) => `<li><b>${esc(a.answer)}</b>: ${where(a)}</li>`).join('')}</ul>`);
+    // An answer worked out from values: what makes it that answer; the one without, otherwise.
+    const worked = step.answers.some((a) => a.when !== undefined);
+    const why = (a) => (!worked ? '' : a.when === undefined ? ' (otherwise)' : ` (when ${esc(whenWords(a.when, (id) => values.get(id) || id))})`);
+    parts.push(`<h2>Answers</h2><ul class="answers">${step.answers.map((a) => `<li><b>${esc(a.answer)}</b>${why(a)}: ${where(a)}</li>`).join('')}</ul>`);
   } else {
     parts.push(`<p class="next">Then go to ${stepLink(at, after)}.</p>`);
   }

@@ -11,16 +11,17 @@ export const CASE_ENDED = 'powerloader:case-ended';
 // follow and fetchAgain: what the fetched view asked the sidebar to do on return (follow holds a value read).
 export const CASE_SESSION_KEYS = ['fullPage', 'returnFocus', 'caseDrafts', 'readerResult', 'follow', 'fetchAgain'];
 
-export const OUTCOMES = ['finished', 'discarded', 'closed', 'expired'];
-const ENDED_EVENT = { finished: 'finish_case', discarded: 'discard_case', closed: 'close_case', expired: 'expire_case' };
+// waiting: set aside at a wait, with a bookmark kept (lib/bookmarks.js); the case is deleted as Finish deletes it.
+export const OUTCOMES = ['finished', 'discarded', 'closed', 'expired', 'waiting'];
+const ENDED_EVENT = { finished: 'finish_case', discarded: 'discard_case', closed: 'close_case', expired: 'expire_case', waiting: 'set_aside_case' };
 
-/** End the active case. outcome: 'finished' | 'discarded' | 'closed' | 'expired'. Resolves the receipt, which names no one. */
-export async function endCase(caseId, outcome, { hours } = {}) {
+/** End the active case. outcome: 'finished' | 'discarded' | 'closed' | 'expired' | 'waiting'. Resolves the receipt, which names no one. */
+export async function endCase(caseId, outcome, { hours, until } = {}) {
   if (!OUTCOMES.includes(outcome)) throw new Error('Unknown outcome');
   await mutateStorage(({ case: c, teardown }) => {
     if (teardown) return { result: null }; // already ending; carry on with it
     if (!c || c.id !== caseId) throw new Error('That case is no longer active');
-    return { patch: { teardown: { caseId, outcome, startedAt: new Date().toISOString(), ...(hours ? { hours } : {}) } } };
+    return { patch: { teardown: { caseId, outcome, startedAt: new Date().toISOString(), ...(hours ? { hours } : {}), ...(until ? { until } : {}) } } };
   }, ['case', 'teardown']);
   return completeTeardown();
 }
@@ -45,7 +46,7 @@ export async function completeTeardown() {
     const at = new Date().toISOString();
     logEvent(c, ENDED_EVENT[t.outcome] || 'discard_case', { at });
     // A case left without use: the receipt says after how long, as it was set then.
-    const r = { outcome: t.outcome, at, counts: counts(c), ...(t.hours ? { hours: t.hours } : {}) };
+    const r = { outcome: t.outcome, at, counts: counts(c), ...(t.hours ? { hours: t.hours } : {}), ...(t.until ? { until: t.until } : {}) };
     const kept = archiveLog(c, t.outcome, at, { coarse });
     const path = caseFlowPath(c, library, { indexLibrary, pathOf, stepStatus });
     if (path) kept.path = path;

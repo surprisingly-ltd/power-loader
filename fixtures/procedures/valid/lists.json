@@ -1,0 +1,167 @@
+{
+  "schema": "powerloader-procedure/2",
+  "id": "household-grant",
+  "name": "Household grant",
+  "version": "1",
+  "summary": "Note each person in the household and their weekly income, and apply when the household’s income is under £600",
+  "systems": [
+    {
+      "id": "cm",
+      "name": "Case Manager"
+    },
+    {
+      "id": "grants",
+      "name": "Grants"
+    }
+  ],
+  "values": [
+    {
+      "id": "householdSize",
+      "name": "People in household",
+      "type": "number"
+    },
+    {
+      "id": "memberName",
+      "name": "Name of a person in the household",
+      "each": "householdMember"
+    },
+    {
+      "id": "memberIncome",
+      "name": "Weekly income of a person in the household",
+      "type": "money",
+      "each": "householdMember"
+    },
+    {
+      "id": "memberDob",
+      "name": "Date of birth of a person in the household",
+      "type": "date",
+      "each": "householdMember"
+    },
+    {
+      "id": "householdIncome",
+      "name": "Household weekly income",
+      "type": "money",
+      "derive": {
+        "sum": [
+          "memberIncome"
+        ]
+      }
+    },
+    {
+      "id": "membersNoted",
+      "name": "People noted so far",
+      "type": "number",
+      "derive": {
+        "count": "memberName"
+      }
+    },
+    {
+      "id": "highestIncome",
+      "name": "Highest weekly income",
+      "type": "money",
+      "derive": {
+        "max": "memberIncome"
+      }
+    },
+    {
+      "id": "eldestBorn",
+      "name": "Date of birth of the eldest",
+      "type": "date",
+      "derive": {
+        "min": "memberDob"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "kind": "read",
+      "system": "cm",
+      "text": "On the case page, note the people in the household.",
+      "reads": [
+        "householdSize"
+      ]
+    },
+    {
+      "id": "s2",
+      "kind": "read",
+      "system": "cm",
+      "text": "Open the next person in the household, and note their name, weekly income and date of birth.",
+      "reads": [
+        "memberName",
+        "memberIncome",
+        "memberDob"
+      ]
+    },
+    {
+      "id": "s3",
+      "kind": "decide",
+      "text": "Is there anyone else in the household you haven’t noted yet?",
+      "answers": [
+        {
+          "answer": "Yes",
+          "when": {
+            "value": "membersNoted",
+            "below": "householdSize"
+          },
+          "back": "s2"
+        },
+        {
+          "answer": "No"
+        }
+      ]
+    },
+    {
+      "id": "s4",
+      "kind": "decide",
+      "text": "Is the household’s weekly income, everyone added up, under £600?",
+      "answers": [
+        {
+          "answer": "Under £600",
+          "when": {
+            "value": "householdIncome",
+            "below": 600
+          },
+          "steps": [
+            {
+              "id": "s5",
+              "kind": "fill",
+              "system": "grants",
+              "text": "Fill in the grant application, with each person in the household.",
+              "fills": [
+                "memberName",
+                "memberIncome",
+                "householdIncome"
+              ]
+            },
+            {
+              "id": "s6",
+              "kind": "email",
+              "text": "Tell the Grants Team, with a line for each person.",
+              "email": {
+                "to": "the Grants Team",
+                "subject": "Household grant",
+                "body": "Household:\n- {memberName}: £{memberIncome} a week\nTotal: £{householdIncome}"
+              }
+            }
+          ]
+        },
+        {
+          "answer": "£600 or more"
+        }
+      ]
+    },
+    {
+      "id": "s7",
+      "kind": "note",
+      "text": "Note the highest weekly income.",
+      "notes": "highestIncome"
+    },
+    {
+      "id": "s8",
+      "kind": "note",
+      "text": "Note the date of birth of the eldest.",
+      "notes": "eldestBorn"
+    }
+  ]
+}

@@ -11,6 +11,32 @@ import { validateFlow } from '../flows.js';
 export const CHARS_PER_TOKEN = 4;
 
 /**
+ * How much of the conversation's limit the start may give of /procedure/procedure.md and of /flow/flow.md. A procedure
+ * near every limit is about 140k tokens and its draft's flow.md 55k: whole, the start alone would fill a 200k
+ * conversation. The person still sees all of each; the rest is read from its file.
+ */
+export const START_SHARE = { procedure: 0.25, flow: 0.1 };
+
+/**
+ * The first lines of a long text that fit in max characters, as open_page and the start give a long page or file:
+ * { text, more }. more says where the rest is ('' when the text is all there): what to grep, and the offset
+ * read_file starts the rest from (its offset counts lines from 0). A first line longer than max is cut at max, never
+ * splitting a character, so no line is ever given whole past the limit.
+ */
+export function headOf(text, max, file) {
+  const lines = text.split('\n');
+  let shown = 0;
+  // The lines' lengths and the line breaks between them: a first line of exactly max characters is shown whole.
+  for (let size = 0; shown < lines.length && size + (shown ? 1 : 0) + lines[shown].length <= max; shown++) size += (shown ? 1 : 0) + lines[shown].length;
+  if (shown === lines.length) return { text, more: '' };
+  const how = `find what you need in ${file} with grep, or read the rest with read_file`;
+  if (shown) return { text: lines.slice(0, shown).join('\n'), more: `${lines.length} lines; lines 1 to ${shown} here: ${how}, offset ${shown}` };
+  let cut = '';
+  for (const ch of lines[0]) { if (cut.length + ch.length > max) break; cut += ch; }
+  return { text: cut, more: `${lines.length} line${lines.length === 1 ? '' : 's'}; the first ${cut.length} characters of line 1 here: ${how}, offset 0` };
+}
+
+/**
  * Tokens from one answer's usage, as either api reports it, or null when there is none: { input, output, cached,
  * cacheWrite }. input is the whole request (what the conversation is at least); cached and cacheWrite are the parts
  * of it read from and written to the provider's cache, counted apart so what a request cost can be told from its size.

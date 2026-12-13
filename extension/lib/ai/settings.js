@@ -76,7 +76,7 @@ export async function getSettings() {
   return mutateStorage(({ settings = {} }) => {
     const migrated = migrateSettings(settings);
     return { result: migrated, ...(JSON.stringify(settings) === JSON.stringify(migrated) ? {} : { patch: { settings: migrated } }) };
-  });
+  }, ['settings']); // only the settings: not every flow and procedure kept, which can be megabytes
 }
 
 export async function saveSettings(patch) {
@@ -85,7 +85,7 @@ export async function saveSettings(patch) {
     const next = migrateSettings({ ...current, ...patch, ai: { ...current.ai, ...patch.ai } });
     if (patch.ai) next.ai = validateAI(next.ai);
     return { patch: { settings: next }, result: next };
-  });
+  }, ['settings']);
 }
 
 export async function getCredential(baseUrl) {

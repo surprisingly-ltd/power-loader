@@ -44,13 +44,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PROVIDERS, complete, evalModel } from './eval-model.mjs';
+import { tabsFor } from './assistant-drive/tabs.mjs';
 import '../../extension/lib/extract.js';
 import '../../extension/lib/locators.js';
 import { compileFlow, routesOfFlow, validateFlow } from '../../extension/lib/flows.js';
 import { openStep } from '../../extension/lib/journey.js';
+import { fieldState } from '../../extension/lib/case.js';
 import { flattenSteps } from '../../extension/lib/procedures.js';
 import { norm, typeOf } from '../../extension/lib/fields.js';
 import { buildData, buildRecovery } from '../../tools/build-demo-systems.mjs';
+import { addressData } from '../../tools/build-demo-addresses.mjs';
 import { metricsOf } from './assistant-drive/metrics.mjs';
 import { movePort, movedManifest } from '../../tools/serve-demo.mjs';
 
@@ -259,7 +262,11 @@ function stopFirefox({ ff, profile }) {
 
 // ------------------------------------------------------------------ the caseworker the model plays
 
-const pageList = (s) => s.pages.map((p) => `- ${p.url}: ${p.about}`).join('\n');
+// A page's address as the caseworker names it: its url, or with `view` (one page opened in a different state, such as
+// another tab clicked) "url (view)", so two entries for one address are told apart.
+const pageKey = (p) => (p.view ? `${p.url} (${p.view})` : p.url);
+const pageNamed = (s, key) => s.pages.find((p) => pageKey(p) === key) || s.pages.find((p) => p.url === key);
+const pageList = (s) => s.pages.map((p) => `- ${pageKey(p)}: ${p.about}`).join('\n');
 const systemPrompt = (s) => `You are a caseworker building a Power Loader flow ${s.without ? `for your team's work "${s.without.name}", which has no written procedure: you know the work, and the assistant knows only what you have told it,` : `from your team's procedure "${s.procedure}"`} with its assistant, in the browser. You answer the assistant as the person sitting at the computer would: briefly, from what you know, never inventing what you don't.
 
 What you know:
@@ -271,7 +278,7 @@ ${pageList(s)}
 ${s.without ? `How you answer: as a busy caseworker typing into a chat box. One or two short sentences, at most about 25 words, answering only what was asked, in plain everyday words. Don't list everything you know or explain the work unasked: when a question asks about several things, give the main points and let the assistant ask again. Pick an option only when it is right for your work; otherwise say how it is in a few words.
 
 ` : ''}Reply with one JSON object and nothing else, one of:
-{"open": "<an address from the list>"}   to open the page the assistant asks for
+{"open": "<an address from the list, as written there>"}   to open the page the assistant asks for
 {"option": <the number of an option offered>}
 {"answer": "<your words>"}
 {"skip": true}   when nothing you can open or say fits`;
@@ -288,7 +295,7 @@ async function decide(s, look, kind, transcript) {
     const { text } = await complete(m, process.env, { system: systemPrompt(s), messages: [{ role: 'user', content: ask }], maxTokens: 600 });
     try {
       const d = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
-      if (d.open && !s.pages.some((p) => p.url === d.open)) throw new Error('not a listed page');
+      if (d.open && !s.pages.some((p) => pageKey(p) === d.open)) throw new Error('not a listed page');
       if (Number.isInteger(d.option) && !options[d.option]) throw new Error('not an option');
       transcript.push({ asked: look.pending.text, decided: d });
       return d;
@@ -380,8 +387,14 @@ async function waitReady() {
 
 // A page of the scenario: its address, or (with from) the page it is reached from by clicking its then.
 const visit = async (s, url) => {
-  const page = s.pages.find((p) => p.url === url);
-  await cmd({ op: 'go', url: page?.from || url });
+  const page = pageNamed(s, url);
+  await cmd({ op: 'go', url: page?.from || page?.url || url });
+  await onPage(page);
+};
+// What the caseworker does once a page is open: types in its boxes (a search: `type`, [label, value] pairs), then
+// clicks its `then` links or buttons.
+const onPage = async (page) => {
+  for (const [label, value] of page?.type || []) await cmd({ op: 'pagetype', label, value }).catch(() => {});
   for (const words of page?.then || []) await cmd({ op: 'pageclick', text: words }).catch(() => {});
 };
 
@@ -447,7 +460,12 @@ async function build(s, report, { converse = false } = {}) {
         report.asked.opens++;
         const d = await decide(s, l, 'open', report.transcript);
         say(`  ? ${l.pending.text.split('\n')[1]?.slice(0, 100) || 'Open a page'}  → ${d.open ? `opens ${d.open}` : 'skips'}`);
-        if (d.open) { await visit(s, d.open); await pace(); await cmd({ op: 'click', key: 'as-open-done' }); } else await cmd({ op: 'click', key: 'as-pending-skip' });
+        if (d.open) {
+          await visit(s, d.open); await pace(); await cmd({ op: 'click', key: 'as-open-done' });
+          // Making the page reads it first, which waits for a page still loading (aria-busy) for a few seconds:
+          // the card stays until then, and isn't a second request.
+          for (let i = 0; i < 40 && ((await look()).pending?.controls || []).some((x) => x.key === 'as-open-done'); i++) await sleep(500);
+        } else await cmd({ op: 'click', key: 'as-pending-skip' });
       } else {
         report.asked.questions++;
         const d = await decide(s, l, 'question', report.transcript);
@@ -474,8 +492,15 @@ async function build(s, report, { converse = false } = {}) {
   report.problems.push('The assistant didn’t finish within an hour or 400 turns');
 }
 
+// The flows as stored: each under its own key (flow:<id>, in flowIds' order), or under the old single key.
+async function storedFlows() {
+  const { flowIds = [], flows = [] } = await cmd({ op: 'stored', keys: ['flowIds', 'flows'] });
+  const own = flowIds.length ? await cmd({ op: 'stored', keys: flowIds.map((id) => `flow:${id}`) }) : {};
+  return [...flowIds.map((id) => own[`flow:${id}`]).filter(Boolean), ...flows.filter((f) => !flowIds.includes(f.id))];
+}
+
 async function check(s, report) {
-  const { flows = [] } = await cmd({ op: 'stored', keys: ['flows'] });
+  const flows = await storedFlows();
   const flow = flowOf(s, flows);
   if (!flow) { report.problems.push('No flow was made'); return null; }
   const journey = new Set(flow.journey || flow.pages.map((p) => p.id));
@@ -520,8 +545,40 @@ function expected(s) {
   const found = all.find((x) => x.no === c.no);
   if (!found) throw new Error(`The demo has no case ${c.no}`);
   // The arrears recovery's legal action, Universal Credit and consent: recovery.notice.served, recovery.uc.ref…
-  const record = { ...found, recovery: buildRecovery(all).get(c.no) };
-  return Object.fromEntries(Object.entries(c.expect).map(([key, at]) => [key, at.split('.').reduce((o, k) => o?.[k], record)]));
+  const record = { ...found, recovery: buildRecovery(all).get(c.no), addresses: addressData(all).get(c.no) };
+  // A path, or a list of them joined with spaces (a whole name: ["person.firstName", "person.lastName"]).
+  const at = (path) => path.split('.').reduce((o, k) => o?.[k], record);
+  return Object.fromEntries(Object.entries(c.expect).map(([key, path]) => [key, Array.isArray(path) ? path.map(at).join(' ') : at(path)]));
+}
+
+// What a form's box should hold, from the scenario's spec for it: a key ("dob"), a part of one's value for a box
+// that holds only that part ("dob.day", "dob.month", "dob.year", "tenantName.first", "tenantName.last", and
+// "monthlyRent.pounds", whole pounds, rounded as a form's hint asks a person to), or "=words": the box's value exactly
+// (a radio's or checkbox's value when it is chosen). { key, part, exact }. A form's "yourself" names boxes Power
+// Loader should leave empty for the caseworker, by the same specs: what they type there.
+function boxSpec(spec) {
+  if (spec.startsWith('=')) return { exact: spec.slice(1) };
+  const [key, part = null] = spec.split('.');
+  return { key, part };
+}
+function partOf(value, part) {
+  const v = String(value ?? '');
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  if (part === 'day' || part === 'month' || part === 'year') return d ? String(Number(d[{ year: 1, month: 2, day: 3 }[part]])) : '';
+  if (part === 'first') return v.trim().split(/\s+/)[0] || '';
+  if (part === 'last') return v.trim().split(/\s+/).slice(1).join(' ');
+  if (part === 'pounds') return /^-?\d+(\.\d+)?$/.test(v) ? String(Math.round(Number(v))) : '';
+  return v;
+}
+function boxRight(flow, spec, value, want, seen, s) {
+  const { key, part, exact } = boxSpec(spec);
+  if (exact !== undefined) return { right: value === exact, wanted: exact };
+  const w = Object.hasOwn(want, key) ? want[key] : seen[key];
+  if (part) {
+    const p = partOf(w, part);
+    return { right: !!p && String(value).trim().replace(/^0+(?=\d)/, '') === p, wanted: p };
+  }
+  return { right: s.without ? loose(value, w) : same(flow.fields[key] || {}, value, w), wanted: w };
 }
 // A value as clipped or filled against the one wanted: the same as its field compares them, or, for words (an
 // address the page writes on one line), the wanted words within it.
@@ -562,8 +619,10 @@ async function runCase(s, flow, report) {
   // A flow that can't start a case says why on its card (a page failed its test, a form not made…): that is the
   // problem, not every page after it.
   const card = await look({ app: true, max: 20000 });
-  if (card.controls.find((x) => x.key === `start-flow-${flow.id}`)?.disabled) {
-    const why = (card.app || '').match(/Can’t start yet: [^\n]*/)?.[0] || 'Can’t start yet';
+  const startButton = card.controls.find((x) => x.key === `start-flow-${flow.id}`);
+  if (startButton?.disabled) {
+    // This flow's reason, on its own Start button: the app's text has every card's, another flow's first.
+    const why = startButton.title ? `Can’t start yet: ${startButton.title}` : 'Can’t start yet';
     report.case.push({ url: c.start, ok: false, said: why });
     report.problems.push(`Case: the flow can’t start a case. ${why}`);
     return;
@@ -602,41 +661,81 @@ async function runCase(s, flow, report) {
     for (const k of wrong) report.problems.push(`Case: ${url} clipped ${k} as “${values[k]}”, not “${want[k]}”`);
     say(`  ✂ ${url}: ${got.length} of ${reads.length} values${wrong.length ? `, ${wrong.length} wrong` : ''}`);
   };
-  // A page to clip: its address, or { url, then }: links or buttons clicked once it is open (a closed section).
+  // A page to clip: its address, or { url, then, tabs }: links or buttons clicked once it is open (a closed section);
+  // tabs: the tabs of a page clipped with one open at a time, a page of the flow for each (tabsFor()).
   for (const entry of c.clip) {
     const url = typeof entry === 'string' ? entry : entry.url;
-    await visit(s, url);
-    if (typeof entry !== 'string') for (const words of entry.then || []) await cmd({ op: 'pageclick', text: words }).catch(() => {});
-    await clipHere(url);
+    // open: 'steps': each page is opened as the caseworker would, with its step's own Go to button on the Case tab,
+    // and where it lands is checked against the case's own page for it (the flow's address for this case).
+    const byStep = c.open === 'steps' && entry.byStep !== false;
+    if (!byStep || !(await openByStep(flow, url, entry, report))) await visit(s, url);
+    if (typeof entry !== 'string') await onPage(entry);
+    if (typeof entry === 'string' || !entry.tabs?.length) { await clipHere(url); continue; }
+    // { tabs }: a page clipped with one tab open at a time (Power Loader never opens a tab), so each page of the flow
+    // at this address is clipped with the tab its template reads (named in its selectors), as the caseworker opens it.
+    // A template that names no tab reads the page as it opens: opened again for it, when another tab was opened before.
+    let moved = false;
+    for (const tab of tabsFor(flow, new URL(url, DEMO).href, entry.tabs)) {
+      if (tab) { await cmd({ op: 'pageclick', text: tab }).catch(() => {}); await sleep(1500); moved = true; }
+      else if (moved) { await visit(s, url); await onPage(entry); moved = false; }
+      await clipHere(url);
+    }
   }
   if (c.form) {
     await cmd({ op: 'go', url: c.form.from });
     await cmd({ op: 'pageclick', text: c.form.link });
     await sleep(1500);
     await pace();
-    await cmd({ op: 'click', keyPrefix: 'fill-' });
-    await sleep(2500);
-    const d = (await look()).dialogs.at(-1);
-    const n = Number((d?.text.match(/Fill (\d+) box/) || [])[1] || 0);
-    if (n) { await pace(); await cmd({ op: 'click', text: `Fill ${n} box`, dialog: true }); await sleep(1500); }
-    const filled = Number(((await look()).announce.match(/Filled (\d+) box/) || [])[1] || 0);
-    const ok = filled >= (c.form.atLeast || 1);
-    report.case.push({ url: c.form.link, ok, said: `filled ${filled} boxes${c.form.atLeast ? ` (at least ${c.form.atLeast} expected)` : ''}` });
-    if (!ok) report.problems.push(`Case: the form filled ${filled} boxes, not at least ${c.form.atLeast || 1}`);
-    say(`  ✎ ${c.form.link}: filled ${filled} boxes`);
-    // Each box the scenario names, as the form now shows it, against the demo's value for the case.
-    const boxes = await cmd({ op: 'formvalues' });
-    for (const [label, key] of Object.entries(c.form.boxes || {})) {
-      const box = boxes.find((b) => b.label === label);
-      const value = box?.value ?? '';
-      const right = !!box && (s.without ? loose(value, want[key]) : same(flow.fields[key] || {}, value, Object.hasOwn(want, key) ? want[key] : seen[key]));
-      report.case.push({ url: `${c.form.link}: ${label}`, ok: right, said: box ? `“${value}”${right ? '' : `, not “${want[key] ?? seen[key] ?? ''}”`}` : 'no such box on the form' });
-      if (!right) report.problems.push(`Case: the form’s ${label} box ${!box ? 'isn’t on the form' : value ? `has “${value}”, not “${want[key] ?? seen[key]}”` : 'wasn’t filled'}`);
+    // A form of more than one page: each is filled as it is on screen, then its button (Continue) shows the next.
+    const pages = [c.form];
+    for (let n = c.form.next; n; n = n.next) pages.push(n);
+    for (const [i, part] of pages.entries()) {
+      const where = i ? `${c.form.link} (after ${part.button})` : c.form.link;
+      if (i) { await pace(); await cmd({ op: 'pageclick', text: part.button }).catch(() => {}); await sleep(1500); }
+      // No Fill button: the form's page wasn't made, so the case can't fill it (a problem, not a stopped drive).
+      const fillable = await cmd({ op: 'click', keyPrefix: 'fill-' }).then(() => true, (e) => { if (!/no control/.test(e.message)) throw e; return false; });
+      if (!fillable) {
+        report.case.push({ url: where, ok: false, said: 'no Fill button: the form’s page isn’t made' });
+        report.problems.push(`Case: no Fill button on ${where}: the form’s page isn’t made`);
+        say(`  ✎ ${where}: no Fill button`);
+        return;
+      }
+      await sleep(2500);
+      const d = (await look()).dialogs.at(-1);
+      const n = Number((d?.text.match(/Fill (\d+) box/) || [])[1] || 0);
+      if (n) { await pace(); await cmd({ op: 'click', text: `Fill ${n} box`, dialog: true }); await sleep(2500); }
+      const filled = Number(((await look()).announce.match(/Filled (\d+) box/) || [])[1] || 0);
+      const ok = filled >= (part.atLeast || 1);
+      report.case.push({ url: where, ok, said: `filled ${filled} boxes${part.atLeast ? ` (at least ${part.atLeast} expected)` : ''}` });
+      if (!ok) report.problems.push(`Case: ${where} filled ${filled} boxes, not at least ${part.atLeast || 1}`);
+      say(`  ✎ ${where}: filled ${filled} boxes`);
+      // Each box the scenario names, as the form now shows it, against the demo's value for the case.
+      const boxes = await cmd({ op: 'formvalues' });
+      for (const [label, spec] of Object.entries(part.boxes || {})) {
+        const box = boxes.find((b) => b.label === label);
+        const value = box?.value ?? '';
+        const { right: r, wanted } = boxRight(flow, spec, value, want, seen, s);
+        const right = !!box && r;
+        report.case.push({ url: `${where}: ${label}`, ok: right, said: box ? `“${value}”${right ? '' : `, not “${wanted ?? ''}”`}` : 'no such box on the form' });
+        if (!right) report.problems.push(`Case: the form’s ${label} box ${!box ? 'isn’t on the form' : value ? `has “${value}”, not “${wanted}”` : 'wasn’t filled'}`);
+      }
+      // Boxes Power Loader should leave to the person (whole pounds, and the case's value has pence): left empty,
+      // then typed by the caseworker as the form's hint asks.
+      for (const [label, spec] of Object.entries(part.yourself || {})) {
+        const box = boxes.find((b) => b.label === label);
+        const left = !!box && !String(box.value ?? '').trim();
+        const { wanted } = boxRight(flow, spec, '', want, seen, s);
+        report.case.push({ url: `${where}: ${label}`, ok: left, said: !box ? 'no such box on the form' : left ? `left for the caseworker, who types “${wanted}”` : `filled with “${box.value}”, not left for the caseworker` });
+        if (!left) report.problems.push(`Case: the form’s ${label} box ${!box ? 'isn’t on the form' : `was filled with “${box.value}”, not left for the caseworker`}`);
+        if (box && wanted) await cmd({ op: 'pagefill', label, value: wanted }).catch(() => {});
+      }
     }
   }
   // The caseworker submits the form, as they would, and copies its reference off the confirmation screen.
   if (c.submit) {
     await pace();
+    // What the caseworker does on the form before sending it, by the words they click (a declaration to tick).
+    for (const words of c.submit.before || []) await cmd({ op: 'pageclick', text: words }).catch(() => {});
     await cmd({ op: 'pageclick', text: c.submit.button });
     await sleep(1500);
     const shown = await cmd({ op: 'pagetext' });
@@ -672,7 +771,11 @@ async function runCase(s, flow, report) {
       // Money as a person reads it (£1,833.36) is compared as a number.
       const plain = words.replace(/£|(?<=\d),(?=\d{3})/g, '');
       const asMoney = (k) => (s.without ? /^\d+(\.\d+)?$/.test(String(want[k])) : flow.fields[k]?.type === 'money');
-      const lacking = c.email.has.filter((k) => !Object.hasOwn(want, k) || !(s.without ? holds(words, want[k]) : (plain.includes(String(want[k])) || (asMoney(k) && plain.includes(Number(want[k]).toFixed(2))))));
+      // An NI number, postcode or phone number as the case keeps it may be spaced either way: compared without spaces or case.
+      const bare = (x) => String(x).replace(/\s+/g, '').toLowerCase();
+      const spaced = (k) => ['nino', 'postcode', 'phone'].includes(typeOf(flow.fields[k] || {}));
+      const lacking = c.email.has.filter((k) => !Object.hasOwn(want, k) || !(s.without ? holds(words, want[k])
+        : (plain.includes(String(want[k])) || (asMoney(k) && plain.includes(Number(want[k]).toFixed(2))) || (spaced(k) && bare(plain).includes(bare(want[k]))))));
       const ok = !!e.mailto && !lacking.length;
       report.case.push({ url: 'Email', ok, said: `${e.mailto ? 'opens in the email app' : `can’t open (${e.title || 'no link'})`}${lacking.length ? `; doesn’t have ${lacking.join(', ')}` : ''}`, values: [words.replace(/\s+/g, ' ').slice(0, 300)] });
       if (!e.mailto) report.problems.push(`Case: the email can’t open: ${e.title || 'no link'}`);
@@ -731,7 +834,7 @@ const questionOf = (s, id) => {
   const find = (steps) => { for (const x of steps || []) { if (x.id === id) return x; for (const a of x.answers || []) { const f = find(a.steps); if (f) return f; } } return null; };
   return find(procedureDoc.steps)?.text || id;
 };
-const storedFlow = async (s) => flowOf(s, (await cmd({ op: 'stored', keys: ['flows'] })).flows || []);
+const storedFlow = async (s) => flowOf(s, await storedFlows());
 const fieldOf = (flow, step) => Object.keys(flow.fields).find((k) => flow.fields[k].procedure === step);
 // A case that goes back (docs/plans/procedure-loops.md) answers a decision once a round it is asked in: a list, in
 // order. Its route is its last round's: each decision's answer in that round, if it is asked in it.
@@ -739,6 +842,41 @@ const routeKeyOf = (c) => {
   const rounds = Math.max(1, ...Object.values(c.answers).map((a) => (Array.isArray(a) ? a.length : 1)));
   return Object.entries(c.answers).map(([id, a]) => [id, Array.isArray(a) ? a[rounds - 1] : a]).filter(([, a]) => a != null).map(([id, a]) => `${id}=${a}`).join('>');
 };
+
+// A route's key (decisions outermost first) is one the case takes when each of its answers is the case's.
+const routeTaken = (key, caseKey) => { const has = new Set(caseKey.split('>')); return key === '' || key.split('>').every((x) => has.has(x)); };
+
+/**
+ * Open the case's page for a clip with its step's own button, as the caseworker would: the step whose page's
+ * template matches the page, its Go to button, and the address it opens against the case's own (url, or the
+ * entry's `lands`: where a search page is opened, before the caseworker searches). Notes a problem when the step
+ * has no button (its address needs a value the case lacks, or it is the same for every case) or opens another
+ * page. true when it opened the right page.
+ */
+async function openByStep(flow, url, entry, report) {
+  const want = new URL(typeof entry === 'string' ? url : entry.lands || url, DEMO).href;
+  const page = flow.pages.find((p) => p.role === 'input' && urlMatches(p, new URL(url, DEMO).href));
+  if (!page) { report.problems.push(`Case: no page of the flow is for ${url}`); return false; }
+  await stepsAsText();
+  await cmd({ op: 'click', key: `step-go-${page.id}` }).catch(() => {});
+  await sleep(600);
+  const l = await look({ app: true });
+  const go = l.controls.find((x) => x.key === 'step-open' && !x.disabled);
+  if (!go) {
+    const needs = (l.app || '').match(/To go on, Power Loader needs[^\n]*/)?.[0] || '';
+    report.case.push({ url: `${page.name}: opened by its step`, ok: false, said: needs || 'no Go to button' });
+    report.problems.push(`Case: ${page.name} has no Go to button for this case${needs ? ` (${needs})` : ''}`);
+    return false;
+  }
+  await cmd({ op: 'click', key: 'step-open' });
+  await sleep(2000);
+  const at = (await look()).tab.url;
+  const right = at === want;
+  report.case.push({ url: `${page.name}: opened by its step`, ok: right, said: right ? at : `opened ${at}, not ${want}` });
+  if (!right) report.problems.push(`Case: ${page.name}’s Go to opened ${at}, not ${want}`);
+  say(`  ${right ? '→' : '✗'} ${page.name}: ${at}`);
+  return right;
+}
 
 async function startCase(s, c, flow) {
   await cmd({ op: 'click', key: 'mode-casework' }); await sleep(800);
@@ -756,6 +894,40 @@ async function endCase() {
   await sleep(800);
 }
 // The case's open step, as the Case tab has it, from the flow as stored and the case.
+/**
+ * A case's lists against the scenario's: rows { item: [{ key: value }] }, in order, each value compared as its field's
+ * type; worked { key: value }, worked out from them (a total, a count). The scenario names keys by the procedure's
+ * value ids, which a flow made from it keeps as its fields' keys. { said: [line], problems: [line] }.
+ */
+function listsCheck(flow, now, c) {
+  const lib = { fields: flow.fields, steps: [], profiles: [], forms: {} };
+  const said = [];
+  const problems = [];
+  // A procedure's value id as the flow's field key (the same, or the library's key it was drafted to).
+  const keyOf = (id) => (flow.fields[id] ? id : Object.keys(flow.fields).find((k) => flow.fields[k].procedure === id) || id);
+  for (const [item, want] of Object.entries(c.rows || {})) {
+    const rows = Array.isArray(now?.lists?.[item]?.rows) ? now.lists[item].rows : [];
+    said.push(`${item}: ${rows.length} rows (${rows.map((r) => Object.entries(r.values || {}).map(([k, v]) => `${k} ${v}`).join(', ')).join(' | ')})`);
+    if (rows.length !== want.length) problems.push(`${rows.length} ${item} rows, not ${want.length}`);
+    want.forEach((w, i) => {
+      for (const [id, v] of Object.entries(w)) {
+        const k = keyOf(id);
+        const g = rows[i]?.values?.[k];
+        if (!flow.fields[k]) problems.push(`no field ${k}`);
+        else if (!same(flow.fields[k], g, v)) problems.push(`${item} ${i + 1}'s ${k} is “${g ?? ''}”, not “${v}”`);
+      }
+    });
+  }
+  for (const [id, v] of Object.entries(c.worked || {})) {
+    const k = keyOf(id);
+    const st = flow.fields[k] && now ? fieldState(now, lib, k) : null;
+    said.push(`${k}: ${st?.value ?? '(none)'} (${st?.status || 'no field'})`);
+    if (!st || !['worked', 'manual', 'resolved', 'ok'].includes(st.status) || !same(flow.fields[k], st.value, v)) problems.push(`${k} is “${st?.value ?? ''}”, not “${v}”`);
+    else if (st.status !== 'worked') problems.push(`${k} wasn’t worked out (${st.status})`);
+  }
+  return { said, problems };
+}
+
 async function openNow(flow) {
   const { case: c } = await cmd({ op: 'stored', keys: ['case'] });
   const steps = compileFlow(flow).files['steps.json'].steps;
@@ -775,30 +947,57 @@ async function walk(flow, c, { clip = false, alone = false, choose = null, email
   let opened = null;
   // How many times each decision has been answered: a case that goes back answers it again, with its next answer.
   const asked = {};
+  // Set aside at a wait and resumed from its bookmark (docs/plans/worked-out-logic.md), the case asks again the
+  // decisions before the wait: given the answers they had, not the next ones.
+  const last = {};
+  let again = -1;
+  const order = (id) => flow.pages.findIndex((p) => p.id === id);
+  const pick = (proc, given) => {
+    if (again >= 0 && proc in last) return last[proc];
+    const n = asked[proc] || 0;
+    asked[proc] = n + 1;
+    last[proc] = Array.isArray(given) ? given[Math.min(n, given.length - 1)] : given;
+    return last[proc];
+  };
   await stepsAsText();
   for (let i = 0; i < 90; i++) {
     const { step } = await openNow(flow);
     if (!step) return out;
+    if (again >= 0 && order(step.id) > again) again = -1;
     // The step opened from the list: choosing the open one again would close it.
     if (opened !== step.id) { await cmd({ op: 'click', key: `step-go-${step.id}` }); opened = step.id; }
     await sleep(500);
     const keys = new Set(((await look({ app: true })).controls || []).map((x) => x.key));
+    // A decision worked out from the case's values (docs/plans/worked-out-logic.md) shows its answer on the step:
+    // the case's own answer is chosen once a time it is asked, changing it only when they differ.
+    const fieldOf = (k) => Object.keys(flow.fields).find((f) => k.startsWith(`step-answer-${f}-`));
+    let changed = false;
+    for (const field of new Set([...keys].filter((k) => k?.startsWith('step-answer-')).map(fieldOf).filter((f) => flow.fields[f]?.derive))) {
+      const proc = flow.fields[field].procedure;
+      const seen = `${field}@${step.id}#${out.rounds}${again >= 0 ? '#again' : ''}`;
+      if (asked[seen]) continue;
+      asked[seen] = true;
+      const want = pick(proc, c.answers?.[proc]);
+      if (!want) continue;
+      const now = (await cmd({ op: 'stored', keys: ['case'] })).case?.manual?.[field];
+      if (now !== want) { await cmd({ op: 'click', key: `step-answer-${field}-${want}` }); await sleep(900); changed = true; }
+      out.decided.push(`${proc}=${want} (worked out)`);
+    }
+    // Changed, the case may take another way: look again at the step open now.
+    if (changed) continue;
     // A decision the step waits on.
-    const ask = [...keys].find((k) => k?.startsWith('step-answer-'));
+    const ask = [...keys].find((k) => k?.startsWith('step-answer-') && !flow.fields[fieldOf(k)]?.derive);
     if (ask) {
       const field = Object.keys(flow.fields).find((k) => ask.startsWith(`step-answer-${k}-`));
       const question = flow.procedure?.doc ? (function find(steps) { for (const x of steps || []) { if (x.id === flow.fields[field]?.procedure) return x.text; for (const a of x.answers || []) { const f = find(a.steps); if (f) return f; } } return null; })(flow.procedure.doc.steps) : null;
       // The answers as the Case tab offers them: its buttons, step-answer-<field>-<answer>.
       const offered = [...keys].filter((k) => k?.startsWith(`step-answer-${field}-`)).map((k) => k.slice(`step-answer-${field}-`.length));
       const proc = flow.fields[field]?.procedure;
-      const given = c.answers[proc];
-      const n = asked[proc] || 0;
-      const want = choose ? await choose(question || flow.fields[field]?.label || field, offered) : Array.isArray(given) ? given[Math.min(n, given.length - 1)] : given;
+      const want = choose && !(again >= 0 && proc in last) ? (last[proc] = await choose(question || flow.fields[field]?.label || field, offered)) : pick(proc, c.answers?.[proc]);
       if (!want) throw new Error(`Case ${c.as} has no answer for ${field}`);
       await cmd({ op: 'click', key: `step-answer-${field}-${want}` });
       for (let t = 0; t < 20 && (await cmd({ op: 'stored', keys: ['case'] })).case?.manual?.[field] !== want; t++) await sleep(250);
       await sleep(500);
-      asked[proc] = n + 1;
       out.decided.push(`${flow.fields[field].procedure}=${want}`);
       continue;
     }
@@ -818,6 +1017,32 @@ async function walk(flow, c, { clip = false, alone = false, choose = null, email
       out.steps++;
       continue;
     }
+    // A wait: the case set aside with a bookmark (no case reference clipped: one typed first), then resumed from it
+    // at once, as on its date; nobody waits in a drive. Resumed, its pages are clipped again and the decisions
+    // before the wait asked again. With bookmarks switched off, the wait starts and the step is done (Carry on now).
+    if (keys.has('step-wait-go')) {
+      if (keys.has('step-wait-no-ref')) {
+        await cmd({ op: 'type', key: 'choose-ref', value: `DRIVE/${c.as}` }); await cmd({ op: 'click', key: 'choose-ref-use' }); await sleep(700);
+      }
+      const had = new Set(((await cmd({ op: 'stored', keys: ['bookmarks'] })).bookmarks || []).map((b) => b.id));
+      // The case as it was before its first wait: a list's rows go with it (lib/bookmarks.js keeps their number only).
+      if (!out.beforeWait) out.beforeWait = (await cmd({ op: 'stored', keys: ['case'] })).case || null;
+      await cmd({ op: 'click', key: 'step-wait-go' }); await sleep(900);
+      const b = ((await cmd({ op: 'stored', keys: ['bookmarks'] })).bookmarks || []).find((x) => !had.has(x.id));
+      if (b) {
+        say(`  ⏸ ${step.name}: set aside until ${b.until}; resumed`);
+        for (let t = 0; t < 20 && !(await look({ app: true })).controls?.some((x) => x.key === `bookmark-resume-${b.id}` && !x.disabled); t++) await sleep(250);
+        await cmd({ op: 'click', key: `bookmark-resume-${b.id}` });
+        for (let t = 0; t < 40 && !(await cmd({ op: 'stored', keys: ['case'] })).case?.steps?.[step.id]?.done; t++) await sleep(250);
+        await sleep(700);
+        out.decided.push(`${step.id} set aside, resumed`);
+        again = order(step.id);
+        opened = null;
+        out.steps++;
+        continue;
+      }
+      out.decided.push(`${step.id} waited`);
+    }
     if (step.notVisited) out.byHand ||= step.id;
     // An email's words as the case fills them in, for checking against the case's own values.
     if (emails && step.role === 'email') emails.push(await cmd({ op: 'email' }).catch(() => null));
@@ -826,7 +1051,10 @@ async function walk(flow, c, { clip = false, alone = false, choose = null, email
       await cmd({ op: 'type', key: `step-var-${k}`, value: v }); await cmd({ op: 'click', key: `step-var-${k}-use` }); await sleep(700);
     }
     const page = step.role === 'input' && step.profileId ? flow.pages.find((p) => p.id === step.id) : null;
-    const url = clip && page ? c.pages.map((x) => x.url).find((u) => urlMatches(page, u)) : null;
+    // A page clipped once a round for each of several (each person in a household): the next of its pages each time.
+    const fits = clip && page ? c.pages.map((x) => x.url).filter((u) => urlMatches(page, u)) : [];
+    const prior = again >= 0 ? out.clips.filter((x) => x.step === step.id && !x.again).at(-1)?.url : null;
+    const url = prior || (fits.length ? fits[out.clips.filter((x) => x.step === step.id && !x.again).length % fits.length] : null);
     if (url) {
       await cmd({ op: 'go', url }); await sleep(1500);
       for (const words of c.pages.find((x) => x.url === url)?.then || []) await cmd({ op: 'pageclick', text: words }).catch(() => {});
@@ -841,12 +1069,13 @@ async function walk(flow, c, { clip = false, alone = false, choose = null, email
       }
       const reads = Object.keys(page.draft.profile.fields || {});
       const n = reads.filter((k) => got?.values?.[k] != null && String(got.values[k]).trim() !== '').length;
-      out.clips.push({ step: step.id, round: out.rounds, url, ok: !!got && n === reads.length, said: offered ? `${n} of ${reads.length} values` : 'no Clip this page', template: got?.profile?.id || null, revision: got?.revision || null });
+      // Clipped again after a resume (the same page as before): kept apart from the count of its pages.
+      out.clips.push({ step: step.id, round: out.rounds, ...(again >= 0 ? { again: true } : {}), url, ok: !!got && n === reads.length, said: offered ? `${n} of ${reads.length} values` : 'no Clip this page', template: got?.profile?.id || null, revision: got?.revision || null });
       say(`  ✂ ${url}: ${offered ? `${n} of ${reads.length} values` : 'no clip offered'}`);
       if (got) {
         out.steps++;
         // The same step clipped again and again: it isn't the clip the step is done by.
-        if (out.clips.filter((x) => x.step === step.id && x.round === out.rounds).length >= 3) throw new Error(`Case ${c.as}: ${step.id} isn’t done by its clip on ${url}: the clip used template ${got.profile?.id}, the step wants ${step.profileId}; the Case tab says ${((await look({ app: true })).app || '').split('\n').slice(0, 40).join(' | ').slice(0, 1200)}`);
+        if (out.clips.filter((x) => x.step === step.id && x.round === out.rounds && !x.again).length >= 3) throw new Error(`Case ${c.as}: ${step.id} isn’t done by its clip on ${url}: the clip used template ${got.profile?.id}, the step wants ${step.profileId}; the Case tab says ${((await look({ app: true })).app || '').split('\n').slice(0, 40).join(' | ').slice(0, 1200)}`);
         continue;
       }
     }
@@ -910,9 +1139,11 @@ async function groundCases(s, report, cases) {
     const w = await walk(flow, c, { alone: c.do === 'alone', choose: chooserFor(s, c) });
     row.said.push(`by hand from ${w.byHand || 'nowhere'} after ${w.steps} steps; answered ${w.decided.join(', ') || 'nothing'}`);
     say(`  ${row.said.at(-1)}; the case has ${JSON.stringify((await openNow(flow)).c?.manual || {})}`);
-    // Without the procedure the first conversation may ground more than its own route (pages shared, routes that
+    // The first conversation may ground more than its own route (pages shared, routes that
     // end in emails): a case finding its route grounded already is good, not a problem.
-    if (!w.byHand) { if (s.without) { row.said.push('its route was grounded already'); row.already = true; } else report.problems.push(`Case ${c.as}: no step on a route not grounded`); await endCase(); continue; }
+    const taken = s.without ? [] : (routesOfFlow(flow) || []).filter((r) => routeTaken(r.key, routeKeyOf(c)));
+    const groundedAlready = s.without || (taken.length > 0 && taken.every((r) => r.grounded));
+    if (!w.byHand) { if (groundedAlready) { row.said.push('its route was grounded already'); row.already = true; } else report.problems.push(`Case ${c.as}: no step on a route not grounded`); await endCase(); continue; }
     if (c.do === 'ground') {
       if (!/No automation for this case from here yet/.test(await appText())) report.problems.push(`Case ${c.as}: no “No automation for this case from here yet” at ${w.byHand}`);
       await cmd({ op: 'click', key: 'step-ground' }); await sleep(1500);
@@ -937,10 +1168,13 @@ async function groundCases(s, report, cases) {
       await cmd({ op: 'click', key: 'as-back-to-case' }).catch(() => report.problems.push(`Case ${c.as}: no Back to the case`));
       await sleep(2000);
       const after = await storedFlow(s);
-      const route = s.without ? null : routesOfFlow(after).find((r) => r.key === routeKeyOf(c));
+      // Decisions one after another are separate routes (lib/procedures.js routesOf()): the case's routes are each
+      // one its answers take, and it is grounded when all of them are.
+      const mine = s.without ? [] : routesOfFlow(after).filter((r) => routeTaken(r.key, routeKeyOf(c)));
+      const route = mine.find((r) => !r.grounded) || mine[0] || null;
       // Without the procedure the route's key is the assistant's: grounded is one more route grounded than before
       // (the rerun checks it is this case's).
-      row.grounded = s.without ? groundedCount(after) > before : !!route?.grounded;
+      row.grounded = s.without ? groundedCount(after) > before : mine.length > 0 && mine.every((r) => r.grounded);
       row.routes = `${groundedCount(after)} of ${routesOfFlow(after).length}`;
       if (!row.grounded) report.problems.push(`Case ${c.as}: its route isn’t grounded after the assistant (${route ? route.pages.filter((id) => { const p = after.pages.find((x) => x.id === id); return p && !pageMade(p); }).join(', ') : s.without ? `${before} routes grounded before, ${groundedCount(after)} after` : 'no such route'})`);
       say(`  route ${row.grounded ? 'grounded' : 'NOT grounded'}; ${row.routes} routes grounded`);
@@ -967,6 +1201,25 @@ async function rerun(s, report, cases) {
     if (['ground', 'build'].includes(c.do) && w.byHand) report.problems.push(`Again, case ${c.as}: by hand from ${w.byHand}`);
     if (c.do === 'alone' && !w.byHand) report.problems.push(`Again, case ${c.as}: no step by hand, though nobody grounded its route`);
     for (const x of w.clips.filter((y) => !y.ok)) report.problems.push(`Again, case ${c.as}: ${x.url} ${x.said}`);
+    // A list's rows (docs/plans/lists.md): every member's values, a row each, and what is worked out from them.
+    if (c.rows || c.worked) {
+      const { c: now } = await openNow(flow);
+      // Set aside at a wait, the rows went with the case: checked as they were before it, and the case resumed must
+      // know how many there were, so nothing is worked out from fewer.
+      const got = listsCheck(flow, w.beforeWait || now, c);
+      if (w.beforeWait) {
+        got.said.unshift('before the wait');
+        for (const item of Object.keys(c.rows || {})) {
+          const had = w.beforeWait.lists?.[item]?.rows?.length || 0;
+          const left = now?.lists?.[item]?.rows?.length || 0;
+          got.said.push(`after: ${left} ${item} rows, ${now?.listsBefore?.[item] ?? 'no'} before`);
+          if (left < had && now?.listsBefore?.[item] !== had) got.problems.push(`resumed with ${left} ${item} rows, but doesn’t know it had ${had}`);
+        }
+      }
+      report.reruns.at(-1).rows = got.said;
+      for (const x of got.problems) report.problems.push(`Again, case ${c.as}: ${x}`);
+      say(`  rows: ${got.said.join('; ')}`);
+    }
     if ((await look()).pane) report.problems.push(`Again, case ${c.as}: the assistant was open during the run`);
     await endCase();
   }
@@ -991,7 +1244,7 @@ async function runRoutesWithout(s, report) {
     if (!given?.procedure?.doc) throw new Error(`${opts.flow} holds no flow with steps (a report's "built")`);
     say(`\n  case ${first.as} (${first.no}): the flow from ${opts.flow}, its first conversation skipped`);
     await welcomed();
-    await cmd({ op: 'store', values: { flows: [given] } });
+    await cmd({ op: 'store', values: { flowIds: [given.id], [`flow:${given.id}`]: given } });
     await sleep(1500);
   } else {
     say(`\n  case ${first.as} (${first.no}): the flow made with it`);

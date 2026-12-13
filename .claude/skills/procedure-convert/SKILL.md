@@ -1,6 +1,6 @@
 ---
 name: procedure-convert
-description: Convert written procedures (an organisation's step-by-step instructions, exported from an intranet of procedures or any other source as HTML, Markdown, plain text or a folder of them) into Power Loader procedure files (powerloader-procedure/1 JSON), with a conversion report for the maintainer to review before publishing them in a forms library. Use when someone wants to turn written procedures into Power Loader procedure files, re-convert a procedure that changed, check a converted procedure, or improve this conversion. Not for making or editing flows, and not run inside the extension.
+description: Convert written procedures (an organisation's step-by-step instructions, exported from an intranet of procedures or any other source as HTML, Markdown, plain text or a folder of them) into Power Loader procedure files (powerloader-procedure/1 or /2 JSON), with a conversion report for the maintainer to review before publishing them in a forms library. Use when someone wants to turn written procedures into Power Loader procedure files, re-convert a procedure that changed, check a converted procedure, or improve this conversion. Not for making or editing flows, and not run inside the extension.
 ---
 
 # Converting written procedures into procedure files
@@ -43,10 +43,11 @@ Copied from `KINDS` in `extension/lib/procedures.js` (`tests/js/procedure-skill.
 | `read` | Read | `system`, `reads` | take the values in `reads` from what is on screen, on a system |
 | `note` | Write down | `notes` | the caseworker writes something down or makes a judgement, the value in `notes` |
 | `check` | Check | `check` | confirm something holds; `check` gives a value and a constant it must be below, above or equal to |
-| `decide` | Decide | `answers` | a question with two or more answers, and the steps for each answer; an answer may end by going back (`back`) to an earlier step at its level or above, not a decision, to do the steps from there again |
+| `decide` | Decide | `answers` | a question with two or more answers, and the steps for each answer; an answer may end by going back (`back`) to an earlier step at its level or above, not a decision, to do the steps from there again; in version 2 an answer may say `when` it is the answer, from values known before the decision, and the decision is then worked out |
 | `fill` | Fill in | `system`, `fills` | put the values in `fills` into a form, on a system |
 | `email` | Email | `email` | send an email; `to` and `cc` are who the procedure says, in words |
 | `other` | Other | none | a step the conversion did not place; the person decides what it becomes |
+| `wait` | Wait | `days` | wait `days` days before the steps after it (a reminder, then check again; work weeks later); the case shows the date to check again |
 
 Their keys:
 
@@ -59,6 +60,35 @@ Their keys:
   `"back": "s3"`: after its steps, the caseworker goes back to step `s3` and does the steps from there again.
 - `email`: any of `to`, `cc`, `subject`, `body`, each text. `to` and `cc` are the procedure's words ("the income
   team"); an email address the procedure gives is kept as it is.
+- `days` (`wait`, version 2): a whole number of days, 1 to 365 ("six weeks" is 42).
+
+### Version 1 or version 2
+
+Write `"schema": "powerloader-procedure/1"` unless the procedure uses something only version 2 has; then
+`"powerloader-procedure/2"` (`procedureSchemaFor()` in `extension/lib/procedures.js` gives the lowest; the checker
+says when a file needs 2). Version 2 is read by the releases after 1.5.1; a library keeps the version 1 files of
+older releases under `older/` (`docs/plans/worked-out-logic.md`). Version 2 adds:
+
+- a step's `url` (*Converting*, step 3);
+- the kind `wait`, with `days`;
+- an answer's `when`: what makes it that answer, from values read, written down or worked out before the decision.
+  `{ "value": id, "above": 500 }`, with `above`, `below`, `atLeast` or `atMost` for `money` and `number`, and
+  `before`, `after`, `atLeast` or `atMost` for a `date` (`"YYYY-MM-DD"` or `"today"`); the other side may be another
+  value's id (`{ "value": "arrearsNow", "below": "arrears" }`). `{ "value": id, "equals": "text" }` for words. A
+  list of them must all hold; `{ "any": [ … ] }` (2 to 10) for "either … or". Every answer has a `when` but at most
+  one, the otherwise; answers on one value's amount or date may not overlap, and without an otherwise must cover
+  every value;
+- a value's `derive`, for a value the procedure works out rather than reads: `{ "age": id }` (whole years from a
+  date), `{ "sum": [ids] }`, `{ "addDays": [id or "today", days] }` or `{ "today": true }`, or a list of up to 3 of
+  them, the first that can be worked out (`[{ "addDays": ["noticeServed", 28] }, { "addDays": ["today", 28] }]` for
+  "28 days after the notice, or from today when there is none"). No step reads a worked-out value; a `note` of it may
+  stay, with the procedure's words;
+- a value's `each`, for a value there is one of for each of several (each person in the household): the item's id,
+  camel case (`"each": "householdMember"`). A case keeps a row for each, and each round of the steps that go back
+  for the next adds a row. Never with `derive`. What is worked out from it is a value of its own: `{ "sum": [id] }`
+  (every row added up, the one value on its own), `{ "count": id }` (how many rows have it), `{ "min": id }` or
+  `{ "max": id }` (for money, a number or a date). A decision compares one of those, never the value with `each`;
+  an email may name it only in its body, where its line is written once for each row.
 
 A word like "note" or "write down" in a procedure doesn't make a `note` step: copying a value off the screen is
 `read`; `note` is for what the caseworker writes themselves or decides (their reasons, an answer from the client).
@@ -97,7 +127,12 @@ Do these in order, for each procedure.
    it to the caseworker on the step the flow made from it, and in Visualise. Steps split from one numbered item
    share its address. Never make an address up; with none, leave `url` out.
 4. **Give each step a kind** from the table above. When unsure, `other`: a rough procedure is fine, and a wrong
-   kind is worse than `other`.
+   kind is worse than `other`. `visit`, `read` and `fill` are for a page on a system: work away from the computer
+   (a phone call, a letter to post, a visit to a home, waiting for a call back, a reminder, a paper form or a PDF
+   to print and have signed) is `other`, or a `note` of what the caseworker writes down from it (the client's
+   answer, whether they signed). Waiting a set time before the next steps ("wait 14 days, then check the account
+   again", "six weeks after the referral, review the case") is a `wait` with its `days` (version 2): the work after
+   it, even weeks later, stays in this procedure after the wait, never a procedure of its own.
 5. **Find decisions and their branches, and nest them.** A question or an "if … otherwise …" with different steps
    for each case is a `decide` with an answer for each case and that case's steps under it ("Yes" and "No" for a
    yes/no question; an answer with nothing to do has no steps). After the decision the procedure carries on with
@@ -106,8 +141,15 @@ Do these in order, for each procedure.
    id of the step to go back to: one before the decision, at the decision's level or one it is nested in, and not
    a decision itself (go back to the step before the question). Anything else that jumps (back with no decision to
    say when, into another answer's steps, or forward past steps) is written as `other`, with the procedure's words,
-   for the person to decide. A loop for each of a list ("repeat for each payslip") is `other` too. Decisions nest at
-   most 10 deep.
+   for the person to decide. A loop for each of several ("note each person in the household; is there anyone else?")
+   is a round and a `decide` going back to its start, and the values read in the round have `each` (step 7); one
+   with no question to end it ("repeat for each payslip") is `other`, with its words. Decisions nest at
+   most 10 deep. A decision the procedure settles from a value ("if the arrears are over £500", "if the client is 66
+   or older", "if they are not working or get Universal Credit") gets a `when` on each answer but one (version 2):
+   only when the procedure states the limit, and only on values read, written down or worked out before it.
+   A check that stops the work when it fails ("must be under £700; if not, write a case note and stop") is a
+   `decide` with a `when`, not a `check`: an answer that goes on, with every later step of that route nested under
+   it, and an answer that stops, with only what the procedure says to do before stopping.
 6. **Make the value list**: every thing a step reads, notes, checks or fills, matched across steps ("the claim
    amount" in step 3 and "the amount claimed" in step 9 are one value), named as the procedure most often names
    it, at most 120 characters. Reuse a key from the library's `fields.json` when it is clearly the same thing
@@ -118,7 +160,13 @@ Do these in order, for each procedure.
    person should see ("Note the figure exactly as shown").
 7. **Fill `reads`, `fills`, `notes` and `check`** with value ids. A check gets a constant only when the procedure
    states one ("less than £2,000" is `below: 2000`); "no more than" and "at least" are not `below` and `above`
-   (which are strict), so keep those as text and say so in the report.
+   (which are strict), so keep those as text and say so in the report. In an answer's `when` they are `atMost` and
+   `atLeast`. A value the procedure says to work out (an age from a date of birth, a total, a date some days after
+   another) gets a `derive` when one of its ways says it exactly (version 2); otherwise it stays a `note`. A value
+   read once for each of several, in a round that goes back for the next, gets `each` (version 2), and a total or a
+   count of them ("add up everyone's income", "everyone you have noted so far") is a value of its own with a
+   `derive` of `sum` or `count`, which the decisions compare ("under £700"; "anyone else?" when the count noted is
+   below the people in the household).
 8. **Name the systems the procedure names**, as `{ "id", "name", "hint" }`: `name` as the procedure names it,
    `hint` any words it gives on reaching the system ("open it from the desktop shortcut"). Reuse the id the
    library's other procedures give the same system, so what Power Loader learns about it on a computer carries
@@ -128,6 +176,18 @@ Do these in order, for each procedure.
    ```sh
    node tools/check-procedures.mjs <the folder you wrote to>
    ```
+
+   Written procedures are often messy, and the checker warns about some of it. Never fix the procedure's meaning
+   yourself: keep its words and its order, and put each of these under *Unsure* for the procedure's owner:
+   - a step that names no value or system ("check the client's details", "look at the account"): what it means;
+   - two steps that contradict each other ("email the landlord" and "never contact the landlord directly");
+   - a value used before the step that reads it (the checker: *uses … before any step reads*);
+   - a system named once that may be gone;
+   - one value under two names ("NI number", "National Insurance no."): make it one value, under *Values merged*
+     (the checker: *look like the same value*);
+   - work that starts days or weeks later (a review six weeks after a referral) with no `wait` before it: put a
+     `wait` with its days before it, in version 2, so the later part follows in this procedure (the checker:
+     *starts work later*). Say so under *Unsure* when the procedure doesn't give the days.
 
 10. **Write the conversion report** beside each file, as `<id>.report.md` (below). It maps every step number the
    written procedure cites ("go to step 11", "continue from step 4", "(step 2)") to the step's id in the file: the
@@ -207,7 +267,7 @@ A short procedure, "Claim review", converted. Every `json` example in this skill
 
 ```json
 {
-  "schema": "powerloader-procedure/1",
+  "schema": "powerloader-procedure/2",
   "id": "claim-review",
   "name": "Claim review",
   "version": "4",
@@ -235,6 +295,48 @@ A short procedure, "Claim review", converted. Every `json` example in this skill
       ] }
     ] },
     { "id": "s8", "kind": "other", "text": "If more evidence arrives, start again from step 2" }
+  ]
+}
+```
+
+It is version 2 only because its first step has a `url`. Another, "Arrears review", whose decisions are settled from
+values (an amount, an age worked out from a date of birth, either of two things), with a check that stops the work
+and a wait before the work two weeks later:
+
+```json
+{
+  "schema": "powerloader-procedure/2",
+  "id": "arrears-review",
+  "name": "Arrears review",
+  "version": "1",
+  "systems": [{ "id": "cms", "name": "Case management system" }],
+  "values": [
+    { "id": "arrears", "name": "Arrears", "type": "money" },
+    { "id": "dob", "name": "Date of birth", "type": "date" },
+    { "id": "age", "name": "Age today", "type": "number", "derive": { "age": "dob" } },
+    { "id": "employmentStatus", "name": "Employment status" },
+    { "id": "universalCredit", "name": "Universal Credit", "type": "boolean" },
+    { "id": "arrearsNow", "name": "Arrears now", "type": "money" }
+  ],
+  "steps": [
+    { "id": "s1", "kind": "read", "system": "cms", "text": "Note the arrears, the date of birth, the employment status and whether they get Universal Credit", "reads": ["arrears", "dob", "employmentStatus", "universalCredit"] },
+    { "id": "s2", "kind": "decide", "text": "Are the arrears over £500? If not, give money advice and stop.", "answers": [
+      { "answer": "Yes, over £500", "when": { "value": "arrears", "above": 500 }, "steps": [
+        { "id": "s3", "kind": "decide", "text": "Is the client 66 or older, or not working, or getting Universal Credit?", "answers": [
+          { "answer": "Yes", "when": { "any": [{ "value": "age", "atLeast": 66 }, { "value": "employmentStatus", "equals": "Not working" }, { "value": "universalCredit", "equals": "Yes" }] }, "steps": [
+            { "id": "s4", "kind": "email", "text": "Refer the case to the support team", "email": { "to": "the support team" } }
+          ] },
+          { "answer": "No" }
+        ] },
+        { "id": "s5", "kind": "wait", "text": "Wait 14 days", "days": 14 },
+        { "id": "s6", "kind": "read", "system": "cms", "text": "Note the arrears now", "reads": ["arrearsNow"] },
+        { "id": "s7", "kind": "decide", "text": "Have the arrears gone down?", "answers": [
+          { "answer": "Yes", "when": { "value": "arrearsNow", "below": "arrears" } },
+          { "answer": "No", "back": "s5" }
+        ] }
+      ] },
+      { "answer": "No, £500 or less" }
+    ] }
   ]
 }
 ```

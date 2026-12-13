@@ -69,3 +69,10 @@ test('two sets compared: medians and ranges, the change, ≈ when each median is
   assert.equal(out.status, 0, out.stderr);
   assert.equal(out.stdout.trim(), table.trim());
 });
+
+test('a run’s metrics: each template request’s redactions as counts by kind, never a text (R10)', () => {
+  const s = { usage: {}, requests: [], calls: [], templates: [{ page: 'p-s4', ok: false, leaks: true, redacted: { byKind: { reference: 18, person_name: 1 }, cut: 1, dropped: 0 } }] };
+  const x = metricsOf(report(), s);
+  assert.deepEqual(x.templates, [{ page: 'p-s4', ok: false, leaks: true, redacted: { byKind: { reference: 18, person_name: 1 }, cut: 1, dropped: 0 } }]);
+  assert.deepEqual(metricsOf(report(), null).templates, []);
+});

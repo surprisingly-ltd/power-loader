@@ -21,7 +21,7 @@ export const draftOf = (doc = RSR, systems = { cm: 'http://localhost:8787/demo/c
 
 /**
  * The host. options: flow; api; gateway (a fetch, the fake); policy; decide(request) → 'accept' | 'refuse' |
- * { redact: ['text', …] } for each preview; tab { url, title, text }; answers: a list of answers to ask_user and
+ * { redact: ['text' or { text, category, notIn }, …] } for each preview; tab { url, title, text }; answers: a list of answers to ask_user and
  * open_page in turn (for open_page: true, or { address } on a system's first page, or null to skip); template(pageId) → { found, test }; toolCalling: the kept check, or null. A test may set
  * host.modelReadyNow, host.keepNotes (the person's answer when a note is shown to them) and host.caseOpenNow.
  */
@@ -33,7 +33,8 @@ export function makeHost({ flow = draftOf(), api = 'openai-completions', gateway
     // The on-device model: ready unless a test says not; without it, each note is shown to the person (confirmed).
     modelReadyNow: true, keepNotes: true, confirmed: [], caseOpenNow: false,
     modelReady: async () => host.modelReadyNow,
-    async confirmNote(path, text, { replaces = false } = {}) { host.confirmed.push({ path, text, replaces }); return host.keepNotes; },
+    async confirmNote(path, text, { replaces = false, orders = null } = {}) { host.confirmed.push({ path, text, replaces, ...(orders ? { orders } : {}) }); return host.keepNotes; },
+    async confirmWords(what, words) { host.confirmed.push({ what, words }); return host.keepNotes; },
     caseOpen: async () => host.caseOpenNow,
     get flowNow() { return current; },
     async config() {
@@ -60,7 +61,7 @@ export function makeHost({ flow = draftOf(), api = 'openai-completions', gateway
       host.previews.push({ purpose: request.purpose, browser, parts: request.parts.map((p) => ({ id: p.id, text: p.text })), decision: d });
       if (d === 'refuse') return null;
       const state = prepare(request, { known: [], patterns: undefined, settings: effectiveSettings(), model: { ready: true, required: false } });
-      if (d?.redact) state.extra.push(...d.redact.map((text) => ({ text, category: 'person_name' })));
+      if (d?.redact) state.extra.push(...d.redact.map((x) => (typeof x === 'string' ? { text: x, category: 'person_name' } : { category: 'reference', ...x })));
       return approve(state);
     },
     async tab() { return tab; },

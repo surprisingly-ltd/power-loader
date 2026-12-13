@@ -14,9 +14,12 @@
 //           format?: 'json' (read from a JSON response; for display only, nothing else reads it),
 //           stepId? (a screenshot read for a step: the step's id) }
 //   rounds?: [Round] (lib/journey.js goBack(): what the steps gone back over gave the case, kept as history)
+//   lists?: { [item]: { rows, open, seq } } (lib/lists.js: the rows of the fields marked each, one for each item)
 //   Fill: { at, items: [{ box, key, value, clips: [clipId] }], report, stale? }
 import { DEFAULT_IDENTITY, checkRules, display, norm, validateValue } from './fields.js';
+import { compareHolds, compareText, deriveSources, isAny, isCompare, todayIso, workOut } from './logic.js';
 import { logEvent } from './activity.js';
+import { clipIntoRows, dropClipFromRows, isList, listState, listsShort, otherItem, rowWords, rowsOf } from './lists.js';
 
 export const SCHEMA = 1;
 const STRONG_IDENTITY = ['dob', 'nino', 'clientId'];
@@ -80,7 +83,7 @@ export function caseKeys(c, lib) {
 
 export const neededBy = (c, lib, key) => c.forms.filter((f) => (formOf(lib, f)?.fields || []).some((x) => x.key === key)).map((f) => f.id);
 export const isRequired = (c, lib, key) => c.forms.some((f) => (formOf(lib, f)?.fields || []).some((x) => x.key === key && x.required));
-export const settled = (status) => status === 'ok' || status === 'resolved' || status === 'manual';
+export const settled = (status) => status === 'ok' || status === 'resolved' || status === 'manual' || status === 'worked';
 const excluded = (c, clipId, key) => c.excluded.includes(`${clipId}:${key}`);
 
 // Sorted normalised candidate values: a decision is tied to exactly this set.
@@ -91,7 +94,95 @@ export const candidateSignature = (cands) => cands.map((x) => x.n).sort().join('
  *   reopened?, valid, error? }. Settled values carry validity: invalid ones need fixing and are never filled.
  */
 export function fieldState(c, lib, key) {
+  return stateOf(c, lib, key, new Set());
+}
+
+// Worked out (lib/logic.js): a field with `derive` and no value clipped or typed is worked out from the case's other
+// values, status 'worked', worked: { from: [keys], reason? }. One the caseworker typed keeps what would have been
+// worked out, as worked, so the case can say it was changed. seen: the fields being worked out, so none is worked out
+// from itself (validateFlow refuses that; this never loops).
+function stateOf(c, lib, key, seen) {
+  const st = ownState(c, lib, key);
   const d = def(lib, key);
+  if (!d.derive || isList(d) || seen.has(key) || !['missing', 'manual'].includes(st.status)) return st;
+  const inner = new Set([...seen, key]);
+  // A list with fewer rows than before a wait (lib/lists.js listsShort()) isn't worked out from until it has them all.
+  const short = listsShort(c);
+  const get = (k) => (!lib.fields?.[k] ? null : isList(lib.fields[k]) && short[lib.fields[k].each] ? { status: 'missing', list: lib.fields[k].each, rows: [], cands: [], valid: true, short: true } : stateOf(c, lib, k, inner));
+  const today = todayIso();
+  const worked = workOut(d, get, (when) => holdsIn(c, lib, when, get, today), today, (when, all) => conditionWords(c, lib, when, { all, get }));
+  if (!worked) return st;
+  if (st.status === 'manual') return { ...st, worked: { ...worked, value: worked.value } };
+  const out = { status: 'worked', value: worked.value, cands: [], worked };
+  const check = validateValue(d, out.value);
+  out.valid = check.ok;
+  if (check.ok) out.normalised = check.value;
+  else out.error = check.error;
+  return out;
+}
+
+/**
+ * Does a step's condition hold for the case? true, false, or null (not judged: a value it needs isn't settled).
+ * "missing" is a field with no value (a field in conflict has one: the caseworker decides it). "equals" compares
+ * the case's value as fieldState() normalises it. A comparison (lib/logic.js) compares settled, valid values; an
+ * "either … or" holds when one of its conditions does, and isn't judged while none does and one isn't judged. A list:
+ * all must hold.
+ */
+export function conditionHolds(c, lib, w, today = todayIso()) {
+  return holdsIn(c, lib, w, (k) => (lib?.fields?.[k] ? fieldState(c, lib, k) : null), today);
+}
+function holdsIn(c, lib, w, get, today) {
+  if (Array.isArray(w)) {
+    const hs = w.map((x) => holdsIn(c, lib, x, get, today));
+    return hs.includes(false) ? false : hs.includes(null) ? null : true;
+  }
+  if (isAny(w)) {
+    const hs = w.any.map((x) => holdsIn(c, lib, x, get, today));
+    return hs.includes(true) ? true : hs.includes(null) ? null : false;
+  }
+  const d = lib?.fields && Object.hasOwn(lib.fields, w?.field) ? lib.fields[w.field] : undefined;
+  if (isCompare(w)) return d ? compareHolds(w, lib.fields, get, today) : null;
+  if (w?.is === 'equals') {
+    const st = d ? get(w.field) : null;
+    if (!st || !settled(st.status)) return null;
+    return norm(d, st.value) === norm(d, w.value);
+  }
+  const missing = w?.field === 'ref' ? !String(c.ref || '').trim() : !d || get(w.field).status === 'missing';
+  return w?.is === 'missing' ? missing : !missing;
+}
+
+/**
+ * Words for why a condition holds, as the caseworker reads them: "Over £500", "Employment status is Not working";
+ * of an "either … or", the first of its conditions that holds. With all (a choice's conditions) and no when: why
+ * none of them held, "£500 or less".
+ */
+export function conditionWords(c, lib, when, { all = null, get = (k) => (lib?.fields?.[k] ? fieldState(c, lib, k) : null) } = {}) {
+  const one = (w, not) => {
+    if (Array.isArray(w)) return not ? `Not all of: ${w.map((x) => one(x, false)).join(', ')}` : w.map((x) => one(x, false)).join(' and ');
+    if (isAny(w)) {
+      if (not) return w.any.map((x) => one(x, true)).join(' and ');
+      const held = w.any.find((x) => holdsIn(c, lib, x, get, todayIso()) === true) || w.any[0];
+      return one(held, false);
+    }
+    const name = label(lib, w.field);
+    if (isCompare(w)) return compareText(w, lib.fields, (k) => label(lib, k), { not });
+    if (w.is === 'equals') return `${name} ${not ? 'isn’t' : 'is'} ${w.value}`;
+    return (w.is === 'present') !== not ? `Has a ${name}` : `No ${name}`;
+  };
+  if (when == null && Array.isArray(all)) return all.filter((x) => x?.when !== undefined).map((x) => one(x.when, true)).join(', and ');
+  return one(when, false);
+}
+const label = (lib, k) => (k === 'ref' ? 'Case reference' : lib?.fields?.[k]?.label || k);
+
+/** "Arrears £1,623.55, Age 67": the values a worked-out value came from, as the caseworker reads them. */
+export function fromWords(c, lib, keys) {
+  return keys.map((k) => { const st = fieldState(c, lib, k); return settled(st.status) ? `${label(lib, k)} ${display(lib.fields[k], st.value)}` : label(lib, k); }).join(', ');
+}
+
+function ownState(c, lib, key) {
+  const d = def(lib, key);
+  // A list's column (lib/lists.js): its rows' values, never a candidate or a typed value of its own.
+  if (isList(d)) return listState(c, lib, key);
   const cands = [];
   for (const clip of c.clips) {
     if (!(key in clip.values) || excluded(c, clip.id, key)) continue;
@@ -172,15 +263,48 @@ export function formProgress(c, lib, formId, today) {
   const out = { req: 0, done: 0, conflicts: [], missing: [], invalid: [], rules: problems, ready: false };
   for (const x of f?.fields || []) {
     const st = fieldState(c, lib, x.key);
+    // A list's column counts once a row has it, every row's valid.
+    const has = settled(st.status) || st.status === 'list';
     if (st.status === 'conflict') out.conflicts.push(x.key);
-    if (settled(st.status) && (!st.valid || ruleKeys.has(x.key))) out.invalid.push(x.key);
+    if (has && (!st.valid || ruleKeys.has(x.key))) out.invalid.push(x.key);
     if (!x.required) continue;
     out.req++;
-    if (settled(st.status) && st.valid && !ruleKeys.has(x.key)) out.done++;
+    if (has && st.valid && !ruleKeys.has(x.key)) out.done++;
     else if (st.status === 'missing') out.missing.push(x.key);
   }
   out.ready = out.done === out.req && !out.conflicts.length && !out.invalid.length;
   return out;
+}
+
+/**
+ * The lists short after a wait (lib/lists.js listsShort()) that a step still to do uses: reads, fills, writes in an
+ * email or decides by, itself or through a value worked out from it. { item: rows before }. Only these are said.
+ */
+export function listsShortAhead(c, lib) {
+  const short = listsShort(c);
+  const out = {};
+  for (const [item, n] of Object.entries(short)) {
+    const used = new Set(Object.keys(lib.fields || {}).filter((k) => lib.fields[k]?.each === item));
+    // Worked out from them, at any remove.
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const [k, d] of Object.entries(lib.fields || {})) if (!used.has(k) && d?.derive !== undefined && deriveSources(d.derive).some((x) => used.has(x))) { used.add(k); grew = true; }
+    }
+    const usesKey = (step) => {
+      const keys = [...Object.keys((lib.profiles || []).find((p) => p.id === step.profileId)?.fields || {}), ...(lib.forms?.[step.formId]?.fields || []).map((f) => f.key)];
+      const text = JSON.stringify(step);
+      return keys.some((k) => used.has(k)) || [...used].some((k) => text.includes(`"${k}"`) || text.includes(`{${k}}`));
+    };
+    if ((lib.steps || []).some((s) => !c.steps?.[s.id]?.done && usesKey(s))) out[item] = n;
+  }
+  return out;
+}
+
+/** The caseworker says the rows there are now are all of them (the household changed during the wait). */
+export function rowsAreAll(c, item) {
+  if (!c.listsBefore) return;
+  delete c.listsBefore[item];
+  if (!Object.keys(c.listsBefore).length) delete c.listsBefore;
 }
 
 export const conflictKeys = (c, lib) => caseKeys(c, lib).filter((k) => fieldState(c, lib, k).status === 'conflict');
@@ -188,7 +312,8 @@ export const conflictKeys = (c, lib) => caseKeys(c, lib).filter((k) => fieldStat
 // Fields with evidence or your own values that no target form needs any more (after a form was removed).
 export function notNeededKeys(c, lib) {
   const keys = new Set(caseKeys(c, lib));
-  const have = new Set([...c.clips.flatMap((cl) => Object.keys(cl.values)), ...Object.keys(c.manual), ...Object.keys(c.resolved)]);
+  const rowKeys = Object.values(c.lists || {}).flatMap((L) => (Array.isArray(L?.rows) ? L.rows.flatMap((r) => Object.keys(r.values || {})) : []));
+  const have = new Set([...c.clips.flatMap((cl) => Object.keys(cl.values)), ...Object.keys(c.manual), ...Object.keys(c.resolved), ...rowKeys]);
   return [...have].filter((k) => lib.fields[k] && !keys.has(k));
 }
 
@@ -207,7 +332,11 @@ const strong = (lib, key) => (lib.fields[key]?.identity === 'strong') || (!lib.f
 export function addClip(c, lib, clip) {
   const keys = caseKeys(c, lib);
   const before = Object.fromEntries(keys.map((k) => [k, fieldState(c, lib, k)]));
-  const old = c.clips.find((x) => x.source === clip.source);
+  // The same page showing another item (another person at an address that shows everyone): a clip of its own; the
+  // earlier stays the evidence of its row, under its own name for the page.
+  const was = c.clips.find((x) => x.source === clip.source);
+  if (was && otherItem(lib, was, clip)) was.source = `${was.source}#${was.id}`;
+  const old = was && was.source === clip.source ? was : null;
   const id = old ? old.id : clip.id || randomId('clip');
   // Identity is compared with the rest of the case, not with an earlier copy of this same source.
   const others = { ...c, clips: c.clips.filter((x) => x !== old) };
@@ -221,12 +350,25 @@ export function addClip(c, lib, clip) {
   const next = { ...clip, id, revision: old ? (old.revision || 0) + 1 : 1, ...(different ? { identity: { mismatched } } : {}) };
   if (!different) delete next.identity;
   c.clips = c.clips.filter((x) => x !== old).concat(next);
+  const rows = clipIntoRows(c, lib, next);
+  const full = rows.full;
   for (const k of Object.keys(clip.values)) {
     if (!old || norm(def(lib, k), old.values[k]) !== norm(def(lib, k), clip.values[k])) c.excluded = c.excluded.filter((e) => e !== `${id}:${k}`);
   }
-  const summary = { clipId: id, replaced: !!old, added: [], agreed: [], conflicts: [], extra: Object.keys(clip.extra || {}), records: (clip.records || []).length, identity: different ? mismatched : [] };
+  const summary = { clipId: id, replaced: !!old, added: [], agreed: [], conflicts: [], extra: Object.keys(clip.extra || {}), records: (clip.records || []).length, identity: different ? mismatched : [], ...(full.length ? { full } : {}),
+    // Lists (lib/lists.js): the rows it went into, and those it added nothing to as they have its values already.
+    ...(rows.placed.length ? { rows: rows.placed.map((x) => ({ ...x, words: rowWords(c, lib, x.item, x.rowId) })) } : {}),
+    ...(rows.same.length ? { same: rows.same.map((x) => ({ ...x, words: rowWords(c, lib, x.item, x.rowId) })) } : {}) };
   for (const k of Object.keys(clip.values)) {
     if (!keys.includes(k)) { summary.extra.push(k); continue; }
+    // A list's value is a row's: added to the list.
+    if (isList(lib.fields[k])) {
+      const item = lib.fields[k].each;
+      if (rows.clash.includes(k)) summary.conflicts.push(k);
+      else if (rows.placed.some((x) => x.item === item)) summary.added.push(k);
+      else if (rows.same.some((x) => x.item === item)) summary.agreed.push(k);
+      continue;
+    }
     const st = fieldState(c, lib, k);
     if (st.status === 'conflict') summary.conflicts.push(k);
     else if (before[k].status === 'missing') summary.added.push(k);
@@ -240,7 +382,7 @@ export function addClip(c, lib, clip) {
  * (normalised when valid, kept as read when not, so they show as "needs fixing"). Lists of rows become
  * records for the tools; anything else is kept as extra and never used.
  */
-export function clipFromExtract(lib, profile, { data, url, title }, { kind = 'page', capturedAt = new Date().toISOString(), quotes, via } = {}) {
+export function clipFromExtract(lib, profile, { data, url, title, from = {} }, { kind = 'page', capturedAt = new Date().toISOString(), quotes, via } = {}) {
   const values = {};
   const extra = {};
   const records = [];
@@ -252,6 +394,9 @@ export function clipFromExtract(lib, profile, { data, url, title }, { kind = 'pa
     }
     if (typeof v === 'object') { extra[key] = v; continue; }
     if (!lib.fields[key]) { extra[key] = v; continue; }
+    // A value only some cases have is never taken from inside a component or a frame (lib/locators.js): there it
+    // may be another thing's.
+    if (lib.fields[key].sometimes && from && from[key]) continue;
     const check = validateValue(lib.fields[key], v);
     // A value only some cases have, and this one hasn't: what the page shows in its place isn't kept.
     if (!check.ok && lib.fields[key].sometimes) continue;
@@ -330,6 +475,7 @@ export function removeClip(c, lib, clipId, { clearDependents = false } = {}) {
   }
   for (const id of deps.filled) c.filled[id].stale = { reason: 'removed', at: new Date().toISOString() };
   c.clips = c.clips.filter((x) => x.id !== clipId);
+  dropClipFromRows(c, clipId);
   c.excluded = c.excluded.filter((e) => !e.startsWith(`${clipId}:`));
   return { clip, deps };
 }
@@ -367,8 +513,17 @@ export function fillStale(c, lib, formId) {
   if (!f) return null;
   if (f.stale) return f.stale;
   const now = readyValues(c, lib);
-  const changed = (f.items || []).filter((i) => i.key && norm(def(lib, i.key), now[i.key]) !== norm(def(lib, i.key), i.value));
-  return changed.length ? { reason: 'changed', keys: changed.map((i) => i.key) } : null;
+  // A row's box: its row's value now (lib/lists.js), the row gone being a change too.
+  const rowValue = (i) => { const r = fieldState(c, lib, i.key).rows?.find((x) => x.rowId === i.row.id); return r?.valid ? r.normalised : undefined; };
+  const changed = (f.items || []).filter((i) => i.key && norm(def(lib, i.key), i.row ? rowValue(i) : now[i.key]) !== norm(def(lib, i.key), i.value));
+  // A list's rows: the case's, in order, against those the form was filled with (a row added, gone or moved).
+  const filledRows = {};
+  for (const i of f.items || []) if (i.row?.item) { const ids = (filledRows[i.row.item] ||= []); if (!ids.includes(i.row.id)) ids.push(i.row.id); }
+  for (const [item, ids] of Object.entries(filledRows)) {
+    if (rowsOf(c, item).map((r) => r.id).join('|') === ids.join('|')) continue;
+    for (const i of f.items) if (i.row?.item === item && !changed.includes(i)) changed.push(i);
+  }
+  return changed.length ? { reason: 'changed', keys: [...new Set(changed.map((i) => i.key))] } : null;
 }
 
 /**
@@ -380,6 +535,8 @@ export function contribution(c, lib, clip, k, { keys = new Set(caseKeys(c, lib))
   if (!lib.fields[k] || !keys.has(k)) return { s: 'extra', t: 'Not needed by these forms', c: '' };
   if (c.excluded.includes(`${clip.id}:${k}`)) return { s: 'excluded', t: 'Excluded by you', c: 'warn' };
   const st = state || fieldState(c, lib, k);
+  // A list's value is used when a row has it from this clip.
+  if (st.list) return st.rows.some((r) => r.from === clip.id) ? { s: 'used', t: 'In a row', c: 'ok' } : { s: 'over', t: 'Not used', c: 'warn' };
   if (st.status === 'conflict') return { s: 'conflict', t: 'In conflict', c: 'bad' };
   const mine = norm(lib.fields[k], clip.values[k]);
   if (settled(st.status) && norm(lib.fields[k], st.value) === mine) {
@@ -404,6 +561,7 @@ export function clipValueState(c, lib, clip, k, { keys = new Set(caseKeys(c, lib
   if (!lib.fields[k] || !keys.has(k)) return 'extra';
   if (excluded(c, clip.id, k)) return 'excluded';
   const st = state || fieldState(c, lib, k);
+  if (st.list) return st.rows.some((r) => r.from === clip.id) ? 'new' : 'overridden';
   if (st.status === 'conflict') return 'conflict';
   const d = def(lib, k);
   const mine = norm(d, clip.values[k]);
@@ -483,11 +641,12 @@ export function caseText(c, lib) {
     if ((d.section || '') !== section) { section = d.section || ''; if (section) lines.push(`== ${section} ==`); }
     const st = fieldState(c, lib, k);
     let v;
-    if (settled(st.status)) v = display(d, st.value) + (st.valid ? '' : '  [NEEDS FIXING]');
+    if (st.list) v = st.status === 'list' ? st.rows.map((r, i) => `${i + 1}. ${r.value == null ? '(missing)' : display(d, r.value) + (r.valid ? '' : ' [NEEDS FIXING]')}`).join('; ') : '(missing)';
+    else if (settled(st.status)) v = display(d, st.value) + (st.valid ? '' : '  [NEEDS FIXING]');
     else if (st.status === 'conflict') v = `CONFLICT: ${st.cands.map((x) => display(d, x.value)).join(' / ')}`;
     else v = '(missing)';
     const urls = settled(st.status) ? st.cands.filter((x) => x.n === norm(d, st.value)).flatMap((x) => x.sources).map((id) => c.clips.find((cl) => cl.id === id)?.url).filter(Boolean) : [];
-    const from = st.status === 'manual' ? '  [entered by caseworker]' : urls.length ? `  [${urls.join(', ')}]` : '';
+    const from = st.status === 'manual' ? `  [${st.worked ? 'worked out, changed by caseworker' : 'entered by caseworker'}]` : st.status === 'worked' ? '  [worked out]' : urls.length ? `  [${urls.join(', ')}]` : '';
     lines.push(`${d.label}: ${v}${from}`);
   }
   if (c.workings.length) { lines.push('', '== Workings =='); c.workings.forEach((w) => lines.push(w.text, '')); }
@@ -498,7 +657,7 @@ export function caseJson(c, lib) {
   const fields = {};
   for (const k of caseKeys(c, lib)) {
     const st = fieldState(c, lib, k);
-    fields[k] = { status: st.status, ...(settled(st.status) ? { value: st.value, valid: st.valid } : {}), ...(st.status === 'conflict' ? { candidates: st.cands.map((x) => x.value) } : {}) };
+    fields[k] = { status: st.status, ...(settled(st.status) ? { value: st.value, valid: st.valid } : {}), ...(st.list ? { rows: st.rows.map((r) => r.value), valid: st.valid } : {}), ...(st.status === 'conflict' ? { candidates: st.cands.map((x) => x.value) } : {}) };
   }
   return {
     reference: c.ref || null, forms: c.forms, fields,

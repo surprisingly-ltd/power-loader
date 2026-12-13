@@ -1,7 +1,7 @@
 // Case fields: types, validation and comparison. The library defines each field once
 // (fields.json) and forms list which fields they need. Pure functions, no browser APIs.
 
-const X = () => globalThis.PowerLoaderExtract;
+import { isoDate, money, yesNo } from './value-rules.js';
 
 export const TYPES = ['text', 'longtext', 'date', 'money', 'number', 'nino', 'postcode', 'phone', 'email', 'choice', 'boolean'];
 
@@ -20,20 +20,6 @@ export function typeOf(def) {
   return def && TYPES.includes(def.type) ? def.type : def && def.options ? 'choice' : 'text';
 }
 
-function isoDate(v) {
-  const s = squash(v);
-  const iso = /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : X().parseDate(s);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
-  const [y, m, d] = iso.split('-').map(Number);
-  const t = new Date(Date.UTC(y, m - 1, d));
-  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? iso : null;
-}
-
-function money(v) {
-  if (typeof v === 'number') return Number.isFinite(v) ? v.toFixed(2) : null;
-  const s = squash(v).replace(/^£\s*/, '').replace(/,/g, '');
-  return /^-?\d+(\.\d{1,2})?$/.test(s) ? Number(s).toFixed(2) : null;
-}
 
 /**
  * Check a value against its field definition. Returns { ok, value, error }: value is the
@@ -69,10 +55,13 @@ export function validateValue(def, raw) {
     }
     case 'email':
       return EMAIL.test(s) ? { ok: true, value: s } : bad('Not an email address');
-    case 'boolean':
-      if (/^(yes|true|y)$/i.test(s)) return { ok: true, value: 'Yes' };
-      if (/^(no|false|n)$/i.test(s)) return { ok: true, value: 'No' };
-      return bad('Not yes or no');
+    case 'boolean': {
+      // A field that reads its first word (flow 2, from a procedure 2's yes/no: yesNoFirst): a page that says when
+      // or why after it ("Yes, since 14 Jul 2026") still says yes; one that says it ended ("Yes, until …") is to fix.
+      const first = def?.yesNoFirst === true && !/\b(until|ended|expired|stopped)\b/i.test(s) ? (/^yes,\s/i.test(s) ? 'Yes' : /^no,\s/i.test(s) ? 'No' : null) : null;
+      const b = yesNo(s) || first;
+      return b ? { ok: true, value: b } : bad('Not yes or no');
+    }
     case 'choice': {
       // No options to choose from (a procedure's value says it is a choice, and only its note says of what): as written.
       if (!def.options?.length) return { ok: true, value: s };
@@ -186,6 +175,8 @@ export function validateFieldDefs(fields) {
     if (def.type !== undefined && !TYPES.includes(def.type)) errors.push(`fields.${key}: unknown type "${def.type}"`);
     if (def.options !== undefined && !(Array.isArray(def.options) && def.options.every((o) => typeof o === 'string'))) errors.push(`fields.${key}.options must be a list of strings`);
     if (def.accepts !== undefined && !(Array.isArray(def.accepts) && def.accepts.every((o) => typeof o === 'string'))) errors.push(`fields.${key}.accepts must be a list of placeholder categories`);
+    // A list's column (lib/lists.js): the item it is one for each of.
+    if (def.each !== undefined && !(typeof def.each === 'string' && /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(def.each))) errors.push(`fields.${key}.each must be the id of what the list is of, such as householdMember`);
   }
   return errors;
 }

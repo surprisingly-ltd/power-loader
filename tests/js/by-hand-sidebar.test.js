@@ -15,6 +15,7 @@ import { routesOfFlow } from '../../extension/lib/flows.js';
 import { canonical } from '../../extension/lib/hash.js';
 import { markStep, stepNeeded, stepStatus } from '../../extension/lib/journey.js';
 import { setManual } from '../../extension/lib/case.js';
+import { flowsOf } from './helpers/stored-flows.js';
 
 const lib = demoLibrary();
 const B = 'http://localhost:8787/demo/';
@@ -99,7 +100,7 @@ const go = async (file) => {
   tabsActivated.listeners.forEach((fn) => fn({ windowId: 1, tabId: 1 }));
   await tick(); await tick();
 };
-const flow = local.flows[0];
+const flow = flowsOf(local)[0];
 const text = (k) => byKey(k)?.textContent || '';
 let fresh = null; // the case as it started, for the next one
 
@@ -130,19 +131,19 @@ test('a case that goes a way the flow hasn’t been shown: no automation from he
   const start = await until(() => byKey('step-by-hand-start'), 'no automation from here');
   assert.match(start.textContent, /^No automation for this case from here yet\. This case has gone a way the flow hasn’t been shown/);
   assert.equal(byKey('step-go-p-r18a').getAttribute('aria-current'), 'step', 'the first step of the route is open');
-  assert.match(text('step-body'), /By hand: not automated yet/);
+  assert.match(text('step-body'), /Manually: not automated yet/);
   assert.match(text('step-body'), /Open Apply for a discretionary housing payment from the case’s Forms\./, 'the procedure’s words');
   // Grounding first: it is the primary button.
   assert.equal(byKey('step-ground').textContent, '✦ Ground this route with this case');
   assert.ok(byKey('step-ground').classList.contains('primary'));
   assert.equal(byKey('step-by-hand-go').textContent, 'Carry on alone');
   // Every step of the route is tagged By hand in the list.
-  for (const id of ['p-r18a', 'p-r18c', 'p-r18e']) assert.match(byKey(`step-go-${id}`).parentElement.textContent, /By hand/, id);
+  for (const id of ['p-r18a', 'p-r18c', 'p-r18e']) assert.match(byKey(`step-go-${id}`).parentElement.textContent, /Manually/, id);
   // Carry on alone: the choice is kept for this case, and isn't asked again.
   byKey('step-by-hand-go').click();
   await until(() => local.case.byHand?.includes('p-r18a') && byKey('step-by-hand-chosen'), 'carrying on by hand');
   assert.equal(byKey('step-by-hand-start'), null);
-  assert.match(text('step-by-hand-chosen'), /^By hand for this case: no automation from here yet\./);
+  assert.match(text('step-by-hand-chosen'), /^Manually for this case: no automation from here yet\./);
   assert.equal(local.case.log.at(-1).activity, 'by_hand');
   // The next steps of the route say nothing more about it; the one that reads the application's reference asks for it.
   byKey('step-done').click();
@@ -268,7 +269,7 @@ test('Visualise in Build: the flow’s pages grounded or not visited yet, a rout
   // The tab is on one of the flow's pages: Build opens the flow at it.
   (await until(() => byKey('fv-tab-visualise'), 'its Visualise tab')).click();
   await until(() => byKey('vis-flow'), 'the graph');
-  const routes = routesOfFlow(local.flows[0]);
+  const routes = routesOfFlow(flowsOf(local)[0]);
   assert.match(byKey('vis-route').closest('label').textContent, new RegExp(`^Routes: ${routes.filter((r) => r.grounded).length} of ${routes.length} grounded`));
   // Each page's button says whether it is grounded or not visited yet.
   const key = `flow-${flow.id}`;
@@ -280,11 +281,11 @@ test('Visualise in Build: the flow’s pages grounded or not visited yet, a rout
   pick('vis-route', routes[0].key);
   await until(() => byKey('vis-route').value === routes[0].key, 'a route chosen');
   await until(() => byKey('vis-cases'), 'the cases');
-  assert.deepEqual([...byKey('vis-cases').options].map((o) => o.textContent), ['Don’t show cases', 'All 2 cases', '10 Dec · finished · grounded a route · by hand', '10 Dec · finished']);
+  assert.deepEqual([...byKey('vis-cases').options].map((o) => o.textContent), ['Don’t show cases', 'All 2 cases', '10 Dec · finished · grounded a route · manually', '10 Dec · finished']);
   pick('vis-cases', 'all');
   await until(() => byKey('vis-cases').value === 'all', 'every case');
   // A page chosen: its words whole, and the way to it in the Flow builder.
-  const p = local.flows[0].pages.find((x) => x.role === 'input');
+  const p = flowsOf(local)[0].pages.find((x) => x.role === 'input');
   byKey(`vis-node-${key}-${p.id}`).click();
   await until(() => byKey('vis-detail'), 'the page chosen');
   assert.ok(text('vis-detail').includes(p.step.text), 'its words whole');

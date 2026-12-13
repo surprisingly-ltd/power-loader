@@ -1,0 +1,31 @@
+<!DOCTYPE html><html><head><title>slots</title>
+<!-- Text slotted into a component (lib/agent.js unseenIn()): judged in the shadow-side boxes its slot is in (opacity, visibility, colour, clipping, a closed details), not only its light-DOM parents. --></head><body style="background:#fff">
+<h1>SEEN_HEADING</h1>
+<div id="h1"><span slot="a">GONE_SLOT_OPACITY_EL</span>GONE_SLOT_OPACITY_TEXT</div>
+<div id="h2">GONE_SLOT_VIS_TEXT</div>
+<div id="h3">GONE_SLOT_COLOUR_TEXT</div>
+<div id="h4"><span>GONE_SLOT_CLIPPED_EL</span></div>
+<div id="h5">SEEN_SLOT_PLAIN</div>
+<div id="outer"></div>
+<div id="h6" title="GONE_TITLE_ON_HIDDEN_SHADOWED"></div>
+<div id="a"><span style="color:#fff">SEEN_WHITE_ON_SHADOW_BLACK</span></div>
+<div id="b"><span>GONE_BLACK_ON_SHADOW_BLACK</span></div>
+<div id="c"><p>GONE_C_IN_CLOSED_DETAILS</p></div>
+<template id="tpl" title="GONE_TEMPLATE_ATTR">GONE_TEMPLATE_TEXT</template>
+<script>
+const sh = (id, html) => { const r = document.getElementById(id).attachShadow({ mode: 'open' }); r.innerHTML = html; return r; };
+sh('h1', '<div style="opacity:0"><slot name="a"></slot><slot></slot></div>');
+sh('h2', '<div style="visibility:hidden"><slot></slot></div>');
+sh('h3', '<div style="color:#fff"><slot></slot></div>');
+sh('h4', '<div style="overflow:hidden;height:0px"><slot></slot></div><p>SEEN_H4</p>');
+sh('h5', '<div><slot></slot></div>');
+const o = sh('outer', '<div id="inner"><b>SEEN_NESTED_LIGHT</b></div><div style="opacity:0"><div id="inner2"></div></div>');
+o.getElementById('inner').attachShadow({mode:'open'}).innerHTML = '<i>SEEN_NESTED_SHADOW</i><slot></slot><span style="display:none">GONE_NESTED_NONE</span>';
+o.getElementById('inner2').attachShadow({mode:'open'}).innerHTML = '<i>GONE_NESTED_IN_OPACITY</i>';
+sh('h6', '<div style="display:none"><p>GONE_H6_SHADOW</p></div>');
+document.getElementById('h6').style.display = 'none';
+sh('a', '<div style="background:#000;padding:10px"><slot></slot></div>');
+sh('b', '<div style="background:#000;color:#000;padding:10px"><slot></slot></div>');
+sh('c', '<details><summary>SEEN_SUMMARY</summary><slot></slot></details>');
+</script>
+</body></html>

@@ -15,10 +15,14 @@
 //                   when? Condition | [Condition] (the step is needed only when the condition holds, or all of a list
 //                   of 1 to 10 do; Next passes over a step that isn't needed),
 //                   back? { to } (guide: a step that goes back to an earlier step, to, and does the steps from there
-//                   again: a new round, goBack(); docs/plans/procedure-loops.md) }
+//                   again: a new round, goBack(); docs/plans/procedure-loops.md),
+//                   wait? { days } (guide: wait this many days, then check again; the case shows the date: waitOf()) }
 //   Condition     { field, is: 'missing' | 'present' }: the case lacks, or has, a value; field is a field key or ref,
 //                 the case reference. Or { field, is: 'equals', value }: the case's value of a field with options
-//                 is that option (value, one of them).
+//                 is that option (value, one of them), or of any other field is value as norm() compares them.
+//                 Or { field, is: 'above' | 'below' | 'atLeast' | 'atMost' | 'before' | 'after', value }: an amount or
+//                 a date compared with a number, a date, "today" or { field } (lib/logic.js). Or { any: [Condition] }:
+//                 either … or, one of 2 to 10 holds. A flow using the last three is powerloader-flow/2.
 
 //   Request       { id, name, url (a template, host fixed), method: 'GET', profileId, required }: a page fetched
 //                 from the trigger page when the caseworker presses the step's button, read with its page profile.
@@ -36,10 +40,15 @@
 // timelines.json  { schema: 'powerloader-timelines/1', timelines: [{ id, name, series: [Series] }] }
 //   Series        { id, label, kind: 'bar' | 'point', colour, shape?, gaps?,
 //                   source: { profile, group } (rows a page profile reads) | { start, end? } | { at } (date fields) }
-import { fieldState, settled } from './case.js';
-import { display, norm } from './fields.js';
+import { conditionHolds, conditionWords, fieldState, settled } from './case.js';
+import { display } from './fields.js';
+import { COMPARE, addDays, isAny, isCompare, listCompared, logicErrors, todayIso } from './logic.js';
 import { annotationErrors } from './annotations.js';
 import { literalOrigin } from './access.js';
+import { DOTS, encodeLinkValue, LINK_FILTERS, parseLinkFilter } from './value-rules.js';
+import { closeRows, eachLine, isList, itemOf, itemWords, listsShort } from './lists.js';
+
+export { LINK_FILTERS };
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const str = (v, max = 200) => typeof v === 'string' && v.trim() && v.length <= max;
@@ -73,8 +82,37 @@ const colourOk = (c) => c === undefined || c in COLOURS || /^#[0-9a-f]{6}$/i.tes
 
 // ------------------------------------------------------------------ templated links
 
+// A text's {name}s (an email's parts, a note): the value as it is.
 const VAR = /\{([A-Za-z][A-Za-z0-9_]*)\}/g;
 export const templateVars = (tpl) => [...new Set([...String(tpl || '').matchAll(VAR)].map((m) => m[1]))];
+
+// A link's parts (profile /3, flow /2): {name} as in a text, {name|filter|…} the value written another way for the
+// address, and {*} a part no value fills, which the caseworker opens themselves. A link without | or {*} fills
+// exactly as before.
+const LINK_VAR = /\{(?:([A-Za-z][A-Za-z0-9_]*)((?:\|[^{}|]*)*)|(\*))\}/g;
+/** The names a link uses, filtered or not. */
+export const linkNames = (tpl) => [...new Set([...String(tpl || '').matchAll(LINK_VAR)].filter((m) => m[1]).map((m) => m[1]))];
+/** Does a link have a part no value fills ({*}), for the caseworker to open themselves? */
+export const linkUnknown = (tpl) => /\{\*\}/.test(String(tpl || ''));
+/** Does a link use what only profile /3 and flow /2 have: a filter or {*}? */
+export const linkUsesFilters = (tpl) => [...String(tpl || '').matchAll(LINK_VAR)].some((m) => m[3] || m[2]);
+
+// A filter's text argument: up to 6 characters, letters and one - _ or . at the end (HH-), so it can't add a / ? # or %
+// to an address, or hold a case's value (an NI number, a reference).
+const FILTER_TEXT = /^(?=.{1,6}$)[A-Za-z]+[._-]?$/;
+/** Problems with a {name|…}'s filters (the text after the name), [] for none. */
+function linkFilterErrors(spec) {
+  const out = [];
+  for (const f of spec.split('|').slice(1)) {
+    const { name, arg } = parseLinkFilter(f);
+    if (!Object.hasOwn(LINK_FILTERS, name)) out.push(`“${name}” isn’t a link filter (${Object.keys(LINK_FILTERS).join(', ')})`);
+    else if (name === 'pad' && !(/^\d{1,2}$/.test(arg || '') && Number(arg) >= 1 && Number(arg) <= 20)) out.push('pad needs a length from 1 to 20 (pad:7)');
+    else if (['prefix', 'noprefix'].includes(name) && !FILTER_TEXT.test(arg || '')) out.push(`${name} needs up to 6 letters, and a - _ or . after them (${name}:HH-)`);
+    else if (!['pad', 'prefix', 'noprefix'].includes(name) && arg != null) out.push(`${name} takes nothing after a :`);
+  }
+  return out;
+}
+/** A value through a link's filters, encoded for the address; null when it gives none. */
 
 /**
  * Problems with a link template: not a web address, a {name} in its scheme or host (a case value could send
@@ -82,12 +120,22 @@ export const templateVars = (tpl) => [...new Set([...String(tpl || '').matchAll(
  */
 export function templateErrors(tpl, fields) {
   const out = [];
-  if (!/^https?:\/\/[^/\s{}]+/i.test(String(tpl || '').replace(VAR, 'x'))) out.push('must be a web address (http or https)');
+  if (!/^https?:\/\/[^/\s{}]+/i.test(String(tpl || '').replace(LINK_VAR, 'x'))) out.push('must be a web address (http or https)');
   else if (!literalOrigin(tpl)) out.push('must have its site written out: a {name} can go in the path or query, not in https://… before the first /');
-  const unknown = templateVars(tpl).filter((v) => v !== 'ref' && !fields[v]);
+  const unknown = linkNames(tpl).filter((v) => v !== 'ref' && !fields[v]);
   if (unknown.length) out.push(`uses ${unknown.map((v) => `{${v}}`).join(', ')}, which ${unknown.length === 1 ? 'isn’t a field' : 'aren’t fields'}`);
-  return out;
+  out.push(...listsIn(linkNames(tpl), fields, 'an address takes one value'));
+  return out.concat(linkFilterProblems(tpl));
 }
+
+/** Problems with a link's filters alone ({name|…}), [] for none: for a template's urlPattern too. */
+export const linkFilterProblems = (tpl) => [...String(tpl || '').matchAll(LINK_VAR)].flatMap((m) => (m[2] ? linkFilterErrors(m[2]).map((e) => `{${m[1]}${m[2]}}: ${e}`) : []));
+
+// A list's value named where one value goes (lib/lists.js): in an address, or an email's address or subject.
+const listsIn = (names, fields, why) => {
+  const lists = names.filter((v) => Object.hasOwn(fields || {}, v) && isList(fields[v]));
+  return lists.length ? [`uses ${lists.map((v) => `{${v}}`).join(', ')}, a list's value (one for each row), and ${why}: write it in the text, where a line with it is written once for each row`] : [];
+};
 
 /** Names in a text template (an email's parts) that are neither ref nor a field. */
 export function textTemplateErrors(tpl, fields) {
@@ -97,12 +145,18 @@ export function textTemplateErrors(tpl, fields) {
 
 /**
  * The values a link can use: the case reference and every settled, valid case value. With text, values are
- * as a person reads them (dates as 3 Mar 2024, money with its £), for an email's words.
+ * as a person reads them (dates as 3 Mar 2024, money with its £), for an email's words. With lists, a list's value
+ * (lib/lists.js) is a list, each row's (null for a row without a valid one), for an email's text: never in a link.
  */
-export function caseVars(c, lib, { text = false } = {}) {
+export function caseVars(c, lib, { text = false, lists = false } = {}) {
   const vars = { ref: String(c.ref || '') };
   for (const k of Object.keys(lib.fields)) {
     const st = fieldState(c, lib, k);
+    if (st.list) {
+      // A list with fewer rows than before a wait (lib/lists.js listsShort()): missing until all are noted again.
+      if (lists && st.status === 'list' && !listsShort(c)[st.list]) vars[k] = st.rows.map((r) => (r.value != null && r.valid ? (text ? display(lib.fields[k], r.normalised) : String(r.normalised)) : null));
+      continue;
+    }
     if (settled(st.status) && st.valid !== false && st.value != null && st.value !== '') vars[k] = text ? display(lib.fields[k], st.value) : String(st.value);
   }
   return vars;
@@ -112,13 +166,19 @@ export function caseVars(c, lib, { text = false } = {}) {
  * Fill a link template. Every value is URL-encoded. { url: string | null, missing: [name] }. A template with
  * a {name} in its scheme or host gives no address, whatever the values.
  */
+// unknown: the link has a part no value fills ({*}): no address, for the caseworker to open the page themselves.
+// A value its filters can't write (no digits for digits, a path part that is empty) is missing, as no value is.
 export function fillTemplate(tpl, vars) {
   const missing = [];
-  if (templateVars(tpl).length && !literalOrigin(tpl)) return { url: null, missing: [] };
-  const url = String(tpl).replace(VAR, (m, k) => {
+  if (linkNames(tpl).length && !literalOrigin(tpl)) return { url: null, missing: [] };
+  if (linkUnknown(tpl)) return { url: null, missing: [], unknown: true };
+  const url = String(tpl).replace(LINK_VAR, (m, k, spec) => {
     const v = vars[k];
     if (v == null || v === '') { missing.push(k); return m; }
-    return encodeURIComponent(v);
+    if (!spec) return encodeURIComponent(v);
+    const out = encodeLinkValue(v, spec);
+    if (out == null) { missing.push(k); return m; }
+    return out;
   });
   return { url: missing.length ? null : url, missing: [...new Set(missing)] };
 }
@@ -134,19 +194,18 @@ export function fetchTemplateErrors(tpl, fields) {
   const m = /^https?:\/\/([^/?#]*)(.*)$/i.exec(String(tpl));
   if (m[1].includes('@')) out.push('can’t have a user name in it');
   if (!m[2].startsWith('/')) out.push('must have a / straight after the site name');
+  if (linkUnknown(tpl)) out.push('can’t have {*}: a request needs its whole address');
   return out;
 }
 
-// A value that is only dots is a "." or ".." path segment once filled in: the URL parser would go up a folder.
-const DOTS = /^\.+$/;
 
 /**
  * Fill a fetch request's address. Like fillTemplate(), and then: a value that is only dots is refused, and the
  * filled address must parse with the template's own origin. { url, missing, error: null | 'template' | 'dots' | 'origin' }
  */
 export function fillFetchUrl(tpl, vars) {
-  if (!literalOrigin(tpl)) return { url: null, missing: [], error: 'template' };
-  const used = templateVars(tpl);
+  if (!literalOrigin(tpl) || linkUnknown(tpl)) return { url: null, missing: [], error: 'template' };
+  const used = linkNames(tpl);
   if (used.some((k) => DOTS.test(String(vars[k] ?? '')))) return { url: null, missing: [], error: 'dots' };
   const f = fillTemplate(tpl, vars);
   if (!f.url) return { ...f, error: null };
@@ -185,6 +244,7 @@ export function chooseTemplateErrors(tpl) {
   const t = String(tpl || '');
   const out = templateErrors(t, {});
   if (out.length) return out;
+  if (linkUsesFilters(t)) return ['can use only {ref}, as it is: no | filters or {*}'];
   const vars = [...t.matchAll(VAR)].map((m) => m[1]);
   if (!vars.includes('ref')) return ['has no {ref} for the case reference'];
   if (vars.filter((v) => v === 'ref').length > 1) out.push('has {ref} more than once');
@@ -273,8 +333,10 @@ const addresses = (s) => String(s || '').split(/[,;]/).map((a) => a.trim()).filt
  * that would add a recipient or a header) is not used: it is reported in bad, and there is no link.
  * { to: [address], cc: [address], subject, body, missing: [name], bad: [text], mailto: string | null }
  */
+// A list's value (caseVars() with lists) goes only in the body, a line for each row (lib/lists.js eachLine()).
 export function emailFor(email, vars) {
-  const parts = Object.fromEntries(['to', 'cc', 'subject', 'body'].map((k) => [k, fillText(email?.[k] || '', vars)]));
+  const one = Object.fromEntries(Object.entries(vars).filter(([, v]) => !Array.isArray(v)));
+  const parts = Object.fromEntries(['to', 'cc', 'subject', 'body'].map((k) => [k, k === 'body' ? eachLine(email?.[k] || '', vars, fillText) : fillText(email?.[k] || '', one)]));
   const missing = [...new Set(Object.values(parts).flatMap((p) => p.missing))];
   const to = addresses(parts.to.text);
   const cc = addresses(parts.cc.text);
@@ -336,6 +398,14 @@ export function emailErrors(email, fields) {
     if (typeof v !== 'string') { out.push(`"${k}" must be text`); continue; }
     if (v.length > (EMAIL_LIMITS[k] || EMAIL_LIMITS.to)) out.push(`"${k}" must be at most ${EMAIL_LIMITS[k] || EMAIL_LIMITS.to} characters`);
     for (const e of textTemplateErrors(v, fields)) out.push(`the ${k === 'body' ? 'text' : k} ${e}`);
+    if (k !== 'body') for (const e of listsIn(templateVars(v), fields, `the ${k} takes one value`)) out.push(`the ${k} ${e}`);
+    // A body line is written once for each row of one list (lib/lists.js eachLine()): two lists' rows can't be paired.
+    if (k === 'body') {
+      for (const line of v.split('\n')) {
+        const items = [...new Set(templateVars(line).map((x) => itemOf({ fields }, x)).filter(Boolean))];
+        if (items.length > 1) out.push(`the text has a line with values of ${items.map(itemWords).join(' and ')}: put each list's values on lines of their own`);
+      }
+    }
   }
   for (const k of ['to', 'cc']) {
     for (const a of addresses(email?.[k])) if (!isAddress(a) && !/^\{[A-Za-z]\w*\}$/.test(a)) out.push(`“${a.slice(0, 60)}” in ${k} isn’t an email address or a {field}`);
@@ -373,31 +443,39 @@ export function scanErrors(scan, fields) {
 
 export const WHEN_IS = ['missing', 'present', 'equals'];
 export const MAX_CONDITIONS = 10;
+/** The longest wait a step can have, in days. */
+export const MAX_WAIT = 365;
 /** A step's conditions as a list: none, the one, or the list (all must hold). */
 export const conditionsOf = (when) => (Array.isArray(when) ? when : when ? [when] : []);
 
 /**
  * Problems with a step's condition: { field, is: 'missing' | 'present' } on a field or ref, { field, is: 'equals',
- * value } on a field with options, value one of them; or a list of 1 to MAX_CONDITIONS (10) of them.
+ * value } on a field, value one of its options when it has them; a comparison or an "either … or" (lib/logic.js
+ * logicErrors()); or a list of 1 to MAX_CONDITIONS (10) of them. at names the condition in a message.
  */
-export function whenErrors(when, fields = {}) {
-  if (Array.isArray(when) && (!when.length || when.length > MAX_CONDITIONS)) return [`"when" must be a list of 1 to ${MAX_CONDITIONS} conditions`];
-  const errors = [];
-  conditionsOf(when).forEach((w, i) => {
-    const at = Array.isArray(when) ? `"when"[${i}]` : '"when"';
+export function whenErrors(when, fields = {}, at = '"when"') {
+  if (Array.isArray(when) && (!when.length || when.length > MAX_CONDITIONS)) return [`${at} must be a list of 1 to ${MAX_CONDITIONS} conditions`];
+  const one = (w, where) => {
+    if (isAny(w) || isCompare(w)) return logicErrors(w, where, fields, one);
     const keys = w?.is === 'equals' ? ['field', 'is', 'value'] : ['field', 'is'];
     if (!isObj(w) || typeof w.field !== 'string' || !WHEN_IS.includes(w.is) || Object.keys(w).some((k) => !keys.includes(k))) {
-      errors.push(`${at} must be { field, is: "missing" | "present" } or { field, is: "equals", value }`);
-      return;
+      return [`${where} must be { field, is: "missing" | "present" }, { field, is: "equals", value }, a comparison { field, is: "${COMPARE.join('" | "')}", value } or { any: [conditions] }`];
     }
-    if (w.field !== 'ref' && !Object.hasOwn(fields, w.field)) { errors.push(`${at} uses ${w.field}, which isn’t a field`); return; }
-    if (w.is !== 'equals') return;
-    const options = w.field === 'ref' ? null : fields[w.field].options;
-    if (!Array.isArray(options) || !options.length) errors.push(`${at} compares ${w.field}, which has no options to choose from`);
-    else if (!options.includes(w.value)) errors.push(`${at}: ${JSON.stringify(w.value ?? null)} isn’t one of ${w.field}’s options (${options.join(', ')})`);
-  });
-  return errors;
+    if (w.field !== 'ref' && !Object.hasOwn(fields, w.field)) return [`${where} uses ${w.field}, which isn’t a field`];
+    if (w.is !== 'equals') return [];
+    if (w.field !== 'ref' && isList(fields[w.field])) return [listCompared(where, w.field)];
+    if (w.field === 'ref') return [`${where} compares ref, which has no options to choose from`];
+    const options = fields[w.field].options;
+    // A field with options: one of them. Any other (flow 2): a value it can have, compared as norm() compares.
+    if (Array.isArray(options) && options.length) return options.includes(w.value) ? [] : [`${where}: ${JSON.stringify(w.value ?? null)} isn’t one of ${w.field}’s options (${options.join(', ')})`];
+    if (typeof w.value !== 'string' || !w.value.trim() || w.value.length > 200) return [`${where} compares ${w.field} with ${JSON.stringify(w.value ?? null)}: the value must be text`];
+    return [];
+  };
+  return conditionsOf(when).flatMap((w, i) => one(w, Array.isArray(when) ? `${at}[${i}]` : at));
 }
+
+/** Does a condition need powerloader-flow/2: a comparison, an "either … or", or equals on a field with no options? */
+export const newerCondition = (w, fields = {}) => isCompare(w) || isAny(w) || (w?.is === 'equals' && w.field !== 'ref' && !(fields[w.field]?.options?.length));
 
 export function validateSteps(doc, fields = {}) {
   if (!isObj(doc) || doc.schema !== STEPS_SCHEMA || !Array.isArray(doc.steps)) return [`steps.json must be { schema: "${STEPS_SCHEMA}", steps: [...] }`];
@@ -426,6 +504,7 @@ export function validateSteps(doc, fields = {}) {
       else if (!isObj(s.back) || !str(s.back.to, 80)) errors.push(`${at}: "back" must be { to }, an earlier step's id`);
       else if (to < 0 || to >= i) errors.push(`${at}: "back.to" must be the id of a step before it`);
     }
+    if (s.wait !== undefined && (s.role !== 'guide' || !isObj(s.wait) || !Number.isInteger(s.wait.days) || s.wait.days < 1 || s.wait.days > MAX_WAIT || s.back !== undefined)) errors.push(`${at}: "wait" must be { days }, 1 to ${MAX_WAIT}, on a page to visit that doesn’t go back`);
     if (s.match !== undefined && !(Array.isArray(s.match) && s.match.every((m) => typeof m === 'string'))) errors.push(`${at}: "match" must be a list of URL patterns`);
     // A step on a route no case has taken yet, run by hand: the values it would clip, for the caseworker to type.
     if (s.notVisited !== undefined && s.notVisited !== true) errors.push(`${at}: "notVisited" must be true when it is there`);
@@ -588,24 +667,9 @@ export function stepNeeded(c, lib, step) {
   const steps = lib?.steps || [];
   const before = steps.slice(0, Math.max(0, steps.indexOf(step)));
   if (!before.every((x) => ['done', 'skipped'].includes(stepStatus(c, x, lib)))) return null;
-  const holds = list.map((w) => conditionHolds(c, lib, w));
+  const today = todayIso();
+  const holds = list.map((w) => conditionHolds(c, lib, w, today));
   return holds.includes(false) ? false : holds.includes(null) ? null : true;
-}
-
-/**
- * One condition, once its step is judged. "missing" is a field with no value (a field in conflict has one: the
- * caseworker decides it). "equals" compares the case's value as fieldState() normalises a choice; a field with
- * no value, or in conflict, hasn't been answered, so the condition isn't judged (null) and the step stays If needed.
- */
-function conditionHolds(c, lib, w) {
-  const def = lib?.fields && Object.hasOwn(lib.fields, w.field) ? lib.fields[w.field] : undefined;
-  if (w.is === 'equals') {
-    const st = def ? fieldState(c, lib, w.field) : null;
-    if (!st || !settled(st.status)) return null;
-    return norm(def, st.value) === norm(def, w.value);
-  }
-  const missing = w.field === 'ref' ? !String(c.ref || '').trim() : !def || fieldState(c, lib, w.field).status === 'missing';
-  return w.is === 'missing' ? missing : !missing;
 }
 
 /**
@@ -618,6 +682,12 @@ export function notNeededWhy(c, lib, step, label) {
   const what = label(w.field);
   if (w.is === 'missing') return `Only when the case has no ${what}. This case has one.`;
   if (w.is === 'present') return `Only when the case has a ${what}. This case has none.`;
+  const has = (k) => { const st = fieldState(c, lib, k); return `${label(k)} ${display(lib.fields?.[k], st.normalised ?? st.value)}`; };
+  // A comparison, or an "either … or": the words for it, and what the case has.
+  if (isCompare(w) || isAny(w)) {
+    const keys = isAny(w) ? [...new Set(w.any.flatMap((x) => (x.field ? [x.field] : [])))] : [w.field];
+    return `Only when ${isAny(w) ? `either ${w.any.map((x) => conditionWords(c, lib, x).replace(/^./, (ch) => ch.toLowerCase())).join(', or ')}` : `the case’s ${what} is ${conditionWords(c, lib, w).replace(/^./, (ch) => ch.toLowerCase())}`}. This case has ${keys.map(has).join(', ')}.`;
+  }
   const st = fieldState(c, lib, w.field);
   return `Only when the case’s ${what} is ${w.value}. This case’s is ${st.normalised ?? st.value}.`;
 }
@@ -675,6 +745,9 @@ export function openStep(c, lib, { url, chosen = null } = {}) {
   return auto ? { ...auto, chosen: false } : null;
 }
 
+/** What a step whose address has a part no value fills ({*}) says. */
+export const OPEN_YOURSELF = 'Open this page yourself: its address can’t be made for a case.';
+
 /** Where a step's page is for this case: { url, missing } (url null when it needs a value the case lacks, or has none). */
 export function stepUrl(c, lib, step, vars = caseVars(c, lib)) {
   const tpl = stepAddress(lib, step);
@@ -698,8 +771,9 @@ export function nextStepAfter(c, lib, step) {
  * { kind, label, stepId, url?, missing?, text?, linkIndex? } or null for no main button. kind is one of
  * 'go' (to the step's page), 'needs' (its address needs a value the case lacks: no button), 'clip', 'fill',
  * 'on-page' (the step is done on the page: no button, text says what), 'link' (a page to visit's first link),
- * 'email', 'fetch', 'next' (to the next step not done), 'finish', 'blocked' (no button), 'back' (go back to toId: goBack())
- * and 'carry-on' (a step that has gone back the most times: mark it done).
+ * 'email', 'fetch', 'yourself' (its address has a part no value fills: no button, text says to open it), 'next' (to the next step not done), 'finish', 'blocked' (no button), 'back' (go back to toId: goBack())
+ * 'carry-on' (a step that has gone back the most times, or a wait that is over: mark it done), 'wait' (start a
+ * wait: startWait()) and 'waiting' (a wait started, until its date: no button, text says when).
  */
 export function nextStepAction(c, lib, { url = null, info = {}, chosen = null, blocked = () => false, navigable = () => true } = {}) {
   const cur = openStep(c, lib, { url, chosen });
@@ -715,6 +789,13 @@ export function nextStepAction(c, lib, { url = null, info = {}, chosen = null, b
     if (!next) return info?.kind === 'confirm' ? null : { kind: 'finish', label: 'Finish case', ...base };
     const at = stepUrl(c, lib, next, vars);
     return { kind: 'next', label: `Next: ${next.name}`, ...base, nextId: next.id, url: at.url && navigable(at.url) && !sameAddress(at.url, url) ? at.url : null };
+  }
+  // A wait: started by the caseworker, then the date to check again; once it has come, Carry on.
+  if (isWaitStep(s)) {
+    const w = waitOf(c, s);
+    if (!w) return { kind: 'wait', label: `Wait until ${display({ type: 'date' }, addDays(todayIso(), s.wait.days))}`, ...base };
+    if (w.until > todayIso()) return { kind: 'waiting', label: '', text: `Check again on ${display({ type: 'date' }, w.until)}.`, until: w.until, ...base };
+    return { kind: 'carry-on', label: 'Carry on', ...base };
   }
   // A step that goes back, once it is needed: Go back to its target; after the most rounds, Carry on past it.
   if (isBackStep(s)) {
@@ -745,15 +826,36 @@ export function nextStepAction(c, lib, { url = null, info = {}, chosen = null, b
     return navigable(own.url) ? { kind: 'go', label: link?.label || `Go to ${s.name}`, url: own.url, ...base } : { kind: 'blocked', label: '', ...base };
   }
   if (own.missing.length) return { kind: 'needs', label: '', missing: own.missing, ...base };
+  // Its address has a part no value fills ({*}): the caseworker opens the page themselves.
+  if (own.unknown) return { kind: 'yourself', label: '', text: OPEN_YOURSELF, ...base };
   if (s.role === 'guide' && (s.links || []).length) {
     const f = fillTemplate(s.links[0].url, vars);
     if (f.url) return navigable(f.url) ? { kind: 'link', label: s.links[0].label, url: f.url, linkIndex: 0, ...base } : { kind: 'blocked', label: '', ...base };
+    if (f.unknown) return { kind: 'yourself', label: '', text: OPEN_YOURSELF, ...base };
     return { kind: 'needs', label: '', missing: f.missing, ...base };
   }
   return null;
 }
 
 // ------------------------------------------------------------------ going back: rounds (docs/plans/procedure-loops.md)
+
+// ------------------------------------------------------------------ waiting (docs/plans/worked-out-logic.md)
+
+/** Is the step a wait (steps.json `wait: { days }`)? */
+export const isWaitStep = (s) => s?.role === 'guide' && isObj(s.wait) && Number.isInteger(s.wait.days);
+/** The case's wait at a step, once started: { at, until } (until an ISO date), else null. */
+export const waitOf = (c, s) => (isObj(c?.steps?.[s?.id]?.waiting) && ISO.test(c.steps[s.id].waiting.until) ? c.steps[s.id].waiting : null);
+/** Start the wait at a step: the case is to be checked again its days from today. Going back to it starts it again. */
+export function startWait(c, step, at = new Date().toISOString(), today = todayIso()) {
+  // on: the day it started here, as until is (a time in UTC can be the day before).
+  c.steps = { ...(c.steps || {}), [step.id]: { waiting: { at, on: today, until: addDays(today, step.wait.days) } } };
+  return c.steps[step.id].waiting;
+}
+/** The wait the case is in now: the open step's, started and not over. { step, until } or null. */
+export function caseWaiting(c, lib, today = todayIso()) {
+  const s = (lib?.steps || []).find((x) => isWaitStep(x) && !['done', 'skipped'].includes(stepStatus(c, x, lib)) && waitOf(c, x));
+  return s && waitOf(c, s).until > today ? { step: s, until: waitOf(c, s).until } : null;
+}
 
 /** The most rounds one step can start: after them, it says so and Next carries on past it. */
 export const MAX_ROUNDS = 10;
@@ -818,6 +920,10 @@ export function goBack(c, lib, stepId, at = new Date().toISOString()) {
   for (const id of ids) if (c.steps && Object.hasOwn(c.steps, id)) marks[id] = c.steps[id];
   c.steps = Object.fromEntries(Object.entries(c.steps || {}).filter(([id]) => !ids.has(id)));
   c.clips = c.clips.filter((cl) => !clips.includes(cl));
+  // A list's values these steps read or ask to be typed (lib/lists.js): kept in their rows, and the next round's go in
+  // a new row, the next item's. Nothing else of the case's lists changes.
+  const read = [...profiles].flatMap((pid) => Object.keys(lib.profiles?.find((p) => p.id === pid)?.fields || {}));
+  closeRows(c, [...new Set([...read, ...range.steps.flatMap((s) => (Array.isArray(s.types) ? s.types : []))].map((k) => itemOf(lib, k)).filter(Boolean))]);
   const round = { n: roundOf(c) + 1, at, from: step.id, to: range.target.id, steps: [...ids], clips, manual, filled, submitted, marks };
   c.rounds = [...(Array.isArray(c.rounds) ? c.rounds : []), round];
   return round;
@@ -825,7 +931,10 @@ export function goBack(c, lib, stepId, at = new Date().toISOString()) {
 
 export function markStep(c, id, done, at = new Date().toISOString()) {
   c.steps = { ...(c.steps || {}) };
-  if (done) c.steps[id] = { done: true, at };
+  // A wait keeps its dates: Not done yet on a wait that is over doesn't start it again from today.
+  const waiting = c.steps[id]?.waiting;
+  if (done) c.steps[id] = { done: true, at, ...(waiting ? { waiting } : {}) };
+  else if (waiting) c.steps[id] = { waiting };
   else delete c.steps[id];
 }
 
@@ -835,6 +944,18 @@ export function wantStep(c, id) {
 }
 
 /** Where a step's own page is, for "Open it": a page to visit's (or a fetch step's trigger) address, a form's, or a page's link pattern. */
+/**
+ * A page to clip that one case's values are read from, at an address with no {name}: the same page for every case
+ * (a search, an app that keeps its place to itself), where the caseworker finds the case. Not a list or inbox page
+ * (only rows), and not a step with an address of its own.
+ */
+export function sameForEveryCase(lib, step) {
+  if (step.role !== 'input') return false;
+  const p = lib.profiles.find((x) => x.id === step.profileId);
+  if (!p?.urlPattern || linkNames(p.urlPattern).length || linkUnknown(p.urlPattern)) return false;
+  return Object.entries(p.fields || {}).some(([k, v]) => typeof v === 'string' && lib.fields[k]);
+}
+
 export function stepAddress(lib, step) {
   if (step.role === 'guide' || step.role === 'fetch') return step.url || '';
   if (step.role === 'email' || step.role === 'scan') return '';

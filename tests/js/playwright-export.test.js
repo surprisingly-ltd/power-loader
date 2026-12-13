@@ -89,6 +89,11 @@ test('powerloader.ts: an address from its pattern and the case, url.x back from 
   assert.throws(() => pl.url('https://h.example/{tenancyRef}', vars, {}), /case\.tenancyRef has no value for this case/);
   assert.deepEqual(pl.urlVars('https://h.example/rent-{tenancyRef}.html', 'https://h.example/rent-HH%2020931.html#top'), { tenancyRef: 'HH 20931' });
   assert.deepEqual(pl.urlVars('https://h.example/a/{x}', 'https://other.example/a/1'), {});
+  // Link filters (profile 3), as Power Loader writes them: the value another way; a part so written is no url.x.
+  assert.equal(pl.url('https://h.example/s/{tenancyRef|digits|pad:7}.html', vars, { tenancyRef: 'HH-37571' }), 'https://h.example/s/0037571.html');
+  assert.equal(pl.url('https://h.example/l/{caseRef|path}/i.html', vars, { caseRef: 'HSG/2026/1042' }), 'https://h.example/l/HSG/2026/1042/i.html');
+  assert.equal(pl.url('https://h.example/p?id={n|nospace|upper}', vars, { n: 'qq 12 34 56 c' }), 'https://h.example/p?id=QQ123456C');
+  assert.deepEqual(pl.urlVars('https://h.example/l/{caseRef|path}/s/{t|digits|pad:7}.html', 'https://h.example/l/HSG/2026/1042/s/0037571.html'), { caseRef: 'HSG/2026/1042' });
   assert.throws(() => pl.v({ case: { ref: '  ' } }, 'case', 'ref'), /has no value/, 'never an empty value, which matches anything');
   assert.equal(pl.notEmpty({ '@type': 'X', a: null }), false);
   assert.equal(pl.notEmpty({ a: 0 }), true);

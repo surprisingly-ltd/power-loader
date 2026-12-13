@@ -18,16 +18,19 @@ import { getPolicy } from '../lib/policy.js';
 import { approveUnseen, previewBeforeSend } from '../lib/ai/boundary.js';
 import { ASSISTANT_OFF_TEXT, aiAllowed, aiReady, assistantAllowed, assistantConfig, assistantOffered, getSettings, saveSettings, toolCallingCheck } from '../lib/ai/settings.js';
 import { DESCRIBED, coverage, flattenSteps, setSystemAddress, systemAddressFromTab } from '../lib/procedures.js';
-import { changedFlowFor, pageLabelledValues, pageTextOf, setProcedureSystem, updateCase, updateFlow } from '../lib/core.js';
+import { captureTab, changedFlowFor, labelledKnown, pageTextOf, readFlow, setProcedureSystem, updateCase, updateFlow } from '../lib/core.js';
 import { setManual } from '../lib/case.js';
 import { validateFlow } from '../lib/flows.js';
-import { modelReady, scanText } from '../lib/privacy-client.js';
+import { forgetScans, modelReady, scanText } from '../lib/privacy-client.js';
 import { createSession } from '../lib/assistant/session.js';
+import { foreignIn, knownHosts } from '../lib/assistant/addresses.js';
+import { libraryFiles } from '../lib/assistant/view.js';
 import { noteProblem, notesStore, otherNotes, writeNote } from '../lib/assistant/notes.js';
-import { boundaryContext } from './privacy.js';
-import { libraryFlows, makePageHere, openFlowAt, pageToMakeHere, templateForAssistant } from './flows.js';
+import { boundaryContext, scanStatus } from './privacy.js';
+import { forgetRedacted, libraryFlows, makePageHere, openFlowAt, pageToMakeHere, templateForAssistant } from './flows.js';
 import { Button, Info, Paragraph } from '../ui/components.js';
-import { lookCard, lookHeading, lookPresenter, onLookMessage } from './look.js';
+import { VIEWS_KEPT, lookCard, lookHeading, lookPresenter, onLookMessage } from './look.js';
+import { MAX_VIEWS } from '../lib/ai/tasks.js';
 
 export const asUi = {
   flowId: null, // the flow the conversation is about
@@ -38,6 +41,7 @@ export const asUi = {
   pending: null, // a question for the person: { kind: 'ask' | 'open' | 'look', …, resolve }
   approved: new Set(), // what has been let in from the tab, exactly, in this conversation: not asked about again (look.js)
   pagesIn: new Map(), // the pages let in from the tab, by address: their text and the person's choices (look.js)
+  captured: new Map(), // a look's page text → the page as captured then (what it showed): a view a template request sends
   seenOpen: false,
   openRuns: new Set(), // the runs of the assistant's changes opened to read, by their first entry's n
   noteEdit: null, // the note being edited on the Procedures tab: { path, text }
@@ -148,8 +152,7 @@ function hostFor(start, flowId) {
       await saveSettings({ toolCalling: { baseUrl: config.baseUrl, model: config.model, api: config.api, ok: result.ok, ...(result.ok ? {} : { why: result.why }), at: new Date().toISOString() } });
     },
     async flow() {
-      const { flows = [] } = await browser.storage.local.get('flows');
-      const f = flows.find((x) => x.id === flowId);
+      const f = await readFlow(flowId);
       if (!f) throw new Error('That flow is no longer on this computer');
       return f;
     },
@@ -161,10 +164,22 @@ function hostFor(start, flowId) {
     modelReady: async () => modelReady(),
     // A note is shown before it is kept when it replaces one the assistant didn't write in this conversation, or
     // when the on-device model isn't ready (the patterns alone can miss a name).
-    confirmNote: (path, text, { replaces = false } = {}) => confirmDialog({
+    // One with words that read as an instruction to the assistant (“ignore”, “always”, “send … to”) too: later
+    // conversations read it as what the assistant knows, so a page's words it half-followed would last.
+    confirmNote: (path, text, { replaces = false, orders = null } = {}) => confirmDialog({
       title: `Keep the assistant’s note ${path}?`,
-      text: `${replaces ? 'It replaces the note kept there now, which the assistant didn’t write in this conversation.' : 'The on-device privacy model isn’t ready, so check it holds no one’s details.'}\n\n${text}`,
+      text: `${[
+        replaces ? 'It replaces the note kept there now, which the assistant didn’t write in this conversation.' : '',
+        orders ? `It has words that read as an instruction to the assistant (“${orders}”). Later conversations read it as what the assistant knows: keep it only if it is a fact about your systems.` : '',
+        replaces || orders ? '' : 'The on-device privacy model isn’t ready, so check it holds no one’s details.',
+      ].filter(Boolean).join(' ')}\n\n${text}`,
       confirm: 'Keep the note', cancel: 'Don’t keep it',
+    }),
+    // A label or a page's name that may hold a name, while the on-device model isn't ready: shown before it is kept.
+    confirmWords: (what, words) => confirmDialog({
+      title: `Keep this ${what} in the flow?`,
+      text: `The on-device privacy model isn’t ready, so check it holds no one’s name.\n\n${words}`,
+      confirm: `Keep the ${what}`, cancel: 'Don’t keep it',
     }),
     // The open case's id: the conversation runs while it is the one it grounds a route with, never another.
     caseOpen: async () => (await browser.storage.local.get('case')).case?.id || false,
@@ -175,23 +190,43 @@ function hostFor(start, flowId) {
     async preview(request, { tab, browser: fromBrowser = false, page } = {}) {
       // A page's values beside a label are treated as personal, as when a template is asked for while a flow is
       // authored; a title or body text is left to the detectors (the privacy model), and to the person.
-      const values = (tab ? await pageLabelledValues(tab.id).catch(() => []) : []) || [];
-      const extraKnown = [...new Set(values.map((v) => String(v).trim()).filter((v) => v.length > 2 && v.length <= 200))].map((text) => ({ category: 'reference', text }));
+      // Every value beside a label, but a table cell's safe-looking words with the model ready, and a cell that is a label
+      // word of the page where its labels hold it, when the model finds nothing in it alone (core.js labelledKnown()).
+      const extraKnown = tab ? await labelledKnown(tab.id, { modelReady: modelReady(), scan: (t) => scanText(t) }) : [];
       const ctx = await boundaryContext({ ...live(), extraKnown }, request.parts);
       if (!fromBrowser) return approveUnseen(request, ctx);
       // A page read from the tab is shown on the page itself, with the pane's card to decide (look.js).
       return previewBeforeSend(request, ctx, tab && typeof page === 'string' ? { present: lookPresenter({ tab, page, ask, context: live, approved: asUi.approved, pages: asUi.pagesIn }) } : {});
     },
     tab: async () => { const { ui } = live(); return ui.page && isWeb(ui.page.url) ? { id: ui.page.id, url: ui.page.url, title: ui.page.title } : null; },
-    pageText: (tab) => pageTextOf(tab.id),
+    // The page captured as it is read (what the look shows, lib/agent.js seen), kept for a template request on it
+    // later with another of its tabs open; dropped when the page changed in between.
+    pageText: async (tab) => {
+      const read = await pageTextOf(tab.id);
+      const snap = await captureTab(tab.id, { seen: true }).catch(() => null);
+      if (typeof snap?.html === 'string' && (await pageTextOf(tab.id).catch(() => null))?.text === read.text) {
+        asUi.captured.delete(read.text);
+        asUi.captured.set(read.text, snap.html);
+        while (asUi.captured.size > 2 * VIEWS_KEPT) asUi.captured.delete(asUi.captured.keys().next().value);
+      }
+      return read;
+    },
     readAllowed: (url) => allowed(live().data.access, url, 'read').ok,
-    askUser: ({ question, options, multiple, answerTo }) => ask({ kind: 'ask', question, options, multiple, answerTo }),
+    askUser: ({ question, options, multiple, answerTo, change }) => ask({ kind: 'ask', question, options, multiple, answerTo, change }),
     askOpen: ({ request, page, system }) => ask({ kind: 'open', request, page, system }).then((v) => v || null),
     // Its request is shown on the page too, the values in it drawn by their words; one exactly like a request
     // already let in isn't asked about again.
     makeTemplate: (pageId) => templateForAssistant(live(), flowId, pageId, {
       presentFor: (page) => (typeof page === 'string' && isWeb(live().ui.page?.url)
         ? lookPresenter({ tab: { id: live().ui.page.id, url: live().ui.page.url }, page, ask, context: live, match: true, approved: asUi.approved, pages: asUi.pagesIn }) : null),
+      // The page's other views the person let in (another of its tabs open), each as it was captured then: at this
+      // very address (its hash too) and for the case open now.
+      viewsFor: (page) => {
+        const url = String(live().ui.page?.url || '');
+        return (asUi.pagesIn.get(url.split('#')[0])?.views || [])
+          .filter((v) => v.page !== page && v.url === url && v.caseId === (live().data.case?.id || null) && asUi.captured.has(v.page))
+          .slice(-MAX_VIEWS).map((v) => ({ html: asUi.captured.get(v.page), at: v.at }));
+      },
     }),
     // Each entry is said once, by say().
     onEvent: (e) => {
@@ -207,9 +242,13 @@ function hostFor(start, flowId) {
 }
 
 function endConversation() {
+  // What the privacy model checked in this conversation is checked afresh in the next; what its template requests
+  // redacted is forgotten.
+  forgetScans();
+  forgetRedacted();
   asUi.pending?.resolve(null);
   asUi.session?.close();
-  Object.assign(asUi, { flowId: null, session: null, starting: false, log: [], message: '', pending: null, seenOpen: false, openRuns: new Set(), view: null, interrupted: null, approved: new Set(), pagesIn: new Map() });
+  Object.assign(asUi, { flowId: null, session: null, starting: false, log: [], message: '', pending: null, seenOpen: false, openRuns: new Set(), view: null, interrupted: null, approved: new Set(), pagesIn: new Map(), captured: new Map() });
   heard = n;
 }
 
@@ -403,6 +442,19 @@ function pendingCard(context) {
     skip('Don’t answer')));
 }
 
+// What a yes to a change question does, worked out by Power Loader from the change itself (never the assistant's
+// words): a line, and under ⓘ the steps in the procedure's words, whole, the pages and the fields.
+export function changeBlock(c) {
+  const list = (label, xs) => (xs.length ? [h('p', { class: 'muted' }, label), h('ul', null, xs.map((x) => h('li', null, x)))] : []);
+  return h('div', { class: 'as-change', 'data-key': 'as-change' },
+    Paragraph({ class: 'as-change-text' }, c.summary),
+    Info({ label: 'About what changes', 'data-key': 'as-change-info' },
+      ...list(c.steps.length === 1 ? 'The step:' : 'The steps:', c.steps),
+      ...list(c.to === 'manually' ? (c.pages.length === 1 ? 'The page you do manually:' : 'The pages you do manually:') : (c.pages.length === 1 ? 'The page that goes:' : 'The pages that go:'), c.pages),
+      ...list(c.changed?.length === 1 ? 'The page that changes:' : 'The pages that change:', c.changed || []),
+      ...list(c.fields.length === 1 ? 'The field that goes:' : 'The fields that go:', c.fields)));
+}
+
 // The assistant's question as GOV.UK radios (one answer) or checkboxes (multiple), the last choice always
 // "Something else", which opens a box under it for the person's own words. With no options, just the box.
 const OTHER = 'Something else';
@@ -434,6 +486,7 @@ function choices(context, p) {
   };
   return h('fieldset', { class: 'pl-choices', 'aria-describedby': p.multiple ? 'as-choice-hint' : undefined },
     h('legend', { class: 'as-ask-text' }, boldSystems(p.question, systemNames(context))),
+    p.change ? changeBlock(p.change) : null,
     p.multiple ? h('span', { class: 'muted', id: 'as-choice-hint' }, 'Select all that apply.') : null,
     options.map((o, i) => item(i, o)),
     item('other', OTHER),
@@ -451,6 +504,16 @@ function sendChoice(p) {
   p.resolve({ chosen, answer: own });
 }
 
+// The addresses in words that aren't one of the person's sites: the flow's pages, its systems here, its procedure's
+// step addresses when the organisation wrote it, and the organisation's words (the procedure, the library's files).
+function foreignFor(context) {
+  const flow = (context.data.flows || []).find((f) => f.id === asUi.flowId);
+  const own = flow?.procedure?.doc && flow.procedure.from !== DESCRIBED ? [JSON.stringify(flow.procedure.doc)] : [];
+  const lib = context.data.lib ? Object.values(libraryFiles(context.data.lib, libraryFlows(context))) : [];
+  const hosts = knownHosts(flow, { systems: context.data.procedureSystems || {}, orgText: [...own, ...lib] });
+  return (text) => foreignIn(text, hosts);
+}
+
 // One entry of the conversation: the person's and the assistant's words as speech bubbles, the assistant's changes
 // as lines between them, and what went wrong as a notice. The speaker is said, and shown where there's no bubble.
 function bubble(x, context) {
@@ -460,7 +523,8 @@ function bubble(x, context) {
     x.who === 'tool' ? h('span', { 'aria-hidden': 'true' }, '✓ ') : null,
     h(label ? 'span' : 'b', { class: label ? 'sr' : undefined }, `${WHO[x.who]}: `),
     // The assistant's words as Markdown, drawn as text nodes (ui/markdown.js): never HTML.
-    x.who === 'assistant' ? h('div', { class: 'as-md' }, markdown(x.text)) : h('span', { class: 'as-text' }, x.text));
+    // An address that isn't one of the person's sites is plain text, said so (lib/assistant/addresses.js).
+    x.who === 'assistant' ? h('div', { class: 'as-md' }, markdown(x.text, { foreign: foreignFor(context) })) : h('span', { class: 'as-text' }, x.text));
 }
 
 // When the assistant's turn has ended: a way to the flow builder, at the first page its checks name, to check the
@@ -561,7 +625,7 @@ export function assistantPane(context, flow) {
       h('ol', { class: 'plain as-log', 'aria-labelledby': 'as-log-title', 'data-key': 'as-log' }, logEntries(context, busy)),
       // While it works there is nothing to type: the message box gives way to what it is doing, and Stop.
       busy && !asUi.pending ? h('div', { class: 'as-working', 'data-key': 'as-working' },
-        Paragraph({ role: 'status' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), asUi.starting ? ' Starting…' : ' Working…'),
+        Paragraph({ role: 'status' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), scanStatus(asUi.starting ? 'Starting…' : 'Working…')),
         s ? stopButton(s) : null) : null),
     pendingCard(context),
     s?.started && !busy && !asUi.pending && asUi.log.length > 1 ? checkFlow(context, flow) : null,

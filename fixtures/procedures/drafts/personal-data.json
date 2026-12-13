@@ -61,26 +61,11 @@
           "s3"
         ],
         "drafted": true
-      },
-      {
-        "id": "p-form",
-        "role": "output",
-        "name": "Form to fill",
-        "url": "",
-        "required": [],
-        "draft": null,
-        "step": {
-          "text": "",
-          "links": []
-        },
-        "procedure": [],
-        "drafted": true
       }
     ],
     "journey": [
       "p-s1",
-      "p-s3",
-      "p-form"
+      "p-s3"
     ],
     "timelines": [],
     "procedure": {
@@ -96,10 +81,6 @@
       "code": "email-recipient",
       "step": "s3",
       "text": "Step s3’s email goes to jo.bloggs@northshire.example, as the procedure says: check it is who it should go to"
-    },
-    {
-      "code": "no-fill",
-      "text": "The procedure has no step that fills in a form, so the draft has an empty form to fill, “Form to fill”: a flow needs one"
     }
   ]
 }

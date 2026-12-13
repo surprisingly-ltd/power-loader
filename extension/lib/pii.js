@@ -83,20 +83,29 @@ const TRIM = /[\s,.;:()"'“”‘’]/;
  */
 export function unionCover(text, findings) {
   const rank = (f) => f.score + (f.by === 'you' ? 1 : 0);
+  // What is covered so far, in order and never overlapping, so each finding meets only what overlaps it (a long page
+  // has thousands of findings: comparing each with every one before took seconds).
   const out = [];
+  const firstEndingAfter = (x) => { let lo = 0; let hi = out.length; while (lo < hi) { const m = (lo + hi) >> 1; if (out[m].end <= x) lo = m + 1; else hi = m; } return lo; };
   const sorted = [...findings].sort((a, b) => rank(b) - rank(a) || (b.end - b.start) - (a.end - a.start));
   for (const f of sorted) {
-    let pieces = [[f.start, f.end]];
-    for (const r of out) {
-      pieces = pieces.flatMap(([a, b]) => (b <= r.start || a >= r.end ? [[a, b]] : [[a, Math.min(b, r.start)], [Math.max(a, r.end), b]].filter(([x, y]) => y > x)));
+    const pieces = [];
+    let a = f.start;
+    let cut = false;
+    for (let k = firstEndingAfter(f.start); k < out.length && out[k].start < f.end; k++) {
+      cut = true;
+      if (out[k].start > a) pieces.push([a, out[k].start]);
+      a = Math.max(a, out[k].end);
     }
-    for (let [a, b] of pieces) {
-      while (a < b && TRIM.test(text[a])) a++;
-      while (b > a && TRIM.test(text[b - 1])) b--;
-      if (b > a && /[\p{L}\p{N}]/u.test(text.slice(a, b))) out.push({ ...f, start: a, end: b, text: text.slice(a, b) });
+    if (a < f.end) pieces.push([a, f.end]);
+    // cut: what is left of it around a stronger finding ("html" of "notice-HH-39455.html" around "HH-39455").
+    for (let [x, y] of pieces) {
+      while (x < y && TRIM.test(text[x])) x++;
+      while (y > x && TRIM.test(text[y - 1])) y--;
+      if (y > x && /[\p{L}\p{N}]/u.test(text.slice(x, y))) out.splice(firstEndingAfter(x), 0, { ...f, start: x, end: y, text: text.slice(x, y), ...(cut ? { cut: true } : {}) });
     }
   }
-  return out.sort((a, b) => a.start - b.start);
+  return out;
 }
 
 // A fresh namespace for each request: only that request's placeholders can ever be restored.

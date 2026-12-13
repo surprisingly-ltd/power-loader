@@ -143,6 +143,78 @@ test('a page’s snapshot read before it was opened is taken from the tab then, 
   assert.match(told(gw, 5), /no page with that id/);
 });
 
+test('a page opened again at the same address, another of its tabs showing: the labels of both views can be bound; at another address it starts again', async () => {
+  const flow = draftOf(RSR, { harbourHomes: HARBOUR });
+  const summary = { ...tab, text: 'Tenancy HH-10234\nSummary\nMonthly rent (£) 850.00' };
+  const identity = { ...tab, url: `${tab.url}#identity`, text: 'Tenancy HH-10234\nIdentity\nArrears (£) 120.00' };
+  const other = { ...tab, url: `${HARBOUR}tenancy-HH-99.html`, text: 'Tenancy HH-99\nIdentity\nArrears (£) 7.00' };
+  let page = summary;
+  const script = [
+    { calls: [call('open_page', { page: 'p-s15', request: 'Open a tenancy.' })] },
+    { calls: [call('open_page', { page: 'p-s15', request: 'Click its Identity tab.' })] },
+    { calls: [bindWrite('monthlyRent', 'p-s15', 'Monthly rent (£)'), bindWrite('arrears', 'p-s15', 'Arrears (£)')] },
+    { calls: [call('open_page', { page: 'p-s15', request: 'Open another tenancy.' })] },
+    { calls: [bindWrite('arrears', 'p-s15', 'Summary')] },
+    { text: 'OK' },
+  ];
+  const { gw, host, session } = conversation('openai-completions', script, { flow, answers: [true, true, true] });
+  host.tab = async () => page;
+  host.pageText = async (t) => ({ text: t.text, url: t.url, title: t.title });
+  const opened = [identity, other];
+  const ask = host.askOpen;
+  host.askOpen = async (r) => { const out = await ask(r); if (host.asked.length > 1) page = opened.shift() || page; return out; };
+  assert.equal((await session.start()).ok, true);
+  assert.deepEqual(host.flowNow.fields.arrears.bound, { page: 'p-s15', label: 'Arrears (£)', by: 'ai' }, 'a label in the second view');
+  assert.ok(!/isn’t in what the person let in/.test(told(gw, 3)), 'and the first view’s too');
+  assert.match(told(gw, 5), /isn’t in what the person let in/, 'another tenancy: only what it shows');
+});
+
+test('a value bound from another tab of the page, not the one open, and not read by the test: said as such, with a page of its own to make', async () => {
+  const flow = draftOf(RSR, { harbourHomes: HARBOUR });
+  const identity = { ...tab, url: `${tab.url}#identity`, text: 'Tenancy HH-10234\nIdentity\nArrears (£) 120.00' };
+  const summary = { ...tab, text: 'Tenancy HH-10234\nSummary\nMonthly rent (£) 850.00' };
+  let page = identity;
+  const script = [
+    { calls: [call('open_page', { page: 'p-s15', request: 'Open a tenancy, Identity tab.' })] },
+    { calls: [call('open_page', { page: 'p-s15', request: 'Now its Summary tab.' })] },
+    { calls: [call('make_template', { page: 'p-s15', values: { monthlyRent: 'Monthly rent (£)', arrears: 'Arrears (£)' } })] },
+    { text: 'OK' },
+  ];
+  const { gw, host, session } = conversation('openai-completions', script, { flow, answers: [true, true], template: () => ({ found: 1, redacted: { byKind: { reference: 2 }, cut: 0, dropped: 0 }, test: { ok: false, failed: ['arrears'], why: ['tabs'] } }) });
+  host.tab = async () => page;
+  host.pageText = async (t) => ({ text: t.text, url: t.url, title: t.title });
+  const ask = host.askOpen;
+  host.askOpen = async (r) => { const out = await ask(r); if (host.asked.length === 2) page = summary; return out; };
+  assert.equal((await session.start()).ok, true);
+  const said = told(gw, 3);
+  assert.match(said, /`arrears` is on another tab or part of this page you saw before, not the one open now, so its template can’t read it: a page is clipped with one tab open, and nothing opens another\. Split them off: write a new page’s file with the steps that read it \(rule 3\), then open_page that page/);
+  assert.doesNotMatch(said, /split_page/, 'no tool the model doesn’t have');
+  assert.doesNotMatch(said, /ask the person to open the tab the values are on/, 'not: open the other tab and make it again');
+  assert.equal(host.flowNow.fields.arrears.bound, undefined, 'unbound, as a failed value is');
+  // For the driver's metrics: what the template request redacted, as counts by kind (R10).
+  assert.deepEqual(session.metrics.templates, [{ page: 'p-s15', ok: false, leaks: false, redacted: { byKind: { reference: 2 }, cut: 0, dropped: 0 } }]);
+});
+
+test('views of one page: the one now first, the ones before it below a line that says so, at most three; the line count and offsets are the file’s', async () => {
+  const flow = draftOf(RSR, { harbourHomes: HARBOUR });
+  const views = ['Letters\nLetter sent', 'Summary\nMonthly rent (£) 850.00', 'Identity\nArrears (£) 120.00', 'Contact\nEmail on file'].map((text, i) => ({ ...tab, url: `${tab.url}#v${i}`, text }));
+  let page = views[0];
+  const script = [0, 1, 2, 3].map((i) => ({ calls: [call('open_page', { page: 'p-s15', request: `View ${i}` })] }));
+  const { gw, host, session } = conversation('openai-completions', [...script, { calls: [call('read_file', { file_path: '/tab/p-s15.txt' })] }, { text: 'OK' }], { flow, answers: [true, true, true, true] });
+  host.tab = async () => page;
+  host.pageText = async (t) => ({ text: t.text, url: t.url, title: t.title });
+  const ask = host.askOpen;
+  host.askOpen = async (r) => { const out = await ask(r); page = views[host.asked.length - 1]; return out; };
+  assert.equal((await session.start()).ok, true);
+  const file = session.lookedAt.get('p-s15');
+  assert.ok(file.indexOf('Email on file') < file.indexOf('Arrears (£)'), 'the view now first');
+  assert.match(file, /--- Above: the page as it is now\. Below: how it looked before/);
+  assert.ok(file.includes('Monthly rent (£)') && !file.includes('Letter sent'), 'three views at most');
+  const lines = file.split('\n').length;
+  assert.match(told(gw, 4), new RegExp(`kept as /tab/p-s15\\.txt \\(${lines} lines\\)`), 'the count is the file’s');
+  assert.ok(told(gw, 4).includes('Contact\\nEmail on file'));
+});
+
 test('a model calling tools and writing files with nonsense, 500 times, leaves the flow valid and the person’s work unchanged', async () => {
   const flow = draftOf();
   renamePage(pageOf(flow, 'p-s9'), 'The case page');
@@ -216,6 +288,7 @@ test('what a conversation cost: each request’s tokens, cached apart, and each 
     assert.equal(m.usage.input, 10500);
     assert.equal(m.usage.cached, 5000);
     assert.equal(m.usage.requests, 3);
+    assert.deepEqual(m.templates, [], 'no template made');
     assert.deepEqual(m.calls, [
       { name: 'write_file', path: '/memory/notes.md', refused: 'tool' },
       { name: 'write_file', path: '/flow/flow.md', refused: 'blocked' },
@@ -338,11 +411,11 @@ test('a long page: open_page gives its first lines and read_file the rest, witho
     { calls: [call('open_page', { page: 'p-s15', request: 'Open it again.' })] },
     { text: 'That’s the tenancy page.' },
   ];
-  const { gw, host, session } = conversation('openai-completions', script, { flow: draftOf(RSR, {}), tab, answers: [{ address: HARBOUR }, true], limits: { context: 1000, page: 10 } });
+  const { gw, host, session } = conversation('openai-completions', script, { flow: draftOf(RSR, {}), tab, answers: [{ address: HARBOUR }, true], limits: { context: 1000, page: 20 } });
   assert.equal((await session.start()).ok, true);
   assert.deepEqual(host.previews.map((p) => p.purpose).filter((x) => x !== 'assistant-flow'), ['assistant-start', 'assistant-system', 'assistant-look'], 'the page is let in once, whole');
   assert.match(host.previews.find((p) => p.purpose === 'assistant-look').parts[0].text, /Monthly rent \(£\) 850\.00[\s\S]*Type Assured/, 'the whole page in the preview');
-  assert.match(told(gw, 1), /kept as \/tab\/p-s15\.txt \(8 lines; lines 1 to \d+ here: read the rest with read_file, offset \d+\)/);
+  assert.match(told(gw, 1), /kept as \/tab\/p-s15\.txt \(8 lines; lines 1 to (\d+) here: find what you need in \/tab\/p-s15\.txt with grep, or read the rest with read_file, offset \1\)/, "the offset is the first line not given: read_file counts from 0");
   assert.doesNotMatch(told(gw, 1), /Type Assured/, 'not the whole page in the result');
   assert.match(told(gw, 2), /Type Assured/, 'the rest from its file');
   // Measured: the first answer's usage passed the limit, so the read made before the page was opened again is
@@ -412,6 +485,22 @@ test('the flow’s files: merging pages by adding another’s steps, splitting o
   assert.match(told(gw, 5), /Only the front matter can be changed/);
 });
 
+test('a page’s name holding a person’s name or an organisation the person kept is refused, though the page shows the words as written elsewhere (R5-2)', async () => {
+  const household = { url: 'http://localhost:8787/demo/harbour/tenancy-HH-10234.html', title: 'Household', text: 'Household\nDepot Jordan Road\nMember\tRelationship\nKwesi\tSon\nJordan\tPartner\nEmployer\nBeacon Bakery\nMonthly rent (£)\n850.00' };
+  const names = ['Jordan income', 'Kwesi benefits', 'Beacon Bakery job'];
+  const script = [
+    { calls: [call('open_page', { page: 'p-s15', request: 'Open the household page.' })] },
+    ...names.map((name) => ({ calls: [call('make_template', { page: 'p-s15', name, values: { monthlyRent: 'Monthly rent (£)' } })] })),
+    { text: 'Done.' },
+  ];
+  // "Jordan" a name (sent as written in "Jordan Road" by the person's choice), "Kwesi" a Member's cell, "Beacon Bakery" a line's value.
+  const { gw, host, session } = conversation('openai-completions', script, { flow: draftOf(RSR, { harbourHomes: HARBOUR }), tab: household, template: () => ({ found: 1, test: { ok: true, failed: [] } }), answers: [true],
+    decide: (r) => (r.purpose === 'assistant-look' ? { redact: [{ text: 'Jordan', category: 'person_name', notIn: ['Depot Jordan Road'] }, { text: 'Kwesi' }, { text: 'Beacon Bakery' }] } : 'accept') });
+  assert.equal((await session.start()).ok, true);
+  names.forEach((name, i) => assert.match(JSON.parse(told(gw, 2 + i)).at(-1).content, /Its name: That name holds words the person kept from you/, name));
+  assert.ok(!names.includes(pageOf(host.flowNow, 'p-s15').name));
+});
+
 test('a procedure’s group, with the library’s other procedures in it, is in what the assistant starts from', async () => {
   const group = 'rent';
   const rsr = { ...structuredClone(RSR), group };
@@ -465,6 +554,24 @@ test('make_template names a page, binds its values and makes its template in one
   assert.equal(host.flowNow.fields.arrears.bound.label, 'Arrears (£)');
   assert.equal(host.flowNow.fields.tenancyType.bound, 'typed');
   assert.deepEqual(session.changes.map((c) => c.tool), ['bind_value', 'name_page', 'bind_value', 'mark_typed']);
+});
+
+test('a page’s name may hold a label’s words the person let you see, though a table cell with the same words was redacted; not a value they kept', async () => {
+  const income = { url: 'http://localhost:8787/demo/harbour/tenancy-HH-10234.html', title: 'Employment and income', text: 'Employment and income\nEmployment status\nEmployed\nMonthly rent (£)\n850.00\nType\tEmployer\nEmployment\tBeacon Bakery' };
+  const script = [
+    { calls: [call('open_page', { page: 'p-s15', request: 'Open the income page.' })] },
+    { calls: [call('make_template', { page: 'p-s15', name: 'Beacon Bakery job', values: { monthlyRent: 'Monthly rent (£)' } })] },
+    { calls: [call('make_template', { page: 'p-s15', name: 'Employment and income', values: { monthlyRent: 'Monthly rent (£)' } })] },
+    { text: 'Done.' },
+  ];
+  // The cell "Employment", a label word of the page, redacted but not inside its labels and heading (lib/core.js
+  // labelWordCells()): "Employment status" let in as written.
+  const { gw, host, session } = conversation('openai-completions', script, { flow: draftOf(RSR, { harbourHomes: HARBOUR }), tab: income, template: () => ({ found: 1, test: { ok: true, failed: [] } }), answers: [true],
+    decide: (r) => (r.purpose === 'assistant-look' ? { redact: [{ text: 'Employment', notIn: ['Employment and income', 'Employment status'] }, { text: 'Beacon Bakery' }] } : 'accept') });
+  assert.equal((await session.start()).ok, true);
+  assert.match(told(gw, 2), /Its name: That name holds words the person kept from you/, 'the employer, kept');
+  assert.doesNotMatch(JSON.parse(told(gw, 3)).at(-1).content, /kept from you/);
+  assert.equal(pageOf(host.flowNow, 'p-s15').name, 'Employment and income');
 });
 
 test('a template and the next page asked for in one turn: the template is made before the tab moves on', async () => {
@@ -568,6 +675,14 @@ test('the flow’s index lists its checks, as the flow builder does, without wor
   assert.ok(!flowView(flow).includes('Edwards'));
 });
 
+test('make_template names the form’s boxes left empty, for no value of the steps, by labels the person let in from the tab; the others counted', async () => {
+  const script = [{ calls: [call('read_file', { file_path: '/tab/p-s15.txt' })] }, { calls: [call('make_template', { page: 'p-s15' })] }, { text: 'Done.' }];
+  const { gw, session } = conversation('openai-completions', script, { tab, template: () => ({ found: 9, left: ['Monthly rent (£)', 'Type', 'Something not on the page'], test: { ok: true, failed: [] } }) });
+  assert.equal((await session.start()).ok, true);
+  assert.match(told(gw, 2), /Template made for `p-s15`: 9 fields found[^.]*\. “Monthly rent \(£\)”, “Type”, 1 other: boxes of the form for no value of the steps, left empty for the caseworker\. The test passed\./);
+  assert.doesNotMatch(told(gw, 2), /Something not on the page/);
+});
+
 test('make_template says when words from the page are in the template, and how the assistant clears it', async () => {
   for (const [test, said] of [
     [{ ok: false, failed: [], leaks: true, inName: true }, /The test failed\. Words on the page are in `p-s15`’s name, which its template carries and must not: make_template again with a name of other words \(not the page’s heading or anything it shows\)\./],
@@ -577,4 +692,25 @@ test('make_template says when words from the page are in the template, and how t
     assert.equal((await session.start()).ok, true);
     assert.match(told(gw, 1), said);
   }
+});
+
+test('make_template says plainly when a case can’t open the page by itself: the same address for every case, an id read nowhere before it, or one written another way', async () => {
+  for (const [address, said] of [
+    [{ vars: [], ref: false, same: true, padded: [] }, /Its address is the same for every case: a case opens it there, and the caseworker finds the record \(a search\)\./],
+    [{ vars: [], ref: true, same: false, padded: [] }, /Part of its address is none of the values the pages before it read, so a case can’t open it by itself\. If a page before it shows that id, bind it there/],
+    [{ vars: [], ref: true, same: false, padded: ['tenancyRef'] }, /Its address writes `tenancyRef` another way \(with leading zeros or without its letters\), but not plainly enough to fill it for a case/],
+    [{ vars: [], ref: false, same: false, yourself: true, padded: [] }, /Part of its address is none of the values the pages before it read, so a case’s step says to open this page yourself\./],
+    [{ vars: [], ref: true, same: false, padded: [], ambiguous: true }, /Part of its address is more than one of the values the pages before it read/],
+    [{ vars: [], ref: false, same: false, unknown: true, padded: [] }, /Part of its address is none of the values the pages before it read/],
+    [{ vars: [], ref: false, same: false, padded: [], held: true }, /Its address holds one of the case’s values, so none is saved/],
+    [{ vars: ['nino'], ref: false, same: false, padded: [], shown: true }, /Its saved address keeps part of the page’s query or route: tell the person, in a line, to check it/],
+  ]) {
+    const { gw, session } = conversation('openai-completions', [{ calls: [call('make_template', { page: 'p-s15' })] }, { text: 'Done.' }], { tab, template: () => ({ found: 2, test: { ok: true, failed: [] }, address }) });
+    assert.equal((await session.start()).ok, true);
+    assert.match(told(gw, 1), said);
+  }
+  // An address a case fills from its values: nothing more said.
+  const { gw, session } = conversation('openai-completions', [{ calls: [call('make_template', { page: 'p-s15' })] }, { text: 'Done.' }], { tab, template: () => ({ found: 2, test: { ok: true, failed: [] }, address: { vars: ['tenancyRef'], ref: false, same: false, padded: [] } }) });
+  assert.equal((await session.start()).ok, true);
+  assert.doesNotMatch(told(gw, 1), /Its address|Part of its address/);
 });

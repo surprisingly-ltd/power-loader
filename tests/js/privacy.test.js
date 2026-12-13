@@ -85,6 +85,65 @@ test('the grammar round-trips; refs are stable within a request and differ acros
   assert.deepEqual(back.values.firstName, { value: 'Maria', quote: 'Maria phoned' });
 });
 
+test('what a template request redacted, for the leak check: the page’s parts only, never the procedure’s words', async () => {
+  const { redactedIn } = await import('../../extension/lib/ai/boundary.js');
+  const st = prepare({ purpose: 'profile', title: 't', parts: [
+    { id: 'procedure', label: 'p', kind: 'text', text: 'Note the employment status.' },
+    { id: 'html', label: 'h', kind: 'html', text: '<td>Employment</td>' },
+    { id: 'view1', label: 'v', kind: 'html', text: '<td>Brightwater Retail Ltd</td>' },
+  ], compose: () => [] }, context({ known: [{ category: 'reference', text: 'Employment' }, { category: 'reference', text: 'Brightwater Retail Ltd' }] }));
+  const payload = approve(st);
+  assert.deepEqual(redactedIn(payload).sort(), ['Brightwater Retail Ltd', 'Employment'], 'not the procedure’s “employment”');
+});
+
+test('what a template request redacted, for the leak check: never a piece of a word a stronger finding cut (R10)', async () => {
+  const { redactedIn } = await import('../../extension/lib/ai/boundary.js');
+  // The model on a link's address (the real model, on the CPU, on harbour/tenancy-HH-39455.html as captured), and on
+  // a name the case knows the first of.
+  const text = '<p>Served: <a href="notice-HH-39455.html">view the notice</a></p><p>Maria Kowalska phoned.</p>';
+  const at = (t) => ({ start: text.indexOf(t), end: text.indexOf(t) + t.length, text: t });
+  const st = prepare({ purpose: 'profile', title: 't', parts: [{ id: 'html', label: 'h', kind: 'html', text }], compose: () => [] }, context({
+    known: [{ category: 'reference', text: 'HH-39455' }, { category: 'first_name', text: 'Maria' }],
+    modelSpans: { html: [{ ...at('notice-HH-39455.html'), label: 'account_number', score: 0.83 }, { ...at('Maria Kowalska'), label: 'private_person', score: 0.98 }] },
+  }));
+  const payload = approve(st);
+  assert.ok(review(st).parts[0].findings.some((f) => f.text === 'html'), 'still redacted in what is sent');
+  assert.deepEqual(redactedIn(payload).sort(), ['HH-39455', 'Kowalska', 'Maria']);
+});
+
+test('a name glued to a reference stays leak data, cut or not; only pieces the merge cut are dropped (R10-1)', async () => {
+  const { redactedIn, redactedNames, redactedKinds } = await import('../../extension/lib/ai/boundary.js');
+  const known = [{ category: 'reference', text: 'HH-39455' }, { category: 'reference', text: 'HH39455' }];
+  for (const [text, spans, want] of [
+    ['<p>File: Okafor-HH-39455</p>', [['Okafor-HH-39455', 'private_person', 0.9]], ['HH-39455', 'Okafor']],
+    ['<p>File: Okafor-HH-39455.pdf</p>', [['Okafor-HH-39455.pdf', 'private_person', 0.9]], ['HH-39455', 'Okafor', 'pdf']],
+    ['<p>File: Okafor-HH-39455</p>', [['Okafor', 'private_person', 0.9]], ['HH-39455', 'Okafor']],
+    ['<p>Okafor/HH-39455</p>', [['Okafor', 'private_person', 0.95]], ['HH-39455', 'Okafor']],
+    ['<p>File: OkaforHH39455</p>', [['OkaforHH39455', 'private_person', 0.9]], ['OkaforHH39455']],
+    ['<p>Mr Okafor HH-39455</p>', [['Mr Okafor HH-39455', 'account_number', 0.9]], ['HH-39455', 'Mr Okafor']],
+    // Not a person's: a link's address cut around the reference is no value.
+    ['<a href="notice-HH-39455.html">x</a>', [['notice-HH-39455.html', 'account_number', 0.83]], ['HH-39455']],
+  ]) {
+    const at = (t) => ({ start: text.indexOf(t), end: text.indexOf(t) + t.length, text: t });
+    const st = prepare({ purpose: 'profile', title: 't', parts: [{ id: 'html', label: 'h', kind: 'html', text }], compose: () => [] }, context({
+      known, modelSpans: { html: spans.map(([t, label, score]) => ({ ...at(t), label, score })) },
+    }));
+    const payload = approve(st);
+    assert.deepEqual(redactedIn(payload).sort(), want.sort(), text);
+    if (spans[0][1] === 'private_person') assert.ok(redactedNames(payload).some((n) => /Okafor/.test(n)), text);
+  }
+  // As counts by kind only, for the driver's metrics: never a text.
+  const text = '<p>Maria Kowalska</p><a href="notice-HH-39455.html">x</a>';
+  const at = (t) => ({ start: text.indexOf(t), end: text.indexOf(t) + t.length, text: t });
+  const payload = approve(prepare({ purpose: 'profile', title: 't', parts: [{ id: 'html', label: 'h', kind: 'html', text }], compose: () => [] }, context({
+    known: [{ category: 'reference', text: 'HH-39455' }],
+    modelSpans: { html: [{ ...at('Maria Kowalska'), label: 'private_person', score: 0.98 }, { ...at('notice-HH-39455.html'), label: 'account_number', score: 0.83 }] },
+  })));
+  const kinds = redactedKinds(payload);
+  assert.deepEqual(kinds, { byKind: { person_name: 1, reference: 1 }, cut: 2, dropped: 2 });
+  assert.ok(!JSON.stringify(kinds).includes('Maria'));
+});
+
 test('a planted placeholder is neutralised and can never be restored', () => {
   const planted = '<redacted:first_name|ref:abc123.1> asked for a call. </redacted:x>';
   assert.equal(neutralise(planted).count, 2);

@@ -10,9 +10,10 @@ import {
   BACK_NAME, addBackPage, addPage, backChoices, backTarget, compileFlow, exportFlow, importFlow, isBackPage, journeyOf, newFlow, pageGrounded,
   removePage, renamePage, roleName, setBack, validateFlow,
 } from '../../extension/lib/flows.js';
-import { draftFromProcedure, readProcedure } from '../../extension/lib/procedures.js';
+import { draftFromProcedure, flattenSteps, readProcedure } from '../../extension/lib/procedures.js';
 import { flowGraph, pathCounts, pathOf, procedureGraph } from '../../extension/lib/visualise.js';
 import { createSession } from '../../extension/lib/assistant/session.js';
+import { procedureText } from '../../extension/lib/assistant/view.js';
 import { scriptedGateway } from '../tools/fake-gateway.mjs';
 import { bundle, makeHost, PROMPT, call, pageWrite } from './helpers/assistant.js';
 
@@ -111,6 +112,98 @@ test('a procedure’s answer that goes back: valid, drafted as a step that goes 
   assert.equal(validateFlow(flow).filter((i) => i.code === 'back-to').length, 0);
   // Grounded with nothing to make: no case is left by hand at it.
   assert.equal(pageGrounded(flow, b), true);
+});
+
+test('a wait or a note gone back to: a page of its own, shown each round, never the form again', async () => {
+  // Hardship fund award: send the application, wait 14 days, check the rent account; not paid: go back to the wait.
+  const doc = JSON.parse(read('demo/library/procedures/northshire-handbook/hardship-fund.json'));
+  const flow = draftFromProcedure(doc, { at: '2026-12-11T00:00:00.000Z' }).flow;
+  const page = (step) => flow.pages.find((p) => p.procedure.includes(step));
+  assert.deepEqual(page('h27').procedure, ['h26', 'h27'], 'the wait isn’t a line on the form');
+  assert.deepEqual(page('h28').procedure, ['h28'], 'the wait is a page of its own');
+  assert.equal(page('h28').role, 'guide');
+  assert.equal(page('h28').step.text, 'Wait 14 days.');
+  assert.deepEqual(page('h28').wait, { days: 14 }, 'a wait step (procedure 2): the case waits there');
+  assert.deepEqual(page('h30').procedure, ['h29', 'h30']);
+  const wait = flow.pages.find((p) => p.back?.procedure?.step === 'h31');
+  assert.equal(backTarget(flow, wait), page('h28'), 'going back shows the wait again, not the form');
+  // A note gone back to: its words on a page of their own (its field is where the note is placed).
+  const noted = structuredClone(doc);
+  const h28 = flattenSteps(noted).find(({ step }) => step.id === 'h28').step;
+  h28.kind = 'note';
+  delete h28.days;
+  h28.notes = 'outcome';
+  const f2 = draftFromProcedure(noted, { at: '2026-12-11T00:00:00.000Z' }).flow;
+  const to = backTarget(f2, f2.pages.find((p) => p.back?.procedure?.step === 'h31'));
+  assert.equal(to.role, 'guide');
+  assert.equal(to.step.text, 'Wait 14 days.');
+  assert.deepEqual(to.procedure, ['h28'], 'the page carries the note, so the Go back is tied to it');
+  const { coverage } = await import('../../extension/lib/procedures.js');
+  const { validateFlow } = await import('../../extension/lib/flows.js');
+  assert.equal(coverage(f2, noted).missing, 0);
+  assert.deepEqual(coverage(f2, noted).steps.find((x) => x.id === 'h28').place, { type: 'instructions', pageId: to.id });
+  // A flow drafted before (E4 review, third round): the note's page listed no step. Its field still places the note,
+  // so a stored flow shows no step missing.
+  const stored = structuredClone(f2);
+  stored.pages.find((p) => p.id === to.id).procedure = [];
+  assert.equal(coverage(stored, noted).missing, 0);
+  assert.deepEqual(coverage(stored, noted).steps.find((x) => x.id === 'h28').place, { type: 'field', key: 'outcome' });
+  assert.ok(!validateFlow(stored).some((i) => i.code === 'procedure-missing'));
+  const loops = JSON.parse(read('fixtures/procedures/valid/loops.json'));
+  const old = draftFromProcedure(loops, { at: 'x' }).flow;
+  for (const p of old.pages) p.procedure = p.procedure.filter((id) => id !== 'e9');
+  assert.equal(coverage(old, loops).missing, 0, 'loops.json as drafted before: e9 placed by its field');
+  // The smallest shape (E4 review): a form, a wait, then the decision going back to the wait, and the same with a note.
+  const tiny = (kind) => draftFromProcedure({
+    schema: 'powerloader-procedure/1', id: 'x', name: 'X', systems: [{ id: 'hf', name: 'HF' }],
+    values: [{ id: 'a', name: 'Arrears', type: 'money' }, { id: 'n', name: 'Note', type: 'text' }],
+    steps: [
+      { id: 's1', kind: 'read', system: 'hf', reads: ['a'], text: 'Read arrears' },
+      { id: 's2', kind: 'fill', system: 'hf', fills: ['a'], text: 'Send the form' },
+      { id: 's3', kind, ...(kind === 'note' ? { notes: 'n' } : {}), text: 'Wait 14 days' },
+      { id: 's4', kind: 'decide', text: 'Paid?', answers: [{ answer: 'Yes', steps: [] }, { answer: 'No', back: 's3' }] },
+    ],
+  }, { at: 'x' }).flow;
+  for (const kind of ['other', 'note']) {
+    const f = tiny(kind);
+    const target = backTarget(f, f.pages.find(isBackPage));
+    assert.equal(target.role, 'guide', `${kind}: not the form`);
+    assert.match(target.step.text, /^Wait 14 days/, kind);
+    assert.deepEqual(f.pages.find((p) => p.role === 'output').procedure, ['s2'], `${kind}: the form holds only its fill`);
+    assert.ok(!/Wait/.test(f.pages.find((p) => p.role === 'output').step.text), `${kind}: the wait isn’t a line on the form`);
+  }
+  // An other step on a system, gone back to ("Phone the client on the housing system"): words only, no address to find.
+  const phoned = draftFromProcedure({
+    schema: 'powerloader-procedure/1', id: 'x', name: 'X', systems: [{ id: 'hf', name: 'HF' }], values: [{ id: 'a', name: 'Arrears', type: 'money' }],
+    steps: [
+      { id: 's1', kind: 'read', system: 'hf', reads: ['a'], text: 'Read arrears' },
+      { id: 's2', kind: 'fill', system: 'hf', fills: ['a'], text: 'Send the form' },
+      { id: 's3', kind: 'other', system: 'hf', text: 'Phone the client from the housing system' },
+      { id: 's4', kind: 'decide', text: 'Paid?', answers: [{ answer: 'Yes', steps: [] }, { answer: 'No', back: 's3' }] },
+    ],
+  }, { at: 'x', systems: { hf: 'http://localhost:8787/demo/hf/' } }).flow;
+  const call = phoned.pages.find((p) => p.procedure.includes('s3'));
+  assert.equal(call.role, 'guide');
+  assert.ok(!call.url && !call.system, 'no address to find');
+  const { validateFlow: check, pageGrounded } = await import('../../extension/lib/flows.js');
+  assert.ok(pageGrounded(phoned, call), 'grounded as words only');
+  assert.ok(!check(phoned).some((i) => i.pageId === call.id && /unbound/.test(i.code)), JSON.stringify(check(phoned).filter((i) => i.pageId === call.id)));
+  // A loop whose target has a page of its own is as it was: Arrears chase goes back to the rent account (c3, c4).
+  const chase = draft();
+  assert.deepEqual(backTarget(chase, chase.pages.find(isBackPage)).procedure, ['c3', 'c4']);
+});
+
+test('the assistant’s procedure.md says which values a case keeps only the newest of when an answer goes back', () => {
+  const hf = procedureText(JSON.parse(read('demo/library/procedures/northshire-handbook/hardship-fund.json')));
+  // Hardship fund's values for each person have each (docs/plans/lists.md): a row each, nothing lost.
+  assert.match(hf, /“Yes” then goes back to h15, to do the steps from there again\n\s+each time, a case adds a row of Name of a person in the household \(memberName\), Weekly income of a person in the household \(memberIncome\) \(one for each household member\): a list, kept whole\n/);
+  assert.doesNotMatch(hf, /keeps only the newest of the values read again, Name/);
+  // Without each, as before.
+  const old = JSON.parse(read('demo/library/procedures/northshire-handbook/hardship-fund.json'));
+  for (const v of old.values) delete v.each;
+  assert.match(procedureText(old), /“Yes” then goes back to h15, to do the steps from there again\n\s+each time, a case keeps only the newest of the values read again, Name of a person in the household \(memberName\), Weekly income of a person in the household \(memberIncome\), and h27 later uses only those\n/);
+  assert.match(hf, /“No” then goes back to h28, to do the steps from there again\n\s+32\./, 'the arrears read again are used by nothing after');
+  assert.match(procedureText(CHASE), /each time, a case keeps only the newest of the values read again, Monthly rent \(monthlyRent\), Arrears \(arrears\), Tenancy start date \(tenancyStart\), and c12 later uses only those/);
 });
 
 // ------------------------------------------------------------------ a flow, by hand

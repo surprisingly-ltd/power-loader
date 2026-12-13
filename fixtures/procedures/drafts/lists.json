@@ -1,0 +1,253 @@
+{
+  "about": "The flow draftFromProcedure() must give for valid/lists.json with the inputs below (fields: a library fields.json; systems: this computer’s addresses). flow.procedure.doc, the copy of the procedure, is left out here and checked by the test.",
+  "input": {},
+  "flow": {
+    "schema": "powerloader-flow/1",
+    "id": "f-household-grant",
+    "name": "Household grant",
+    "guidance": "",
+    "created": "",
+    "updated": "",
+    "fields": {
+      "householdSize": {
+        "label": "People in household",
+        "type": "number",
+        "procedure": "householdSize",
+        "drafted": true
+      },
+      "memberName": {
+        "label": "Name of a person in the household",
+        "privacy": "person_name",
+        "procedure": "memberName",
+        "drafted": true,
+        "each": "householdMember"
+      },
+      "memberIncome": {
+        "label": "Weekly income of a person in the household",
+        "type": "money",
+        "procedure": "memberIncome",
+        "drafted": true,
+        "each": "householdMember"
+      },
+      "memberDob": {
+        "label": "Date of birth of a person in the household",
+        "type": "date",
+        "procedure": "memberDob",
+        "drafted": true,
+        "each": "householdMember"
+      },
+      "membersNoted": {
+        "label": "People noted so far",
+        "type": "number",
+        "procedure": "membersNoted",
+        "drafted": true,
+        "derive": {
+          "count": "memberName"
+        }
+      },
+      "isThereAnyoneElseInTheHouseholdYouHavenT": {
+        "label": "Is there anyone else in the household you haven’t noted yet?",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "procedure": "s3",
+        "drafted": true,
+        "derive": {
+          "choose": [
+            {
+              "option": "Yes",
+              "when": {
+                "field": "membersNoted",
+                "is": "below",
+                "value": {
+                  "field": "householdSize"
+                }
+              }
+            },
+            {
+              "option": "No"
+            }
+          ]
+        }
+      },
+      "householdIncome": {
+        "label": "Household weekly income",
+        "type": "money",
+        "procedure": "householdIncome",
+        "drafted": true,
+        "derive": {
+          "sum": [
+            "memberIncome"
+          ]
+        }
+      },
+      "isTheHouseholdSWeeklyIncomeEveryoneAdded": {
+        "label": "Is the household’s weekly income, everyone added up, under £600?",
+        "type": "choice",
+        "options": [
+          "Under £600",
+          "£600 or more"
+        ],
+        "procedure": "s4",
+        "drafted": true,
+        "derive": {
+          "choose": [
+            {
+              "option": "Under £600",
+              "when": {
+                "field": "householdIncome",
+                "is": "below",
+                "value": 600
+              }
+            },
+            {
+              "option": "£600 or more"
+            }
+          ]
+        }
+      },
+      "highestIncome": {
+        "label": "Highest weekly income",
+        "type": "money",
+        "procedure": "highestIncome",
+        "drafted": true,
+        "derive": {
+          "max": "memberIncome"
+        }
+      },
+      "eldestBorn": {
+        "label": "Date of birth of the eldest",
+        "type": "date",
+        "procedure": "eldestBorn",
+        "drafted": true,
+        "derive": {
+          "min": "memberDob"
+        }
+      }
+    },
+    "pages": [
+      {
+        "id": "p-s1",
+        "role": "input",
+        "name": "On the case page, note the people in the household.",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "On the case page, note the people in the household.\nOpen the next person in the household, and note their name, weekly income and date of birth.\n“Is there anyone else in the household you haven’t noted yet?” is worked out from the case’s values: check it, and change it if it’s wrong\n“Is the household’s weekly income, everyone added up, under £600?” is worked out from the case’s values: check it, and change it if it’s wrong\nNote the highest weekly income.\nNote the date of birth of the eldest.",
+          "links": []
+        },
+        "procedure": [
+          "s1",
+          "s2"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-back-s3-1",
+        "role": "guide",
+        "name": "Go back",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "",
+          "links": [],
+          "when": {
+            "field": "isThereAnyoneElseInTheHouseholdYouHavenT",
+            "is": "equals",
+            "value": "Yes"
+          }
+        },
+        "procedure": [],
+        "drafted": true,
+        "back": {
+          "to": "p-s1",
+          "procedure": {
+            "step": "s3",
+            "answer": "Yes"
+          }
+        }
+      },
+      {
+        "id": "p-s5",
+        "role": "output",
+        "name": "Fill in the grant application, with each person in the household.",
+        "url": "",
+        "required": [
+          "memberName",
+          "memberIncome"
+        ],
+        "draft": null,
+        "step": {
+          "text": "Fill in the grant application, with each person in the household.",
+          "links": [],
+          "when": {
+            "field": "isTheHouseholdSWeeklyIncomeEveryoneAdded",
+            "is": "equals",
+            "value": "Under £600"
+          }
+        },
+        "procedure": [
+          "s5"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-s6",
+        "role": "email",
+        "name": "Tell the Grants Team, with a line for each person.",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "email": {
+          "to": "",
+          "cc": "",
+          "subject": "Household grant",
+          "body": "Household:\n- {memberName}: £{memberIncome} a week\nTotal: £{householdIncome}"
+        },
+        "step": {
+          "text": "Tell the Grants Team, with a line for each person.",
+          "links": [],
+          "when": {
+            "field": "isTheHouseholdSWeeklyIncomeEveryoneAdded",
+            "is": "equals",
+            "value": "Under £600"
+          }
+        },
+        "procedure": [
+          "s6"
+        ],
+        "drafted": true
+      }
+    ],
+    "journey": [
+      "p-s1",
+      "p-back-s3-1",
+      "p-s5",
+      "p-s6"
+    ],
+    "timelines": [],
+    "procedure": {
+      "id": "household-grant",
+      "version": "1",
+      "name": "Household grant",
+      "from": "library",
+      "notNeeded": []
+    }
+  },
+  "notes": [
+    {
+      "code": "email-who",
+      "step": "s6",
+      "text": "Step s6’s email goes to “the Grants Team”, as the procedure says, which isn’t one email address, so it is left out: put in the address, or the field that holds it (such as {email})"
+    },
+    {
+      "code": "email-placeholder",
+      "step": "s6",
+      "text": "Step s6’s email has {memberName}, {memberIncome}, {householdIncome} from the procedure: check each is the case reference or one of the flow’s fields"
+    }
+  ]
+}

@@ -7,8 +7,14 @@ const WIPE = 'powerloader:storage-wipe';
 // cases, activeCaseId, profiles, profileSettings: data from Power Loader 0.5, kept until the caseworker downloads or deletes it.
 // procedures, procedureSystems: procedures imported from files, and the addresses of their systems (lib/procedures.js).
 // assistantNotes: the assistant's notes, by path (lib/assistant/notes.js).
-export const KEYS = ['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'processLog', 'settings',
-  'cases', 'activeCaseId', 'profiles', 'profileSettings', 'procedures', 'procedureSystems', 'assistantNotes'];
+// flowIds and flow:<id>: the flows on this computer, each under a key of its own, in the order flowIds gives, so a
+// change to one flow writes only that flow. flows: the single key all flows were kept under before 1.6, moved to
+// those keys at the background's start and by the first change to the flows after it (core.js migrateFlows()).
+export const KEYS = ['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'flowIds', 'processLog', 'settings',
+  'cases', 'activeCaseId', 'profiles', 'profileSettings', 'procedures', 'procedureSystems', 'assistantNotes', 'bookmarks'];
+export const FLOW_KEY = 'flow:';
+export const flowKey = (id) => `${FLOW_KEY}${id}`;
+const allowed = (k) => KEYS.includes(k) || (k.startsWith(FLOW_KEY) && k.length > FLOW_KEY.length);
 let writer = null;
 
 export function registerStorageWriter() {
@@ -22,12 +28,21 @@ export function registerStorageWriter() {
         await browser.storage.local.set({ storageRevision: Date.now() });
         return true;
       }
-      if (!message.patch || Object.keys(message.patch).some((k) => !KEYS.includes(k))) {
+      const remove = message.remove || [];
+      if (!message.patch || Object.keys(message.patch).some((k) => !allowed(k)) || !Array.isArray(remove) || remove.some((k) => typeof k !== 'string' || !allowed(k) || Object.hasOwn(message.patch, k))) {
         throw new Error('Invalid storage mutation');
       }
       const { storageRevision = 0 } = await browser.storage.local.get('storageRevision');
       if (message.revision !== storageRevision) return false;
-      await browser.storage.local.set({ ...message.patch, storageRevision: storageRevision + 1 });
+      if (!remove.length) {
+        await browser.storage.local.set({ ...message.patch, storageRevision: storageRevision + 1 });
+        return true;
+      }
+      // Taken away after what replaces them is written: a stop between the two leaves a key no one reads. The revision
+      // moves last, so a snapshot read in between still has the old one, and its commit is replayed.
+      await browser.storage.local.set(message.patch);
+      await browser.storage.local.remove(remove);
+      await browser.storage.local.set({ storageRevision: storageRevision + 1 });
       return true;
     });
     tail = work.catch(() => {}); // A failed commit must not block later ones.
@@ -44,14 +59,14 @@ export function registerStorageWriter() {
 }
 
 // fn must be synchronous and safe to replay: no network calls or external side effects.
-// Return { patch, result }; omit patch for a read that needs no mutation. keys limits what is read;
-// any commit since the snapshot still forces a replay.
+// Return { patch, remove?, result }; omit patch for a read that needs no mutation; remove: keys to take away. keys
+// limits what is read; any commit since the snapshot still forces a replay.
 export async function mutateStorage(fn, keys = KEYS) {
   for (let attempt = 0; attempt < 50; attempt++) {
     const snapshot = await browser.storage.local.get([...keys, 'storageRevision']);
-    const { patch, result } = fn(snapshot);
-    if (!patch) return result;
-    const message = { type: COMMIT, revision: snapshot.storageRevision || 0, patch };
+    const { patch, remove, result } = fn(snapshot);
+    if (!patch && !remove?.length) return result;
+    const message = { type: COMMIT, revision: snapshot.storageRevision || 0, patch: patch || {}, ...(remove?.length ? { remove } : {}) };
     const committed = await (writer ? writer(message) : browser.runtime.sendMessage(message));
     if (committed === true) return result;
     if (committed !== false) throw new Error('The background storage writer is unavailable');

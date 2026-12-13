@@ -5,11 +5,11 @@
 // flow, its real bundle in the sidebar against a scripted gateway: the tool-calling check, the start (sent without a preview)
 // accepted, a look at the tab refused (nothing of the page sent), a change and a note made.
 import { config, test, assert, equal, until, settle, query, click, button, go, state, control, journal } from './harness.js';
-import { updateCase, updateFlow } from '../../lib/core.js';
+import { readFlows, updateCase, updateFlow } from '../../lib/core.js';
 import { AI_ACK } from '../../lib/ai/settings.js';
 
 const inPage = async (tab, func, args = []) => (await browser.scripting.executeScript({ target: { tabId: tab.id }, func, args }))[0].result;
-const flowOf = async () => ((await state()).flows || []).find((f) => f.procedure?.id === 'rent-support-review');
+const flowOf = async () => (await readFlows()).find((f) => f.procedure?.id === 'rent-support-review');
 const tabNamed = (name) => [...document.querySelectorAll('[role=tab]')].find((t) => t.textContent === name);
 
 export async function procedures() {

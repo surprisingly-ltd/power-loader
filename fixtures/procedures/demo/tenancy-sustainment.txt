@@ -1,0 +1,54 @@
+TENANCY SUSTAINMENT - REFERRAL AND REVIEW
+Housing Support. Version 2, last reviewed March 2024 (overdue for review). Owner: Housing Support Team.
+(A fictional procedure for the Power Loader demo. Northshire Council and everyone in it are made up.)
+
+Use this when a tenant at risk of losing their tenancy is referred to us for tenancy sustainment. Part A is the
+referral, done the day the case comes in. Part B is the review, done six weeks later.
+
+PART A - THE REFERRAL
+
+1. Open the case from the work queue in Case Manager and check the client's details.
+
+2. Look the client up on the Housing Register (HRS) to see if they have applied for a transfer before.
+
+3. Phone the tenant on the number on the case to introduce yourself and agree a time to talk. If they don't
+   answer, leave a voicemail and wait for them to call you back.
+
+4. Email the landlord to let them know we are involved, giving the arrears, and ask them to hold off any legal
+   action while we work with the tenant.
+     To: the landlord's income officer
+     Subject: Tenancy sustainment - {tenancyRef}
+     Body: We are working with your tenant on tenancy sustainment. Their arrears are £{arrears}. Please hold off
+     any legal action while we work with them.
+
+5. Look at the account.
+
+6. Note the arrears and the landlord reference from the Rent account balance in Harbour Homes.
+
+7. Get the client's NI number from Case Manager.
+
+8. Check the arrears are more than £500. Under that it is a money advice case, not tenancy sustainment: speak
+   to your senior.
+
+9. Never contact the landlord directly. All contact with landlords goes through the Landlord Liaison Officer.
+
+10. Download the Tenancy Sustainment consent form (TS1) from the forms page as a PDF, print it, and get the
+    client to sign it at the home visit. Scan it back in to the case afterwards.
+
+11. Fill in the Housing support referral (name, date of birth, National Insurance no., phone, address and
+    postcode, the risk level and whether they consent), update the client's address in Case Manager if it has
+    changed, and post the client a copy of the referral.
+
+12. Visit the property within 10 working days to do the home assessment.
+
+PART B - THE REVIEW (six weeks later)
+
+13. Six weeks after the referral, set yourself a reminder in your calendar to review the case.
+
+14. Look at the account again and note the arrears now.
+
+15. Have the arrears gone down?
+      Yes - close the case with a case note saying why.
+      No - refer the case to the Income Team by email and book another home visit.
+
+Questions about this procedure go to the Housing Support team leader.

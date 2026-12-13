@@ -4,6 +4,7 @@
 // State: not-loaded | downloading { loaded, total } | starting | testing | ready { ms, at, device } | failed { reason, message }
 /* global browser */
 import { recordFailure } from './diagnostics.js';
+import { chunkText } from './pii.js';
 
 let worker = null;
 let nextId = 1;
@@ -15,6 +16,8 @@ let stored = 0;
 const WANTED = 'modelWanted';
 function set(patch) {
   const was = model.state;
+  // Another model, or none: what the last one found is no answer for it.
+  if (patch.state !== 'ready' || was !== 'ready') forgetScans();
   Object.keys(model).forEach((k) => delete model[k]);
   Object.assign(model, patch);
   listeners.forEach((fn) => fn(model));
@@ -93,12 +96,90 @@ export async function loadModel(source) {
   return model;
 }
 
+// The scans in progress, each { done, total } in parts of 2,000 characters (lib/pii.js chunkText()): a long page or
+// procedure is hundreds of parts, and can take minutes, so the sidebar says how far the check has got.
+const scans = new Map();
+const scanListeners = new Set();
+/**
+ * How far the longest scan in progress has got: { done, total }, or null when none is running. One scan's, not all
+ * of them added up: a short one alongside doesn't move it.
+ */
+export function scanProgress() {
+  let longest = null;
+  for (const p of scans.values()) if (!longest || p.total > longest.total) longest = p;
+  return longest && { ...longest };
+}
+export const onScanProgress = (fn) => { scanListeners.add(fn); return () => scanListeners.delete(fn); };
+const scanMoved = () => { const p = scanProgress(); scanListeners.forEach((fn) => fn(p)); };
+/**
+ * What to say while a long scan runs (5 parts or more): how far it has got, in tens so a screen reader isn't told
+ * every part, and 100% once the last part is checked. Null for a short one, or none.
+ */
+export function scanWords(p = scanProgress()) {
+  return p && p.total >= 5 ? `Checking for personal details… ${10 * Math.floor((10 * p.done) / p.total)}%` : null;
+}
+
+// What the model found in each part of 2,000 characters it has checked (lib/pii.js chunkText()), by the part's
+// text, as spans within the part: a page read again, or the procedure sent with each request, isn't checked
+// again (it took about 1.75 s a part on a CPU). In this page's memory only. Forgotten when the model changes, a
+// case ends (cancelScans) and the assistant's conversation ends (forgetScans); the oldest go past SCANNED_MAX.
+// Past SCANNED_CHARS of text kept, the oldest go too. generation: a scan begun before the last forgetScans() keeps
+// nothing it finds (its answer is still the caller's).
+const scanned = new Map();
+const SCANNED_MAX = 1000;
+const SCANNED_CHARS = 500000;
+let scannedChars = 0;
+let generation = 0;
+/** Forget what was checked: the next scan of any text is done afresh. */
+export function forgetScans() { scanned.clear(); scannedChars = 0; generation++; }
+
 /** Spans in text: [{ start, end, label, score, text }]. Empty when the model isn't ready. */
 export async function scanText(text, { signal } = {}) {
   if (!modelReady() || !text) return [];
-  const r = await call({ type: 'scan', text }, { signal });
-  return r.spans;
+  signal?.throwIfAborted();
+  const parts = chunkText(text);
+  // Only the parts not checked yet go to the model, each once.
+  const fresh = [...new Set(parts.map((p) => p.text).filter((t) => !scanned.has(t)))];
+  // What is kept already, taken now: the scan below may outlast a forgetScans().
+  const got = new Map(parts.map((p) => [p.text, scanned.get(p.text)]));
+  const began = generation;
+  const found = fresh.length ? await scanParts(fresh, { signal }) : [];
+  fresh.forEach((t, i) => {
+    got.set(t, found[i] || []);
+    if (began !== generation || t.length > SCANNED_CHARS) return;
+    while (scanned.size && (scanned.size >= SCANNED_MAX || scannedChars + t.length > SCANNED_CHARS)) {
+      const old = scanned.keys().next().value;
+      scannedChars -= old.length;
+      scanned.delete(old);
+    }
+    scanned.set(t, found[i] || []);
+    scannedChars += t.length;
+  });
+  return parts.flatMap((p) => (got.get(p.text) || []).map((sp) => ({ ...sp, start: sp.start + p.offset, end: sp.end + p.offset })));
 }
+
+// The model's spans in each part, by part: [[span]].
+async function scanParts(parts, { signal } = {}) {
+  const key = {};
+  // The worker says which part it starts on: done counts the parts before it.
+  const onProgress = (p) => { if (p.phase === 'scan') { scans.set(key, { done: p.done, total: p.total }); scanMoved(); } };
+  let r;
+  try {
+    r = await call({ type: 'scan', parts }, { signal, onProgress });
+  } catch (e) {
+    if (scans.delete(key)) scanMoved();
+    throw e;
+  }
+  // All checked: 100% for a moment, then gone.
+  const p = scans.get(key);
+  if (p) {
+    p.done = p.total;
+    scanMoved();
+    setTimeout(() => { if (scans.delete(key)) scanMoved(); }, DONE_SHOWN_MS);
+  }
+  return r.parts;
+}
+const DONE_SHOWN_MS = 800;
 
 /**
  * Sidebar start: load the model again when it has been ready before on this computer (or tools/try-local.sh says
@@ -119,6 +200,7 @@ export async function clearModelCache() {
 
 // Teardown: scans in progress for an ended case are cancelled; the loaded model stays for the next case.
 export function cancelScans() {
+  forgetScans();
   for (const [id, p] of pending) {
     if (!p.scan) continue;
     worker?.postMessage({ type: 'cancel', cancels: id });

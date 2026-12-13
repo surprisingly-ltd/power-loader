@@ -7,7 +7,10 @@ import { onboardCard } from './settings.js';
 import { closedReceipt } from './close-warning.js';
 import { clearsAfter } from '../lib/teardown.js';
 import { libraryFlows, startFromFlow } from './flows.js';
-import { Button, Paragraph } from '../ui/components.js';
+import { Button, Info, Paragraph } from '../ui/components.js';
+import { display } from '../lib/fields.js';
+import { BOOKMARK_KEEP_DAYS, bookmarksOn, isDue, sortBookmarks } from '../lib/bookmarks.js';
+import { todayIso } from '../lib/logic.js';
 
 // More flows than this and the list gets a search box.
 const SEARCH_FROM = 8;
@@ -29,11 +32,11 @@ function flowCard(context, { key, flow, libraryPath }) {
   const can = startable(flow, { access: data.access });
   const name = flow.name || 'Untitled flow';
   const dk = flow.id;
-  // What the flow does, without saying its name twice: a flow is usually named after its one form.
-  const forms = pagesOf(flow, 'output').map((p) => p.name);
+  // What the flow does: how many forms it fills (their pages' names are often a step's words, "Fill in …").
+  const forms = pagesOf(flow, 'output');
   const clips = pagesOf(flow, 'input').filter((p) => !p.parent).length;
   const does = [
-    forms.length ? (forms.length === 1 && forms[0] === name ? 'Fills 1 form' : `Fills ${forms.join(' + ')}`) : null,
+    forms.length ? `Fills ${plural(forms.length, 'form')}` : null,
     clips ? `${forms.length ? 'clips' : 'Clips'} ${plural(clips, 'page')}` : null,
   ].filter(Boolean);
   return h('div', { class: 'fcard flow start', 'data-key': `flow-card-${dk}` },
@@ -93,6 +96,32 @@ function flowList(context) {
   ];
 }
 
+const day = (iso) => display({ type: 'date' }, iso);
+
+/** Waiting cases, by their bookmarks: due ones first. Resume starts the case again; Remove deletes the bookmark. */
+function waitingList(context) {
+  const { data, act } = context;
+  const removed = context.ui?.removedBookmark || null;
+  if (!bookmarksOn(data.policy) || (!data.bookmarks?.length && !removed)) return null;
+  const today = todayIso();
+  const list = sortBookmarks(data.bookmarks || [], today);
+  const due = list.filter((b) => isDue(b, today)).length;
+  return h('div', { class: 'stack', 'data-key': 'waiting-cases' },
+    h('div', { class: 'sec-title' }, h('span', {}, `Waiting cases · ${list.length}`, ' ',
+      Info({ label: 'About waiting cases', 'data-key': 'waiting-info' }, `A bookmark keeps only the flow, the case reference and the date to check again. Resume starts the case again: clip its pages again, then carry on after the wait. A bookmark is deleted when you resume it or remove it, and ${BOOKMARK_KEEP_DAYS} days after its date.`)),
+    due ? h('span', { 'data-key': 'waiting-due' }, `${due} due`) : null),
+    list.map((b) => h('div', { class: 'fcard flow', 'data-key': `bookmark-${b.id}` },
+      h('span', { class: 'nm' }, b.ref ? h('b', {}, b.ref) : 'No case reference', isDue(b, today) ? [' ', h('span', { class: 'pill acc', 'data-key': `bookmark-due-${b.id}` }, 'Due')] : null),
+      h('span', { class: 'meta' }, [b.flow.name || 'Flow', isDue(b, today) ? `due since ${day(b.until)}` : `check again on ${day(b.until)}`].join(' · ')),
+      h('span', { class: 'acts' },
+        Button({ variant: isDue(b, today) ? 'primary' : 'secondary', size: 's', 'data-key': `bookmark-resume-${b.id}`, disabled: !!data.case, title: data.case ? 'Finish or discard the open case first' : undefined, onclick: () => act.resumeBookmark(b) }, 'Resume'),
+        Button({ variant: 'link', size: 's', 'data-key': `bookmark-remove-${b.id}`, onclick: () => act.removeBookmark(b) }, 'Remove')))),
+    // The one just removed: Undo puts it back.
+    removed ? h('div', { class: 'fcard flow', 'data-key': 'bookmark-removed' },
+      h('span', { class: 'meta' }, `Removed: ${removed.ref || 'No case reference'}, ${removed.flow.name || 'Flow'}`),
+      h('span', { class: 'acts' }, Button({ variant: 'link', size: 's', 'data-key': 'bookmark-undo', onclick: () => act.undoRemoveBookmark() }, 'Undo'))) : null);
+}
+
 export function renderStart(context) {
   const { ui, data } = context;
   const out = [];
@@ -105,7 +134,10 @@ export function renderStart(context) {
   if (data.receipt) {
     const r = data.receipt;
     const n = r.counts;
-    if (r.outcome === 'closed' || r.outcome === 'expired') out.push(h('div', { class: 'card done-card', role: 'status', 'data-key': 'closed-receipt' }, closedReceipt(r, r.hours || clearsAfter(data.policy, data.settings).hours)));
+    if (r.outcome === 'waiting') out.push(h('div', { class: 'card done-card', role: 'status', 'data-key': 'waiting-receipt' },
+      h('h2', {}, 'Case set aside'),
+      Paragraph({}, `Its data was deleted from this browser. Its bookmark is under Waiting cases${r.until ? `: check again on ${day(r.until)}` : ''}.`)));
+    else if (r.outcome === 'closed' || r.outcome === 'expired') out.push(h('div', { class: 'card done-card', role: 'status', 'data-key': 'closed-receipt' }, closedReceipt(r, r.hours || clearsAfter(data.policy, data.settings).hours)));
     else out.push(h('div', { class: 'card done-card', role: 'status' },
       h('h2', {}, r.outcome === 'finished' ? 'Case finished' : 'Case discarded'),
       n ? Paragraph({}, `Closed at ${time(r.at)}. ${plural(n.clips, 'clip')}, ${plural(n.values, 'value')}, ${plural(n.decisions, 'decision')}${n.workings ? ` and ${plural(n.workings, 'saved working')}` : ''} were deleted from this browser.`)
@@ -113,6 +145,7 @@ export function renderStart(context) {
       Paragraph({ muted: true }, 'Anything you copied to the clipboard, downloaded or typed into other systems isn’t affected. Power Loader can’t reach it.')));
   }
   out.push(
+    waitingList(context),
     h('div', { class: 'stack' },
       h('h2', { class: 'start-title' }, 'Start a case'),
       Paragraph({ muted: true }, 'Choose the flow for the work you’re doing. Its steps take you through the case.')),

@@ -3,10 +3,10 @@
 // that no tool sets a `scan` or `fetch` role, a selector or an address, changes an email, or removes the person's work.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bindValue, markSometimes, markTyped, mergePages, placeStep, Refusal, setCondition, setRule, splitPage, writeEmail, writeSteps, OPERATIONS } from '../../extension/lib/assistant/tools.js';
+import { bindValue, markSometimes, markTyped, mergePages, placeStep, Refusal, setCondition, setRule, splitPage, stepsOff, writeEmail, writeSteps, OPERATIONS } from '../../extension/lib/assistant/tools.js';
 import { DESCRIBED, coverage } from '../../extension/lib/procedures.js';
 import { JSDOM } from 'jsdom';
-import { buildRequest } from '../../extension/lib/ai/tasks.js';
+import { MAX_VIEWS, buildRequest } from '../../extension/lib/ai/tasks.js';
 import { procedureGuidance } from '../../extension/lib/procedures.js';
 import { newFlow, applyStepsAnswer, boundChecked, failedKeys, keepEmailPart, testByKey, setEmail, setField, compileFlow, flowLib, pageOf, renamePage, setStepWhen, validateFlow, exportFlow, importFlow } from '../../extension/lib/flows.js';
 import { noteProblem } from '../../extension/lib/assistant/notes.js';
@@ -16,6 +16,8 @@ import { draftOf, RSR } from './helpers/assistant.js';
 const refused = (fn, pattern) => assert.throws(fn, (e) => e instanceof Refusal && pattern.test(e.message), `refused with ${pattern}`);
 const placeOf = (flow, id) => coverage(flow, flow.procedure.doc).steps.find((s) => s.id === id).place;
 const made = (flow, id) => { pageOf(flow, id).draft = { kind: 'page', profile: { fields: {} } }; return flow; };
+// Made, with a value its template found.
+const found = (flow, id) => { pageOf(flow, id).draft = { kind: 'page', profile: { fields: { x: '#x' } }, picks: [{ key: 'x', selector: '#x', part: 'all' }] }; return flow; };
 
 test('place_step: onto an existing page, or a new one as its kind makes it; a page left empty goes', () => {
   const flow = draftOf();
@@ -66,7 +68,7 @@ test('merge_pages refuses: fewer than two; other systems or paths; a made page; 
   refused(() => mergePages(flow, { pages: ['p-s4', 'p-s1'] }), /different answers/);
   refused(() => mergePages(flow, { pages: ['p-s1', 'p-s2', 'p-nope'] }), /no page with that id/);
   refused(() => mergePages(flow, { pages: ['p-s9', 'p-s36'] }), /two roles/);
-  refused(() => mergePages(made(draftOf(), 'p-s36'), { pages: ['p-s34', 'p-s36'] }), /template made/);
+  refused(() => mergePages(found(draftOf(), 'p-s36'), { pages: ['p-s34', 'p-s36'] }), /template has found values/);
   const changed = draftOf();
   setStepWhen(pageOf(changed, 'p-s34'), null);
   refused(() => mergePages(changed, { pages: ['p-s34', 'p-s36'] }), /changed by the person/);
@@ -102,7 +104,11 @@ test('split_page refuses: an unknown page or step; a step not on it; a made page
   refused(() => splitPage(flow, { page: 'p-s9', steps: ['nope'] }), /no step/);
   refused(() => splitPage(flow, { page: 'p-s9', steps: ['s15'] }), /isn’t on `p-s9`/);
   refused(() => splitPage(flow, { page: 'p-s9', steps: ['s6', 's7', 's8', 's9'] }), /Leave at least one step/);
-  refused(() => splitPage(made(flow, 'p-s9'), { page: 'p-s9', steps: ['s9'] }), /a made page isn’t split/);
+  // Made, its template finding values: a step whose values it finds stays (s9 reads what it finds).
+  const findsCase = (flow) => { pageOf(flow, 'p-s9').draft = { kind: 'page', profile: { fields: { caseRef: '#ref' } }, picks: [{ key: 'caseRef', selector: '#ref', part: 'all' }] }; return flow; };
+  refused(() => splitPage(findsCase(draftOf()), { page: 'p-s9', steps: ['s9'] }), /template finds `caseRef`: a step whose values its template finds stays on it/);
+  // Made from the tab with no value found yet: the step it is made for stays on it.
+  refused(() => splitPage(made(draftOf(), 'p-s9'), { page: 'p-s9', steps: ['s9'] }), /made from the page in the tab as a page to clip: leave on it a step/);
   const changed = draftOf();
   renamePage(pageOf(changed, 'p-s9'), 'The case');
   refused(() => splitPage(changed, { page: 'p-s9', steps: ['s9'] }), /changed by the person: only pages as drafted can be split/);
@@ -296,6 +302,25 @@ test('bind_value reaches the template request: the page’s Procedure steps for 
   assert.match(request.compose(Object.fromEntries(request.parts.map((p) => [p.id, p.text])))[1].content, /next to “Arrears \(£\)”/);
   // Only on the page it is bound to.
   assert.doesNotMatch(procedureGuidance(flow, pageOf(flow, 'p-s9')), /next to/);
+});
+
+test('a template request with the page’s other views: each a part of its own, reduced as the page is, after it in what is sent; at most MAX_VIEWS', () => {
+  const flow = draftOf();
+  const document = new JSDOM('').window.document;
+  const views = ['identity', 'contact', 'letters', 'notes'].map((v) => ({ html: `<section aria-label="${v}" style="color:red"><script>x()</script><p>${v} panel</p></section>` }));
+  const request = buildRequest('profile', { html: '<p>summary</p>', views, url: 'http://localhost:8787/demo/records/r.html', title: 'T', document, keys: ['monthlyRent'], guidance: '' }, { lib: flowLib(flow), system: '' });
+  const ids = request.parts.map((p) => p.id);
+  assert.deepEqual(ids.slice(-1 - MAX_VIEWS), ['html', ...Array.from({ length: MAX_VIEWS }, (_, i) => `view${i + 1}`)]);
+  const view = request.parts.find((p) => p.id === 'view1');
+  assert.equal(view.kind, 'html');
+  assert.match(view.text, /identity panel/);
+  assert.doesNotMatch(view.text, /script|style=/, 'reduced as the page is');
+  const content = request.compose(Object.fromEntries(request.parts.map((p) => [p.id, p.text])))[1].content;
+  assert.ok(content.indexOf('summary') < content.indexOf('identity panel') && content.includes('(view 3)'));
+  assert.doesNotMatch(content, /notes panel/, 'no more than MAX_VIEWS');
+  // Without views, as before.
+  const plain = buildRequest('profile', { html: '<p>summary</p>', url: 'http://localhost:8787/demo/records/r.html', title: 'T', document, keys: ['monthlyRent'], guidance: '' }, { lib: flowLib(flow), system: '' });
+  assert.ok(!plain.parts.some((p) => /^view/.test(p.id)));
 });
 
 test('the assistant’s marks go once the person has seen to them: a passing test, an edit, Keep it, an email part set', () => {
@@ -592,12 +617,12 @@ test('write_email: the subject and body of an email on a flow whose steps the as
   setEmail(email, { body: 'My own words {rentArrears}' });
   delete email.drafted;
   assert.deepEqual(email.emailBy, { subject: 'ai' });
-  refused(() => writeEmail(flow, { page: email.id, body: 'Again' }), /The person wrote `p-s4`’s body: they change it in the flow builder/);
+  refused(() => writeEmail(flow, { page: email.id, body: 'Again' }), /The person wrote `p-s4`’s body: they change it in the Flow builder/);
   assert.match(writeEmail(flow, { page: email.id, subject: 'Arrears {clientId}' }), /subject is written/);
 });
 
 test('write_email refuses: a procedure’s flow; not an email; an unknown {name}; a placeholder; nothing or too much', () => {
-  refused(() => writeEmail(draftOf(), { page: 'p-s41', body: 'x' }), /This flow’s emails are its procedure’s/);
+  refused(() => writeEmail(draftOf(), { page: 'p-s41', body: 'x' }), /^`p-s41`’s words are written already/);
   const flow = newFlow({ name: 'Arrears help' });
   writeSteps(flow, WITH_EMAIL);
   const email = flow.pages.find((p) => p.role === 'email').id;

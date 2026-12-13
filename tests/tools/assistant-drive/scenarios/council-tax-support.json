@@ -1,0 +1,112 @@
+{
+  "procedure": "council-tax-support",
+  "facts": [
+    "You work in the Housing Support Team at Northshire Council. You apply for Council Tax Support for clients who have agreed to it.",
+    "A case page in Case Manager has a Client section with Client ID, Title, First name, Last name, Date of birth, NI number, Telephone, Email, Address, People in household, Landlord and Landlord reference (HH-…). Its Records in other systems link to the Employment and income record (BIV) and the Rent account (Harbour Homes), and its Forms section has Apply for Council Tax Support.",
+    "The Harbour Homes tenancy page shows the Tenant (the client's whole name), the Property, the Landlord, the Tenancy start (DD/MM/YYYY), the Tenancy type and the Monthly rent (with pence).",
+    "The BIV income record shows First names, Surname, Employment status (such as Employed (part-time) or Not working), Current employer, Weekly income (with pence) and Universal Credit (Yes, since a date, or No).",
+    "The Council Tax Support form has two pages. Page 1 asks for First name, Last name, Date of birth as three boxes (Day, Month, Year), National Insurance number, Landlord (type, then choose from a list), when the tenancy started (DD/MM/YYYY) and Monthly rent in whole pounds. Continue checks page 1 and only then shows page 2, at the address apply.html?page=2.",
+    "Page 2 asks which best describes the client's work (Employed (full-time), Employed (part-time), Employed (zero-hours), Self-employed or Not working); only for work answers other than Not working it then shows Employer or business name and Weekly take-home pay in whole pounds. It also asks which benefits they get (tick Universal Credit when they get it), has a Proof of income upload and a Declaration to tick, and a Send application button.",
+    "Proof of income is a file you attach yourself, if the client gave you one. The declaration is ticked only when the client agrees after you read it to them: you tick it yourself, it isn't on any page.",
+    "Sending the form opens a confirmation screen with the application's reference, CTS- and six digits.",
+    "When the assistant cannot see a label because it was hidden from it, tell it the label's words from these facts.",
+    "When the assistant asks you to fix one of the flow's checks yourself, say you will do it in the flow builder after it has finished.",
+    "Page 2 opens with Employed (full-time) chosen, so its employer and pay boxes are showing."
+  ],
+  "pages": [
+    {
+      "url": "cm/queue.html",
+      "about": "Case Manager: the work queue"
+    },
+    {
+      "url": "cm/case-1010.html",
+      "about": "Case Manager: case HSG/2026/1010, with its Client section (client NC-7800, tenancy HH-39455) and its Forms"
+    },
+    {
+      "url": "harbour/tenancy-HH-39455.html",
+      "about": "Harbour Homes: the tenancy HH-39455, with the tenant's name, tenancy start and monthly rent"
+    },
+    {
+      "url": "biv/income-NC-7800.html",
+      "about": "BIV: the Employment and income record of NC-7800"
+    },
+    {
+      "url": "cts/apply.html",
+      "about": "Council Tax Support: page 1 of the application form (Apply for Council Tax Support, from the case's Forms)"
+    },
+    {
+      "url": "cts/apply.html?page=2",
+      "then": [
+        "Employed (full-time)"
+      ],
+      "about": "Council Tax Support: page 2 of the application form, as Continue shows it once page 1 is filled in, with Employed (full-time) chosen so the Employer or business name and Weekly take-home pay boxes show (work, employer, pay, benefits, proof of income, declaration)"
+    },
+    {
+      "url": "cts/submitted.html?ref=CTS-104729",
+      "about": "The confirmation screen the Council Tax Support form shows once it is sent, with the application's reference (CTS-…)"
+    }
+  ],
+  "case": {
+    "no": 1019,
+    "start": "cm/case-1019.html",
+    "clip": [
+      "cm/case-1019.html",
+      "harbour/tenancy-HH-40005.html",
+      "biv/income-NC-5586.html"
+    ],
+    "expect": {
+      "dob": "person.dob",
+      "nino": "person.nino",
+      "tenantName": [
+        "person.firstName",
+        "person.lastName"
+      ],
+      "tenancyStart": "tenancy.start",
+      "monthlyRent": "tenancy.rent",
+      "employmentStatus": "income.status",
+      "currentEmployer": "income.employer",
+      "weeklyIncome": "income.weekly"
+    },
+    "form": {
+      "from": "cm/case-1019.html",
+      "link": "Apply for Council Tax Support",
+      "atLeast": 9,
+      "boxes": {
+        "First name": "tenantName.first",
+        "Last name": "tenantName.last",
+        "Day": "dob.day",
+        "Month": "dob.month",
+        "Year": "dob.year",
+        "National Insurance number": "nino",
+        "Landlord": "=Harbour Homes Ltd",
+        "When did their tenancy start?": "tenancyStart",
+        "Monthly rent": "monthlyRent.pounds"
+      },
+      "next": {
+        "button": "Continue",
+        "atLeast": 4,
+        "boxes": {
+          "Employed (full-time)": "=ft",
+          "Employer or business name": "currentEmployer",
+          "Universal Credit": "=uc",
+          "Weekly take-home pay": "weeklyIncome.pounds"
+        }
+      }
+    },
+    "submit": {
+      "button": "Send application",
+      "ref": "CTS-\\d{6}",
+      "into": "ctsRef",
+      "before": [
+        "My client has told me this information is correct, and agrees to my sending it"
+      ]
+    },
+    "email": {
+      "has": [
+        "ctsRef",
+        "tenantName",
+        "nino"
+      ]
+    }
+  }
+}

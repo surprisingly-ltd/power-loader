@@ -4,8 +4,8 @@ import { JSDOM } from 'jsdom';
 import { readFileSync } from 'node:fs';
 import { demoLibrary } from './helpers/library.js';
 import {
-  canUse, diffDraft, draftFromProfile, editPicks, exportBody, exportChecks, exportFileName, guessKey, judgeFillTest, judgeTest,
-  literalLeaks, newFillDraft, newPageDraft, picksOf, recordTest, repoPath, setUse, suggestPatterns, togglePick,
+  canUse, carryPassed, diffDraft, draftFromProfile, editPicks, exportBody, exportChecks, exportFileName, guessKey, judgeFillTest, judgeTest,
+  literalLeaks, newFillDraft, newPageDraft, notePassed, passedFor, picksOf, recordTest, repoPath, setUse, suggestPatterns, testedNow, togglePick,
 } from '../../extension/lib/drafts.js';
 import { contentHash } from '../../extension/lib/hash.js';
 import { SCHEMA } from '../../extension/lib/drafts.js';
@@ -61,6 +61,45 @@ test('a test fails on ambiguous, empty or invalid fields and on literal values',
   assert.equal(lt.ok, false);
 });
 
+test('the leak check: every text on the page counts, whatever it looks like; only one that is the whole of a heading or label doesn’t (E3 F16)', async () => {
+  const d = newPageDraft({ url: 'http://localhost:8787/demo/x.html', title: 'X' });
+  editPicks(d, (p) => p.push({ key: 'claimRef', selector: "page.valueFor('Claim number')", part: 'all' }));
+  // The heading "Claim", words of the label "Claim number" a template finds a value by: not a leak.
+  const ok = judgeTest(d, { claimRef: { count: 1, value: 'CL-30417' } }, { url: 'u', lib: null, pageValues: ['Claim', 'CL-30417'], pageWords: ['Claim', 'Claim number', 'Date'] });
+  assert.deepEqual(ok.leaks, []);
+  // Anything else on the page is data, one word, lower case or no digit: in a template, a leak.
+  for (const [sel, v] of [
+    ["page.locator('section:has-text(\"Kowalska\")').valueFor('Claim number')", 'Kowalska'],
+    ["page.valueFor('Patel')", 'Patel'],
+    ["page.locator('section:has-text(\"Maria de la Cruz\")').valueFor('Claim number')", 'Maria de la Cruz'],
+    ["page.locator('section:has-text(\"maria kowalska\")').valueFor('Claim number')", 'maria kowalska'],
+    ["page.locator('section:has-text(\"Rose Cottage, Mill Lane\")').valueFor('Claim number')", 'Rose Cottage, Mill Lane'],
+  ]) {
+    const leaky = newPageDraft({ url: 'http://localhost:8787/demo/x.html', title: 'X' });
+    editPicks(leaky, (p) => p.push({ key: 'claimRef', selector: sel, part: 'all' }));
+    assert.deepEqual(judgeTest(leaky, { claimRef: { count: 1, value: 'CL-30417' } }, { url: 'u', lib: null, pageValues: [v], pageWords: ['Claim number'] }).leaks, ['1 value from this page'], v);
+  }
+  // Words inside a heading or label are never exempt (R2-2): the name in "Case: Maria Kowalska", "Household of Ama
+  // Mensah"; nor a one-word surname heading the template request redacted.
+  const { leakInputsFrom } = await import('../../extension/lib/core.js');
+  const headings = ['Case: Maria Kowalska', 'Household of Ama Mensah', 'Kowalska', 'Monthly rent', 'With', 'Detail'];
+  const detail = [{ text: 'Patel', label: 'With', cell: true }, { text: 'maria kowalska', label: 'Seen by', cell: true }, { text: 'Muslim', label: 'Religion', cell: true },
+    { text: 'Amara', label: 'Who', cell: true }, { text: 'Rose Cottage, Mill Lane', label: 'Where', cell: true }];
+  const inputs = leakInputsFrom({ values: ['Patel', 'maria kowalska', 'Muslim', 'Amara', 'Rose Cottage, Mill Lane', 'Maria Kowalska', 'Kowalska', 'Ama Mensah'], words: headings, detail, redacted: ['Kowalska'] });
+  for (const lit of ['Patel', 'maria kowalska', 'Muslim', 'Amara', 'Rose Cottage, Mill Lane', 'Maria Kowalska', 'Kowalska', 'Ama Mensah']) {
+    const leaky = newPageDraft({ url: 'http://localhost:8787/demo/x.html', title: 'X' });
+    editPicks(leaky, (p) => p.push({ key: 'claimRef', selector: `page.locator('tr:has-text("${lit}")').valueFor('Claim number')`, part: 'all' }));
+    assert.match(judgeTest(leaky, { claimRef: { count: 1, value: 'CL-30417' } }, { url: 'u', lib: null, ...inputs }).leaks.join(), /values? from this page/, lit);
+  }
+  // A value beside a label counts even when it is also a label's text.
+  const named = newPageDraft({ url: 'http://localhost:8787/demo/x.html', title: 'X' });
+  editPicks(named, (p) => p.push({ key: 'claimRef', selector: "page.locator('section:has-text(\"Kwame Green\")').valueFor('Claim number')", part: 'all' }));
+  assert.deepEqual(judgeTest(named, { claimRef: { count: 1, value: 'CL-30417' } }, { url: 'u', lib: null, pageValues: ['Kwame Green'], pageWords: ['Kwame Green'], labelled: ['Kwame Green'] }).leaks, ['1 value from this page']);
+  // A value the template reads is checked whatever it looks like.
+  const read = newPageDraft({ url: 'http://localhost:8787/demo/x.html', title: 'X' });
+  editPicks(read, (p) => p.push({ key: 'lastName', selector: "page.getByText('Kowalska')", part: 'all' }));
+  assert.deepEqual(judgeTest(read, { lastName: { count: 1, value: 'Kowalska' } }, { url: 'u', lib: null }).leaks, ['1 value from this page']);
+});
 test('a value only some cases have: found with something else in its place passes, empty; found nowhere still fails', () => {
   const d = newPageDraft({ url: 'http://localhost:8787/demo/x.html', title: 'X' });
   editPicks(d, (p) => p.push({ key: 'dob', selector: "page.valueFor('Date asked')", part: 'all' }));
@@ -136,4 +175,80 @@ test('fill drafts are tested by a dry run of their boxes', () => {
   assert.equal(t.fields["page.getByLabel('Last name')"].ok, true, JSON.stringify(t.fields));
   assert.match(t.fields["page.locator('input')"].error, /Matches \d+ elements/);
   assert.equal(t.ok, false);
+});
+
+test('a form of two pages: a box found on its own page, with the same template, passes on the other page', () => {
+  const d = newFillDraft(lib.forms.dhp, { url: 'http://localhost:8787/demo/dhp.html' });
+  editPicks(d, (p) => p.push({ box: '#a', key: 'firstName' }, { box: '#b', key: 'lastName' }));
+  const u1 = 'http://localhost:8787/demo/dhp.html';
+  const u2 = 'http://localhost:8787/demo/dhp.html?page=2';
+  const memory = {};
+  // Page 1 has #a only: #b fails there, as it would for any box not on the page.
+  const one = judgeFillTest(d, { '#a': { count: 1 }, '#b': { count: 0 } }, { url: u1, lib, passed: passedFor(memory, d) });
+  assert.equal(one.fields['#b'].error, 'No such box on this page');
+  notePassed(memory, d, one);
+  assert.deepEqual(passedFor(memory, d), { [u1]: ['#a'] });
+  // Page 2 (another address the template's match takes, showing none of page 1's boxes) has #b; #a is elsewhere.
+  const two = judgeFillTest(d, { '#a': { count: 0 }, '#b': { count: 1 } }, { url: u2, lib, passed: passedFor(memory, d) });
+  assert.deepEqual(two.fields['#a'], { count: 0, ok: true, error: null, elsewhere: true });
+  assert.equal(two.ok, true);
+  notePassed(memory, d, two);
+  assert.deepEqual(passedFor(memory, d), { [u1]: ['#a'], [u2]: ['#b'] }, 'an elsewhere pass is never noted');
+  // Missing from the page it was found on: fails, as before.
+  assert.equal(judgeFillTest(d, { '#a': { count: 0 }, '#b': { count: 1 } }, { url: u1, lib, passed: passedFor(memory, d) }).ok, false);
+  // An address the template's match doesn't take isn't a page of this form.
+  assert.equal(judgeFillTest(d, { '#a': { count: 0 }, '#b': { count: 1 } }, { url: u2, lib, passed: { 'http://localhost:8787/demo/other.html': ['#a'] } }).ok, false);
+  // Any change to the template starts the memory again.
+  editPicks(d, (p) => p.push({ box: '#c', key: 'dob' }));
+  assert.deepEqual(passedFor(memory, d), {});
+  assert.equal(judgeFillTest(d, { '#a': { count: 0 }, '#b': { count: 1 }, '#c': { count: 1 } }, { url: u2, lib, passed: passedFor(memory, d) }).ok, false);
+  // Unless the change kept boxes found on the other page (the next page mapped): those carry over, nothing else.
+  const carried = carryPassed({ [u1]: ['#a'], [u2]: ['#b'] }, d, ['#a']);
+  assert.deepEqual(passedFor(carried, d), { [u1]: ['#a'] });
+  // A page with none of the form's boxes isn't the form.
+  assert.equal(judgeFillTest(d, { '#a': { count: 0 }, '#b': { count: 0 } }, { url: u2, lib, passed: { [u1]: ['#a', '#b'] } }).ok, false);
+});
+
+// The re-review's probe: one form, one page per record (?case=1, ?case=2). A box missing on the second record is
+// never passed by the first record's test.
+test('a box missing on a second record fails: another record isn’t another page of the form', () => {
+  const d = newFillDraft(lib.forms.dhp, { url: 'http://x/f' });
+  editPicks(d, (p) => p.push({ box: '#a', key: 'firstName' }, { box: '#b', key: 'lastName' }));
+  const memory = {};
+  const first = judgeFillTest(d, { '#a': { count: 1 }, '#b': { count: 1 } }, { url: 'http://x/f?case=1', lib, passed: passedFor(memory, d) });
+  notePassed(memory, d, first);
+  // It shared #a with the first record: the same page again, so #b gets no credit…
+  const t = judgeFillTest(d, { '#a': { count: 1 }, '#b': { count: 0 } }, { url: 'http://x/f?case=2', lib, passed: passedFor(memory, d) });
+  assert.equal(t.ok, false);
+  assert.deepEqual(t.fields['#b'], { count: 0, ok: false, error: 'No such box on this page' });
+  // …and a test on a second record of a draft tested OK never gives any (recordTest()'s second).
+  recordTest(d, first);
+  const second = judgeFillTest(d, { '#a': { count: 0 }, '#b': { count: 1 } }, { url: 'http://x/f?case=2', lib, passed: { 'http://x/f?case=3': ['#a'] } });
+  assert.equal(second.ok, false);
+  recordTest(d, second);
+  assert.equal(d.second.ok, false);
+  // A form whose next page keeps the same address can't be tested across its pages (said in FINDINGS).
+  const same = {};
+  notePassed(same, d, judgeFillTest(d, { '#a': { count: 1 }, '#b': { count: 0 } }, { url: 'http://x/f', lib }));
+  assert.equal(judgeFillTest(d, { '#a': { count: 0 }, '#b': { count: 1 } }, { url: 'http://x/f', lib, passed: passedFor(same, d) }).ok, false);
+});
+
+// The review's probe: a one-page form whose box went away is never passed again by its own earlier test.
+test('a box gone from the only page of a form fails, on every test after', () => {
+  const d = newFillDraft(lib.forms.dhp, { url: 'http://x/f' });
+  editPicks(d, (p) => p.push({ box: '#a', key: 'firstName' }, { box: '#b', key: 'lastName' }));
+  const memory = {};
+  const first = judgeFillTest(d, { '#a': { count: 1 }, '#b': { count: 1 } }, { url: 'u', lib, passed: passedFor(memory, d) });
+  recordTest(d, first);
+  notePassed(memory, d, first);
+  assert.equal(testedNow(d), true);
+  for (let i = 0; i < 2; i++) {
+    const t = judgeFillTest(d, { '#a': { count: 1 }, '#b': { count: 0 } }, { url: 'u', lib, passed: passedFor(memory, d) });
+    assert.equal(t.ok, false);
+    assert.deepEqual(t.fields['#b'], { count: 0, ok: false, error: 'No such box on this page' });
+    recordTest(d, t);
+    notePassed(memory, d, t);
+  }
+  // Nor by the draft's own last test, with no memory given.
+  assert.equal(judgeFillTest(d, { '#a': { count: 1 }, '#b': { count: 0 } }, { url: 'u', lib }).ok, false);
 });

@@ -56,7 +56,9 @@ An answer may have `back`: the id of a step to go back to, after the answer's ow
   decision on its path, or names a decision, is an error. An answer may have both `steps` and `back`; one with
   `back` and no steps is not empty (no "answers all have no steps" warning).
 - **Older versions** warn that the answer has a key they don't use, and ignore it: the procedure still works, it
-  just doesn't go back. The schema stays `powerloader-procedure/1` (an optional key, *Adding kinds later*).
+  just doesn't go back. The schema stays `powerloader-procedure/1` (an optional key, *Adding kinds later*). A
+  route that goes back to a `wait` step (`powerloader-procedure/2`, [worked-out-logic.md](worked-out-logic.md))
+  waits again each round.
 - **Routes** are unchanged: an answer that goes back is a route, like any other answer with nothing under it.
 - **The conversion skill** writes `back` where a procedure says "go back to step 3", "repeat from …", "start
   again from …", and keeps writing `other` where the step to go back to isn't on the decision's path.
@@ -161,7 +163,8 @@ An answer may have `back`: the id of a step to go back to, after the answer's ow
 
 ## Not in this version
 
-- **Once for each item** (a field with many values, a step done for each).
+- **Once for each item** (a field with many values, a step done for each): done since, in `lists.md`. A value
+  marked `each` adds a row each round instead of keeping only the newest.
 - **A procedure's own count** ("after three reminders"): written as a decision the caseworker answers, as the demo
   does. A round counter the flow could test in a condition is a later change.
 

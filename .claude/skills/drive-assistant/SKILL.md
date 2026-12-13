@@ -56,6 +56,7 @@ pnpm drive:assistant change-of-circumstances --watch   # see it: Firefox's own s
 pnpm drive:assistant change-of-circumstances --runs 3 --out /tmp/before   # three runs: run-1/, run-2/, run-3/
 pnpm drive:assistant arrears-recovery                  # several cases, one route at a time (about 10 minutes)
 pnpm drive:assistant arrears-chase                     # a procedure that goes back: cases going round again
+pnpm drive:assistant council-tax-support               # a two-page form of awkward boxes (date parts, a combobox…)
 pnpm drive:assistant arrears-chase --demo-port 8793 --port 8803   # beside another checkout's demo on 8787
 node tests/tools/assistant-drive-compare.mjs /tmp/before /tmp/after       # two sets of runs compared
 ```
@@ -115,9 +116,13 @@ for each set and the change in the median; ≈ marks a change where each median 
 or buttons clicked after it opens, such as a closed section; with `from`, the page opened first, whose `then`
 leads to `url`, such as a form's confirmation screen), and `case` (`start`, the pages to `clip` in order,
 the case's `no` and what it should give, `expect`: each value's key and its path in the demo's record of the case
-(`buildData()` in `tools/build-demo-systems.mjs`, such as `person.dob`), the `form` to fill: the case page it
+(`buildData()` in `tools/build-demo-systems.mjs`, such as `person.dob`, or a list of paths joined with spaces, such as a whole name), the `form` to fill: the case page it
 is opened `from`, its `link`, the boxes it should fill `atLeast`, and `boxes`: each box's label and the value it
-should hold; `submit`: the form's `button`, which the caseworker clicks, the `ref` pattern the confirmation screen
+should hold: a key, a part of one for a box that takes only that part (`dob.day`, `dob.month`, `dob.year`,
+`tenantName.first`, `tenantName.last`, `monthlyRent.pounds`), or `=words`, the box's value exactly (a radio's or
+checkbox's value when chosen); `yourself`: boxes, by the same specs, that Power Loader should leave empty for the
+caseworker (whole pounds, and the case's value has pence), which the caseworker then types; and, for a form of more than one page, `next`: the `button` that shows the next page
+(Continue), then its own `atLeast`, `boxes`, `yourself` and `next`, each page filled as it is on screen; `submit`: the form's `button`, which the caseworker clicks, the `ref` pattern the confirmation screen
 shows and the value it goes `into`, clipped there; and `email`: the values it `has`, which it must hold and be
 ready to open in an email app; with more than one email in the flow, it is the one that names them all).
 Build on one case and run the case on another, so a template that only fits the first fails. A new procedure

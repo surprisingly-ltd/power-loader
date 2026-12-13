@@ -497,7 +497,7 @@ export function literalOrigin(tpl) {
  * 'some' when a deny for the action names its host (some pages it matches may be blocked), else 'ok'.
  */
 export function globVerdict(layers, glob, action) {
-  const m = /^(\*|https?):\/\/(\*\.)?([^/*?#]+)(.*)$/i.exec(String(glob || '').replace(/\{[A-Za-z][A-Za-z0-9_]*\}/g, 'sample'));
+  const m = /^(\*|https?):\/\/(\*\.)?([^/*?#]+)(.*)$/i.exec(String(glob || '').replace(/\{(?:\*|[A-Za-z][A-Za-z0-9_]*(?:\|[^{}|]*)*)\}/g, 'sample'));
   if (!m) return { verdict: 'ok', rule: null };
   const fixed = m[4].startsWith('/') ? m[4].split('*')[0] : '/';
   const schemes = m[1] === '*' ? ['https', 'http'] : [m[1].toLowerCase()];

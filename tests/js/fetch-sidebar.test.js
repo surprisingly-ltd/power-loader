@@ -12,6 +12,7 @@ import {
   addField, addPage, addRequest, bindPage, flowLib, mapPick, newFlow, pagesOf, recordFetchedTest, removePage, setRequest, setThen,
 } from '../../extension/lib/flows.js';
 import { judgeFillTest, judgeTest, recordTest } from '../../extension/lib/drafts.js';
+import { flowsOf } from './helpers/stored-flows.js';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 const dom = new JSDOM(read('extension/sidebar/sidebar.html'), { url: 'https://extension.invalid/sidebar/sidebar.html', pretendToBeVisual: true });
@@ -114,7 +115,7 @@ const go = async (file) => {
   await tick(); await tick();
 };
 const type = (el, value, ev = 'change') => { el.value = value; el.dispatchEvent(new window.Event(ev, { bubbles: true })); };
-const flow = local.flows[0];
+const flow = flowsOf(local)[0];
 
 test('starting a case lists the fetch step and the system it fetches from', async () => {
   (await until(() => byKey(`start-flow-${flow.id}`), 'flow start card')).click();
@@ -197,16 +198,16 @@ test('the editor previews each request and tests its page as fetched, from this 
   await go('index.html');
   type(await until(() => byKey('fl-sample-ref'), 'sample box'), '1042', 'input');
   byKey('fl-test-fetched').click();
-  await until(() => local.flows[0].pages.find((p) => p.id === r.pageId).draft.tested.fetched?.ok, 'passed as fetched');
+  await until(() => flowsOf(local)[0].pages.find((p) => p.id === r.pageId).draft.tested.fetched?.ok, 'passed as fetched');
   assert.equal(scripts.filter((x) => x.name === 'fetchInPage').at(-1).args[0].url, `${base}client-1042.html`);
-  const kept = local.flows[0].pages.find((p) => p.id === r.pageId).draft.tested.fetched;
+  const kept = flowsOf(local)[0].pages.find((p) => p.id === r.pageId).draft.tested.fetched;
   assert.deepEqual(Object.keys(kept).sort(), ['at', 'ok', 'snapshot'], 'only whether it passed is kept, never the sample or what was read');
   await until(() => /✓ Tested as fetched/.test(byKey('fl-fetched').textContent), 'shown');
   // A page that builds itself after it loads reads nothing as fetched: the editor says so.
   answer = '<!DOCTYPE html><title>Client</title><div id="app"></div>';
   byKey('fl-test-fetched').click();
   await until(() => /built after it loads, so it can’t be fetched/.test(byKey('fl-fetched')?.textContent || ''), 'built after it loads');
-  assert.equal(local.flows[0].pages.find((p) => p.id === r.pageId).draft.tested.fetched.ok, false);
+  assert.equal(flowsOf(local)[0].pages.find((p) => p.id === r.pageId).draft.tested.fetched.ok, false);
   answer = null;
   // From a page on another site, nothing is fetched.
   const before = scripts.length;
@@ -219,6 +220,6 @@ test('the editor previews each request and tests its page as fetched, from this 
   // Back to the step, and another page to fetch: it opens in the page editor, to be made on its page.
   byKey('fl-back').click();
   (await until(() => byKey('fl-rq-add'), 'step editor')).click();
-  await until(() => local.flows[0].pages.find((p) => p.role === 'fetch').fetch.requests.length === 2, 'request added');
+  await until(() => flowsOf(local)[0].pages.find((p) => p.role === 'fetch').fetch.requests.length === 2, 'request added');
   await until(() => /Page to fetch/.test(doc.querySelector('.ctx-head')?.textContent || '') && /fetches this page without showing it/.test(doc.body.textContent), 'its page editor');
 });

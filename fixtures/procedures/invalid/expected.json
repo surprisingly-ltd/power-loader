@@ -89,6 +89,11 @@
       "Step s3's check needs exactly one of below, above or equals"
     ]
   },
+  "decide-41-answers.json": {
+    "errors": [
+      "Step s4 is a decision with 41 answers: it needs 2 to 40"
+    ]
+  },
   "decide-answer-no-text.json": {
     "errors": [
       "Step s4, answer 2, has no text"
@@ -109,6 +114,21 @@
       "Step s4 has the answer \"YES\" twice"
     ]
   },
+  "derive-cycle.json": {
+    "errors": [
+      "Value monthlyCharge is worked out from itself"
+    ]
+  },
+  "derive-read.json": {
+    "errors": [
+      "Step s1 reads age, which is worked out: no step reads a worked-out value"
+    ]
+  },
+  "derive-wrong-type.json": {
+    "errors": [
+      "Value age's derive: an age is worked out from a value of type date"
+    ]
+  },
   "duplicate-step-id.json": {
     "errors": [
       "The step id s2 is used more than once"
@@ -122,6 +142,32 @@
   "duplicate-value-id.json": {
     "errors": [
       "The value id monthlyRent is used more than once"
+    ]
+  },
+  "each-bad-item.json": {
+    "errors": [
+      "Value memberName: each must be the id of what the value is one of for each, such as householdMember (letters and digits)",
+      "Value membersNoted's derive: count is of a value with each (one for each item)"
+    ]
+  },
+  "each-count-not-list.json": {
+    "errors": [
+      "Value membersNoted's derive: count is of a value with each (one for each item)"
+    ]
+  },
+  "each-decided.json": {
+    "errors": [
+      "Step s4 decides on memberIncome, a value for each household member: decide on a value worked out from it (derive: sum, count, min or max)"
+    ]
+  },
+  "each-derived.json": {
+    "errors": [
+      "Value householdIncome has each and derive: a value for each item is read or written down, and what is worked out from it is a value of its own"
+    ]
+  },
+  "each-in-subject.json": {
+    "errors": [
+      "Step s6's email has {memberName} in its subject: a value for each item goes in the body, where its line is written once for each"
     ]
   },
   "email-not-object.json": {
@@ -426,14 +472,49 @@
       "The procedure's version must be text"
     ]
   },
-  "wrong-schema.json": {
+  "wait-no-days.json": {
     "errors": [
-      "schema must be \"powerloader-procedure/1\""
+      "Step s10: days must be a whole number of days, 1 to 365"
     ]
   },
-  "decide-41-answers.json": {
+  "wait-too-long.json": {
     "errors": [
-      "Step s4 is a decision with 41 answers: it needs 2 to 40"
+      "Step s10: days must be a whole number of days, 1 to 365"
+    ]
+  },
+  "when-any-too-many.json": {
+    "errors": [
+      "Step s6, answer 1, when: any must be the only key, a list of 2 to 10 conditions, none of them an any itself"
+    ]
+  },
+  "when-gap.json": {
+    "errors": [
+      "Step s4's answers don't cover every age: add the missing range, or an answer without when for every other case"
+    ]
+  },
+  "when-not-read-before.json": {
+    "errors": [
+      "Step s12 decides on outcome, which no step before it reads, writes down or works out from what was read: read it first"
+    ]
+  },
+  "when-overlap.json": {
+    "errors": [
+      "Step s4's answers \"66 or older\" and \"Under 66\" both hold for some age: make them not overlap"
+    ]
+  },
+  "when-two-otherwise.json": {
+    "errors": [
+      "Step s12's answers 2 and 3 have no when: only one answer can be the one for every other case"
+    ]
+  },
+  "when-wrong-type.json": {
+    "errors": [
+      "Step s7, answer 1, when compares noticeServed with above, which needs a value of type money or number, and it is date"
+    ]
+  },
+  "wrong-schema.json": {
+    "errors": [
+      "schema must be \"powerloader-procedure/1\" or \"powerloader-procedure/2\""
     ]
   }
 }

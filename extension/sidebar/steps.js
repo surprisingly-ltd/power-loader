@@ -8,7 +8,7 @@ import { announce, errorNotice, h, plural, time } from '../ui/dom.js';
 import { saveSettings } from '../lib/ai/settings.js';
 import { tallyLine, valueList, valueRows } from './gather-ui.js';
 import { logEvent } from '../lib/activity.js';
-import { MAX_ROUNDS, backRange, caseVars, caseWaiting, conditionsOf, emailFor, fillTemplate, goBack, isBackStep, isWaitStep, markStep, nextStepAction, notNeededWhy, openStep, nextStepAfter, roundOf, roundsFrom, startWait, stepAddress, stepForPage, stepNeeded, sameForEveryCase, stepStatus, onCaseWay, waitOf, wantStep, wayQuestion } from '../lib/journey.js';
+import { CUT_TEXT, MAX_ROUNDS, backRange, isCutStep, caseVars, caseWaiting, conditionsOf, emailFor, fillTemplate, goBack, isBackStep, isWaitStep, markStep, nextStepAction, notNeededWhy, openStep, nextStepAfter, roundOf, roundsFrom, startWait, stepAddress, stepForPage, stepNeeded, sameForEveryCase, stepStatus, onCaseWay, waitOf, wantStep, wayQuestion } from '../lib/journey.js';
 import { allowed } from '../lib/access.js';
 import { fewerOffered, itemOf, itemPlural, itemWords, rowsOf } from '../lib/lists.js';
 import { clipTally, clipValueState, fieldState, fromWords, listsShortAhead, markNotInFlow, notInFlow, rowsAreAll, setManual, settled } from '../lib/case.js';
@@ -294,6 +294,8 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
   const parts = [];
   const after = [];
   let showsPage = false;
+  // Where the flow stops for now: the caseworker carries on with the procedure, then finishes the case.
+  if (isCutStep(s) && st !== 'done' && st !== 'skipped') parts.push(h('div', { class: 'notice warn', role: 'status', 'data-key': 'step-cut' }, Paragraph({}, CUT_TEXT)));
   // A step that isn't needed: why, and Do it anyway, which opens it as a normal step for this case.
   if (st === 'skipped') {
     parts.push(h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'step-not-needed' },
@@ -542,6 +544,9 @@ function byHandBlock(context, s, steps, status) {
         }, 'Carry on alone'))) : null,
     !starts || chosen ? Paragraph({ muted: true, 'data-key': 'step-by-hand-chosen' }, 'Manually for this case: no automation from here yet. ',
       Button({ variant: 'link', size: 's', 'data-key': 'step-ground', onclick: () => act.fixInBuild(s.id, { ground: true }) }, '✦ Ground this route with this case')) : null,
+    // A flow made from a procedure can stop here for now, for the cases after this one: set on the page, in Build.
+    starts && c.library?.flow?.id ? Paragraph({ muted: true, 'data-key': 'step-cut-offer' }, 'Not worth automating yet? ',
+      Button({ variant: 'link', size: 's', 'data-key': 'step-cut-open', onclick: () => act.fixInBuild(s.id) }, 'Stop the flow here for now'), ' (on the page, in Build).') : null,
     missing.length ? h('div', { class: 'stack needs', style: 'gap:4px', 'data-key': 'step-by-hand-types' },
       h('span', {}, `Type what this step would clip: the ${missing.map((k) => varLabel(lib, k)).join(' and ')}.`),
       missing.map((k) => missingInput(context, k))) : null);

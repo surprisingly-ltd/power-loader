@@ -1,7 +1,7 @@
 # Graph procedures: steps reached from several places, written once
 
 **Status: In progress.** Agreed 2026-12-14 and being built on the branch `graph-procedures`, in the order under
-*Order of work*. Steps 1 to 3 (the format, drafting, running a case) are built. Written 2026-12-14.
+*Order of work*. Steps 1 to 4 (the format, drafting, running a case, grounding and stopping) are built. Written 2026-12-14.
 
 Builds on `procedures.md` (the procedure format, drafting by rule), `procedure-loops.md` (going back),
 `per-case-grounding.md` (routes, grounded one case at a time), `worked-out-logic.md` (decisions from values, waits
@@ -145,6 +145,15 @@ graph flows:
 - **A case that reaches a stop** sees "This flow stops here for now. Carry on with the procedure", with the step's
   `url` (*Open in the procedure*) and *Finish*. The case's path records `cut: "<page id>"`, and its outcome is `cut`.
 - **The assistant** never grounds beyond a stop. Beyond it, pages are *Not visited yet*, as now.
+- **Built** (step 4): `setCut()` and `cutsOf()` in `lib/flows.js`; the page's *Stop here for now* and *Remove the
+  stop* in the Flow builder, under its instructions. The Case tab offers *Stop the flow here for now* where a case's
+  stretch with no automation starts, which opens the page in Build: a case keeps the copy of the flow it started
+  with, so a stop counts from the next case. A stop compiles to `cut: true` on its step (`powerloader-steps/2`, so a
+  tree flow with a stop is `powerloader-flow/3` too); the case's way ends there (`caseWay()`), the steps after it are
+  off the way, and the stop's main button is *Finish case* with `CUT_TEXT`. `routeMark()` gives a page reached only
+  through a stop `{ mark: 'other', cut: true }`, and the assistant's refusal says it is past the stop. The flow file
+  carries `procedure.cuts`, ids mapped on import; a page removed takes its stop with it. The path's `cut` and the
+  outcome `cut` are the walked record's, in step 5.
 
 ## The walked record
 
@@ -188,7 +197,7 @@ Each is a commit with its tests; `tools/ci-local.sh` at the end of each.
 3. **Running a case** (built): `c.path`, `nextStepAfter()`, `stepNeeded()` for graph flows, *Not on this case's way*, rounds
    with `next`, and bookmarks keeping the path. Tests: `tests/js/graph-cases.test.js`, on a hand-made graph and
    on a flow drafted from the `joins` fixture.
-4. **Grounding per page and stopping**: `flowRoutes()` and `markGrounded()` for graph flows, the stretch, *Stop here
+4. **Grounding per page and stopping** (built; tests `graph-grounding` and `graph-stops`): `flowRoutes()` and `markGrounded()` for graph flows, the stretch, *Stop here
    for now* on the Case tab. The assistant's files use the routes too (`decisionFieldsOf()` in
    `lib/assistant/flowfiles.js` calls `routesOf()`, and `assistant/session.js` calls it for grounding): they change
    here with the rest of grounding, not in step 6.

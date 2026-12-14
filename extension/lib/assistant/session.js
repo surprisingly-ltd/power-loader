@@ -421,7 +421,9 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     if (!p) throw new Refusal('There is no page with that id in the flow: the pages are in /flow/flow.md');
     if (isBackPage(p)) throw new Refusal(backWhy(p));
     if (grounding.locked.has(p.id) && p.role !== 'guide') throw new Refusal(lockedWhy(p.id));
-    if (routeMark(flow, p, grounding)?.mark === 'other') throw new Refusal(`${tag(p.id)} is on another route, not the one this case takes: leave it for a case that takes it`);
+    const mark = routeMark(flow, p, grounding);
+    if (mark?.mark === 'other' && mark.cut) throw new Refusal(`${tag(p.id)} is past where the flow stops for now: leave it, the caseworker carries on with the procedure from the stop`);
+    if (mark?.mark === 'other') throw new Refusal(`${tag(p.id)} is on another route, not the one this case takes: leave it for a case that takes it`);
     // A visit with its address: nothing to see or make there, and the person needn't open it.
     if (p.role === 'guide' && p.url) throw new Refusal(`${tag(p.id)} is a page to visit and its address is set: it needs no opening. Open the page to clip or the form it leads to`);
     // The first page of a system, while no address for it is known here: the person's tab says where it is.

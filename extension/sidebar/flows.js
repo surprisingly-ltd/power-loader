@@ -22,7 +22,7 @@ import {
   choosesFrom, setChoose, copyLibraryFlow, libraryFlow, flowFromLibrary, flowReady, flowSnapshot, guessType, importFlow, journeyOf, startable, keysOf, linkUrl, linkVars, mapPick, moveStep, newFlow, pageAddress, pageMatches, pageOf, pagesOf,
   boundChecked, failedKeys, keepEmailPart, removeCondition, removeField, removeLink, removePage, removeSeries, removeTimeline, renamePage, ROLES, SERIES_KINDS, seriesSpec, setField, setLink, setRequired, setSeries, setStepText, setStepWhen,
   addRead, readsOf, removeRead, setEmail, setRead, addNote, notable, notesOf, removeNote, setNote, setAutoClipDelay,
-  splitRowSelector, testCurrent, timelineOf, unmapKey, validateFlow, routesOfFlow,
+  splitRowSelector, testCurrent, timelineOf, unmapKey, validateFlow, routesOfFlow, cutsOf, setCut,
   addRequest, addListRequest, isListRequest, linkLists, setShow, fetchedNow, recordFetchedTest, removeRequest, requestPreview, requestUrl, requestsOf, setRequest, setThen, stepPagesOf, thenUrl,
   bindJsonPage, readsJson, addBackPage, backChoices, backTarget, isBackPage, roleName, setBack, flowForm, formBoxes, isBox, tablesNotApart,
   addWaitPage, isWaitPage, setWait,
@@ -2094,6 +2094,20 @@ function whenEditor(context, flow, page) {
     list.length >= MAX_CONDITIONS ? Paragraph({ muted: true }, `A step can have at most ${MAX_CONDITIONS} conditions.`) : null);
 }
 
+// Stop here for now (docs/plans/graph-procedures.md): a flow made from a procedure goes no further than this page
+// yet; a case that reaches it carries on with the procedure, and the assistant grounds nothing past it.
+function stopRow(context, flow, page) {
+  if (!flow.procedure) return null;
+  const stops = cutsOf(flow).has(page.id);
+  const today = new Date().toISOString().slice(0, 10);
+  return h('div', { class: `stack${stops ? ' notice warn' : ''}`, style: 'gap:4px', 'data-key': 'fl-cut' },
+    stops ? Paragraph({}, 'The flow stops here for now: a case that reaches this step carries on with the procedure, and nothing after it is grounded.') : null,
+    Button({
+      variant: 'link', size: 's', 'data-key': stops ? 'fl-cut-remove' : 'fl-cut-add', style: 'align-self:flex-start',
+      onclick: () => changePage(context, (f, p) => setCut(f, p.id, !stops, today), stops ? 'The stop is removed' : 'The flow stops here for now'),
+    }, stops ? 'Remove the stop' : 'Stop here for now'));
+}
+
 function stepEditor(context, flow, page) {
   const st = page.step || { text: '', links: [] };
   const others = journeyOf(flow).filter((p) => p.id !== page.id);
@@ -2130,6 +2144,7 @@ function stepEditor(context, flow, page) {
     pageSources(flow, page).length ? h('div', { class: 'stack', style: 'gap:4px', 'data-key': 'fl-sources' },
       h('span', { class: 'muted' }, 'Where its procedure steps are written. The Case tab offers it too.'),
       sourceLinks(context, pageSources(flow, page), 'fl-sources-open')) : null,
+    stopRow(context, flow, page),
     h('h4', {}, 'Links to the next step'),
     (st.links || []).length ? (st.links || []).map(linkRow) : Paragraph({ muted: true }, 'No links yet. A link can open another page of the flow, or any address with values from the case in it.'),
     Button({ icon: 'plus', variant: 'link', size: 's', 'data-key': 'fl-ln-add', style: 'align-self:flex-start', onclick: () => changePage(context, (f, p) => { const next = journeyOf(f)[journeyOf(f).findIndex((x) => x.id === p.id) + 1]; addLink(p, next ? { to: next.id, url: '' } : {}); }, 'Link added') }, 'Add a link'),

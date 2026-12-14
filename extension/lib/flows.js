@@ -68,7 +68,7 @@ const FLOW_SCHEMAS = [FLOW_SCHEMA, FLOW_SCHEMA_2, FLOW_SCHEMA_3];
  * value (`each`, lib/lists.js); or no form to fill (and no list of links), or no page to clip.
  */
 export function flowSchemaFor(flow) {
-  if (isGraphFlow(flow)) return FLOW_SCHEMA_3;
+  if (usesV3(flow)) return FLOW_SCHEMA_3;
   if (usesV2Content(flow)) return FLOW_SCHEMA_2;
   // A flow with no page to clip, or no form to fill and no list of links: 1.5.1 would add an empty one and refuse to
   // start it. As version 2, 1.5.1 refuses the file instead.
@@ -142,6 +142,12 @@ export function removePage(flow, id) {
   for (const q of flow.pages) for (const l of q.step?.links || []) if (l.to === id) l.to = '';
   for (const q of flow.pages) if (q.choose?.next === id) delete q.choose;
   for (const q of flow.pages) if (isBackPage(q) && q.back.to === id) q.back.to = '';
+  // Its stop and the date it was first grounded go with it.
+  for (const k of ['cuts', 'groundedPages']) {
+    if (!Array.isArray(flow.procedure?.[k])) continue;
+    flow.procedure[k] = flow.procedure[k].filter((x) => x?.page !== id);
+    if (!flow.procedure[k].length) delete flow.procedure[k];
+  }
   // A graph's jumps to it are left to choose again (a problem the checks name).
   for (const q of flow.pages) {
     if (q.next === id) q.next = '';
@@ -350,6 +356,23 @@ export function setBack(page, to) {
 export const isJumpPage = (p) => isObj(p?.go) || typeof p?.next === 'string' || p?.end === true;
 /** Is the flow a graph: does any page say where it goes on to? */
 export const isGraphFlow = (flow) => (flow?.pages || []).some(isJumpPage);
+
+/**
+ * The pages a flow made from a procedure stops at for now (flow.procedure.cuts: [{ page, on }]): a case that reaches
+ * one carries on with the procedure, and the assistant grounds nothing past it. A Set of page ids.
+ */
+export const cutsOf = (flow) => new Set((Array.isArray(flow?.procedure?.cuts) ? flow.procedure.cuts : []).filter((x) => isObj(x) && typeof x.page === 'string' && (flow.pages || []).some((p) => p.id === x.page)).map((x) => x.page));
+/** Stop here for now (on), or Remove the stop, at a page of a flow made from a procedure. today: the date kept. */
+export function setCut(flow, pageId, on, today = new Date().toISOString().slice(0, 10)) {
+  if (!isObj(flow.procedure)) throw new Error('Only a flow made from a procedure stops part way');
+  if (!pageOf(flow, pageId) || pageOf(flow, pageId).parent) throw new Error('That page isn’t a step of the flow');
+  const kept = (Array.isArray(flow.procedure.cuts) ? flow.procedure.cuts : []).filter((x) => isObj(x) && x.page !== pageId);
+  const out = on ? [...kept, { page: pageId, on: today }] : kept;
+  if (out.length) flow.procedure.cuts = out;
+  else delete flow.procedure.cuts;
+}
+// Does the flow need version 3 (flow) and 2 (steps): pages that say where the case goes on to, or a stop.
+const usesV3 = (flow) => isGraphFlow(flow) || cutsOf(flow).size > 0;
 /** The pages a page goes on to (the ids, '' for one not chosen), in its answers' order then its next. */
 export const jumpsOf = (p) => [...(isObj(p?.go) && isObj(p.go.to) ? Object.values(p.go.to) : []), ...(typeof p?.next === 'string' ? [p.next] : [])];
 
@@ -364,10 +387,13 @@ const ownWay = (order, at, p, i) => (p.end === true ? -1 : p.next && at.has(p.ne
 export function flowWay(flow, answerOf) {
   const order = journeyOf(flow);
   const at = new Map(order.map((p, i) => [p.id, i]));
+  const cuts = cutsOf(flow);
   const on = new Set();
   for (let i = 0; i >= 0 && i < order.length;) {
     const p = order[i];
     on.add(p.id);
+    // Where the flow stops for now: the way goes no further.
+    if (cuts.has(p.id)) return { on, stopped: null, cut: p };
     let to = ownWay(order, at, p, i);
     if (isObj(p.go) && p.go.field) {
       const answer = answerOf(p.go.field);
@@ -380,14 +406,19 @@ export function flowWay(flow, answerOf) {
   return { on, stopped: null };
 }
 
-/** For each page of a graph flow, the pages a case can go on to from it, itself included: Map id → Set of ids. */
-export function reachOf(flow) {
+/**
+ * For each page of a graph flow, the pages a case can go on to from it, itself included: Map id → Set of ids. A page
+ * where the flow stops for now reaches only itself (stops: false, as if it didn't stop).
+ */
+export function reachOf(flow, { stops = true } = {}) {
   const order = journeyOf(flow);
   const at = new Map(order.map((p, i) => [p.id, i]));
+  const cuts = stops ? cutsOf(flow) : new Set();
   const reach = new Map();
   for (let i = order.length - 1; i >= 0; i--) {
     const p = order[i];
     const out = new Set([p.id]);
+    if (cuts.has(p.id)) { reach.set(p.id, out); continue; }
     const own = ownWay(order, at, p, i);
     const next = [...(isObj(p.go?.to) ? Object.values(p.go.to).filter((id) => at.has(id)).map((id) => at.get(id)) : []), ...(own === -1 ? [] : [own])];
     for (const j of next) if (j > i) for (const id of reach.get(order[j].id)) out.add(id);
@@ -1694,6 +1725,7 @@ function compileSteps(flow, compiled) {
   const reads = isObj(flow.procedure?.doc) ? new Map(flattenSteps(flow.procedure.doc).map(({ step }) => [step.id, Array.isArray(step.reads) ? step.reads : []])) : new Map();
   // Where the page's procedure steps are written, for the caseworker to refer back to. Versions before 1.6 ignore it.
   const sourcesOf = (p) => pageSources(flow, p).map(({ text, url }) => ({ text, url }));
+  const cuts = cutsOf(flow);
   for (const p of journeyOf(flow)) {
     const byHand = todo.has(p.id) && !isBackPage(p) && !isWaitPage(p);
     if (['input', 'output'].includes(p.role) && !compiled[p.id] && !byHand) continue;
@@ -1708,6 +1740,8 @@ function compileSteps(flow, compiled) {
       // A graph: where the case goes on to (docs/plans/graph-procedures.md), steps.json version 2.
       ...(isObj(p.go) && typeof p.go.field === 'string' && isObj(p.go.to) && !isObj(p.back) ? { go: { field: p.go.field, to: { ...p.go.to } } } : {}),
       ...(typeof p.next === 'string' && p.next ? { next: p.next } : p.end === true ? { end: true } : {}),
+      // Stop here for now: the case's way ends at this step (steps.json version 2).
+      ...(cuts.has(p.id) ? { cut: true } : {}),
       ...(isWaitPage(p) ? { wait: { days: cleanDays(p.wait.days) } } : {}),
       ...(p.role === 'fetch' ? { fetch: fetchSpec(flow, p, compiled) } : {}),
       ...(p.role === 'email' ? { email: emailSpec(p) } : {}), ...(p.role === 'scan' ? { scan: scanSpec(p) } : {}),
@@ -1727,7 +1761,7 @@ function compileSteps(flow, compiled) {
     else delete st.back;
   }
   // A step a graph goes on to that isn't a step of its own is the next step after it that is; with none, the case ends.
-  const graph = steps.some((st) => st.go || st.next || st.end);
+  const graph = steps.some((st) => st.go || st.next || st.end || st.cut);
   if (graph) {
     const onward = (here, id) => steps.find((x, i) => i > here && order.indexOf(x.id) >= order.indexOf(id))?.id || '';
     steps.forEach((st, here) => {
@@ -1860,6 +1894,8 @@ export function procedureLink(b) {
     notNeeded: (Array.isArray(b.notNeeded) ? [...new Set(b.notNeeded.filter((x) => typeof x === 'string' && PROCEDURE_ID.test(x)))] : []).slice(0, PROCEDURE_LIMITS.steps),
     // The date each route was first grounded: a route key and a date, nothing about the case.
     ...(Array.isArray(b.grounded) && b.grounded.length ? { grounded: b.grounded.filter((g) => isObj(g) && typeof g.route === 'string' && g.route.length <= 2000 && /^\d{4}-\d{2}-\d{2}$/.test(String(g.on))).slice(0, 500).map((g) => ({ route: g.route, on: g.on })) } : {}),
+    // Where the flow stops for now, and since when: a page id and a date.
+    ...(Array.isArray(b.cuts) && b.cuts.length ? { cuts: b.cuts.filter((g) => isObj(g) && typeof g.page === 'string' && g.page.length <= 80 && /^\d{4}-\d{2}-\d{2}$/.test(String(g.on))).slice(0, PROCEDURE_LIMITS.steps).map((g) => ({ page: g.page, on: g.on })) } : {}),
     // A graph's: the date each page was first grounded, by its id (lib/procedures.js flowRoutes()).
     ...(Array.isArray(b.groundedPages) && b.groundedPages.length ? { groundedPages: b.groundedPages.filter((g) => isObj(g) && typeof g.page === 'string' && g.page.length <= 80 && /^\d{4}-\d{2}-\d{2}$/.test(String(g.on))).slice(0, PROCEDURE_LIMITS.steps).map((g) => ({ page: g.page, on: g.on })) } : {}),
   };
@@ -1917,9 +1953,10 @@ export function importFlow(doc, { keepIds = false } = {}) {
   const id = (old) => ids.get(old) || '';
   for (const p of flow.pages) for (const l of p.step?.links || []) l.to = id(l.to);
   // The dates a graph's pages were first grounded follow their pages; one for a page the file doesn't have goes.
-  if (flow.procedure?.groundedPages) {
-    flow.procedure.groundedPages = flow.procedure.groundedPages.filter((g) => ids.has(g.page)).map((g) => ({ page: id(g.page), on: g.on }));
-    if (!flow.procedure.groundedPages.length) delete flow.procedure.groundedPages;
+  for (const k of ['groundedPages', 'cuts']) {
+    if (!flow.procedure?.[k]) continue;
+    flow.procedure[k] = flow.procedure[k].filter((g) => ids.has(g.page)).map((g) => ({ page: id(g.page), on: g.on }));
+    if (!flow.procedure[k].length) delete flow.procedure[k];
   }
   // A choose step follows the page it reads the reference from, and is dropped if that page is missing.
   for (const p of flow.pages) if (p.choose) { p.choose.next = id(p.choose.next); if (!p.choose.next) delete p.choose; }
@@ -1959,7 +1996,7 @@ export function importFlow(doc, { keepIds = false } = {}) {
   // reads as it says.
   if (doc.schema === FLOW_SCHEMA && usesV2Content(flow)) throw new Error(`This flow file says ${FLOW_SCHEMA} but uses what only ${FLOW_SCHEMA_2} holds (a worked-out value, a list, a wait, a comparison or a link filter): export it again from the Power Loader it was made in`);
   // A graph (pages that say where the case goes on to) is only version 3: an older file is read as its version says.
-  if (doc.schema !== FLOW_SCHEMA_3 && isGraphFlow(flow)) throw new Error(`This flow file says ${doc.schema} but has pages that say where the case goes on to, which only ${FLOW_SCHEMA_3} holds: export it again from the Power Loader it was made in`);
+  if (doc.schema !== FLOW_SCHEMA_3 && usesV3(flow)) throw new Error(`This flow file says ${doc.schema} but has pages that say where the case goes on to or a stop, which only ${FLOW_SCHEMA_3} holds: export it again from the Power Loader it was made in`);
   return flow;
 }
 

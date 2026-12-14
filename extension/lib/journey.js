@@ -480,7 +480,7 @@ export function validateSteps(doc, fields = {}) {
       else if (!isObj(s.back) || !str(s.back.to, 80)) errors.push(`${at}: "back" must be { to }, an earlier step's id`);
       else if (to < 0 || to >= i) errors.push(`${at}: "back.to" must be the id of a step before it`);
     }
-    if (!graph && (s.go !== undefined || s.next !== undefined || s.end !== undefined)) errors.push(`${at}: "go", "next" and "end" need { schema: "${STEPS_SCHEMA_2}" }`);
+    if (!graph && (s.go !== undefined || s.next !== undefined || s.end !== undefined || s.cut !== undefined)) errors.push(`${at}: "go", "next", "end" and "cut" need { schema: "${STEPS_SCHEMA_2}" }`);
     if (graph) {
       if (s.go !== undefined) {
         const f = fields[s.go?.field];
@@ -494,6 +494,8 @@ export function validateSteps(doc, fields = {}) {
       }
       if (s.next !== undefined && (typeof s.next !== 'string' || !later(s.next, i))) errors.push(`${at}: "next" must be the id of a step after it`);
       if (s.end !== undefined && s.end !== true) errors.push(`${at}: "end" must be true when it is there`);
+      // A stop for now: the flow goes no further than this step yet (docs/plans/graph-procedures.md).
+      if (s.cut !== undefined && s.cut !== true) errors.push(`${at}: "cut" must be true when it is there`);
       if (s.next !== undefined && s.end !== undefined) errors.push(`${at}: a step has "next" or "end", not both`);
     }
     if (s.wait !== undefined && (s.role !== 'guide' || !isObj(s.wait) || !Number.isInteger(s.wait.days) || s.wait.days < 1 || s.wait.days > MAX_WAIT || s.back !== undefined)) errors.push(`${at}: "wait" must be { days }, 1 to ${MAX_WAIT}, on a page to visit that doesn’t go back`);
@@ -667,7 +669,7 @@ export function stepNeeded(c, lib, step) {
 // ------------------------------------------------------------------ a graph: the case's way (docs/plans/graph-procedures.md)
 
 /** Do the library's steps say where the case goes on to (steps.json version 2: go, next, end)? */
-export const isGraphSteps = (lib) => (lib?.steps || []).some((s) => isObj(s?.go) || typeof s?.next === 'string' || s?.end === true);
+export const isGraphSteps = (lib) => (lib?.steps || []).some((s) => isObj(s?.go) || typeof s?.next === 'string' || s?.end === true || s?.cut === true);
 
 // The answer a step's go is by: the option of its field the case has; '' when the case has a value that is none of
 // the step's (the step's own way); null when the case has no value yet.
@@ -697,6 +699,8 @@ export function caseWay(c, lib) {
   for (let i = 0; i >= 0 && i < steps.length;) {
     const s = steps[i];
     on.add(s.id);
+    // A stop for now: the case's way ends here, and the caseworker carries on with the procedure.
+    if (s.cut === true) break;
     const own = s.end === true ? -1 : typeof s.next === 'string' && at.has(s.next) ? at.get(s.next) : i + 1;
     let to = own;
     if (isObj(s.go) && isObj(s.go.to)) {
@@ -741,6 +745,11 @@ export function wayQuestion(c, lib, step) {
   if (!isGraphSteps(lib) || !isObj(step?.go)) return null;
   return caseWay(c, lib).stopped === (lib.steps || []).indexOf(step) ? step.go.field : null;
 }
+
+/** What a step where the flow stops for now says. */
+export const CUT_TEXT = 'This flow stops here for now. Carry on with the procedure, from its words here, then finish the case.';
+/** Is the step one where the flow stops for now (steps.json `cut: true`)? */
+export const isCutStep = (s) => s?.cut === true;
 
 /** What a step not on the case's way says. */
 export const NOT_ON_WAY = 'Not on this case’s way: the case’s answers go another way.';
@@ -874,6 +883,8 @@ export function nextStepAction(c, lib, { url = null, info = {}, chosen = null, b
     const at = stepUrl(c, lib, next, vars);
     return { kind: 'next', label: `Next: ${next.name}`, ...base, nextId: next.id, url: at.url && navigable(at.url) && !sameAddress(at.url, url) ? at.url : null };
   }
+  // Where the flow stops for now: nothing more to do in Power Loader; the case finishes from here.
+  if (isCutStep(s)) return { kind: 'finish', label: 'Finish case', text: CUT_TEXT, cut: true, ...base };
   // A wait: started by the caseworker, then the date to check again; once it has come, Carry on.
   if (isWaitStep(s)) {
     const w = waitOf(c, s);

@@ -5,7 +5,7 @@
 // the tools ran them, with their refusals. Like the flow's view (view.js), the files hold the flow's structure
 // only, never an address's ids, an email's words or a template's selectors. Pure functions.
 import { DESCRIBED, coverage, flattenSteps, isGraph, routesOf } from '../procedures.js';
-import { flowWay, isBackPage, isWaitPage, journeyOf, keysOf, pageOf, reachOf, roleName, testCurrent } from '../flows.js';
+import { cutsOf, flowWay, isBackPage, isWaitPage, journeyOf, keysOf, pageOf, reachOf, roleName, testCurrent } from '../flows.js';
 import { conditionText as inWords } from '../logic.js';
 import { conditionsOf } from '../journey.js';
 import { addressShape, checksView } from './view.js';
@@ -45,11 +45,11 @@ export const decisionFieldsOf = (flow) => {
 // A graph's way for a route's answers, and what each page can reach: worked out once for every page of a file.
 const graphWays = new WeakMap(); // flow → { key, way, reach }
 function graphWay(flow, route) {
-  const key = JSON.stringify([route.answers, flow.pages.map((p) => [p.id, p.go, p.next, p.end])]);
+  const key = JSON.stringify([route.answers, flow.pages.map((p) => [p.id, p.go, p.next, p.end]), [...cutsOf(flow)]]);
   const memo = graphWays.get(flow);
   if (memo?.key === key) return memo;
   const answers = new Map(route.answers.map((a) => [a.field, a.value]));
-  const out = { key, way: flowWay(flow, (k) => answers.get(k)), reach: reachOf(flow) };
+  const out = { key, way: flowWay(flow, (k) => answers.get(k)), reach: reachOf(flow), free: reachOf(flow, { stops: false }) };
   graphWays.set(flow, out);
   return out;
 }
@@ -67,10 +67,13 @@ export function routeMark(flow, p, { route = null, locked = new Set() } = {}, de
   // A graph: on the case's way from its answers; past a decision not answered yet, on it if that decision's answer
   // leads there; else another way.
   if (docOf(flow) && isGraph(docOf(flow))) {
-    const { way, reach } = graphWay(flow, route);
+    const { way, reach, free } = graphWay(flow, route);
     if (way.on.has(p.id)) return { mark: 'on' };
     const q = way.stopped;
-    if (!q || !reach.get(q.id)?.has(p.id)) return { mark: 'other' };
+    // Past where the flow stops for now (reached only through a stop): never grounded, whatever the case answers.
+    const first = journeyOf(flow)[0]?.id;
+    const past = free.get(first)?.has(p.id) && !reach.get(first)?.has(p.id);
+    if (!q || !reach.get(q.id)?.has(p.id)) return { mark: 'other', ...(past ? { cut: true } : {}) };
     const order = journeyOf(flow);
     const i = order.indexOf(q);
     const own = q.end === true ? null : q.next || order[i + 1]?.id || null;
@@ -87,10 +90,18 @@ export function routeMark(flow, p, { route = null, locked = new Set() } = {}, de
     if (!a) open.push(w);
     else if (!(w.is === 'equals' && w.value === a.value)) return { mark: 'other' };
   }
+  // After a page on this route where the flow stops for now: past the stop, never grounded.
+  const cuts = cutsOf(flow);
+  if (cuts.size) {
+    const order = journeyOf(flow);
+    const at = order.indexOf(p);
+    if (order.some((q, i) => i < at && cuts.has(q.id) && routeMark(flow, q, { route }, decisions)?.mark === 'on')) return { mark: 'other', cut: true };
+  }
   return open.length ? { mark: 'if', open } : { mark: 'on' };
 }
 const markText = (flow, m) => (!m ? '' : m.mark === 'locked' ? 'grounded for an earlier route: locked'
-  : m.mark === 'on' ? 'on this route' : m.mark === 'other' ? 'another route, not grounded'
+  : m.mark === 'on' ? 'on this route' : m.mark === 'other' && m.cut ? 'past where the flow stops for now: not grounded'
+    : m.mark === 'other' ? 'another route, not grounded'
     : `on this route if the case answers ${m.open.map((w) => conditionText(flow, w)).join(' and ')}`);
 
 /**

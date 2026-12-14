@@ -112,7 +112,9 @@ export function flowShown(context, flow, issues, { status = true } = {}) {
   const states = Object.fromEntries(flow.pages.map((p) => [p.id, stateOf(p)]));
   let look = { nodes: status ? Object.fromEntries(Object.entries(states).map(([id, state]) => [id, { state }])) : {}, edges: {} };
   // A route chosen: its pages, and the way through the questions it answers.
-  const route = proc && routes.length > 1 ? routes.find((r) => r.key === visUi.route[flow.id]) : null;
+  // A graph's pages are grounded one by one: no route to choose.
+  const byRoute = proc && routes.length > 1 && !routes.some((r) => r.page);
+  const route = byRoute ? routes.find((r) => r.key === visUi.route[flow.id]) : null;
   if (route) look = merge(look, pathsLook(graph, [{ answers: route.path.map((x) => ({ field: x.field, value: x.answer })), steps: route.pages.map((id) => ({ id, how: 'done' })) }]));
   // Cases: every case's path kept on this computer for this flow, or one of them.
   const kept = (context.data.processLog || []).filter((l) => pathOfFlow(l.path, flow));
@@ -142,8 +144,9 @@ export function flowVisual(context, flow, issues, { openPage, status = true }) {
   const selected = graph.nodes.some((x) => x.id === visUi.selected[flow.id]) ? visUi.selected[flow.id] : null;
   const select = (id) => { visUi.selected[flow.id] = id; act.render(); };
   const grounded = proc ? routes.filter((r) => r.grounded).length : 0;
+  const byRoute = proc && routes.length > 1 && !routes.some((r) => r.page);
   return h('div', { class: 'stack', style: 'gap:8px', 'data-key': 'vis-flow' },
-    proc && routes.length > 1 ? h('label', { class: 'field' }, `Routes: ${grounded} of ${routes.length} grounded`,
+    byRoute ? h('label', { class: 'field' }, `Routes: ${grounded} of ${routes.length} grounded`,
       h('select', { 'data-key': 'vis-route', value: route?.key || '', onchange: (e) => { visUi.route[flow.id] = e.target.value || null; act.render(); } },
         h('option', { value: '' }, 'Show every route'),
         routes.map((r) => h('option', { value: r.key }, `${r.grounded ? '✓' : '○'} ${routeName(flow, r)}`)))) : null,

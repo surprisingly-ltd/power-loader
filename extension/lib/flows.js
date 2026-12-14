@@ -353,6 +353,49 @@ export const isGraphFlow = (flow) => (flow?.pages || []).some(isJumpPage);
 /** The pages a page goes on to (the ids, '' for one not chosen), in its answers' order then its next. */
 export const jumpsOf = (p) => [...(isObj(p?.go) && isObj(p.go.to) ? Object.values(p.go.to) : []), ...(typeof p?.next === 'string' ? [p.next] : [])];
 
+// Where a page of a graph flow goes on to by itself: its next, the page after it, or nowhere (end). An index of order.
+const ownWay = (order, at, p, i) => (p.end === true ? -1 : p.next && at.has(p.next) ? at.get(p.next) : i + 1 < order.length ? i + 1 : -1);
+
+/**
+ * A case's way through a graph flow's pages, from its answers (answerOf(field): the answer, or undefined when not
+ * given yet): from the first page, each page's go by its answer, else its own way. { on: Set of page ids,
+ * stopped: the page whose decision has no answer yet (the way after it isn't known), or null }.
+ */
+export function flowWay(flow, answerOf) {
+  const order = journeyOf(flow);
+  const at = new Map(order.map((p, i) => [p.id, i]));
+  const on = new Set();
+  for (let i = 0; i >= 0 && i < order.length;) {
+    const p = order[i];
+    on.add(p.id);
+    let to = ownWay(order, at, p, i);
+    if (isObj(p.go) && p.go.field) {
+      const answer = answerOf(p.go.field);
+      if (answer === undefined) return { on, stopped: p };
+      if (isObj(p.go.to) && at.has(p.go.to[answer])) to = at.get(p.go.to[answer]);
+    }
+    if (to !== -1 && to <= i) break;
+    i = to;
+  }
+  return { on, stopped: null };
+}
+
+/** For each page of a graph flow, the pages a case can go on to from it, itself included: Map id → Set of ids. */
+export function reachOf(flow) {
+  const order = journeyOf(flow);
+  const at = new Map(order.map((p, i) => [p.id, i]));
+  const reach = new Map();
+  for (let i = order.length - 1; i >= 0; i--) {
+    const p = order[i];
+    const out = new Set([p.id]);
+    const own = ownWay(order, at, p, i);
+    const next = [...(isObj(p.go?.to) ? Object.values(p.go.to).filter((id) => at.has(id)).map((id) => at.get(id)) : []), ...(own === -1 ? [] : [own])];
+    for (const j of next) if (j > i) for (const id of reach.get(order[j].id)) out.add(id);
+    reach.set(p.id, out);
+  }
+  return reach;
+}
+
 // ------------------------------------------------------------------ waiting (docs/plans/worked-out-logic.md)
 
 /** Is the page a wait: a page to visit with `wait: { days }`, the case checked again that many days on? */
@@ -1538,7 +1581,9 @@ function gatheredLater(flow, out) {
   // with no condition are, and one with a condition may not be (null: can't tell).
   const routes = flowRoutes(flow, () => true);
   const conditioned = (p) => conditionsOf(p.step?.when).length > 0;
-  const together = (a, b) => (routes ? routes.some((r) => r.pages.includes(a.id) && r.pages.includes(b.id)) : !conditioned(a) && !conditioned(b) ? true : null);
+  // In a graph (its pages each an entry of their own), two pages are on one way when a case can go from one to the other.
+  const reach = routes?.some((r) => r.page) || (!routes && isGraphFlow(flow)) ? reachOf(flow) : null;
+  const together = (a, b) => (reach ? !!(reach.get(a.id)?.has(b.id) || reach.get(b.id)?.has(a.id)) : routes ? routes.some((r) => r.pages.includes(a.id) && r.pages.includes(b.id)) : !conditioned(a) && !conditioned(b) ? true : null);
   const before = new Set(); // what the pages before this one gather
   let fetched = false; // a page before this one fetches pages
   order.forEach((p, i) => {
@@ -1815,6 +1860,8 @@ export function procedureLink(b) {
     notNeeded: (Array.isArray(b.notNeeded) ? [...new Set(b.notNeeded.filter((x) => typeof x === 'string' && PROCEDURE_ID.test(x)))] : []).slice(0, PROCEDURE_LIMITS.steps),
     // The date each route was first grounded: a route key and a date, nothing about the case.
     ...(Array.isArray(b.grounded) && b.grounded.length ? { grounded: b.grounded.filter((g) => isObj(g) && typeof g.route === 'string' && g.route.length <= 2000 && /^\d{4}-\d{2}-\d{2}$/.test(String(g.on))).slice(0, 500).map((g) => ({ route: g.route, on: g.on })) } : {}),
+    // A graph's: the date each page was first grounded, by its id (lib/procedures.js flowRoutes()).
+    ...(Array.isArray(b.groundedPages) && b.groundedPages.length ? { groundedPages: b.groundedPages.filter((g) => isObj(g) && typeof g.page === 'string' && g.page.length <= 80 && /^\d{4}-\d{2}-\d{2}$/.test(String(g.on))).slice(0, PROCEDURE_LIMITS.steps).map((g) => ({ page: g.page, on: g.on })) } : {}),
   };
 }
 
@@ -1869,6 +1916,11 @@ export function importFlow(doc, { keepIds = false } = {}) {
   // Page ids are new here: links, the order and timeline series follow them.
   const id = (old) => ids.get(old) || '';
   for (const p of flow.pages) for (const l of p.step?.links || []) l.to = id(l.to);
+  // The dates a graph's pages were first grounded follow their pages; one for a page the file doesn't have goes.
+  if (flow.procedure?.groundedPages) {
+    flow.procedure.groundedPages = flow.procedure.groundedPages.filter((g) => ids.has(g.page)).map((g) => ({ page: id(g.page), on: g.on }));
+    if (!flow.procedure.groundedPages.length) delete flow.procedure.groundedPages;
+  }
   // A choose step follows the page it reads the reference from, and is dropped if that page is missing.
   for (const p of flow.pages) if (p.choose) { p.choose.next = id(p.choose.next); if (!p.choose.next) delete p.choose; }
   // A back step follows the step it goes back to; one that is missing is left to choose (a problem).

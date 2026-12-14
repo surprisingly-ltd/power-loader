@@ -127,7 +127,13 @@ routes behind it many of them. That is the tree again. So, for a flow drafted fr
 graph flows:
 
 - **A page is grounded or not**, wherever a case reaches it from. The flow keeps the date each page was first
-  grounded, `[{ page, on }]`, beside the routes kept for tree flows.
+  grounded, `[{ page, on }]`, beside the routes kept for tree flows. Built: `flowRoutes()` gives a graph's pages as
+  entries of their own (`{ page, key: 'page:<id>' }`), `markGrounded()` keeps `flow.procedure.groundedPages`, and the
+  flow file carries it (ids mapped on import). A page not grounded and never dated is *Not visited yet*, on its own.
+  The Flow builder counts pages grounded, and Visualise has no route to choose for a graph.
+- **The assistant's files** (built): `decisionFieldsOf()` gives a graph's `go` fields, and `routeMark()` follows the
+  case's answers through the pages (`flowWay()` in `lib/flows.js`): *on* the way, *if* the case answers the decision
+  it stops at as that leads there (`reachOf()`), or *another* way.
 - **The stretch** is from the page a case is on to the next grounded page (or a stop, or the end) along the case's
   way. *Ground this stretch with this case* and *Carry on alone* work as they do for routes.
 - **Coverage** is pages grounded out of pages, and the edges cases have walked. Visualise shows both.

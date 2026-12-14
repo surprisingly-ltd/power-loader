@@ -4,8 +4,8 @@
 // with the file as the assistant was given it: each key that changed is one of the operations in tools.js, run as
 // the tools ran them, with their refusals. Like the flow's view (view.js), the files hold the flow's structure
 // only, never an address's ids, an email's words or a template's selectors. Pure functions.
-import { DESCRIBED, coverage, flattenSteps, routesOf } from '../procedures.js';
-import { isBackPage, isWaitPage, journeyOf, keysOf, pageOf, roleName, testCurrent } from '../flows.js';
+import { DESCRIBED, coverage, flattenSteps, isGraph, routesOf } from '../procedures.js';
+import { flowWay, isBackPage, isWaitPage, journeyOf, keysOf, pageOf, reachOf, roleName, testCurrent } from '../flows.js';
 import { conditionText as inWords } from '../logic.js';
 import { conditionsOf } from '../journey.js';
 import { addressShape, checksView } from './view.js';
@@ -30,10 +30,29 @@ export function flowPathOf(path) {
 const conditionText = (flow, w) => {
   const label = (k) => `${k === 'ref' ? 'the case reference' : flow.fields[k]?.label || k} (${k})`;
   if (!w || typeof w.field !== 'string' || !['equals', 'missing', 'present'].includes(w.is)) return inWords(w, flow.fields, label);
+  if (w.is === 'equals' && Array.isArray(w.values)) return `${label(w.field)} is ${w.values.map(quote).join(' or ')}`;
   return w.is === 'equals' ? `${label(w.field)} is ${quote(w.value)}` : `${label(w.field)} is ${w.is}`;
 };
-// The fields of the procedure's decisions: a condition on one puts a page on some routes only.
-export const decisionFieldsOf = (flow) => new Set(docOf(flow) ? routesOf(docOf(flow), flow).flat().map((x) => x.field).filter(Boolean) : []);
+// The fields of the procedure's decisions: a condition on one puts a page on some routes only. In a graph, the
+// fields its pages' go asks (routesOf() would follow a graph's answers as a tree's).
+export const decisionFieldsOf = (flow) => {
+  const doc = docOf(flow);
+  if (!doc) return new Set();
+  if (isGraph(doc)) return new Set(flow.pages.map((p) => (isObj(p.go) && typeof p.go.field === 'string' && p.go.field ? p.go.field : null)).filter(Boolean));
+  return new Set(routesOf(doc, flow).flat().map((x) => x.field).filter(Boolean));
+};
+
+// A graph's way for a route's answers, and what each page can reach: worked out once for every page of a file.
+const graphWays = new WeakMap(); // flow → { key, way, reach }
+function graphWay(flow, route) {
+  const key = JSON.stringify([route.answers, flow.pages.map((p) => [p.id, p.go, p.next, p.end])]);
+  const memo = graphWays.get(flow);
+  if (memo?.key === key) return memo;
+  const answers = new Map(route.answers.map((a) => [a.field, a.value]));
+  const out = { key, way: flowWay(flow, (k) => answers.get(k)), reach: reachOf(flow) };
+  graphWays.set(flow, out);
+  return out;
+}
 
 /**
  * Where a page stands for a conversation grounding one route with a case (docs/plans/per-case-grounding.md):
@@ -45,6 +64,20 @@ export const decisionFieldsOf = (flow) => new Set(docOf(flow) ? routesOf(docOf(f
 export function routeMark(flow, p, { route = null, locked = new Set() } = {}, decisions = null) {
   if (locked.has(p.id)) return { mark: 'locked' };
   if (!route) return null;
+  // A graph: on the case's way from its answers; past a decision not answered yet, on it if that decision's answer
+  // leads there; else another way.
+  if (docOf(flow) && isGraph(docOf(flow))) {
+    const { way, reach } = graphWay(flow, route);
+    if (way.on.has(p.id)) return { mark: 'on' };
+    const q = way.stopped;
+    if (!q || !reach.get(q.id)?.has(p.id)) return { mark: 'other' };
+    const order = journeyOf(flow);
+    const i = order.indexOf(q);
+    const own = q.end === true ? null : q.next || order[i + 1]?.id || null;
+    const options = [...new Set([...Object.keys(q.go.to || {}), ...(flow.fields[q.go.field]?.options || [])])];
+    const leads = options.filter((o) => { const to = q.go.to?.[o] || own; return to && reach.get(to)?.has(p.id); });
+    return { mark: 'if', open: [{ field: q.go.field, is: 'equals', value: leads[0] ?? '', ...(leads.length > 1 ? { values: leads } : {}) }] };
+  }
   // Worked out once for every page of a file by its caller (decisionFieldsOf()), or here.
   decisions ??= decisionFieldsOf(flow);
   const open = [];

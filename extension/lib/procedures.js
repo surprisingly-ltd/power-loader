@@ -1430,6 +1430,16 @@ export function onRoute(page, route, decisionFields) {
 export function flowRoutes(flow, grounded) {
   const doc = flow.procedure?.doc;
   if (!isObj(doc)) return null;
+  // A graph's routes are as many as its paths, which multiply: each page is grounded on its own, wherever a case
+  // reaches it from, as an entry of its own ({ page, key: 'page:<id>', path: [] }). flow.procedure.groundedPages keeps
+  // the date each was first grounded.
+  if (isGraph(doc)) {
+    const dates = new Map((Array.isArray(flow.procedure.groundedPages) ? flow.procedure.groundedPages : []).filter((g) => isObj(g) && typeof g.page === 'string').map((g) => [g.page, g.on]));
+    return flow.pages.filter((p) => !p.parent).map((p) => {
+      const ok = !!grounded(p);
+      return { key: `page:${p.id}`, page: p.id, path: [], pages: [p.id], grounded: ok, visited: ok || dates.has(p.id), on: dates.get(p.id) ?? null };
+    });
+  }
   const routes = routesOf(doc, flow);
   const decisionFields = new Set(routes.flat().map((x) => x.field).filter(Boolean));
   const dates = new Map((Array.isArray(flow.procedure.grounded) ? flow.procedure.grounded : []).filter((g) => isObj(g) && typeof g.route === 'string').map((g) => [g.route, g.on]));
@@ -1448,6 +1458,15 @@ export function flowRoutes(flow, grounded) {
  */
 export function markGrounded(flow, routes, today) {
   if (!routes || !isObj(flow.procedure)) return false;
+  // A graph's pages, each on its own (flowRoutes()): flow.procedure.groundedPages: [{ page, on }].
+  if (isGraph(flow.procedure.doc)) {
+    const before = JSON.stringify(flow.procedure.groundedPages ?? []);
+    const kept = new Map((Array.isArray(flow.procedure.groundedPages) ? flow.procedure.groundedPages : []).filter((g) => isObj(g) && typeof g.page === 'string' && typeof g.on === 'string').map((g) => [g.page, g.on]));
+    const out = routes.filter((r) => r.page && (r.grounded || kept.has(r.page))).map((r) => ({ page: r.page, on: kept.get(r.page) ?? today }));
+    if (out.length) flow.procedure.groundedPages = out;
+    else delete flow.procedure.groundedPages;
+    return JSON.stringify(flow.procedure.groundedPages ?? []) !== before;
+  }
   const before = JSON.stringify(flow.procedure.grounded ?? []);
   const kept = new Map((Array.isArray(flow.procedure.grounded) ? flow.procedure.grounded : []).filter((g) => isObj(g) && typeof g.route === 'string' && typeof g.on === 'string').map((g) => [g.route, g.on]));
   const out = routes.filter((r) => r.grounded || kept.has(r.key)).map((r) => ({ route: r.key, on: kept.get(r.key) ?? today }));

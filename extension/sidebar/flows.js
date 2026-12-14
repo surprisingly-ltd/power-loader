@@ -51,6 +51,7 @@ import { asText, flowVisual, procedureVisual, viewSwitch } from './visualise.js'
 import { sourceLinks } from './sources.js';
 import { pressNewFlow, startView } from './start-flow.js';
 import { Refusal } from '../lib/assistant/tools.js';
+import { decisionFieldsOf } from '../lib/assistant/flowfiles.js';
 import { Button, Paragraph } from '../ui/components.js';
 
 const E = globalThis.PowerLoaderExtract;
@@ -690,6 +691,8 @@ function problemsList(context, flow, all, { title = 'Checks', page = false, made
 const routesGrounded = (flow) => {
   const routes = routesOfFlow(flow) || [];
   const n = routes.filter((r) => r.grounded).length;
+  // A graph's pages are grounded one by one.
+  if (routes.some((r) => r.page)) return `${n} of ${plural(routes.length, 'page')}`;
   return n ? `${n} of ${plural(routes.length, 'route')}` : 'no route yet';
 };
 
@@ -699,6 +702,11 @@ const routesGrounded = (flow) => {
  */
 function routesSection(flow, routes = routesOfFlow(flow)) {
   if (!routes || routes.length < 2) return null;
+  // A graph: its pages are grounded one by one, wherever a case reaches them from; the count, and each page's state
+  // is on the page.
+  if (routes.some((r) => r.page)) {
+    return Paragraph({ muted: true, 'data-key': 'fl-routes' }, `Pages grounded: ${routes.filter((r) => r.grounded).length} of ${routes.length}. Each page is grounded once, by any case that reaches it.`);
+  }
   const doc = flow.procedure.doc;
   const question = new Map(flattenSteps(doc).map(({ step }) => [step.id, step.text]));
   const day = (on) => { const d = new Date(`${on}T00:00:00Z`); return Number.isNaN(d.getTime()) ? on : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }); };
@@ -2585,7 +2593,7 @@ export async function fixInBuild(context, stepId, { after = null, sometimes = fa
   // ✦ Ground this route with this case: the assistant's tab, with the case's answers at the procedure's decisions so
   // far (answer words only), on the flow's overview.
   if (ground && flow && data.case) {
-    const decisions = [...new Set((routesOfFlow(flow) || []).flatMap((r) => r.path.map((x) => x.field)).filter(Boolean))];
+    const decisions = [...decisionFieldsOf(flow)];
     const vars = caseVars(data.case, data.caseLib || data.lib);
     const answers = decisions.filter((k) => flow.fields[k]?.options?.includes(String(vars[k] ?? ''))).map((k) => ({ field: k, value: String(vars[k]) }));
     groundWith({ caseId: data.case.id, stepId, flowId: id, answers });

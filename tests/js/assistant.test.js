@@ -12,7 +12,8 @@ import { bundle, makeHost, PROMPT, draftOf, COC, RSR, call, bindWrite, fieldWrit
 import { pageOf, renamePage, setStepWhen, validateFlow } from '../../extension/lib/flows.js';
 
 globalThis.fetch = () => { throw new Error('globalThis.fetch was used, not the assistant’s fetch'); };
-const APIS = ['openai-completions', 'anthropic-messages'];
+// bedrock-invoke: Claude behind a gateway's Bedrock InvokeModel API, the Messages API's events in AWS event stream frames.
+const APIS = ['openai-completions', 'anthropic-messages', 'bedrock-invoke'];
 const HARBOUR = 'http://localhost:8787/demo/harbour/';
 const tab = { url: 'http://localhost:8787/demo/harbour/tenancy-HH-10234.html', title: 'Tenancy HH-10234', text: 'Tenancy HH-10234\nTenant: Maria Kowalska\nMonthly rent (£) 850.00\nArrears (£) 120.00\nTenancy start 2021-04-01\nType Assured' };
 const NOTE = '# Harbour Homes partner portal\n\nA tenancy is at /demo/harbour/tenancy-{id}.html. Labels: Monthly rent (£), Arrears (£).';
@@ -42,7 +43,7 @@ for (const api of APIS) {
     const result = await session.start();
     assert.equal(result.ok, true, result.error);
     assert.equal(gw.requests.length, 6);
-    const path = api === 'anthropic-messages' ? 'https://ai.example.test/v1/messages?beta=true' : 'https://ai.example.test/v1/chat/completions';
+    const path = { 'anthropic-messages': 'https://ai.example.test/v1/messages?beta=true', 'bedrock-invoke': 'https://ai.example.test/bedrock/model/test-model/invoke-with-response-stream' }[api] || 'https://ai.example.test/v1/chat/completions';
     assert.ok(gw.requests.every((r) => r.url === path && r.init.redirect === 'error' && r.init.credentials === 'omit'), 'every request through the assistant’s fetch');
     // What the person did and was asked: the page opened, its system's address from their tab.
     assert.deepEqual(host.asked[0], { open: 'Open a tenancy on the Harbour Homes partner portal.', page: 'p-s15', system: 'harbourHomes' });

@@ -17,7 +17,7 @@ import {
   ALLOWED_ADDRESSES, ALLOWED_SETTINGS, POLICY_DEFAULTS, POLICY_SCHEMA, isDefaultPolicyFile, matchesAllowed, resolvePolicy,
 } from '../extension/lib/policy.js';
 import { DEFAULT_ASSIST_MODEL, DEFAULT_MODEL } from '../extension/lib/model-fetch.js';
-import { AI_APIS, apiEndpoint } from '../extension/lib/ai/settings.js';
+import { AI_APIS, MODEL_APIS, apiEndpoint, connectionEndpoints, normalizeBaseUrl, orgModels } from '../extension/lib/ai/settings.js';
 import { OTHER_SWITCHES, TOOLS, TOOL_NAMES, toolState } from '../extension/lib/tools.js';
 import { clearsAfter, hoursError, hoursText } from '../extension/lib/teardown.js';
 
@@ -102,6 +102,40 @@ const assistantMessages = (policy) => {
   return typeof g.baseUrl === 'string' && g.api === 'anthropic-messages' && assistantOn(g) && g.enabled !== false ? apiEndpoint(g.baseUrl, g.api) : null;
 };
 
+const MODEL_KEYS = ['name', 'model', 'api', 'baseUrl', 'maxTokens'];
+/** The organisation's models as the extension reads them (orgModels), from a policy file's policy. */
+const modelsOf = (policy) => orgModels(resolvePolicy({ schema: POLICY_SCHEMA, name: 'x', policy: isObj(policy) ? policy : {} })) || [];
+/** Every address the listed models' requests go to: [{ name, address }]. */
+const modelAddresses = (policy) => modelsOf(policy).flatMap((m) => connectionEndpoints(m).map((address) => ({ name: m.name, address })));
+
+/** gateway.models' problems, each entry checked as the extension reads it (lib/ai/settings.js orgModels). */
+function checkModels(gw, errors, warnings) {
+  if (gw.models === undefined || gw.models === null) return;
+  if (!Array.isArray(gw.models) || !gw.models.length) { errors.push('gateway.models must be a list of models, or left out'); return; }
+  const names = new Set();
+  gw.models.forEach((m, i) => {
+    const at = `gateway.models[${i}]`;
+    if (!isObj(m)) { errors.push(`${at} must be an object: { "name", "model", "api" }, and "baseUrl" unless gateway.baseUrl gives it`); return; }
+    for (const k of Object.keys(m)) if (!MODEL_KEYS.includes(k)) errors.push(unknown(`${at} key`, k, MODEL_KEYS));
+    if (typeof m.name !== 'string' || !m.name.trim() || m.name.length > 60) errors.push(`${at}.name must be the name caseworkers choose it by, up to 60 characters`);
+    else if (names.has(m.name.trim())) errors.push(`${at}.name ${m.name} is given twice: each model needs its own name`);
+    else names.add(m.name.trim());
+    if (typeof m.model !== 'string' || !m.model.trim()) errors.push(`${at}.model must be the model identifier the gateway takes`);
+    if (!Object.hasOwn(MODEL_APIS, m.api ?? '')) errors.push(`${at}.api must be ${Object.keys(MODEL_APIS).join(', ')}`);
+    const base = m.baseUrl ?? gw.baseUrl;
+    if (typeof base !== 'string' || !base.trim()) errors.push(`${at} needs a baseUrl, or gateway.baseUrl for it to use`);
+    else {
+      let url = null;
+      try { url = normalizeBaseUrl(base); } catch (e) { errors.push(`${at}.baseUrl: ${e.message}`); }
+      if (url && !url.startsWith('https://')) errors.push(`${at}.baseUrl must use https`);
+      if (url && m.api === 'anthropic-messages' && !/\/v1$/.test(url)) errors.push(`${at}.baseUrl must end in /v1 for api anthropic-messages: the Messages API is at …/v1/messages`);
+      if (url && m.api === 'bedrock-invoke' && /\/v1$/.test(url)) warnings.push(`${at}.baseUrl ends in /v1, but InvokeModel is at {baseUrl}/model/{model}/invoke: is it the gateway’s Bedrock address (such as …/bedrock)?`);
+    }
+    if (m.maxTokens !== undefined && m.maxTokens !== null && (!Number.isInteger(m.maxTokens) || m.maxTokens < 256 || m.maxTokens > 1000000)) errors.push(`${at}.maxTokens must be a whole number of tokens from 256 to 1000000`);
+  });
+  for (const k of ['model', 'api']) if (gw[k] !== undefined && gw[k] !== null) warnings.push(`gateway.${k} is unused with gateway.models: each model in the list says its own`);
+}
+
 /**
  * Check a policy file: { errors, warnings }. forBuild: the file is meant for an organisation build (any file
  * other than the default), so build.id and updateUrl are required and secrets are refused.
@@ -184,7 +218,9 @@ export function checkPolicy(doc) {
   }
   if (typeof ws.clearCaseAfterHours === 'number' && ws.clearCaseAfterHours > 9) warnings.push(`workstation.clearCaseAfterHours is ${ws.clearCaseAfterHours} hours. Most organisations will want no more than 9 hours, and many will want less.`);
   const gw = isObj(policy.gateway) ? policy.gateway : {};
-  if (gw.api !== undefined && gw.api !== null && !Object.hasOwn(AI_APIS, gw.api)) errors.push(`gateway.api must be ${Object.keys(AI_APIS).join(' or ')}`);
+  checkModels(gw, errors, warnings);
+  if (gw.api === 'bedrock-invoke') errors.push('gateway.api bedrock-invoke is only for a model in gateway.models, where the ✦ requests use it too');
+  else if (gw.api !== undefined && gw.api !== null && !Object.hasOwn(AI_APIS, gw.api)) errors.push(`gateway.api must be ${Object.keys(AI_APIS).join(' or ')}`);
   else if (gw.api === 'anthropic-messages' && assistantOn(gw) && typeof gw.baseUrl === 'string' && !/\/v1\/*$/.test(gw.baseUrl)) errors.push('gateway.baseUrl must end in /v1 for gateway.api anthropic-messages: the Messages API is at …/v1/messages');
   if (gw.api === 'anthropic-messages' && !assistantOn(gw)) warnings.push('gateway.api only says how the assistant calls the AI, and gateway.assistant is false: it does nothing');
   if (lib.syncMinutes !== undefined && lib.syncMinutes !== null && (!Number.isInteger(lib.syncMinutes) || lib.syncMinutes < 0)) errors.push('library.syncMinutes must be a whole number of minutes, 0 for off');
@@ -215,7 +251,10 @@ export function checkPolicy(doc) {
     else for (const [setting, list] of Object.entries(allowedDoc)) {
       if (!ALLOWED_SETTINGS.includes(setting)) { errors.push(unknown('allowed setting', setting, ALLOWED_SETTINGS)); continue; }
       if (!Array.isArray(list) || !list.length || !list.every((p) => typeof p === 'string' && p.trim())) { errors.push(`allowed.${setting} must be a list of ${setting === 'gateway.model' ? 'model names' : 'patterns'}`); continue; }
-      if (setting === 'gateway.model') continue;
+      if (setting === 'gateway.model') {
+        for (const m of modelsOf(policy)) if (!matchesAllowed(setting, list, m.model)) errors.push(`The model ${m.name} (${m.model}) is refused by allowed.gateway.model`);
+        continue;
+      }
       for (const p of list) {
         const e = patternError(p);
         if (e) { errors.push(`allowed.${setting} ${p.slice(0, 80)}: ${e}`); continue; }
@@ -228,11 +267,13 @@ export function checkPolicy(doc) {
       }
       const messages = setting === 'gateway.baseUrl' && fixed && assistantMessages(policy);
       if (messages && !matchesAllowed(setting, list, messages)) errors.push(`gateway.baseUrl's Messages API address (${messages}), which the assistant calls with gateway.api anthropic-messages, is refused by allowed.gateway.baseUrl`);
+      if (setting === 'gateway.baseUrl') for (const { name, address } of modelAddresses(policy)) if (!matchesAllowed(setting, list, address)) errors.push(`The model ${name} calls ${address}, which allowed.gateway.baseUrl refuses`);
     }
   }
 
   // build.hosts covers everything the policy fixes or allows
   if (hosts && !errors.some((e) => e.startsWith('build.hosts'))) {
+    for (const { name, address } of modelAddresses(policy)) if (!urlCovered(address, hosts)) errors.push(`The model ${name} (${address}) is outside build.hosts, so the build couldn’t connect to it`);
     for (const setting of ALLOWED_ADDRESSES) {
       const v = get(policy, setting);
       if (v !== undefined && v !== null && !urlCovered(requestAddress(setting, v), hosts)) errors.push(`${setting} is outside build.hosts, so the build couldn’t connect to it`);
@@ -254,7 +295,7 @@ export function checkPolicy(doc) {
     if (pageAllows.length) {
       // Power Loader's own infrastructure (library, gateway, models) is outside the site rules: it may connect there.
       const origin = (a) => { try { const u = new URL(a); return `${u.protocol}//${u.hostname}/*`; } catch { return null; } };
-      const infra = ALLOWED_ADDRESSES.flatMap((s) => [origin(requestAddress(s, get(policy, s) ?? '')), ...(isObj(allowedDoc) && Array.isArray(allowedDoc[s]) ? allowedDoc[s] : [])]).filter(Boolean);
+      const infra = [...ALLOWED_ADDRESSES.flatMap((s) => [origin(requestAddress(s, get(policy, s) ?? '')), ...(isObj(allowedDoc) && Array.isArray(allowedDoc[s]) ? allowedDoc[s] : [])]), ...modelAddresses(policy).map((a) => origin(a.address))].filter(Boolean);
       const within = [...pageAllows.map((r) => r.pattern), ...infra].filter((p) => !patternError(p));
       for (const h of hosts) {
         if (h !== '<all_urls>' && !within.some((p) => patternCovered(h, [p]))) warnings.push(`build.hosts ${h} is wider than what the site rules let Power Loader work on. It may connect there (Firefox grants it), but it works only where the rules allow.`);
@@ -310,8 +351,15 @@ export function explainPolicy(doc) {
   out.push('  It reads a page only when the page is in the active flow, or while the caseworker builds a flow.');
   out.push('');
   out.push('Remote AI:');
+  const models = orgModels(p);
   if (v.gateway.enabled === false) out.push('  - off, and locked off. Nothing is sent to a remote AI.');
-  else {
+  else if (models) {
+    out.push(models.length ? '  - The caseworker chooses one of these models, by name. Its address and how it is called aren’t shown, and can’t be changed:' : '  - None of the models in gateway.models can be used, so nothing is sent to a remote AI.');
+    const how = { 'openai-completions': 'chat completions', 'anthropic-messages': 'the Anthropic Messages API', 'bedrock-invoke': 'the Anthropic Messages API over Bedrock InvokeModel' };
+    for (const m of models) out.push(`      ${m.name}: ${m.model}, at ${connectionEndpoints(m).join(' and ')} (${how[m.api]}).`);
+    out.push('  - Each caseworker still enters their own key, and agrees to what is sent. Nothing is sent until they check a preview with personal data replaced.');
+    out.push(assistantOn(v.gateway) ? '  - The assistant uses the chosen model. It is hidden once Test connection finds the model doesn’t call tools; a connection never tested is offered.' : '  - The assistant is off. Procedures still draft flows by rule.');
+  } else {
     out.push(`  - ${fixedOrAllowed(v, locked, 'gateway.baseUrl', 'The endpoint')}`);
     const models = v.allowed?.['gateway.model'];
     out.push(`  - ${locked.has('gateway.model') ? `The model is fixed to ${v.gateway.model}.` : models ? `The model may be ${models.join(' or ')}.` : 'The caseworker chooses the model.'}`);
@@ -348,7 +396,7 @@ export function explainPolicy(doc) {
   out.push(`  - ${after.locked ? (after.hours ? `It is also deleted after ${hoursText(after.hours)} without use. Caseworkers can’t change this.` : 'It is never deleted for being left without use. Caseworkers can’t change this.')
     : after.max ? `It is also deleted after ${hoursText(after.hours)} without use, unless the caseworker chooses a shorter time; they can’t choose more than ${hoursText(after.max)}, or never.`
       : `It is also deleted after ${hoursText(after.hours)} without use, unless the caseworker changes that in Settings, to any time or never.`}`);
-  const shown = new Set(['gateway.baseUrl', 'gateway.model', 'gateway.enabled', 'gateway.api', 'gateway.assistant', 'library.baseUrl', 'library.auth', 'library.syncMinutes', 'library.pinCommit', 'workstation.clearCaseOnClose', 'workstation.clearCaseAfterHours', 'workstation.clearCaseMaxHours', 'privacyModel.filesUrl', 'privacyModel.baseUrl', 'privacyModel.use', 'assistModel.enabled', 'assistModel.filesUrl', 'siteAccess.allow', 'siteAccess.deny', 'siteAccess.rules', 'siteAccess.backgroundReading', 'siteAccess.lockLibraryRules', ...TOOL_NAMES.map((t) => `tools.${t}`)]);
+  const shown = new Set(['gateway.baseUrl', 'gateway.model', 'gateway.enabled', 'gateway.api', 'gateway.assistant', 'gateway.models', 'library.baseUrl', 'library.auth', 'library.syncMinutes', 'library.pinCommit', 'workstation.clearCaseOnClose', 'workstation.clearCaseAfterHours', 'workstation.clearCaseMaxHours', 'privacyModel.filesUrl', 'privacyModel.baseUrl', 'privacyModel.use', 'assistModel.enabled', 'assistModel.filesUrl', 'siteAccess.allow', 'siteAccess.deny', 'siteAccess.rules', 'siteAccess.backgroundReading', 'siteAccess.lockLibraryRules', ...TOOL_NAMES.map((t) => `tools.${t}`)]);
   const others = [...locked].filter((k) => !shown.has(k)).sort();
   if (others.length) { out.push(''); out.push('Also set, and locked:'); out.push(list(others.map((k) => `${k}: ${JSON.stringify(get(v, k))}`))); }
   out.push('');
@@ -398,6 +446,11 @@ export function trySetting(doc, setting, value) {
   }
   if (!ALLOWED_SETTINGS.includes(setting)) return { ok: false, why: unknown('setting', setting, ALLOWED_SETTINGS) };
   if (setting.startsWith('gateway.') && policy.values.gateway.enabled === false) return { ok: false, why: 'the remote AI is turned off' };
+  const models = orgModels(policy);
+  if (models && ['gateway.baseUrl', 'gateway.model'].includes(setting)) {
+    const hit = models.find((m) => (setting === 'gateway.model' ? m.model === value : (() => { try { return normalizeBaseUrl(value) === m.baseUrl; } catch { return false; } })()));
+    return hit ? { ok: true, why: `it is the model ${hit.name}’s, from gateway.models` } : { ok: false, why: 'gateway.models lists the models, and none has it' };
+  }
   if (policy.locked.has(setting)) {
     const fixed = get(policy.values, setting);
     return fixed === value ? { ok: true, why: 'it is the fixed value' } : { ok: false, why: `it is fixed to ${fixed}` };

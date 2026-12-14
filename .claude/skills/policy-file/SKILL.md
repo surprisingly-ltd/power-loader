@@ -17,6 +17,10 @@ Ask, in plain words, what the organisation wants to **fix**, **constrain** or **
   (`gateway.assistant: false`), or how it calls the gateway fixed (`gateway.api`: `openai-completions`, or
   `anthropic-messages` at the same `/v1` address; `allowed.gateway.baseUrl` is checked against each request's real
   address, query included, so write it for the whole folder, such as `https://ai.example.gov.uk/v1/*`);
+- or a list of models to choose from by name (`gateway.models`, sample `model-list`): each with its own `model`,
+  `api` and `baseUrl`, all hidden from caseworkers, who enter only their own key. `api` `bedrock-invoke` is Claude
+  behind a gateway's Bedrock InvokeModel API (such as `https://ai.example.gov.uk/bedrock`): the assistant gets tool
+  calling there in the Anthropic Messages format. Ask for each model's identifier as the gateway takes it;
 - the forms library: one address, or any repo under one GitLab group (allowed by pattern); read with the
   caseworker's own sign-in;
 - where the on-device models come from (their own mirror, if huggingface.co is blocked or `build.hosts` is set);

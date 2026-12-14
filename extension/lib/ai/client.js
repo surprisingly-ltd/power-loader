@@ -2,6 +2,7 @@
 // It sends only payloads approved by previewBeforeSend() (lib/ai/boundary.js), exactly as approved.
 import { apiEndpoint, validateAI } from './settings.js';
 import { isApproved } from './boundary.js';
+import { asMessagesApi, bedrockBody, bedrockEndpoint, bedrockHeaders } from './bedrock.js';
 export const MAX_RESPONSE_CHARS = 100000;
 export const MAX_REQUEST_CHARS = 200000;
 // Images count as a fixed cost against the budget, since their size isn't text length.
@@ -99,10 +100,40 @@ function checked(payload, config) {
   return ai;
 }
 
+// The longest answer a ✦ request asks for in the Messages API's format, which needs one: a model in the
+// organisation's list may set its own (maxTokens).
+export const MESSAGES_MAX_TOKENS = 16000;
+const messagesHeaders = (config) => ({ 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true', ...(config.auth === 'bearer' ? { 'x-api-key': config.apiKey } : {}) });
+
+/**
+ * One unstreamed request in the connection's api: { url, headers, body } for a Messages API body (`messages`, plus
+ * system, tools and the rest) or, for chat completions, its own body.
+ */
+function request(ai, apiKey, messagesBody, completionsBody) {
+  const key = ai.auth === 'bearer' ? apiKey : '';
+  if (ai.api === 'bedrock-invoke') return { url: bedrockEndpoint(ai.baseUrl, ai.model, { stream: false }), headers: bedrockHeaders(key, { stream: false }), body: bedrockBody(messagesBody) };
+  if (ai.api === 'anthropic-messages') return { url: apiEndpoint(ai.baseUrl, ai.api), headers: messagesHeaders({ auth: ai.auth, apiKey: key }), body: { model: ai.model, ...messagesBody } };
+  return { url: apiEndpoint(ai.baseUrl, 'openai-completions'), headers: { ...browserAccess(ai.baseUrl), ...(key ? { Authorization: `Bearer ${key}` } : {}) }, body: completionsBody };
+}
+
+/**
+ * A ✦ request: the approved messages, sent as the connection's api takes them (chat completions unless a model from
+ * the organisation's list says otherwise), and the answer's text.
+ */
 export async function complete(payload, config, { signal, fetchFn = globalThis.fetch } = {}) {
-  const ai = checked(payload, config);
-  const body = await post(apiEndpoint(ai.baseUrl, 'openai-completions'), ai, { ...browserAccess(ai.baseUrl), ...(ai.auth === 'bearer' ? { Authorization: `Bearer ${config.apiKey}` } : {}) },
-    { model: ai.model, messages: payload.messages, stream: false }, { signal, fetchFn });
+  const checkedAi = checked(payload, config);
+  // Only a model from the organisation's list (choice) is asked its own way; otherwise the assistant's api is its own.
+  const ai = checkedAi.choice ? checkedAi : { ...checkedAi, api: 'openai-completions' };
+  const r = request(ai, config.apiKey, { max_tokens: ai.maxTokens || MESSAGES_MAX_TOKENS, ...asMessagesApi(payload.messages) },
+    { model: ai.model, messages: payload.messages, stream: false });
+  const body = await post(r.url, ai, r.headers, r.body, { signal, fetchFn });
+  if (ai.api !== 'openai-completions') {
+    if (body.stop_reason === 'refusal') throw new Error('The model declined this request');
+    if (body.stop_reason === 'max_tokens') throw new Error('The model response was cut short; reduce the task size or choose another model');
+    const text = (Array.isArray(body.content) ? body.content : []).filter((b) => b?.type === 'text').map((b) => b.text).join('');
+    if (!text.trim()) throw new Error('The AI endpoint returned no text content');
+    return text;
+  }
   const choice = body.choices?.[0];
   if (choice?.message?.refusal || choice?.finish_reason === 'content_filter') throw new Error('The model declined this request');
   if (choice?.finish_reason === 'length') throw new Error('The model response was cut short; reduce the task size or choose another model');
@@ -128,20 +159,21 @@ export const CHECK_TOOL = Object.freeze({
  */
 export async function checkToolCalling(payload, config, { signal, fetchFn = globalThis.fetch } = {}) {
   const ai = checked(payload, config);
-  const messagesApi = ai.api === 'anthropic-messages';
-  const headers = messagesApi
-    // The browser-access header to any Messages API, as the Anthropic SDK sends it there (browserAccess).
-    ? { 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true', ...(ai.auth === 'bearer' ? { 'x-api-key': config.apiKey } : {}) }
-    : { ...browserAccess(ai.baseUrl), ...(ai.auth === 'bearer' ? { Authorization: `Bearer ${config.apiKey}` } : {}) };
-  const body = messagesApi
-    ? { model: ai.model, max_tokens: 256, messages: payload.messages, tools: [{ name: CHECK_TOOL.name, description: CHECK_TOOL.description, input_schema: CHECK_TOOL.parameters }], tool_choice: { type: 'auto' } }
-    : { model: ai.model, messages: payload.messages, stream: false, tools: [{ type: 'function', function: CHECK_TOOL }], tool_choice: 'auto' };
+  const messagesApi = ai.api !== 'openai-completions';
+  const bedrock = ai.api === 'bedrock-invoke';
+  // The browser-access header to any Messages API, as the Anthropic SDK sends it there (browserAccess); InvokeModel
+  // takes the key as a bearer token, and the version in the body.
+  const r = request(ai, config.apiKey,
+    { max_tokens: 256, ...asMessagesApi(payload.messages), tools: [{ name: CHECK_TOOL.name, description: CHECK_TOOL.description, input_schema: CHECK_TOOL.parameters }], tool_choice: { type: 'auto' } },
+    { model: ai.model, messages: payload.messages, stream: false, tools: [{ type: 'function', function: CHECK_TOOL }], tool_choice: 'auto' });
   let answer;
   try {
-    answer = await post(apiEndpoint(ai.baseUrl, ai.api), ai, headers, body, { signal, fetchFn });
+    answer = await post(r.url, ai, r.headers, r.body, { signal, fetchFn });
   } catch (error) {
     // Refused as a request (not as a key or a limit): this gateway or model doesn't take tools here.
+    if (error.status === 404 && bedrock) return { ok: false, why: 'This gateway has no Bedrock InvokeModel API for this model at this address' };
     if (error.status === 404 && messagesApi) return { ok: false, why: 'This gateway has no Anthropic Messages API at this address' };
+    if ([401, 403].includes(error.status) && bedrock) return { ok: false, why: `The gateway refused the key on its Bedrock InvokeModel API (HTTP ${error.status})` };
     // The key just worked for chat completions (Test the connection sends that first); refused on the Messages
     // API, with the key as x-api-key, it isn't usable there.
     if ([401, 403].includes(error.status) && messagesApi) return { ok: false, why: `The gateway refused the key on its Anthropic Messages API (HTTP ${error.status})` };

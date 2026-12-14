@@ -7,4 +7,4 @@ what it asks; a later addition is appended as a section with its date.
 
 | Note | For | Asks |
 | --- | --- | --- |
-| [2026-12-14-email-subjects.md](2026-12-14-email-subjects.md) | Procedure generators; the organisation's review | Give each email step a subject; keep step ids stable and give steps their system (visit counts); review the counting rules |
+| [2026-12-14-email-subjects.md](2026-12-14-email-subjects.md) | Procedure generators; the organisation's review | Give each email step a subject; keep the procedure's id and its step ids stable, and give steps their system (visit counts); review the counting rules |

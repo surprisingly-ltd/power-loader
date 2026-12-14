@@ -14,7 +14,7 @@ import { markStep, stepStatus } from '../../extension/lib/journey.js';
 import { pathOf } from '../../extension/lib/visualise.js';
 import { resolvePolicy } from '../../extension/lib/policy.js';
 import { flowGraph, flowItems } from '../../extension/lib/visualise.js';
-import { COUNTS_SCHEMA, MIN_COUNT, addPath, countingOf, countsOnGraph, countsAvailable, countsFileErrors, countsOn, exportCounts, mergeCounts, monthOf } from '../../extension/lib/counts.js';
+import { COUNTS_SCHEMA, MIN_COUNT, addPath, countingOf, countsOnGraph, newCountsId, withoutSaved, countsAvailable, countsFileErrors, countsOn, exportCounts, mergeCounts, monthOf } from '../../extension/lib/counts.js';
 import { stagedFeatures } from '../../tools/build-ext.mjs';
 import { countsReport } from '../../tools/merge-counts.mjs';
 
@@ -100,39 +100,79 @@ test('a case ended at a stop counts the stop as stopped', () => {
   else assert.ok(p.cases === 1);
 });
 
-test('an export leaves out anything counted fewer than the minimum, and is dated by months only', () => {
+const FILE_A = '0b0e2c1e-6a1d-4c5e-9a43-1f2e3d4c5b6a';
+const FILE_B = '7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f';
+
+test('one file holds every procedure, with a random id, leaving out anything counted fewer than the minimum', () => {
   const { flow, lib } = joinsLib();
-  const ask = lib.steps.find((s) => s.go);
-  const [often, rare] = [Object.keys(ask.go.to)[0], Object.keys(ask.go.to)[1] ?? 'Yes'];
+  const [often, rare] = ['Yes', 'No'];
   let counts;
   for (let i = 0; i < MIN_COUNT; i++) counts = addPath(counts, walk(lib, often), countingOf(flow), '2026-12');
   counts = addPath(counts, walk(lib, rare), countingOf(flow), '2026-12');
-  const doc = exportCounts(counts, countingOf(flow).procedure.id);
+  // A second procedure, counted on the same computer: in the same file.
+  counts = addPath(counts, walk(lib, often), { ...countingOf(flow), procedure: { id: 'other-process' } }, '2026-11');
+  const doc = exportCounts(counts, FILE_A);
   assert.deepEqual(countsFileErrors(doc), []);
-  assert.equal(doc.cases, MIN_COUNT + 1);
+  assert.deepEqual(doc.ids, [FILE_A]);
+  assert.equal(JSON.stringify(doc).includes('perMonth'), false, 'cases by month stay on the computer');
   assert.equal(doc.minimum, MIN_COUNT);
-  assert.deepEqual(doc.months, ['2026-12']);
-  assert.ok(Object.values(doc.routes).every((n) => n >= MIN_COUNT));
-  assert.ok(Object.values(doc.edges).every((n) => n >= MIN_COUNT));
-  assert.ok(Object.values(doc.steps).every((c) => c.reached >= MIN_COUNT));
-  assert.equal(Object.keys(doc.routes).length, 1, 'the rare route left out');
-  assert.equal(exportCounts(counts, 'not-counted'), null);
+  assert.deepEqual(Object.keys(doc.procedures).sort(), [countingOf(flow).procedure.id, 'other-process'].sort());
+  const p = doc.procedures[countingOf(flow).procedure.id];
+  assert.equal(p.cases, MIN_COUNT + 1);
+  assert.deepEqual(p.months, ['2026-12']);
+  assert.ok(Object.values(p.routes).every((n) => n >= MIN_COUNT));
+  assert.ok(Object.values(p.edges).every((n) => n >= MIN_COUNT));
+  assert.ok(Object.values(p.steps).every((c) => c.reached >= MIN_COUNT));
+  assert.equal(Object.keys(p.routes).length, 1, 'the rare route left out');
+  assert.deepEqual(doc.procedures['other-process'].steps, {}, 'one case: nothing over the minimum');
+  assert.equal(exportCounts(undefined, FILE_A), null);
+  assert.match(newCountsId(), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.notEqual(newCountsId(), newCountsId());
   assert.equal(monthOf('2026-12-14T09:30:00.000Z'), '2026-12');
 });
 
-test('files from several caseworkers add up: a route rare in each, common in all, is kept', () => {
-  const file = (n) => ({ schema: COUNTS_SCHEMA, procedure: { id: 'p1', name: 'P' }, months: ['2026-11'], cases: n, steps: { a: { reached: n, auto: n } }, edges: { 'a>b': n }, routes: { 'a=Yes': n } });
-  // Each file's own export would have left these out; a merge of files that kept them under the minimum still drops them.
-  const total = mergeCounts([file(3), { ...file(3), months: ['2026-12'] }]);
-  assert.equal(total.files, 2);
-  assert.equal(total.cases, 6);
-  assert.deepEqual(total.months, ['2026-11', '2026-12']);
-  assert.equal(total.routes['a=Yes'], 6);
-  assert.equal(total.steps.a.auto, 6);
-  assert.equal(mergeCounts([file(2), file(2)]).routes['a=Yes'], undefined, 'under the minimum when added up');
-  assert.throws(() => mergeCounts([file(5), { ...file(5), procedure: { id: 'p2' } }]), /p2/);
+test('once a file is saved its counts are taken off: what is left is only the cases after it', () => {
+  const { flow, lib } = joinsLib();
+  const counting = countingOf(flow);
+  let counts;
+  for (let i = 0; i < 3; i++) counts = addPath(counts, walk(lib, 'Yes'), counting, '2026-11');
+  const saved = structuredClone(counts);
+  assert.equal(withoutSaved(counts, saved), null, 'nothing after it: nothing left');
+  // Two cases finish while the file is being saved: they stay.
+  counts = addPath(counts, walk(lib, 'No'), counting, '2026-12');
+  counts = addPath(counts, walk(lib, 'No'), counting, '2026-12');
+  const left = withoutSaved(counts, saved).procedures[counting.procedure.id];
+  assert.equal(left.cases, 2);
+  assert.deepEqual(left.months, ['2026-12']);
+  assert.equal(left.steps.s1.reached, 2);
+  assert.equal(left.steps.s5, undefined, 'only on the saved cases’ way');
+  assert.deepEqual(Object.keys(left.routes), ['s2=No']);
+  // The two files then add up to every case once.
+  const total = mergeCounts([
+    { ...exportCounts(saved, FILE_A), procedures: { [counting.procedure.id]: saved.procedures[counting.procedure.id] } },
+    { ...exportCounts({ procedures: { [counting.procedure.id]: left } }, FILE_B), procedures: { [counting.procedure.id]: left } },
+  ]);
+  assert.equal(total.procedures[counting.procedure.id].cases, 5);
+});
+
+test('files add up across caseworkers and procedures; a file added already is refused, so no case counts twice', () => {
+  const counts = (n) => ({ months: ['2026-11'], cases: n, steps: { a: { reached: n, auto: n } }, edges: { 'a>b': n }, routes: { 'a=Yes': n } });
+  const file = (id, n, more = {}) => ({ schema: COUNTS_SCHEMA, ids: [id], minimum: MIN_COUNT, procedures: { p1: { name: 'P', ...counts(n) }, ...more } });
+  // Under the minimum in each file, over it when added up: kept.
+  const total = mergeCounts([file(FILE_A, 3), { ...file(FILE_B, 3, { p2: counts(6) }) }]);
+  assert.deepEqual(total.ids, [FILE_A, FILE_B]);
+  assert.equal(total.procedures.p1.cases, 6);
+  assert.equal(total.procedures.p1.routes['a=Yes'], 6);
+  assert.equal(total.procedures.p1.steps.a.auto, 6);
+  assert.equal(total.procedures.p2.cases, 6);
+  assert.equal(mergeCounts([file(FILE_A, 2), file(FILE_B, 2)]).procedures.p1.routes['a=Yes'], undefined, 'still under the minimum');
+  // A total is a file too: a new file adds to it; one in it already is refused.
+  assert.deepEqual(countsFileErrors(total), []);
+  assert.throws(() => mergeCounts([total, file(FILE_A, 5)]), /already added/);
+  assert.throws(() => mergeCounts([file(FILE_A, 5), file(FILE_A, 5)]), /already added/);
+  assert.throws(() => mergeCounts([{ ...file(FILE_A, 5), ids: ['not-a-uuid'] }]), /ids/);
   assert.throws(() => mergeCounts([{ schema: 'other' }]), /not a/);
-  const lines = countsReport(total, { id: 'p1', systems: [{ id: 'sys', name: 'Case system' }], steps: [{ id: 'a', text: 'Open the case', system: 'sys' }] });
+  const lines = countsReport('p1', total.procedures.p1, { id: 'p1', systems: [{ id: 'sys', name: 'Case system' }], steps: [{ id: 'a', text: 'Open the case', system: 'sys' }] });
   assert.ok(lines.some((l) => l.includes('Case system')), lines.join('\n'));
   assert.ok(lines.some((l) => l.includes('a=Yes')));
 });

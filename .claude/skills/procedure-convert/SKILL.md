@@ -218,7 +218,8 @@ in `groups` yet, tell the maintainer to add it, with its name as the source give
 
 ## Re-converting
 
-When the procedure was converted before, read the previous procedure file **before** converting, and keep its ids:
+When the procedure was converted before, read the previous procedure file **before** converting, and keep its ids
+(the rule and why: `docs/plans/procedures.md`, *Ids are stable*):
 the procedure's `id`, each step's id where the step is the same (same instruction, even reworded), each value's id
 where the value is the same, each system's id. Give new steps and values new ids that the old file never used
 (the next unused `s` number), and don't reuse a removed step's id. Flows made from the old version then show a

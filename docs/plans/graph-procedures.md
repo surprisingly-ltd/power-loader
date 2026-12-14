@@ -193,7 +193,8 @@ beside the flows they ground; a maintainer adds the files up. `lib/counts.js`, t
 - **Counted as each case finishes** (`lib/teardown.js`), in the same write that keeps its path. Only a finished case:
   one set aside at a wait is counted when it is finished after its Resume; one closed, left or discarded isn't.
   Only a graph flow made from a procedure: tree flows are unchanged and never counted.
-- **By the procedure's step ids, not page ids**, which are new on each import. They come from the case's flow on this
+- **By the procedure's `id` and step ids, not page ids**, which are new on each import. Generators keep them
+  stable (`docs/plans/procedures.md`, *Ids are stable*). They come from the case's flow on this
   computer (`countingOf()`): each page's procedure steps, which the flow file already carries, then the decision the
   page asks (its field's procedure step). The library files a case runs from never carry them, as before.
 - **What it holds**, for each procedure: its name, the months, the number of cases; for each procedure step, how
@@ -201,21 +202,34 @@ beside the flows they ground; a maintainer adds the files up. `lib/counts.js`, t
   `stopped`: the flow stops there for now); for each pair of steps walked one after the other, how many cases did;
   for each route (each decision met and its answer, in order), how many cases took it. Counts only, kept as
   `visitCounts` in local storage (deleted by *Delete all data*), so they outlive the activity log's retention and
-  never hold a case. Each list has a ceiling (`COUNT_LIMITS`).
+  never hold a case. Each list has a ceiling (`COUNT_LIMITS`). The computer also keeps cases per month, never put in
+  a file, so that what a saved file took off is known exactly.
 - **Dated by the month only**: `2026-12`, never a day or a time.
 - **Small counts**: a step, edge or route counted fewer than 5 times (`MIN_COUNT`) is left out of an export, and of
-  a merge's total again, so a rare branch can't point at one case.
+  a merge's total again, so a rare branch can't point at one case. Those left out of a file are gone with it, so a
+  file a month keeps more than a file a week.
 - **Switched off by the organisation or the build.** The policy's `activityLog.visitCounts: false`; and
   `pnpm build:ext --no-visit-counts`, which writes `visitCounts: false` into a staged copy of `extension/features.json`
   for the public build or an organisation's (`extension/` is never changed). Off, Settings doesn't offer it, nothing
   is counted, and Visualise doesn't offer counts. No policy can turn it on for a caseworker. Whether these rules (the
   minimum, month dates, opt-in) are enough is for the organisation's own review before anyone turns it on.
-- **Exporting**: from Settings → *Visit counts*, per procedure, or a graph flow's *More* menu → *Save its visit
-  counts*. `powerloader-counts/1`: `{ procedure: { id, name }, months, cases, minimum, steps, edges, routes }`.
-- **Merging**: `node tools/merge-counts.mjs a.json b.json … [--procedure procedure.json] [--out total.json]` adds up
-  one procedure's files and reports the most walked routes, the steps reached most, those done by hand most, and,
-  given the procedure, each system's share (each step's `system`). Keep the total, not the files: who sent a file is
-  known, and counts per person are workload data.
+- **Saving: one file, every procedure, then start again.** Settings → *Visit counts* → *Save counts…*, or a graph
+  flow's *More* menu → *Save visit counts*. The file is named `power-loader-counts-<uuid>.json` with a random UUID,
+  new each time (so it can't be traced to a computer), and holds it as its id. Once it is saved, the counts it was
+  made from are taken off this computer (`withoutSaved()`; a case that finishes meanwhile stays), so the next file
+  holds only the cases after it and no case is counted twice. A cancelled save keeps them. `powerloader-counts/1`:
+  `{ ids: [uuid], minimum, procedures: { <procedure id>: { name, months, cases, steps, edges, routes } } }`.
+- **Merging**: `node tools/merge-counts.mjs total.json new-a.json … [--procedure p.json …] [--out total.json]` adds
+  files to a total (a total is a counts file too, its `ids` every file in it) and refuses a file already added, by
+  its id. It reports, for each procedure, the most walked routes, the steps reached most, those done by hand most,
+  and, given the procedure, each system's share (each step's `system`). Keep the total, not the files: who sent a
+  file is known, and counts per person are workload data.
+- **Collecting them (planned, with the team library's review)**: a caseworker sends their file with the flows they
+  ground; the team member who reviews those flows before they are committed to the team's library repo also adds
+  the file to that repo's total, `counts/total.json`, with the merge tool, commits the total only, and deletes the
+  file. Library sync reads only the files `library.json` lists, so whatever writes `library.json` leaves `counts/`
+  out: the totals are never copied to caseworkers' computers. Git keeps a total's history with its committer, not
+  the caseworkers who sent the files.
 - **Visualise**: a graph flow in Build offers *Visit counts*: this computer's, or a file loaded (one caseworker's or
   a merged total), drawn on the flow's graph: each page's count, and each edge as thick as its share.
 

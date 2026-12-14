@@ -76,7 +76,9 @@ or a build flag), so nothing is counted until it has agreed:
 ## Added 2026-12-14: visit counts built
 
 - **For:** whatever generates procedure files, and whoever adds up the counts.
-- **Asks:** keep each procedure's `id` the same across its versions, as well as its step ids.
+- **Asks:** keep each procedure's `id` the same across its versions, as well as its step ids:
+  `docs/plans/procedures.md`, *Ids are stable*, now says so for any generator, and why. Put the rule in the
+  generator's own agent instructions too.
 
 Visit counts are now on the `graph-procedures` branch (`docs/plans/graph-procedures.md`, *Visit counts*). What that
 means for the generating side and the organisation, beyond the section above:
@@ -87,10 +89,15 @@ means for the generating side and the organisation, beyond the section above:
   id, and its answers keep their words, for routes to add up across versions.
 - **Only graph procedures are counted**, and only cases that finish: not one closed, discarded or left, and one
   set aside at a wait only once it finishes after its Resume.
-- **The minimum also applies to steps**: a step reached fewer than 5 times is left out of an export, as routes and
+- **The minimum also applies to steps**: a step reached fewer than 5 times is left out of a file, as routes and
   edges are, and again of a merged total.
+- **One file per save, every procedure in it**, named `power-loader-counts-<uuid>.json` with a random UUID that is
+  also its id inside. Once saved, its counts are taken off the computer, so each file holds only the cases since the
+  last one and the merge refuses a file it has added already. Small counts go with the file, so monthly saves keep
+  more than weekly ones.
+- **Collecting them**: planned as part of reviewing a team's flows before they are committed to its library repo.
+  The reviewer adds each file to `counts/total.json` with `node tools/merge-counts.mjs counts/total.json file.json
+  --out counts/total.json`, commits the total only, and deletes the file. Whatever writes `library.json` must leave
+  `counts/` out, so sync never copies it to caseworkers' computers.
 - **Switching it off at build time**: `pnpm build:ext --no-visit-counts`, with or without `--policy`. Settings then
   doesn't offer it and nothing is counted, whatever the policy says.
-- **Adding files up**: `node tools/merge-counts.mjs a.json b.json … --procedure procedure.json --out total.json`
-  reports the most walked routes, the steps done by hand most, and each system's share; a graph flow in Build can
-  load the total in Visualise and draw it on the flow.

@@ -67,6 +67,8 @@ export function addPath(counts, path, counting, month) {
   if (counting.procedure.name) proc.name = counting.procedure.name;
   if (!proc.months.includes(month)) proc.months = [...proc.months, month].sort().slice(-COUNT_LIMITS.months);
   proc.cases += 1;
+  // Cases by month, kept on this computer only (never in a file): what a saved file took off is then known exactly.
+  proc.perMonth = { ...(isObj(proc.perMonth) ? proc.perMonth : {}), [month]: ((proc.perMonth || {})[month] || 0) + 1 };
   // Each step the case reached, as the procedure's steps it is made from; after one that asks a decision, the
   // decision's own step. In order, for the edges.
   const seq = [];
@@ -104,51 +106,93 @@ function atLeast(proc, min) {
 }
 
 /**
- * The file a caseworker exports for one procedure: what the counts hold, less anything counted fewer than MIN_COUNT
- * times, dated by its months only. null when nothing is counted for it.
+ * The file a caseworker saves: every procedure counted on this computer, less anything counted fewer than MIN_COUNT
+ * times, dated by months only. ids: the random id of this file (the merge refuses one it has added already); a fresh
+ * one each time, so it says nothing of who saved it. null when nothing is counted.
+ * { schema, ids: [id], minimum, procedures: { procedureId: { name?, months, cases, steps, edges, routes } } }
  */
-export function exportCounts(counts, procedureId) {
-  const proc = counts?.procedures?.[procedureId];
-  if (!isObj(proc)) return null;
+export function exportCounts(counts, id) {
+  const procs = Object.entries(isObj(counts?.procedures) ? counts.procedures : {}).filter(([, p]) => isObj(p) && p.cases > 0);
+  if (!procs.length) return null;
   return {
-    schema: COUNTS_SCHEMA, procedure: { id: procedureId, ...(proc.name ? { name: proc.name } : {}) }, months: [...proc.months], cases: proc.cases,
-    minimum: MIN_COUNT, ...atLeast(proc, MIN_COUNT),
+    schema: COUNTS_SCHEMA, ids: [id], minimum: MIN_COUNT,
+    procedures: Object.fromEntries(procs.map(([pid, p]) => [pid, { ...(p.name ? { name: p.name } : {}), months: [...p.months], cases: p.cases, ...atLeast(p, MIN_COUNT) }])),
   };
 }
 
-/** Is it a counts file as exportCounts() makes it? Its errors, [] when it is. */
+/** A new file's id: random, so it can't be traced to a computer or a person. */
+export const newCountsId = () => crypto.randomUUID();
+
+/**
+ * Counts with a saved file's counts taken off (saved: what was counted when the file was made, not the file, which
+ * left out small counts): what is left is what came after. Every counted case's counts were in the file, small ones
+ * too, and are gone with it. Pure. null when nothing is left.
+ */
+export function withoutSaved(counts, saved) {
+  if (!isObj(counts?.procedures)) return null;
+  const minus = (a = 0, b = 0) => Math.max(0, a - b);
+  const left = {};
+  for (const [pid, p] of Object.entries(counts.procedures)) {
+    const s = saved?.procedures?.[pid];
+    if (!isObj(s)) { left[pid] = p; continue; }
+    const cases = minus(p.cases, s.cases);
+    if (!cases) continue;
+    const less = (obj, by) => Object.fromEntries(Object.entries(obj).map(([k, n]) => [k, minus(n, by?.[k])]).filter(([, n]) => n > 0));
+    const steps = Object.fromEntries(Object.entries(p.steps).map(([k, c]) => [k, Object.fromEntries(Object.entries(c).map(([h, n]) => [h, minus(n, s.steps?.[k]?.[h])]).filter(([, n]) => n > 0))]).filter(([, c]) => c.reached > 0));
+    // The months of what is left: those with cases left in them.
+    const perMonth = less(isObj(p.perMonth) ? p.perMonth : {}, s.perMonth);
+    left[pid] = { ...(p.name ? { name: p.name } : {}), months: Object.keys(perMonth).sort(), cases, perMonth, steps, edges: less(p.edges, s.edges), routes: less(p.routes, s.routes) };
+  }
+  return Object.keys(left).length ? { schema: COUNTS_SCHEMA, procedures: left } : null;
+}
+
+const ID_OF_FILE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Is it a counts file as exportCounts() or mergeCounts() makes it? Its errors, [] when it is. */
 export function countsFileErrors(doc) {
-  const errors = [];
   if (!isObj(doc) || doc.schema !== COUNTS_SCHEMA) return [`not a ${COUNTS_SCHEMA} file`];
-  if (!isObj(doc.procedure) || !ID.test(String(doc.procedure.id))) errors.push('procedure must be { id, name? }');
-  if (!Array.isArray(doc.months) || !doc.months.every((m) => MONTH.test(m))) errors.push('months must be a list of months, "2026-12"');
-  if (!Number.isInteger(doc.cases) || doc.cases < 0) errors.push('cases must be a whole number');
+  const errors = [];
+  if (!Array.isArray(doc.ids) || !doc.ids.length || !doc.ids.every((x) => ID_OF_FILE.test(String(x)))) errors.push('ids must be a list of the files’ ids');
+  if (!isObj(doc.procedures)) return [...errors, 'procedures must be { procedureId: counts }'];
   const counted = (obj, ok) => isObj(obj) && Object.entries(obj).every(([k, v]) => ok(k, v));
-  if (!counted(doc.steps, (k, v) => ID.test(k) && isObj(v) && Number.isInteger(v.reached) && Object.entries(v).every(([h, n]) => (h === 'reached' || COUNT_HOWS.includes(h)) && Number.isInteger(n) && n >= 0))) errors.push('steps must be { stepId: { reached, auto?, byHand?, notNeeded?, notDone?, stopped? } }');
-  if (!counted(doc.edges, (k, v) => /^[A-Za-z0-9_-]{1,40}>[A-Za-z0-9_-]{1,40}$/.test(k) && Number.isInteger(v) && v >= 0)) errors.push('edges must be { "a>b": count }');
-  if (!counted(doc.routes, (k, v) => k.length <= 4000 && Number.isInteger(v) && v >= 0)) errors.push('routes must be { route: count }');
+  for (const [pid, p] of Object.entries(doc.procedures)) {
+    const at = `procedures.${pid}`;
+    if (!ID.test(pid) || !isObj(p)) { errors.push(`${at} must be a procedure's counts`); continue; }
+    if (!Array.isArray(p.months) || !p.months.every((m) => MONTH.test(m))) errors.push(`${at}.months must be a list of months, "2026-12"`);
+    if (!Number.isInteger(p.cases) || p.cases < 0) errors.push(`${at}.cases must be a whole number`);
+    if (!counted(p.steps, (k, v) => ID.test(k) && isObj(v) && Number.isInteger(v.reached) && Object.entries(v).every(([h, n]) => (h === 'reached' || COUNT_HOWS.includes(h)) && Number.isInteger(n) && n >= 0))) errors.push(`${at}.steps must be { stepId: { reached, auto?, byHand?, notNeeded?, notDone?, stopped? } }`);
+    if (!counted(p.edges, (k, v) => /^[A-Za-z0-9_-]{1,40}>[A-Za-z0-9_-]{1,40}$/.test(k) && Number.isInteger(v) && v >= 0)) errors.push(`${at}.edges must be { "a>b": count }`);
+    if (!counted(p.routes, (k, v) => k.length <= 4000 && Number.isInteger(v) && v >= 0)) errors.push(`${at}.routes must be { route: count }`);
+  }
   return errors;
 }
 
 /**
- * Add counts files of one procedure together: their months, cases, steps, edges and routes summed, then anything
- * under MIN_COUNT left out again. Throws on a file that isn't one, or of another procedure.
+ * Add counts files together (each caseworker's, and a total made before): every procedure's months, cases, steps,
+ * edges and routes summed, then anything under MIN_COUNT left out again; ids, every file added. Throws on a file
+ * that isn't one, or one already added (its id in another), so no case is counted twice.
  */
 export function mergeCounts(docs) {
   if (!docs.length) throw new Error('No counts files to add up');
-  const id = docs[0]?.procedure?.id;
-  const out = { schema: COUNTS_SCHEMA, procedure: { ...docs[0].procedure }, months: [], cases: 0, steps: {}, edges: {}, routes: {} };
+  const out = { schema: COUNTS_SCHEMA, ids: [], minimum: MIN_COUNT, procedures: {} };
   docs.forEach((doc, i) => {
     const errors = countsFileErrors(doc);
     if (errors.length) throw new Error(`File ${i + 1}: ${errors.join('; ')}`);
-    if (doc.procedure.id !== id) throw new Error(`File ${i + 1} is for procedure ${doc.procedure.id}, not ${id}: add up one procedure's files at a time`);
-    out.months = [...new Set([...out.months, ...doc.months])].sort();
-    out.cases += doc.cases;
-    for (const [k, v] of Object.entries(doc.steps)) { const c = out.steps[k] ||= { reached: 0 }; for (const [h, n] of Object.entries(v)) c[h] = (c[h] || 0) + n; }
-    for (const [k, n] of Object.entries(doc.edges)) out.edges[k] = (out.edges[k] || 0) + n;
-    for (const [k, n] of Object.entries(doc.routes)) out.routes[k] = (out.routes[k] || 0) + n;
+    const again = doc.ids.find((x) => out.ids.includes(x));
+    if (again) throw new Error(`File ${i + 1} has counts already added (file ${again}): no case is counted twice`);
+    out.ids.push(...doc.ids);
+    for (const [pid, p] of Object.entries(doc.procedures)) {
+      const o = out.procedures[pid] ||= { months: [], cases: 0, steps: {}, edges: {}, routes: {} };
+      if (p.name) o.name = p.name;
+      o.months = [...new Set([...o.months, ...p.months])].sort();
+      o.cases += p.cases;
+      for (const [k, v] of Object.entries(p.steps)) { const c = o.steps[k] ||= { reached: 0 }; for (const [h, n] of Object.entries(v)) c[h] = (c[h] || 0) + n; }
+      for (const [k, n] of Object.entries(p.edges)) o.edges[k] = (o.edges[k] || 0) + n;
+      for (const [k, n] of Object.entries(p.routes)) o.routes[k] = (o.routes[k] || 0) + n;
+    }
   });
-  return { ...out, files: docs.length, minimum: MIN_COUNT, ...atLeast(out, MIN_COUNT) };
+  for (const [pid, p] of Object.entries(out.procedures)) out.procedures[pid] = { ...(p.name ? { name: p.name } : {}), months: p.months, cases: p.cases, ...atLeast(p, MIN_COUNT) };
+  return out;
 }
 
 /**

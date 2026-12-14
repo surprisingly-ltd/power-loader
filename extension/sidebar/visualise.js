@@ -195,10 +195,11 @@ function countsChoice(context, flow, counts) {
       const doc = JSON.parse(t);
       const errors = countsFileErrors(doc);
       if (errors.length) throw new Error(errors[0]);
-      if (doc.procedure.id !== flow.procedure.id) throw new Error(`those counts are for procedure ${doc.procedure.id}, not this flow’s`);
-      visUi.countsFile[flow.id] = doc;
+      const mine = doc.procedures[flow.procedure.id];
+      if (!mine) throw new Error('it has no counts for this flow’s procedure');
+      visUi.countsFile[flow.id] = { ...mine, files: doc.ids.length };
       visUi.counts[flow.id] = 'file';
-      announce(`Showing ${plural(doc.cases, 'case')} of visit counts`);
+      announce(`Showing ${plural(mine.cases, 'case')} of visit counts`);
       act.render();
     }).catch((err) => announce(`Couldn’t read that file: ${err.message}`));
   };
@@ -206,8 +207,8 @@ function countsChoice(context, flow, counts) {
     h('label', { class: 'field' }, 'Visit counts',
       h('select', { 'data-key': 'vis-counts-which', value: counts.which, onchange: (e) => { visUi.counts[flow.id] = e.target.value; act.render(); } },
         h('option', { value: '' }, 'Don’t show counts'),
-        counts.here ? h('option', { value: 'here' }, `This computer: ${plural(counts.here.cases, 'case')}`) : null,
-        counts.file ? h('option', { value: 'file' }, `The file loaded: ${plural(counts.file.cases, 'case')}${counts.file.files ? ` from ${plural(counts.file.files, 'file')}` : ''}`) : null)),
+        counts.here ? h('option', { value: 'here' }, `This computer, since the last file: ${plural(counts.here.cases, 'case')}`) : null,
+        counts.file ? h('option', { value: 'file' }, `The file loaded: ${plural(counts.file.cases, 'case')} from ${plural(counts.file.files, 'file')}`) : null)),
     h('label', { class: 'field' }, 'Load a counts file',
       h('input', { type: 'file', accept: '.json,application/json', 'data-key': 'vis-counts-file', onchange: load })));
 }

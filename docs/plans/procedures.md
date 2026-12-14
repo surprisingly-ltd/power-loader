@@ -239,6 +239,24 @@ folder's. `indexLibrary()` gives each library procedure its `group` (`{ id, name
   20 000 characters `intro`; 50 systems; 500 KB a file. Ids: steps and systems `^[A-Za-z0-9_-]{1,40}$`, values
   as above; step ids unique in the procedure at every depth, value ids unique.
 
+### Ids are stable
+
+Whatever makes a procedure file (the conversion skill, or any other generator) keeps its ids the same from one
+version to the next:
+
+- **The procedure's `id`** never changes. Flows made from it, and the visit counts of graph procedures
+  ([graph-procedures.md](graph-procedures.md), *Visit counts*), are filed by it: a new `id` is a new procedure,
+  with nothing carried over.
+- **A step keeps its id** while it is the same step: the same instruction, even reworded. A decision keeps its
+  id, and its answers keep their words.
+- **A value and a system keep their ids** while they are the same value or system.
+- **A new step, value or system gets an id the procedure never used.** A removed one's id is never reused, as old
+  flows and counts would take the new one for it.
+
+What depends on it: a flow's *What changed* between versions of its procedure, by id; which pages of a flow are
+grounded; and visit counts, which add up files from different caseworkers and different versions only where a step
+keeps its id and a route its decisions' ids and answers. The conversion skill says the same under *Re-converting*.
+
 ### Adding kinds later
 
 The kinds above are the first set. More will come as real procedures are converted, so the format and the code

@@ -1050,7 +1050,7 @@ function flowFoot(context, flow, issues) {
     h('span', { class: 'grow' }),
     moreMenu('fl-more', 'More for this flow', [
       // Its procedure's visit counts (lib/counts.js), beside the flow: for a caseworker who counts and has some.
-      ...(countsOn(context.data.settings, context.data.policy) && context.data.visitCounts?.procedures?.[flow.procedure?.id] ? [{ key: 'fl-export-counts', icon: 'download', text: 'Save its visit counts', hint: 'How often its procedure’s steps were reached on this computer, and how: counts only. You see the whole file first.', run: () => exportCountsDialog(context.data.visitCounts, flow.procedure.id) }] : []),
+      ...(countsOn(context.data.settings, context.data.policy) && context.data.visitCounts?.procedures?.[flow.procedure?.id] ? [{ key: 'fl-export-counts', icon: 'download', text: 'Save visit counts', hint: 'How often the steps of the procedures you work were reached on this computer, and how: counts only, every procedure in one file. You see the whole file first.', run: () => exportCountsDialog(context.data.visitCounts) }] : []),
       { key: 'fl-export-pw', icon: 'download', text: 'Download as a Playwright test', hint: 'For a developer to run outside Power Loader. It never submits, and holds no case data.', run: () => exportPlaywrightNow(flow, issues) },
       { key: 'fl-delete', icon: 'trash', text: 'Delete flow', danger: true, run: remove },
     ]));

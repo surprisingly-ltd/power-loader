@@ -11,7 +11,7 @@ import { logEvent } from '../lib/activity.js';
 import { pageLogInfo } from '../lib/core.js';
 import { confirmDialog } from '../ui/dialog.js';
 import { aiReady } from '../lib/ai/settings.js';
-import { MAILTO_SAFE, caseVars, composeLink, emailApp, emailFor, markStep, stepAddress } from '../lib/journey.js';
+import { MAILTO_SAFE, caseVars, emailFor, markStep, stepAddress } from '../lib/journey.js';
 import { stepReader } from './tools/reader-ui.js';
 import { SOURCE_TEXT, allowed, globVerdict } from '../lib/access.js';
 import { stepsCard } from './steps.js';
@@ -76,11 +76,8 @@ export function missingInput(context, k) {
 export function emailBlock(context, s, done, { main = !done } = {}) {
   const { data, lib, act } = context;
   const e = emailFor(s.email, caseVars(data.case, lib, { text: true, lists: true }));
-  // In the organisation's web email when there is one (Settings, or its policy), else the email app.
-  const app = emailApp(data.policy, data.settings);
-  const web = app.composeUrl ? composeLink(app.composeUrl, e) : null;
-  const link = web || e.mailto;
-  const where = web ? 'web email' : 'your email app';
+  const link = e.mailto;
+  const where = 'your email app';
   const row = (name, v) => (v ? h('div', { class: 'row', style: 'gap:6px;flex-wrap:nowrap;align-items:baseline' }, h('span', { class: 'muted', style: 'min-width:4.5em' }, name), h('span', { style: 'min-width:0;overflow-wrap:anywhere' }, v)) : null);
   const opened = () => act.update((cs) => {
     logEvent(cs, 'open_email', { detail: s.name });
@@ -94,7 +91,7 @@ export function emailBlock(context, s, done, { main = !done } = {}) {
     link && link.length > MAILTO_SAFE ? Paragraph({ muted: true }, 'This email is long, and some email apps cut a long email short. If the text is cut, paste it in with Copy the text.') : null,
     h('div', { class: 'row' },
       link
-        ? h('a', { class: main ? 'button primary big' : 'button sm', href: link, 'data-key': 'step-email-open', role: 'button', onclick: opened, ...(web ? { target: '_blank', rel: 'noopener' } : {}) }, `Open in ${where}`)
+        ? h('a', { class: main ? 'button primary big' : 'button sm', href: link, 'data-key': 'step-email-open', role: 'button', onclick: opened }, `Open in ${where}`)
         : Button({ class: main ? 'primary big' : 'sm', 'data-key': 'step-email-open', disabled: true, title: e.missing.length ? `Needs ${e.missing.map((k) => varLabel(lib, k)).join(', ')}` : 'Correct the addresses first' }, `Open in ${where}`),
       e.subject ? Button({ icon: 'copy', size: 's', 'data-key': 'step-email-subject', onclick: () => copyText(e.subject, 'Subject') }, 'Copy the subject') : null,
       e.body ? Button({ icon: 'copy', size: 's', 'data-key': 'step-email-text', onclick: () => copyText(e.body, 'Text') }, 'Copy the text') : null),

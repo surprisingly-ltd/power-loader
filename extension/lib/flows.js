@@ -1885,7 +1885,7 @@ export function startable(flow, { access = null } = {}) {
   if (lib.problems.length) reason = `${lib.problems[0].path}: ${lib.problems[0].errors[0]}`;
   // A step that goes back has to have a step before it to go back to: a case would loop nowhere.
   else if (loose) reason = `${loose.name}: choose the step to go back to first`;
-  else if (!formIds.length && !noForms) reason = 'Make a form to fill first: a case starts from the forms it fills';
+  else if (!formIds.length && !noForms) reason = 'Make its form first';
   // (A flow with no form has none for the rules to block: every([]) would say they all are.)
   else if (access && pagesOf(flow, 'output').some((p) => p.draft) && pagesOf(flow, 'output').filter((p) => p.draft).every((p) => [p.url, ...[p.draft.profile.match].flat()].filter(Boolean).some((a) => globVerdict(access, a, 'fill').verdict === 'blocked'))) {
     reason = 'The site rules block every form this flow fills, so Power Loader can’t fill any of them';

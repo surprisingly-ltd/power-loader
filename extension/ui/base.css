@@ -178,7 +178,7 @@ ul.impact li.bad { color: var(--danger); font-weight: 700; }
 .tabs .badge { margin-left: 6px; }
 
 /* Segmented choice: dark outline, the chosen part filled. */
-.seg { display: inline-flex; border: 2px solid var(--text); background: var(--panel); }
+.seg { display: inline-flex; align-self: flex-start; max-width: 100%; border: 2px solid var(--text); background: var(--panel); }
 .seg button, .seg [role=tab] { border: 0; background: none; padding: 5px 11px; color: var(--text); text-decoration: none; }
 .seg button + button, .seg [role=tab] + [role=tab] { border-left: 2px solid var(--text); }
 .seg button[aria-pressed=true], .seg [role=tab][aria-selected=true] { background: var(--text); color: #fff; }

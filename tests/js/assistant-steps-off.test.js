@@ -150,7 +150,7 @@ test('a flow with no online form: its last form can go when it sends an email or
   assert.throws(() => removePage(flow, flow.pages.find((p) => p.role === 'output').id), /A flow needs at least one form to fill/, 'nothing else to end with');
   const email = addPage(flow, 'email');
   Object.assign(email.email, { to: 'team@example.org', subject: 'A case', body: 'Please look at {ref}.' });
-  assert.match(startable(flow).reason, /Make a form to fill first/, 'a form not made yet is waited for');
+  assert.match(startable(flow).reason, /Make its form first/, 'a form not made yet is waited for');
   removePage(flow, flow.pages.find((p) => p.role === 'output').id);
   assert.ok(!validateFlow(flow).some((i) => /form/i.test(i.text)), 'no check asks for a form');
   const can = startable(flow);

@@ -28,7 +28,7 @@ test('the demo library carries the demo flows, valid, the same as a fresh build,
     assert.match(flow.id, /^f-lib-/);
     assert.ok(flow.pages.every((p) => !p.draft || p.draft.tested === null), 'pages come back untested, as for an import');
     // Change of circumstances is unfinished on purpose: the library has no fill profile for its form yet.
-    if (f.name === 'Change of circumstances') assert.match(startable(flow).reason, /Make a form to fill first/);
+    if (f.name === 'Change of circumstances') assert.match(startable(flow).reason, /Make its form first/);
     else assert.equal(startable(flow).ok, true, f.name);
   }
   assert.equal(pagesOf(libraryFlow(lib, 'flows/inbox-triage.flow.json'), 'output').length, 0);
@@ -90,7 +90,7 @@ test('the start screen and the Flows tab list the library’s flows, labelled, b
   assert.match(doc.body.textContent, /Flows · 6star the ones you work, and they come first/);
   assert.equal(list.querySelectorAll('.fcard').length, 6);
   assert.match(byKey(`flow-card-${rsr.id}`).textContent, /from your library/);
-  assert.match(byKey('flow-cant-f-lib-change-of-circumstances').textContent, /Can’t start yet: Make a form to fill first/);
+  assert.match(byKey('flow-cant-f-lib-change-of-circumstances').textContent, /Can’t start yet. Make its form first./);
   tab('Flows');
   const group = await until(() => byKey('fl-library-flows'), 'library group');
   assert.equal(group.querySelectorAll('.fcard').length, 6);

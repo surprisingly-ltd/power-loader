@@ -1,6 +1,6 @@
 // Visualise: a graph from lib/visualise.js drawn with Cytoscape.js and its dagre layout (vendor/cytoscape/), in
 // any page: the sidebar's Case tab and Build. Drag or scroll to move around it, Ctrl and scroll (or pinch) to zoom,
-// and the buttons under it zoom, fit and make it taller. Choosing a node calls onSelect(id). Cytoscape is loaded
+// and the buttons under it zoom, fit and open it in a tab of its own. Choosing a node calls onSelect(id). Cytoscape is loaded
 // the first time a graph is drawn. Beside the canvas, a list of buttons, one for each node, is what a keyboard or
 // screen reader moves through: the node of the button focused is shown chosen on the graph.
 import { h } from './dom.js';
@@ -143,16 +143,19 @@ function sync(key) {
   }
   const { cy } = g;
   if (g.drawn !== g.shape) {
+    // Drawn before, here: the steps changed. Where the person had moved and zoomed to stays.
+    const kept = g.drawn ? { zoom: cy.zoom(), pan: { ...cy.pan() } } : null;
     cy.elements().remove();
     cy.add(elements(g.graph, g.look));
     // Laid out without the edges back, so the steps stay in their order; those are drawn over it.
     cy.elements().not('edge.back').layout({ name: 'dagre', rankDir: 'TB', nodeSep: 30, rankSep: 44, edgeSep: 12, fit: false, edgeWeight: (edge) => edge.data('weight') }).run();
     // Readable from the start: as near full size as the window's width lets a step be, at the chosen node, or
     // with the start at the top.
-    cy.zoom(Math.min(1, Math.max(0.5, (g.el.clientWidth - 24) / 270)));
     const first = cy.$id(g.selected || g.centre || '');
+    if (kept) { cy.zoom(kept.zoom); cy.pan(kept.pan); }
+    else cy.zoom(Math.min(1, Math.max(0.5, (g.el.clientWidth - 24) / 270)));
     g.recentre = false;
-    if (first.length) cy.center(first);
+    if (kept) { /* left where it was */ } else if (first.length) cy.center(first);
     else {
       const s = cy.$id('start');
       const z = cy.zoom();
@@ -194,9 +197,10 @@ function sync(key) {
  * edges: { id: { route, away, width, note } } }: state is one of grounded, done, todo, notVisited, byHand, warn,
  * problem, notNeeded. describe(node): what the node's button says to a screen reader, after its words.
  * selected: the chosen node's id, marked. centre: a node to keep in view, unmarked (the open step). onSelect(id). legend: what the colours mean here, as [[class, words]].
+ * onOpen: given, a New tab button calls it, to open the graph larger in a tab of its own.
  */
-export function graphView({ key, graph, look = {}, selected = null, centre = null, onSelect, label, describe = () => '', legend = [] }) {
-  const g = graphs.get(key) || { tall: false };
+export function graphView({ key, graph, look = {}, selected = null, centre = null, onSelect, label, describe = () => '', legend = [], onOpen = null }) {
+  const g = graphs.get(key) || {};
   graphs.set(key, g);
   if (centre !== g.centre) g.recentre = true;
   Object.assign(g, { graph, look, selected, centre, onSelect, shape: shapeOf(graph) });
@@ -209,12 +213,12 @@ export function graphView({ key, graph, look = {}, selected = null, centre = nul
   const zoom = (f) => { if (g.cy) g.cy.zoom({ level: g.cy.zoom() * f, renderedPosition: { x: g.el.clientWidth / 2, y: g.el.clientHeight / 2 } }); };
   const choosable = graph.nodes.filter((x) => x.type !== 'start' && x.type !== 'end');
   return h('div', { class: 'vis stack', style: 'gap:6px', 'data-key': `vis-${key}` },
-    h('div', { class: `vis-canvas${g.tall ? ' tall' : ''}`, ref, role: 'img', 'aria-label': label, 'data-key': `vis-canvas-${key}` }),
+    h('div', { class: 'vis-canvas', ref, role: 'img', 'aria-label': label, 'data-key': `vis-canvas-${key}` }),
     h('div', { class: 'row vis-tools', style: 'gap:6px' },
       Button({ size: 's', 'data-key': `vis-fit-${key}`, onclick: () => g.cy?.fit(g.cy.elements(), 12) }, 'Fit'),
       Button({ size: 's', 'data-key': `vis-in-${key}`, 'aria-label': 'Zoom in', onclick: () => zoom(1.25) }, '+'),
       Button({ size: 's', 'data-key': `vis-out-${key}`, 'aria-label': 'Zoom out', onclick: () => zoom(0.8) }, '−'),
-      Button({ size: 's', 'data-key': `vis-tall-${key}`, 'aria-pressed': String(!!g.tall), onclick: (e) => { g.tall = !g.tall; e.currentTarget.closest('.vis').querySelector('.vis-canvas').classList.toggle('tall', g.tall); e.currentTarget.setAttribute('aria-pressed', String(g.tall)); setTimeout(() => { g.cy?.resize(); }, 0); } }, 'Taller'),
+      onOpen ? Button({ size: 's', icon: 'external', 'data-key': `vis-big-${key}`, onclick: onOpen }, 'New tab') : null,
       legend.length ? h('span', { class: 'vis-legend', 'aria-hidden': 'true' }, legend.map(([cls, words]) => h('span', { class: `vis-key ${cls}` }, words))) : null),
     h('ol', { class: 'sr', 'aria-label': `${label}: its steps` }, choosable.map((x) => h('li', {},
       Button({

@@ -40,12 +40,16 @@ function useLink(context, u) {
 
 function row(context, t, here) {
   const n = t.values.length;
+  const uses = flowsOf(t).map((u) => useLink(context, u));
   return h('div', { class: 'fcard flow', 'data-key': `tpl-${safe(keyOf(t))}` },
     h('span', { class: 'nm' },
       Button({ variant: 'link', 'data-key': `tpl-open-${safe(keyOf(t))}`, onclick: () => { templateUi.open = keyOf(t); context.act.render(); } }, t.name),
       here ? h('span', { class: 'pill acc', style: 'margin-left:6px', 'data-key': 'tpl-here' }, 'This page') : null),
     h('span', { class: 'meta' }, `${t.kind === 'form' ? `Fills ${plural(n, 'box', 'boxes')}${t.required ? `, ${t.required} required` : ''}` : `Reads ${plural(n, 'value')}`} · ${t.tested ? 'tested on this computer' : 'not tested on this computer'}${t.differs ? ' · flows’ copies differ' : ''}`),
-    h('span', { class: 'meta' }, 'Used in ', flowsOf(t).map((u, i) => [i ? ', ' : '', useLink(context, u)])));
+    // One use to a line when there are more: the links are long, and a comma between them would start a line.
+    uses.length > 1
+      ? h('div', { class: 'meta stack', style: 'gap:0;align-items:flex-start' }, 'Used in', uses)
+      : h('span', { class: 'meta' }, 'Used in ', uses));
 }
 
 function grouped(context, list, here) {

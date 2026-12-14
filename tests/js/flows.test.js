@@ -325,7 +325,7 @@ test('a flow from a library form copies its fill profile and the pages that read
   assert.ok(flowLibrary.privacy, 'the library’s privacy patterns come along');
   assert.deepEqual([...new Set(validateFlow(flow).filter((i) => i.level === 'error').map((i) => i.code))], ['untested']);
   // A new flow with nothing made can't start a case.
-  assert.match(startable(newFlow({ name: 'x' })).reason, /Make a form to fill first/);
+  assert.match(startable(newFlow({ name: 'x' })).reason, /Make its form first/);
 });
 
 test('templatesOf: the demo library’s pages and forms, each with the flows that use it, copies gathered and compared', async () => {

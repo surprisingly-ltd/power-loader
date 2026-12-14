@@ -19,7 +19,15 @@
 #
 # Not reproducible here: Scorecard (it scores the GitHub repo's own settings), the Pages deploy and smoke
 # test, and AMO signing (they need GitHub or AMO). The runners are Ubuntu 24.04; this machine may differ.
+# On a machine that isn't Linux on x86_64 (a Mac), run tools/ci-local-container.sh, which runs this in a container
+# like the runners; the jobs it passes count here too.
 set -uo pipefail
+
+# Bash 4 or newer (associative arrays): macOS's own bash is 3.2, on which this would stop without checking anything.
+if [ "${BASH_VERSINFO[0]}" -lt 4 ]; then
+  echo "tools/ci-local.sh needs bash 4 or newer; this is $BASH_VERSION (on a Mac: brew install bash)." >&2
+  exit 2
+fi
 
 ALL_JOBS=(test build policy site firefox-esr firefox-latest playwright aquarium codeql osv gitleaks zizmor actionlint licences)
 PUBLIC_REPO=surprisingly-ltd/power-loader
@@ -37,6 +45,7 @@ ACTIONLINT_SHA256=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3
 
 repo=$(git rev-parse --show-toplevel) || exit 2
 cd "$repo"
+args="$*" # as given, for the message that says to run tools/ci-local-container.sh instead
 only="" skip="" force=0 keep=0 rev=HEAD base="" full=0
 while [ $# -gt 0 ]; do
   case $1 in
@@ -119,6 +128,12 @@ unset POWERLOADER_FIREFOX_HEADFUL
 say() { printf '\033[1m%s\033[0m\n' "$*"; }
 
 # --- toolchain: the versions CI uses -------------------------------------------------------------------
+# The tools it downloads (Firefox, CodeQL, gitleaks, osv-scanner, actionlint) are the runners' Linux x86_64 builds.
+if [ "$(uname -s)/$(uname -m)" != Linux/x86_64 ]; then
+  echo "tools/ci-local.sh runs the GitHub runners' Linux x86_64 tools, and this is $(uname -s) on $(uname -m)." >&2
+  echo "Run tools/ci-local-container.sh${args:+ $args} instead: it runs this in a container like the runners." >&2
+  exit 2
+fi
 want_node=$(sed -n 's/^ *node-version: *//p' .github/actions/setup/action.yml | head -1)
 want_pnpm=$(node -p "require('./package.json').packageManager.split('@')[1]")
 have_node=$(node -v 2>/dev/null | sed 's/^v//')

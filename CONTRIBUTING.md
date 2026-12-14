@@ -34,6 +34,24 @@ CodeQL, gitleaks, osv-scanner and zizmor. It runs only the jobs your changes can
 `main`, and `--full` runs them all. To run it automatically before every push to this repo, run
 `git config core.hooksPath .githooks` once.
 
+It runs the runners' Linux x86_64 tools, so on a Mac run `tools/ci-local-container.sh` instead, with the same
+arguments: it runs `tools/ci-local.sh` in an Ubuntu 24.04 x86_64 container with the Node, pnpm and Playwright
+versions CI pins. The jobs it passes are recorded in your clone, so the pre-push hook then lets that commit through.
+To set a Mac up once:
+
+```sh
+brew install bash podman               # bash 4 or newer for the hook: macOS's own is 3.2
+podman machine init --memory 16384     # a new Podman machine with 16 GiB
+podman machine start
+tools/ci-local-container.sh --setup    # checks the above and builds the image (Rosetta runs it on Apple silicon)
+```
+
+For a Podman machine you already have, give it the memory with
+`podman machine stop && podman machine set --memory 16384 && podman machine start`.
+
+CodeQL and Firefox need 8 GiB or more in the Podman machine. A Podman machine on a Mac is shared by every project
+that uses it, and stopping it to change its memory stops their containers too.
+
 ## Rules that keep it safe
 
 - **No remote code.** Everything the extension runs ships in the package. Third-party code goes through

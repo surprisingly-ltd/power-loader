@@ -1039,7 +1039,10 @@ const addressFor = (role, system, systems) => (['guide', 'input', 'output'].incl
 export function draftFromProcedure(original, { fields: library = {}, systems = {}, from = 'library', id = `f-${original.id}`, at = '' } = {}) {
   const procedure = asRead(original);
   const flat = flattenSteps(procedure);
-  const keys = flat.map(({ path }) => pathKey(path));
+  const graph = isGraph(procedure);
+  // Where steps share a page: a step's path, and in a graph its part of that path's list (graphParts()), so a step
+  // another goes on to starts a page of its own.
+  const keys = graph ? graphParts(procedure, flat) : flat.map(({ path }) => pathKey(path));
   const values = new Map((procedure.values || []).map((v) => [v.id, v]));
   const { uses, fillers } = usesOf(flat);
   const notes = [];
@@ -1074,9 +1077,11 @@ export function draftFromProcedure(original, { fields: library = {}, systems = {
   const lines = new Map(); // page → [{ index, text }]
   const ids = new Set();
   const pageId = (base) => { let pid = base; for (let n = 2; ids.has(pid); n++) pid = `${base}-${n}`; ids.add(pid); return pid; };
+  // A page's key: its step's (keys), the first step's for Start, else its path's.
+  const keyAt = (index, path) => (Number.isInteger(index) && index >= 0 && index < flat.length ? keys[index] : index === -1 && flat.length ? keys[0] : pathKey(path));
   const page = (role, name, base, index, path, system) => {
     const p = blankPage(role, name, pageId(base), addressFor(role, system, systems));
-    entries.push({ page: p, index, path });
+    entries.push({ page: p, index, path, key: keyAt(index, path) });
     return p;
   };
   const addLine = (p, index, text) => { if (!lines.has(p)) lines.set(p, []); lines.get(p).push({ index, text }); };
@@ -1091,10 +1096,11 @@ export function draftFromProcedure(original, { fields: library = {}, systems = {
   // can't depend on the case. Questions asked before any page are answered there.
   const firstPage = () => {
     const first = [...entries].sort((a, b) => a.index - b.index)[0];
-    if (first && !first.path.length) return first.page;
+    // In a graph, a page of the first step's part: the steps the case starts with.
+    if (first && first.key === keys[0]) return first.page;
     if (!start) {
       start = page('guide', 'Start', 'p-start', -1, []);
-      notes.push({ code: 'start', text: 'The first page drafted is needed only for some answers, so the draft starts with a page to visit, “Start”: the first step can’t depend on the case' });
+      notes.push({ code: 'start', text: graph ? 'The first steps aren’t on a page, so the draft starts with a page to visit, “Start”, that goes on to where they lead' : 'The first page drafted is needed only for some answers, so the draft starts with a page to visit, “Start”: the first step can’t depend on the case' });
     }
     return start;
   };
@@ -1134,8 +1140,8 @@ export function draftFromProcedure(original, { fields: library = {}, systems = {
       // and on a branch a page to visit of its own.
       pageBefore: ({ later = true } = {}) => {
         for (let j = i - 1; j >= 0; j--) if (keys[j] === keys[i] && (placed.has(j) || held.has(j))) return placed.get(j) || held.get(j);
-        const there = later ? entries.filter((e) => pathKey(e.path) === keys[i]).sort((a, b) => a.index - b.index)[0] : null;
-        const p = there ? there.page : flat[i].path.length ? page('guide', nameFrom(step.text, PAGE_NAME), `p-${step.id}`, i, flat[i].path, null) : firstPage();
+        const there = later ? entries.filter((e) => e.key === keys[i]).sort((a, b) => a.index - b.index)[0] : null;
+        const p = there ? there.page : keys[i] !== keys[0] ? page('guide', nameFrom(step.text, PAGE_NAME), `p-${step.id}`, i, flat[i].path, null) : firstPage();
         held.set(i, p);
         return p;
       },
@@ -1160,6 +1166,7 @@ export function draftFromProcedure(original, { fields: library = {}, systems = {
   for (const fn of pending.lines) fn();
   draftBacks(flat, keys, entries, { placed, held, page, notes });
   firstPage();
+  if (graph) draftJumps(procedure, flat, keys, entries, { held, notes, field: (sid) => stepFieldFor(flow, procedure, sid) });
 
   // Instructions in reading order, and a condition for each decision the page's steps are under.
   const decisionKey = (sid) => stepFieldFor(flow, procedure, sid);
@@ -1173,7 +1180,8 @@ export function draftFromProcedure(original, { fields: library = {}, systems = {
     }
     p.step.text = text;
     p.procedure.sort((a, b) => order.get(a) - order.get(b));
-    const when = path.map((x) => ({ field: decisionKey(x.step), is: 'equals', value: x.answer }));
+    // A graph's pages say where the case goes on to instead (draftJumps()).
+    const when = graph ? [] : path.map((x) => ({ field: decisionKey(x.step), is: 'equals', value: x.answer }));
     if (when.length) p.step.when = when.length === 1 ? when[0] : when;
   }
   flow.pages = entries.map((e) => e.page);
@@ -1202,8 +1210,8 @@ function draftBacks(flat, keys, entries, { placed, held, page, notes }) {
       const ti = index.get(a.back);
       // A page made before the decision, at the target's own path, so going back never re-asks an outer question.
       const made = (p) => entries.find((e) => e.page === p);
-      const before = (p) => !!p && made(p)?.index < i && pathKey(made(p).path) === keys[ti];
-      const at = (from, to) => entries.filter((e) => e.index > from && e.index < to && pathKey(e.path) === keys[ti]).sort((x, y) => x.index - y.index);
+      const before = (p) => !!p && made(p)?.index < i && made(p).key === keys[ti];
+      const at = (from, to) => entries.filter((e) => e.index > from && e.index < to && e.key === keys[ti]).sort((x, y) => x.index - y.index);
       // A step that is a line in an earlier step's page (a note, a check, a step of another kind) is gone back to on
       // the first page after it, so the earlier page's steps aren't done again; failing that, on the page it is on.
       const line = !PAGE_ROLE[kindOf(flat[ti].step)];
@@ -1218,8 +1226,97 @@ function draftBacks(flat, keys, entries, { placed, held, page, notes }) {
   });
 }
 
+// ------------------------------------------------------------------ drafting a graph (docs/plans/graph-procedures.md)
+
+// A graph procedure's steps' keys for drafting: each step's path, and its part of that path's list. A list is cut
+// before a step another goes on to (next), after a decision and after a step that goes on or ends, so the steps of one
+// part run one after another on every route that takes them, and a page never holds steps from two parts.
+function graphParts(procedure, flat) {
+  const at = new Map(flat.map(({ step }, i) => [step, i]));
+  const targets = new Set(flat.flatMap(({ step }) => [step.next, ...(kindOf(step) === 'decide' ? step.answers.map((a) => a?.next) : [])]).filter((x) => typeof x === 'string'));
+  const keys = flat.map(({ path }) => pathKey(path));
+  const walk = (list) => {
+    let part = 0;
+    list.forEach((step, n) => {
+      const prev = list[n - 1];
+      if (n && (targets.has(step.id) || kindOf(prev) === 'decide' || typeof prev.next === 'string' || prev.end === true)) part++;
+      keys[at.get(step)] += `#${part}`;
+      if (kindOf(step) === 'decide') for (const a of step.answers) walk(a.steps || []);
+    });
+  };
+  walk(procedure.steps);
+  return keys;
+}
+
+/**
+ * Where each page of a graph procedure's draft goes on to: `go: { field, to: { answer: pageId } }` on the page that
+ * asks a decision, for each answer that goes somewhere other than the page itself does; `next: pageId` where the case
+ * goes on to a page other than the one after it in the order; `end: true` where the route ends. A page with none of
+ * them goes on to the page after it. A Go back page's next is where the case carries on when it doesn't go back. The
+ * page that asks a decision is put after the other pages of its part, so its answers are what comes next.
+ */
+function draftJumps(procedure, flat, keys, entries, { held, notes, field }) {
+  const at = new Map(flat.map(({ step }, i) => [step, i]));
+  const byId = new Map(flat.map(({ step }, i) => [step.id, i]));
+  const END = null;
+  const entryOf = (p) => entries.find((e) => e.page === p);
+  // Go back pages at the same place (an answer's last step a decision whose answer goes back too): the inner first, as
+  // it carries on to the outer.
+  for (const e of entries) if (isObj(e.page.back)) e.index -= e.path.length / 1e6;
+  // The page asking a decision comes after the rest of its part.
+  flat.forEach(({ step }, i) => { const e = kindOf(step) === 'decide' && held.has(i) ? entryOf(held.get(i)) : null; if (e) e.index = Math.max(e.index, i); });
+  const parts = new Map(); // key → its pages, in order
+  const ofSteps = new Set(keys);
+  for (const e of [...entries].sort((a, b) => a.index - b.index)) if (!isObj(e.page.back) && ofSteps.has(e.key)) { if (!parts.has(e.key)) parts.set(e.key, []); parts.get(e.key).push(e.page); }
+  const backs = new Map(entries.filter((e) => isObj(e.page.back?.procedure)).map((e) => [`${e.page.back.procedure.step}\u0000${e.page.back.procedure.answer}`, e.page]));
+  const exits = new Map(); // key → () => where the case goes after the part's last step
+  const ending = new Map(); // key → the decision ending the part, with where each answer goes and where the rest go
+  const carryOn = new Map(); // Go back page → where the case carries on
+  const first = (i) => parts.get(keys[i])?.[0]?.id ?? exits.get(keys[i])();
+  const walk = (list, after) => {
+    list.forEach((step, n) => {
+      const i = at.get(step);
+      const onward = () => (step.end === true ? END : typeof step.next === 'string' ? first(byId.get(step.next)) : n + 1 < list.length ? first(at.get(list[n + 1])) : after());
+      exits.set(keys[i], onward);
+      if (kindOf(step) !== 'decide') return;
+      const answers = step.answers.map((a) => {
+        const back = backs.get(`${step.id}\u0000${a.answer}`);
+        if (back) carryOn.set(back, onward);
+        const then = back ? () => back.id : typeof a.next === 'string' ? () => first(byId.get(a.next)) : onward;
+        walk(a.steps || [], then);
+        return { answer: a.answer, to: a.steps?.length ? () => first(at.get(a.steps[0])) : then };
+      });
+      ending.set(keys[i], { step, answers, onward });
+    });
+  };
+  walk(procedure.steps, () => END);
+
+  // Each page's way on, then written as go, next and end against the order the pages are in.
+  const order = [...entries].sort((a, b) => a.index - b.index).map((e) => e.page);
+  const after = new Map(order.map((p, n) => [p, order[n + 1]?.id]));
+  const goOn = (p, to) => { if (to === END) p.end = true; else if (to !== after.get(p)) p.next = to; };
+  for (const [key, pages] of parts) {
+    pages.slice(0, -1).forEach((p, n) => goOn(p, pages[n + 1].id));
+    const last = pages.at(-1);
+    const d = ending.get(key);
+    if (!d) { goOn(last, exits.get(key)()); continue; }
+    const to = d.answers.map((a) => ({ answer: a.answer, to: a.to() }));
+    // The page's own way: the case ends, if an answer ends it; else where the answers that don't go on to another
+    // step go, if any do; else where most answers go. The other answers say where by go.
+    const count = (x) => to.filter((a) => a.to === x).length;
+    const own = to.some((a) => a.to === END) ? END : count(d.onward()) ? d.onward() : to.reduce((m, a) => (count(a.to) > count(m) ? a.to : m), to[0].to);
+    goOn(last, own);
+    const go = to.filter((a) => a.to !== own);
+    if (!go.length) continue;
+    const key2 = field(d.step.id);
+    if (!key2) { notes.push({ code: 'go-no-field', step: d.step.id, text: `Step ${d.step.id} is a decision with no question in the flow, so its answers can’t say where the case goes on to` }); continue; }
+    last.go = { field: key2, to: Object.fromEntries(go.map((a) => [a.answer, a.to])) };
+  }
+  for (const [p, onward] of carryOn) { const to = onward(); if (to === END) p.end = true; else p.next = to; }
+}
+
 // The ids of the steps an answer goes back to.
-const goneBackIds = (procedure) => new Set(flattenSteps(procedure).flatMap(({ step }) => (kindOf(step) === 'decide' ? (step.answers || []).map((a) => a?.back) : [])).filter((x) => typeof x === 'string'));
+const goneBackIds =(procedure) => new Set(flattenSteps(procedure).flatMap(({ step }) => (kindOf(step) === 'decide' ? (step.answers || []).map((a) => a?.back) : [])).filter((x) => typeof x === 'string'));
 
 // The kinds whose step is a page of a role of its own; any other step on a page is a line in its instructions.
 const PAGE_ROLE = { visit: 'guide', read: 'input', fill: 'output', email: 'email', wait: 'guide' };
@@ -1240,6 +1337,8 @@ const stepFields = (flow, procedure) => {
 // answer? null when it is; 'lost' when a decision's field is gone; 'changed' when the field is there but the page's
 // condition isn't the procedure's answer (the person or the assistant changed it).
 const conditionOf = (flow, procedure, page, path) => {
+  // A graph's pages have no conditions: where the case goes is on the pages (go, next, end).
+  if (isGraph(procedure)) return null;
   const when = [page.step?.when || []].flat();
   const keys = path.map((x) => stepFieldFor(flow, procedure, x.step));
   if (keys.some((k) => !k)) return 'lost';

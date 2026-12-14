@@ -1,0 +1,197 @@
+{
+  "about": "The flow draftFromProcedure() must give for valid/joins.json with the inputs below (fields: a library fields.json; systems: this computer’s addresses). flow.procedure.doc, the copy of the procedure, is left out here and checked by the test.",
+  "input": {},
+  "flow": {
+    "schema": "powerloader-flow/1",
+    "id": "f-joins-demo",
+    "name": "Joins demo",
+    "guidance": "",
+    "created": "",
+    "updated": "",
+    "fields": {
+      "isTheFormSigned": {
+        "label": "Is the form signed?",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "manual": true,
+        "procedure": "s2",
+        "drafted": true
+      },
+      "amount": {
+        "label": "Amount claimed",
+        "type": "money",
+        "procedure": "amount",
+        "drafted": true
+      },
+      "overTheLimit": {
+        "label": "Over the limit?",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "procedure": "s6",
+        "drafted": true,
+        "derive": {
+          "choose": [
+            {
+              "option": "Yes",
+              "when": {
+                "field": "amount",
+                "is": "above",
+                "value": 500
+              }
+            },
+            {
+              "option": "No"
+            }
+          ]
+        }
+      }
+    },
+    "pages": [
+      {
+        "id": "p-s1",
+        "role": "guide",
+        "name": "Open the case",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Open the case\nAnswer “Is the form signed?”",
+          "links": []
+        },
+        "procedure": [
+          "s1"
+        ],
+        "drafted": true,
+        "next": "p-s5",
+        "go": {
+          "field": "isTheFormSigned",
+          "to": {
+            "No": "p-s3"
+          }
+        }
+      },
+      {
+        "id": "p-s3",
+        "role": "email",
+        "name": "Ask for a signed form",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "email": {
+          "to": "",
+          "cc": "",
+          "subject": "",
+          "body": ""
+        },
+        "step": {
+          "text": "Ask for a signed form",
+          "links": []
+        },
+        "procedure": [
+          "s3"
+        ],
+        "drafted": true,
+        "next": "p-s9"
+      },
+      {
+        "id": "p-s4",
+        "role": "guide",
+        "name": "Not reached by falling through: s2's answers both jump",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Not reached by falling through: s2's answers both jump",
+          "links": []
+        },
+        "procedure": [
+          "s4"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-s5",
+        "role": "input",
+        "name": "Read the amount",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "Read the amount\n“Over the limit?” is worked out from the case’s values: check it, and change it if it’s wrong",
+          "links": []
+        },
+        "procedure": [
+          "s5"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-s8",
+        "role": "output",
+        "name": "Record the decision",
+        "url": "",
+        "required": [
+          "amount"
+        ],
+        "draft": null,
+        "step": {
+          "text": "Record the decision",
+          "links": []
+        },
+        "procedure": [
+          "s8"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-s9",
+        "role": "guide",
+        "name": "Close the case",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Close the case",
+          "links": []
+        },
+        "procedure": [
+          "s9"
+        ],
+        "drafted": true,
+        "end": true
+      }
+    ],
+    "journey": [
+      "p-s1",
+      "p-s3",
+      "p-s4",
+      "p-s5",
+      "p-s8",
+      "p-s9"
+    ],
+    "timelines": [],
+    "procedure": {
+      "id": "joins-demo",
+      "version": "",
+      "name": "Joins demo",
+      "from": "library",
+      "notNeeded": []
+    }
+  },
+  "notes": [
+    {
+      "code": "email-who",
+      "step": "s3",
+      "text": "Step s3’s email goes to “the applicant”, as the procedure says, which isn’t one email address, so it is left out: put in the address, or the field that holds it (such as {email})"
+    }
+  ]
+}

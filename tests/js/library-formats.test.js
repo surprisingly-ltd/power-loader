@@ -20,7 +20,8 @@ test('this version reads every version of a type up to the newest it knows, and 
   assert.equal(LIBRARY_FORMAT, 4);
   assert.ok(readsSchema('powerloader-profile/1') && readsSchema('powerloader-profile/2') && readsSchema('powerloader-profile/3'));
   assert.ok(readsSchema('powerloader-procedure/2') && readsSchema('powerloader-procedure/3') && readsSchema('powerloader-flow/2'));
-  assert.ok(!readsSchema('powerloader-procedure/4') && !readsSchema('powerloader-flow/3'));
+  assert.ok(readsSchema('powerloader-flow/3') && readsSchema('powerloader-steps/2'));
+  assert.ok(!readsSchema('powerloader-procedure/4') && !readsSchema('powerloader-flow/4') && !readsSchema('powerloader-steps/3'));
   assert.ok(!readsSchema('powerloader-profile/4'));
   assert.ok(!readsSchema('powerloader-widget/1'));
   // The library's own manifest and the other files with a reader of their own are theirs to judge.

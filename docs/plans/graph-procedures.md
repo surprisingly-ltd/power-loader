@@ -84,11 +84,27 @@ Today drafting gives each page a `when` condition for every decision it is under
 whose conditions don't hold. A page reached by two routes would need "this route or that", and a join with many
 routes behind it many of them. That is the tree again. So, for a flow drafted from a graph:
 
-- **One page per step** (or per run of plain steps), never copied. A step that is a `next` target always **starts**
-  a page: drafting doesn't join it to the plain steps before it.
-- **A decision's page gets its answers' targets**: `go: { "<answer>": "<page id>" }` on the page with the choice
-  field, `end: true` on a page that ends a route, and `next: "<page id>"` on a page with `next`. This is
-  `powerloader-steps/2` and `powerloader-flow/3`.
+- **One page per step** (or per run of plain steps), never copied. Drafting cuts each list of steps into **parts**:
+  before a step another goes on to, after a decision, and after a step with `next` or `end`. A page holds steps of
+  one part only, so a step that is a `next` target always **starts** a page.
+- **Each page says where the case goes on to** (built: `draftJumps()` in `lib/procedures.js`):
+  - `go: { field, to: { "<answer>": "<page id>" } }` on the page that asks a decision, for each answer that goes
+    somewhere other than the page itself does;
+  - `next: "<page id>"` where the case goes on to a page other than the one after it in the order;
+  - `end: true` where the route ends;
+  - nothing: the case goes on to the page after it.
+
+  A page's own way (`next`, `end` or the page after) is where the answers that don't go on elsewhere go; when an
+  answer ends the case, that is the page's way and the others are in `go`; when every answer goes on elsewhere, it is
+  where most of them go. A *Go back* page's `next` is where the case carries on when it doesn't go back (after the
+  most rounds). The page that asks a decision comes after the other pages of its part. When the first steps aren't on
+  a page, the draft starts with a *Start* page that goes on to where they lead.
+- **Every jump goes to a later page**, so the order stays one the routes can be walked in. `validateFlow()` says when
+  one doesn't, when its page is gone, when `go` names an answer the question doesn't have, and when a page has both
+  `next` and `end`. A removed page's jumps are left to choose again.
+- **The formats**: `powerloader-flow/3` (`flowSchemaFor()` gives it to a flow with any jump; an older file that has
+  jumps is refused on import) and `powerloader-steps/2` (`validateSteps()`: `go`, `next` and `end` only there, each to a
+  later step, `go` by the options of a field that has them). Both are in library format 4.
 - **The case keeps its path** (`c.path`: the ids of the pages it has been to, in order). A page is on the case's way
   when the path reaches it. `nextStepAfter()` follows the decision's answer, `next`, or the next page in order. A
   page not on the case's way is shown as *Not on this case's way*, as *Not needed* is now.
@@ -148,10 +164,13 @@ Each is a commit with its tests; `tools/ci-local.sh` at the end of each.
 1. **Format** (built): `next` and `end`, their checks, procedure 3, library format 4, the JSON Schema, and the
    fixtures (`valid/joins.json`, `valid/joins-and-back.json`, `valid/tree-as-graph.json`, and under `invalid/` the
    `next-*` and `end-not-true` files).
-2. **Drafting**: `draftFromProcedure()` for graphs: one page per step, targets start pages, `go`, `next`, `end`, and
-   no decision conditions. `drafts/joins.json` reviewed. `moveStep()` (`lib/flows.js`) keeps a graph flow's order one
-   the routes can be walked in: it refuses to move a page that is a target above a page that goes on to it, and a
-   page that goes on below its target.
+2. **Drafting** (built): `draftFromProcedure()` for graphs: parts, `go`, `next`, `end`, no decision conditions;
+   flow 3 and steps 2, their checks, export and import. `drafts/joins.json` and `drafts/joins-and-back.json` (to
+   review). The drafting tests walk every route of each graph procedure and of its draft and check they take the same
+   steps, on the fixtures and on 300 generated graphs (`GRAPH_SEED` replays one). `moveStep()` (`lib/flows.js`) keeps
+   every route of a graph flow: a page that went on to the page after it gets that page as its `next`, a `next` the
+   new order makes the page after is dropped, and a move that would put a page before one that goes on to it is
+   refused, saying which.
 3. **Running a case**: `c.path`, `nextStepAfter()`, `stepNeeded()` for graph flows, *Not on this case's way*, rounds
    with `next`, and bookmarks keeping the path.
 4. **Grounding per page and stopping**: `flowRoutes()` and `markGrounded()` for graph flows, the stretch, *Stop here

@@ -16,7 +16,9 @@
 //                   of 1 to 10 do; Next passes over a step that isn't needed),
 //                   back? { to } (guide: a step that goes back to an earlier step, to, and does the steps from there
 //                   again: a new round, goBack(); docs/plans/procedure-loops.md),
-//                   wait? { days } (guide: wait this many days, then check again; the case shows the date: waitOf()) }
+//                   wait? { days } (guide: wait this many days, then check again; the case shows the date: waitOf()),
+//                   go? { field, to: { option: stepId } }, next? stepId, end? true (powerloader-steps/2 only: where the
+//                   case goes on to, each a later step; with none, the step after it: docs/plans/graph-procedures.md) }
 //   Condition     { field, is: 'missing' | 'present' }: the case lacks, or has, a value; field is a field key or ref,
 //                 the case reference. Or { field, is: 'equals', value }: the case's value of a field with options
 //                 is that option (value, one of them), or of any other field is value as norm() compares them.
@@ -54,6 +56,10 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const str = (v, max = 200) => typeof v === 'string' && v.trim() && v.length <= max;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 export const STEPS_SCHEMA = 'powerloader-steps/1';
+// Version 2 is version 1 and a graph: a step says where the case goes on to, go { field, to: { option: stepId } } (by
+// the answer to a choice field), next (a step) or end (docs/plans/graph-procedures.md). Each goes to a later step, so
+// the file's order stays one the routes can be walked in. A version that reads only /1 would take every step in order.
+export const STEPS_SCHEMA_2 = 'powerloader-steps/2';
 export const TIMELINES_SCHEMA = 'powerloader-timelines/1';
 export const STEP_ROLES = ['guide', 'input', 'output', 'email', 'scan', 'fetch'];
 // A fetch step's requests, at most, so a mistaken flow can't hammer a system (docs/plans/fetch-steps.md).
@@ -445,9 +451,12 @@ export function whenErrors(when, fields = {}, at = '"when"') {
 export const newerCondition = (w, fields = {}) => isCompare(w) || isAny(w) || (w?.is === 'equals' && w.field !== 'ref' && !(fields[w.field]?.options?.length));
 
 export function validateSteps(doc, fields = {}) {
-  if (!isObj(doc) || doc.schema !== STEPS_SCHEMA || !Array.isArray(doc.steps)) return [`steps.json must be { schema: "${STEPS_SCHEMA}", steps: [...] }`];
+  if (!isObj(doc) || ![STEPS_SCHEMA, STEPS_SCHEMA_2].includes(doc.schema) || !Array.isArray(doc.steps)) return [`steps.json must be { schema: "${STEPS_SCHEMA}" or "${STEPS_SCHEMA_2}", steps: [...] }`];
   const errors = [];
   const ids = new Set();
+  const graph = doc.schema === STEPS_SCHEMA_2;
+  // A step a graph goes on to: one after it (at, its place).
+  const later = (to, i) => { const t = doc.steps.findIndex((x) => isObj(x) && x.id === to); return t > i; };
   doc.steps.forEach((s, i) => {
     const at = `steps[${i}]`;
     if (!isObj(s)) { errors.push(`${at} must be an object`); return; }
@@ -470,6 +479,22 @@ export function validateSteps(doc, fields = {}) {
       if (s.role !== 'guide') errors.push(`${at}: only a page to visit can go back to an earlier step`);
       else if (!isObj(s.back) || !str(s.back.to, 80)) errors.push(`${at}: "back" must be { to }, an earlier step's id`);
       else if (to < 0 || to >= i) errors.push(`${at}: "back.to" must be the id of a step before it`);
+    }
+    if (!graph && (s.go !== undefined || s.next !== undefined || s.end !== undefined)) errors.push(`${at}: "go", "next" and "end" need { schema: "${STEPS_SCHEMA_2}" }`);
+    if (graph) {
+      if (s.go !== undefined) {
+        const f = fields[s.go?.field];
+        if (!isObj(s.go) || !str(s.go.field, 80) || !isObj(s.go.to) || !Object.keys(s.go.to).length) errors.push(`${at}: "go" must be { field, to: { option: step id } }`);
+        else if (!f || !Array.isArray(f.options)) errors.push(`${at}: "go.field" must be a field with options`);
+        else for (const [k, to] of Object.entries(s.go.to)) {
+          if (!f.options.includes(k)) errors.push(`${at}: "go.to" has "${k}", which isn’t one of ${s.go.field}’s options`);
+          else if (typeof to !== 'string' || !later(to, i)) errors.push(`${at}: "go.to.${k}" must be the id of a step after it`);
+        }
+        if (s.back !== undefined) errors.push(`${at}: a step that goes back can’t have "go" as well`);
+      }
+      if (s.next !== undefined && (typeof s.next !== 'string' || !later(s.next, i))) errors.push(`${at}: "next" must be the id of a step after it`);
+      if (s.end !== undefined && s.end !== true) errors.push(`${at}: "end" must be true when it is there`);
+      if (s.next !== undefined && s.end !== undefined) errors.push(`${at}: a step has "next" or "end", not both`);
     }
     if (s.wait !== undefined && (s.role !== 'guide' || !isObj(s.wait) || !Number.isInteger(s.wait.days) || s.wait.days < 1 || s.wait.days > MAX_WAIT || s.back !== undefined)) errors.push(`${at}: "wait" must be { days }, 1 to ${MAX_WAIT}, on a page to visit that doesn’t go back`);
     if (s.match !== undefined && !(Array.isArray(s.match) && s.match.every((m) => typeof m === 'string'))) errors.push(`${at}: "match" must be a list of URL patterns`);

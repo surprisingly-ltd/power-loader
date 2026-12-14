@@ -8,6 +8,7 @@ import { addDays, compare, compareText, conditionText, isAny, isCompare } from '
 import { fieldState, settled } from './case.js';
 import { flattenSteps, kindOf } from './procedures.js';
 import { itemWords } from './lists.js';
+import { journeyOf } from './flows.js';
 
 export const PATH_SCHEMA = 'powerloader-path/1';
 // How a step of a finished case went: done, done by hand (no automation there yet), not needed (a condition),
@@ -162,8 +163,11 @@ export function flowGraph(items, fields = {}) {
   return { nodes, edges };
 }
 
-/** A flow's pages as flowGraph() takes them. */
-export const flowItems = (flow) => (flow?.pages || []).map((p) => ({ id: p.id, role: p.role, name: p.name, text: p.step?.text || '', when: p.step?.when, ...(p.role === 'guide' && isObj(p.back) && p.back.to ? { back: p.back.to } : {}), ...(p.role === 'guide' && isObj(p.wait) ? { wait: p.wait.days } : {}) }));
+/**
+ * A flow's steps as flowGraph() takes them: in the caseworker's order (journeyOf()), as the Flow builder and Steps
+ * as text number them. The pages a fetch step fetches are part of that step, not steps of their own.
+ */
+export const flowItems = (flow) => (flow?.pages ? journeyOf(flow) : []).map((p) => ({ id: p.id, role: p.role, name: p.name, text: p.step?.text || '', when: p.step?.when, ...(p.role === 'guide' && isObj(p.back) && p.back.to ? { back: p.back.to } : {}), ...(p.role === 'guide' && isObj(p.wait) ? { wait: p.wait.days } : {}) }));
 
 /** A case's steps (its library's, lib.steps) as flowGraph() takes them. */
 export const stepItems = (lib) => (lib?.steps || []).map((s) => ({ id: s.id, role: s.role, name: s.name, text: s.text || '', when: s.when, ...(isObj(s.back) && s.back.to ? { back: s.back.to } : {}), ...(isObj(s.wait) ? { wait: s.wait.days } : {}) }));

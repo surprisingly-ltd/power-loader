@@ -1,7 +1,8 @@
 // Visualise in the sidebar (docs/plans/visualise.md): a flow in Build, with its grounding and the paths its cases
 // took; a case's steps on the Case tab; a procedure's steps. Each with a switch to its steps as text. The graph
 // is drawn by ui/visualise.js from lib/visualise.js. Nothing here may import sidebar.js or flows.js.
-import { h, plural } from '../ui/dom.js';
+import { h, plural, announce } from '../ui/dom.js';
+import { openGraph } from '../lib/pages.js';
 import { Button, Paragraph } from '../ui/components.js';
 import { tabList } from '../ui/tabs.js';
 import { graphView } from '../ui/visualise.js';
@@ -13,6 +14,29 @@ import { sourceButton, sourceLinks } from './sources.js';
 
 // What is chosen on each graph, the route shown on a flow and which cases' paths: by flow id.
 export const visUi = { selected: {}, route: {}, cases: {} };
+
+// ------------------------------------------------------------------ a graph in a tab of its own, kept up to date
+
+/**
+ * The graphs open in a tab of their own (visualise/visualise.html), by id: { source, title, json } where source
+ * says what it shows ({ kind: flow | libflow | proc | case, id, from }) and json is what was last sent it. The
+ * sidebar sends each again when it changes (sidebar/shown.js).
+ */
+export const shownOpen = new Map();
+export const shownId = (s) => [s.kind, s.from, s.id].filter(Boolean).join(':');
+
+/** What a tab is sent: the graph, its look and words, with describe() and details() worked out for each node. */
+export function snapshot({ title, label, graph, look = {}, legend = [], describe = () => '', details = () => '' }) {
+  const each = (fn) => Object.fromEntries(graph.nodes.map((x) => [x.id, fn(x)]).filter(([, w]) => w));
+  return { title, label, graph, look, legend, describe: each(describe), details: each(details) };
+}
+
+function openShown(source, shown) {
+  const id = shownId(source);
+  const snap = snapshot(shown);
+  shownOpen.set(id, { source, title: snap.title, json: JSON.stringify(snap) });
+  openGraph(id, { ...snap, source }).catch(() => announce('Couldn’t open a new tab'));
+}
 
 // ------------------------------------------------------------------ Visualise, or the steps as text
 
@@ -78,8 +102,7 @@ const STATE_WORDS = { grounded: 'Grounded', made: 'Made and tested', notVisited:
  */
 // status: false draws the steps plain, for a flow only looked at (a library's): whether its pages are made and tested
 // is about a copy on this computer, so it isn't shown.
-export function flowVisual(context, flow, issues, { openPage, status = true }) {
-  const { act } = context;
+export function flowShown(context, flow, issues, { status = true } = {}) {
   const graph = flowGraph(flowItems(flow), flow.fields);
   const routes = routesOfFlow(flow);
   const proc = !!routes;
@@ -96,6 +119,26 @@ export function flowVisual(context, flow, issues, { openPage, status = true }) {
   const which = visUi.cases[flow.id] || '';
   const shown = which === 'all' ? kept : kept.filter((l) => l.case_id === which);
   if (shown.length) look = merge(look, pathsLook(graph, shown.map((l) => l.path), { many: which === 'all' }));
+  return {
+    graph, look, label: `${flow.name || 'The flow'} as a graph`, title: flow.name || 'Untitled flow',
+    describe: (x) => (status && x.type === 'page' ? STATE_WORDS[states[x.id]] || '' : ''),
+    details: (x) => flow.pages.find((p) => p.id === x.id)?.step?.text || '',
+    // What the colours mean: those the flow shows.
+    legend: !status ? [] : [['grounded', proc ? 'Grounded' : 'Made'], ['notVisited', 'Not visited yet'], ['todo', 'Not made yet'], ['warn', 'Has a warning'], ['problem', 'Needs fixing']]
+      .filter(([st]) => Object.values(states).includes(st)).map(([st, words]) => [`s-${st}`, words]),
+    states, routes, route, kept, which,
+  };
+}
+
+/**
+ * A flow in Build as a graph (flowShown()), with a route and the cases to show on it, and the step chosen under it.
+ * status: false for a library's flow (see flowShown()).
+ */
+export function flowVisual(context, flow, issues, { openPage, status = true }) {
+  const { act } = context;
+  const shown = flowShown(context, flow, issues, { status });
+  const { graph, states, routes, route, kept, which } = shown;
+  const proc = !!routes;
   const selected = graph.nodes.some((x) => x.id === visUi.selected[flow.id]) ? visUi.selected[flow.id] : null;
   const select = (id) => { visUi.selected[flow.id] = id; act.render(); };
   const grounded = proc ? routes.filter((r) => r.grounded).length : 0;
@@ -109,13 +152,7 @@ export function flowVisual(context, flow, issues, { openPage, status = true }) {
         h('option', { value: '' }, 'Don’t show cases'),
         h('option', { value: 'all' }, `All ${plural(kept.length, 'case')}`),
         [...kept].reverse().map((l) => h('option', { value: l.case_id }, `${day(l.ended)} · ${l.outcome}${l.path.grounding ? ' · grounded a route' : ''}${l.path.steps.some((s) => s.how === 'byHand') ? ' · manually' : ''}`)))) : null,
-    graphView({
-      key: `flow-${flow.id}`, graph, look, selected, onSelect: select, label: `${flow.name || 'The flow'} as a graph`,
-      describe: (x) => (status && x.type === 'page' ? STATE_WORDS[states[x.id]] || '' : ''),
-      // What the colours mean: those the flow shows.
-      legend: !status ? [] : [['grounded', proc ? 'Grounded' : 'Made'], ['notVisited', 'Not visited yet'], ['todo', 'Not made yet'], ['warn', 'Has a warning'], ['problem', 'Needs fixing']]
-        .filter(([st]) => Object.values(states).includes(st)).map(([st, words]) => [`s-${st}`, words]),
-    }),
+    graphView({ key: `flow-${flow.id}`, ...shown, selected, onSelect: select, onOpen: () => openShown(status ? { kind: 'flow', id: flow.id } : { kind: 'libflow', id: flow.id }, shown) }),
     selected ? flowNodeCard(context, flow, graph, selected, status ? states : {}, { openPage }) : Paragraph({ muted: true }, 'Choose a step to see it whole.'));
 }
 
@@ -143,8 +180,8 @@ const nameOf = (graph, id) => { const x = graph.nodes.find((n) => n.id === id); 
  * A case's steps as a graph: done, not needed, by hand, the open one, and the way the case has gone so far. The
  * open step's card goes under it, as it does in the list. status: { id: stepStatus() }.
  */
-export function caseVisual(context, { steps, status, cur, body }) {
-  const { ui, data, lib, act } = context;
+export function caseShown(context, { steps, status, cur }) {
+  const { data, lib } = context;
   const c = data.case;
   const graph = flowGraph(stepItems(lib), lib.fields);
   const byHand = new Set(Array.isArray(c.byHand) ? c.byHand : []);
@@ -160,13 +197,27 @@ export function caseVisual(context, { steps, status, cur, body }) {
   }
   const so = pathsLook(graph, [pathOf(c, lib, (s) => status[s.id])]);
   const look = { nodes, edges: Object.fromEntries(Object.entries(so.edges).filter(([, v]) => v.route).map(([k]) => [k, { route: true, width: 3 }])) };
+  return {
+    graph, look, label: 'This case’s steps as a graph', title: 'This case’s steps',
+    describe: (x) => ({ done: 'done', byHand: 'done manually', notNeeded: 'not needed', notVisited: 'no automation yet' }[nodes[x.id]?.state] || (nodes[x.id] ? 'to do' : '')),
+    details: (x) => steps.find((s) => s.id === x.id)?.text || '',
+    legend: caseLegend(nodes),
+  };
+}
+
+/**
+ * A case's steps as a graph (caseShown()). The open step's card goes under it, as it does in the list.
+ */
+export function caseVisual(context, { steps, status, cur, body }) {
+  const { ui, data, act } = context;
+  const c = data.case;
+  const shown = caseShown(context, { steps, status, cur });
   const i = cur ? steps.indexOf(cur.step) : -1;
   return h('div', { class: 'stack', style: 'gap:8px', 'data-key': 'steps-visual' },
     graphView({
-      key: `case-${c.id}`, graph, look, centre: cur?.step.id || null, label: 'This case’s steps as a graph',
-      describe: (x) => ({ done: 'done', byHand: 'done manually', notNeeded: 'not needed', notVisited: 'no automation yet' }[nodes[x.id]?.state] || (nodes[x.id] ? 'to do' : '')),
+      key: `case-${c.id}`, ...shown, centre: cur?.step.id || null,
       onSelect: (id) => { if (!steps.some((s) => s.id === id)) return; ui.view.step = id; act.render(); if (steps.find((s) => s.id === id)?.role === 'input') void act.refresh?.(); },
-      legend: caseLegend(nodes),
+      onOpen: () => openShown({ kind: 'case', id: c.id }, shown),
     }),
     cur ? h('section', { class: 'vis-step stack', style: 'gap:6px', 'aria-labelledby': 'vis-step-title', 'data-key': 'vis-step' },
       h('h4', { id: 'vis-step-title', style: 'margin:0' }, `${i + 1}. ${cur.step.name}`),
@@ -186,12 +237,21 @@ function caseLegend(nodes) {
  * A procedure's steps as a graph, whose nodes show their whole words. A step chosen that has an address in the
  * procedure's source offers it. key names it in the page.
  */
-export function procedureVisual(context, doc, key) {
-  const graph = procedureGraph(doc);
+export function procedureShown(doc) {
+  return { graph: procedureGraph(doc), look: {}, label: `${doc.name || 'The procedure'} as a graph`, title: doc.name || 'Procedure', legend: [] };
+}
+
+/** source: { from, id } of the procedure, to follow it in a tab of its own. */
+export function procedureVisual(context, doc, key, source = null) {
+  const shown = procedureShown(doc);
+  const { graph } = shown;
   const id = visUi.selected[`proc-${key}`];
   const step = id ? flattenSteps(doc).find(({ step: st }) => st.id === id)?.step || null : null;
   const n = step ? graph.nodes.find((x) => x.id === id)?.n : null;
   return h('div', { class: 'stack', style: 'gap:8px', 'data-key': `vis-proc-${key}` },
-    graphView({ key: `proc-${key}`, graph, selected: step ? id : null, label: `${doc.name || 'The procedure'} as a graph`, onSelect: (x) => { visUi.selected[`proc-${key}`] = x; context.act.render(); } }),
+    graphView({
+      key: `proc-${key}`, ...shown, selected: step ? id : null, onSelect: (x) => { visUi.selected[`proc-${key}`] = x; context.act.render(); },
+      onOpen: source ? () => openShown({ kind: 'proc', ...source }, shown) : null,
+    }),
     step && isStepUrl(step.url) ? h('div', { class: 'row', 'data-key': `vis-proc-source-${key}` }, h('b', {}, `Step ${n}`), sourceButton(context, step.url, 'vis-proc-source')) : null);
 }

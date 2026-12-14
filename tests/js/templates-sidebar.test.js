@@ -65,7 +65,7 @@ test('the Templates tab lists the pages and forms the flows use, by system, each
   assert.match(doc.body.textContent, /localhost:8787/, 'grouped by system');
   const cs = byKey('tpl-page_cm_case');
   assert.ok(cs, 'the case page');
-  assert.match(cs.textContent, /Used in .*Step 2 of Rent support review \(library\)/);
+  assert.match(cs.textContent, /Used in ?.*Step 2 of Rent support review \(library\)/);
   assert.match(cs.textContent, /Step 2 of Rent support review \(messages as data\) \(library\)/);
   // Not in a flow: the library's form and pages no flow uses, never started on their own.
   const loose = byKey('tpl-loose');

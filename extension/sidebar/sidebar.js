@@ -20,6 +20,7 @@ import { mainControl, valuesWanted } from './steps.js';
 import { clearValues, followSource, gather, gatherUi, outlineFirst, syncValues } from './gather-ui.js';
 import { renderTemplates } from './templates.js';
 import { proceduresTabName, renderProcedures } from './procedures.js';
+import { syncShown } from './shown.js';
 import { caseOpened, onPreviewMessage, resumeAssistant, useContext } from './assistant.js';
 import { renderWelcome } from './welcome.js';
 import { renderSettings } from './settings.js';
@@ -602,6 +603,8 @@ function render() {
     welcome);
   // An action's focus that the steps didn't take (no case, another tab): forgotten, not used later.
   if (ui.focusMain === true) ui.focusMain = false;
+  // Graphs open in a tab of their own follow what they show.
+  syncShown(ctx);
   // The values the open step's page gives, outlined on the page: asked for only when that changes.
   void syncValues(ctx(), modeOf(data.settings) === 'casework' ? valuesWanted(ctx()) : null);
 }

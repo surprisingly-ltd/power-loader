@@ -897,9 +897,9 @@ function contractTable(context, flow, rows = contract(flow)) {
       const id = `fl-f-${r.key}`;
       const status = r.derive !== undefined ? ['ok', 'Worked out'] : r.manual ? ['', 'Typed by the caseworker'] : r.gathered.length ? ['ok', `✓ From ${name(r.gathered)}`] : r.needed.length ? [r.required.length ? 'bad' : 'warn', 'Not gathered yet'] : ['warn', 'Not used'];
       return h('div', { class: 'stack', style: 'gap:2px;border-top:1px solid var(--border);padding-top:6px' },
-        h('div', { class: 'row between', style: 'flex-wrap:nowrap' },
+        h('div', { class: 'row between', style: 'gap:2px 8px' },
           h('b', {}, r.label, r.required.length ? h('span', { class: 'muted', title: 'Required by a form' }, ' *') : null),
-          h('span', { class: `pill ${status[0]}` }, status[1])),
+          h('span', { class: `pill ${status[0]}`, style: 'white-space:normal' }, status[1])),
         r.needed.length ? h('span', { class: 'muted' }, `For ${name(r.needed)}`) : null,
         r.derive !== undefined ? h('span', { class: 'muted', 'data-key': `${id}-derive` }, `Worked out: ${deriveText(r.derive, flow.fields, (k) => flow.fields[k]?.label || k)}. The caseworker can change it.`) : null,
         h('div', { class: 'row', style: 'gap:10px' },

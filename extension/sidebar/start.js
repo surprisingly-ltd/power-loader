@@ -46,14 +46,14 @@ function flowCard(context, { key, flow, libraryPath }) {
     }, starred ? '★' : '☆'),
     h('span', { class: 'nm' }, name),
     h('span', { class: 'meta' }, [...(can.ok ? does : []), libraryPath ? 'from your library' : 'on this computer'].join(' · ')),
-    can.ok ? null : h('span', { class: 'meta', 'data-key': `flow-cant-${dk}` }, `Can’t start yet: ${can.reason}`),
+    can.ok ? null : h('span', { class: 'meta', 'data-key': `flow-cant-${dk}` }, `Can’t start yet. ${can.reason.replace(/\.$/, '')}.`),
     h('span', { class: 'acts' }, Button({
       variant: 'primary', size: 's', 'data-key': `start-flow-${dk}`, disabled: !can.ok, title: can.ok ? undefined : can.reason,
       onclick: () => startFromFlow(context, flow, { libraryPath }),
     }, 'Start')),
     // The reference: from the case the caseworker opens, for a flow that chooses the case; typed here otherwise.
     h('details', { 'data-key': `flow-ref-${dk}` },
-      h('summary', {}, chooses ? 'Type a case reference' : 'Add a case reference'),
+      h('summary', {}, 'Add a case reference'),
       h('label', { class: 'field' }, 'Case reference',
         h('span', { class: 'hint' }, `${chooses ? 'This flow takes the reference from the case you open, so only type one if the case isn’t in the system. ' : 'Optional. '}Kept on this computer only, and never in the activity log.`),
         h('input', { type: 'text', 'data-key': `flow-ref-input-${dk}`, value: ui.start.flowRef?.[flow.id] || '', placeholder: 'e.g. CM-58213', oninput: (e) => { ui.start.flowRef = { ...(ui.start.flowRef || {}), [flow.id]: e.target.value }; } }))));

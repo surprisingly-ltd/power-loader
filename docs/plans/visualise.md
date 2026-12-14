@@ -96,7 +96,10 @@ Built 2026-12-11, on the branch `visualise`:
   dagre's licence in `tools/licenses/` and both in `NOTICE`. The lint baseline has one new finding: lodash's
   `Function("return this")`, which never runs in an extension page.
 - **The view**, in `ui/visualise.js`. It loads Cytoscape the first time it draws. Scroll moves around the graph and
-  goes on to the page at the graph's edge. Ctrl and scroll, or a pinch, zooms. The tools are Fit, +, − and Taller.
+  goes on to the page at the graph's edge. Ctrl and scroll, or a pinch, zooms. The tools are Fit, +, − and New tab.
+  New tab opens the graph larger, in a tab of its own (`visualise/visualise.html`), with the sidebar still open. The
+  sidebar keeps that tab up to date (`sidebar/shown.js`): after each change it works the graph out again and, when it
+  has changed, sends it through session storage. The tab keeps where it was zoomed and moved to.
   Beside the graph is a list of buttons, one for each node, for the keyboard and screen readers: focusing one marks
   its node. Text is 16px, as everywhere else. The first view is at a size you can read, from the start.
 - **In the sidebar** (`sidebar/visualise.js`):

@@ -74,7 +74,7 @@ test('a flow that has lost a form the case filled is refused; so is a case that 
   const c = await startFlowCase(flow.id, { ref: '1001' });
   await updateCase(c.id, (cs) => { cs.filled.rsr = { at: 'now', items: [] }; });
   await change((f) => { const out = pagesOf(f, 'output')[0]; f.pages.splice(f.pages.indexOf(out), 1); });
-  await assert.rejects(updateCaseFlow(c.id, flow.id), /no longer has rsr, which this case has filled|Make a form to fill first/);
+  await assert.rejects(updateCaseFlow(c.id, flow.id), /no longer has rsr, which this case has filled|Make its form first/);
   assert.equal(state.case.library.commit, c.library.commit, 'the case is unchanged');
   state.flows = [review()];
   state.flows[0].id = flow.id;

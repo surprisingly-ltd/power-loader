@@ -148,7 +148,6 @@ details.section > .section-body h3 { font-size: 19px; margin: 4px 0 0; }
 
 /* Visualise (ui/visualise.js): the graph's window, its tools and its legend. */
 .vis-canvas { height: 340px; width: 100%; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); overflow: hidden; }
-.vis-canvas.tall { height: 72vh; }
 .vis-tools { align-items: center; flex-wrap: wrap; }
 .vis-legend { display: inline-flex; flex-wrap: wrap; gap: 8px; margin-left: auto; font-size: 16px; color: var(--muted); }
 .vis-key::before { content: ''; display: inline-block; width: 12px; height: 10px; margin-right: 4px; vertical-align: -1px; border-radius: 3px; border: 1.5px solid var(--border); background: var(--panel); }

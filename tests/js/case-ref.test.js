@@ -193,7 +193,7 @@ const flow = flowsOf(local)[0];
 
 test('in the sidebar: no reference to type, the case page sets it, Change, then another case only warns', async () => {
   const card = await until(() => byKey(`start-flow-${flow.id}`), 'flow start card');
-  assert.ok(byKey(`flow-ref-${flow.id}`), 'a reference can still be typed, under Type a case reference');
+  assert.ok(byKey(`flow-ref-${flow.id}`), 'a reference can still be typed, under Add a case reference');
   assert.equal(byKey(`flow-ref-${flow.id}`).open, false, 'collapsed');
   card.click();
   const dlg = await until(() => doc.querySelector('[role=dialog]'), 'start confirmation');

@@ -3,7 +3,7 @@
 // values: which steps were done and how, and the answers at its decisions, from the decisions' own answers.
 // Pure functions, no browser APIs.
 
-import { conditionsOf } from './journey.js';
+import { casePath, caseWay, conditionsOf, isGraphSteps } from './journey.js';
 import { addDays, compare, compareText, conditionText, isAny, isCompare } from './logic.js';
 import { fieldState, settled } from './case.js';
 import { flattenSteps, kindOf } from './procedures.js';
@@ -34,6 +34,7 @@ const askOf = (w) => (isAny(w) ? `any\u0000${JSON.stringify(w)}` : w.field);
  */
 export function procedureGraph(procedure) {
   if (isObj(procedure)) flattenSteps(procedure); // a version 1 procedure's kinds, as it reads them
+  if (procedure?.schema === 'powerloader-procedure/3') return procedureGraph3(procedure);
   const nodes = [{ id: 'start', type: 'start' }];
   const edges = [];
   let n = 0;
@@ -66,6 +67,53 @@ export function procedureGraph(procedure) {
   return { nodes, edges };
 }
 
+/**
+ * A graph procedure (version 3) as procedureGraph() draws one: as a tree's, but an answer or a top-level step with
+ * `next` leads to that step (jump: true) and not to the step after it, and one with `end` leads to the end.
+ */
+function procedureGraph3(procedure) {
+  const nodes = [{ id: 'start', type: 'start' }];
+  const edges = [];
+  let n = 0;
+  const edge = (source, target, label = '', extra = {}) => edges.push({ id: `e${edges.length + 1}`, source, target, label, ...extra });
+  const top = (Array.isArray(procedure.steps) ? procedure.steps : []).filter((st) => isObj(st) && typeof st.id === 'string');
+  const ids = new Set(top.map((st) => st.id));
+  // The ends of a list of steps (an answer's): [{ id, label }], each leading on to wherever the list goes.
+  const walk = (steps, preds) => {
+    let at = preds;
+    for (const st of steps || []) {
+      if (!isObj(st) || typeof st.id !== 'string') continue;
+      const kind = kindOf(st, procedure);
+      n += 1;
+      nodes.push({ id: st.id, type: kind === 'decide' ? 'decision' : 'step', kind, n, text: String(st.text || '') });
+      for (const p of at) edge(p.id, st.id, p.label || '');
+      at = [{ id: st.id }];
+      if (kind !== 'decide') continue;
+      const next = [];
+      for (const a of Array.isArray(st.answers) ? st.answers : []) {
+        const own = [{ id: st.id, label: String(a?.answer ?? '') }];
+        const ends = Array.isArray(a?.steps) && a.steps.length ? walk(a.steps, own) : own;
+        if (typeof a?.back === 'string') { for (const p of ends) edge(p.id, a.back, p.label || BACK_LABEL, { back: true }); continue; }
+        if (typeof a?.next === 'string' && ids.has(a.next)) { for (const p of ends) jumps.push([p.id, a.next, p.label || '']); continue; }
+        next.push(...ends);
+      }
+      at = next;
+    }
+    return at;
+  };
+  const jumps = [];
+  let at = [{ id: 'start' }];
+  for (const st of top) {
+    at = walk([st], at);
+    // A top-level step that ends the route, or goes on to a later one: nothing falls through from it.
+    if (st.end === true) { for (const p of at) edge(p.id, 'end', p.label || ''); at = []; } else if (typeof st.next === 'string' && ids.has(st.next)) { for (const p of at) jumps.push([p.id, st.next, p.label || '']); at = []; }
+  }
+  nodes.push({ id: 'end', type: 'end' });
+  for (const p of at) edge(p.id, 'end', p.label || '');
+  for (const [source, target, label] of jumps) edge(source, target, label, { jump: true });
+  return { nodes, edges };
+}
+
 // The item whose values the steps from a decision's step back to it read, as words ("household member"), or ''.
 function rowsAdded(procedure, from, to) {
   const each = new Map((Array.isArray(procedure?.values) ? procedure.values : []).filter((v) => isObj(v) && typeof v.each === 'string').map((v) => [v.id, v.each]));
@@ -91,6 +139,7 @@ function rowsAdded(procedure, from, to) {
  *   { field, is, value } or { field, not: [condition] } for Otherwise.
  */
 export function flowGraph(items, fields = {}) {
+  if (items.some((it) => isObj(it.go) || typeof it.next === 'string' || it.end === true || it.cut === true)) return graphFlowGraph(items, fields);
   const nodes = [{ id: 'start', type: 'start' }];
   const edges = [];
   let questions = 0;
@@ -164,13 +213,53 @@ export function flowGraph(items, fields = {}) {
 }
 
 /**
+ * A graph flow's pages (or a graph's steps) as a graph: each page a node, in order; an edge for each answer its go
+ * names (when: the answer), one for its own way (Otherwise, when its answers don't cover the field's options), and a
+ * next or an end in place of the page after it. A page that goes back has its edge back (back: true) and carries on
+ * by its next. A page where the flow stops for now (cut) leads nowhere.
+ */
+function graphFlowGraph(items, fields) {
+  const nodes = [{ id: 'start', type: 'start' }];
+  const edges = [];
+  const ids = new Set(items.map((it) => it.id));
+  const edge = (source, target, label = '', extra = {}) => edges.push({ id: `e${edges.length + 1}`, source, target, label, ...extra });
+  items.forEach((it, i) => {
+    nodes.push({ id: it.id, type: 'page', role: it.role, name: String(it.name || ''), text: String(it.text || ''), n: i + 1, ...(it.back ? { back: true } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.cut ? { cut: true } : {}) });
+    if (i === 0) edge('start', it.id);
+  });
+  nodes.push({ id: 'end', type: 'end' });
+  items.forEach((it, i) => {
+    if (it.back && ids.has(it.back)) edge(it.id, it.back, BACK_LABEL, { back: true });
+    if (it.cut) return;
+    const own = it.end === true ? 'end' : typeof it.next === 'string' && ids.has(it.next) ? it.next : items[i + 1]?.id || 'end';
+    const jump = (to) => (to !== 'end' && to !== items[i + 1]?.id ? { jump: true } : {});
+    if (!isObj(it.go) || !isObj(it.go.to)) { edge(it.id, own, '', jump(own)); return; }
+    const answers = Object.entries(it.go.to).filter(([, to]) => ids.has(to));
+    for (const [answer, to] of answers) edge(it.id, to, answer, { when: { field: it.go.field, is: 'equals', value: answer }, ...jump(to) });
+    const opts = Array.isArray(fields[it.go.field]?.options) ? fields[it.go.field].options.map(String) : [];
+    const covered = opts.length > 0 && opts.every((o) => answers.some(([a]) => a === o));
+    if (!covered) edge(it.id, own, answers.length ? 'Otherwise' : '', { when: { field: it.go.field, not: answers.map(([a]) => ({ field: it.go.field, is: 'equals', value: a })) }, ...jump(own) });
+  });
+  return { nodes, edges };
+}
+
+// What a page says of where the case goes on to, for flowGraph(): a graph's go, next, end and stop.
+const wayOf = (x, { cut = false } = {}) => ({
+  ...(isObj(x.go) && isObj(x.go.to) && typeof x.go.field === 'string' ? { go: { field: x.go.field, to: { ...x.go.to } } } : {}),
+  ...(typeof x.next === 'string' && x.next ? { next: x.next } : {}), ...(x.end === true ? { end: true } : {}), ...(cut ? { cut: true } : {}),
+});
+
+/**
  * A flow's steps as flowGraph() takes them: in the caseworker's order (journeyOf()), as the Flow builder and Steps
  * as text number them. The pages a fetch step fetches are part of that step, not steps of their own.
  */
-export const flowItems = (flow) => (flow?.pages ? journeyOf(flow) : []).map((p) => ({ id: p.id, role: p.role, name: p.name, text: p.step?.text || '', when: p.step?.when, ...(p.role === 'guide' && isObj(p.back) && p.back.to ? { back: p.back.to } : {}), ...(p.role === 'guide' && isObj(p.wait) ? { wait: p.wait.days } : {}) }));
+export const flowItems = (flow) => {
+  const cuts = new Set((Array.isArray(flow?.procedure?.cuts) ? flow.procedure.cuts : []).map((x) => x?.page));
+  return (flow?.pages ? journeyOf(flow) : []).map((p) => ({ id: p.id, role: p.role, name: p.name, text: p.step?.text || '', when: p.step?.when, ...(p.role === 'guide' && isObj(p.back) && p.back.to ? { back: p.back.to } : {}), ...(p.role === 'guide' && isObj(p.wait) ? { wait: p.wait.days } : {}), ...wayOf(p, { cut: cuts.has(p.id) }) }));
+};
 
 /** A case's steps (its library's, lib.steps) as flowGraph() takes them. */
-export const stepItems = (lib) => (lib?.steps || []).map((s) => ({ id: s.id, role: s.role, name: s.name, text: s.text || '', when: s.when, ...(isObj(s.back) && s.back.to ? { back: s.back.to } : {}), ...(isObj(s.wait) ? { wait: s.wait.days } : {}) }));
+export const stepItems = (lib) => (lib?.steps || []).map((s) => ({ id: s.id, role: s.role, name: s.name, text: s.text || '', when: s.when, ...(isObj(s.back) && s.back.to ? { back: s.back.to } : {}), ...(isObj(s.wait) ? { wait: s.wait.days } : {}), ...wayOf(s, { cut: s.cut === true }) }));
 
 // ------------------------------------------------------------------ paths: how a case went through a flow
 
@@ -180,6 +269,8 @@ function conditionFields(lib) {
   // A comparison keeps only whether its field is there: never the value it was compared on. An "either … or"
   // keeps nothing of its own.
   for (const s of lib?.steps || []) for (const w of conditionsOf(s.when)) if (isObj(w) && typeof w.field === 'string') out[w.field] = { equals: !!out[w.field]?.equals || w.is === 'equals' };
+  // A graph's decisions: the field each go asks, compared with its answers.
+  for (const s of lib?.steps || []) if (isObj(s.go) && typeof s.go.field === 'string') out[s.go.field] = { equals: true };
   return out;
 }
 
@@ -196,7 +287,7 @@ export function caseAnswers(c, lib) {
     const st = def ? fieldState(c, lib, field) : { status: 'missing' };
     if (!equals) { out.push({ field, present: st.status !== 'missing' }); continue; }
     if (!settled(st.status)) continue;
-    const known = new Set([...(Array.isArray(def?.options) ? def.options : []), ...(lib.steps || []).flatMap((s) => conditionsOf(s.when)).filter((w) => w?.field === field && w.is === 'equals').map((w) => w.value)].map(String));
+    const known = new Set([...(Array.isArray(def?.options) ? def.options : []), ...(lib.steps || []).flatMap((s) => conditionsOf(s.when)).filter((w) => w?.field === field && w.is === 'equals').map((w) => w.value), ...(lib.steps || []).flatMap((s) => (s.go?.field === field && isObj(s.go.to) ? Object.keys(s.go.to) : []))].map(String));
     const v = String(st.normalised ?? st.value);
     out.push({ field, value: known.has(v) ? v : OTHER });
   }
@@ -219,16 +310,30 @@ export function pathOf(c, lib, status, { grounding = false } = {}) {
     return { id: s.id, how };
   });
   const flow = c.library?.flow || {};
+  // A graph: its steps in the order of the case's way (those off it left out), the route by the answers at the
+  // decisions it met, in that order, and the stop it ended at, if it did.
+  const graph = isGraphSteps(lib) ? graphPath(c, lib, steps) : null;
   return {
     schema: PATH_SCHEMA,
     flow: typeof flow.id === 'string' ? flow.id : '',
     ...(isObj(flow.fromLibrary) && typeof flow.fromLibrary.path === 'string' ? { libraryPath: flow.fromLibrary.path } : {}),
     grounding: !!grounding,
     answers: caseAnswers(c, lib),
-    steps,
+    steps: graph ? graph.steps : steps,
+    ...(graph ? { route: graph.route, ...(graph.cut ? { cut: graph.cut } : {}) } : {}),
     // Each time a step went back: the two steps, no values.
     ...(Array.isArray(c.rounds) && c.rounds.length ? { back: c.rounds.map((r) => ({ from: String(r.from), to: String(r.to) })) } : {}),
   };
+}
+
+function graphPath(c, lib, steps) {
+  const how = new Map(steps.map((s) => [s.id, s.how]));
+  const way = casePath(c, lib);
+  const answers = new Map(caseAnswers(c, lib).filter((a) => 'value' in a).map((a) => [a.field, a.value]));
+  const byId = new Map((lib.steps || []).map((s) => [s.id, s]));
+  const route = way.map((id) => byId.get(id)).filter((s) => isObj(s?.go) && answers.has(s.go.field)).map((s) => `${s.id}=${answers.get(s.go.field)}`).join('>');
+  const last = byId.get(way.at(-1));
+  return { steps: way.map((id) => ({ id, how: how.get(id) || 'notDone' })), route, cut: last?.cut === true && caseWay(c, lib).on.has(last.id) ? last.id : null };
 }
 
 /** Is a kept path one of this flow's? By its id, or a library flow's path (a copy keeps its pages' ids). */
@@ -278,8 +383,13 @@ export function pathCounts(graph, paths) {
     }
     // An edge back is counted once for each time the case went back along it.
     const back = Array.isArray(path.back) ? path.back : [];
+    // A graph's path is in the order walked: an edge counts when the case went from one end straight to the other.
+    const went = typeof path.route === 'string' ? path.steps.filter((s) => s.how === 'done' || s.how === 'byHand') : [];
+    const finished = went.length && went.at(-1).id === path.steps.at(-1)?.id && !path.cut;
+    const walked = typeof path.route === 'string' ? new Set(['start', ...went.map((s) => s.id), ...(finished ? ['end'] : [])].flatMap((id, i, all) => (i ? [`${all[i - 1]}\u0000${id}`] : []))) : null;
     for (const e of graph.edges) {
       if (e.back) edges[e.id] += back.filter((b) => b?.from === e.source && b?.to === e.target).length;
+      else if (walked) edges[e.id] += walked.has(`${e.source}\u0000${e.target}`) && takes(path, e.when) ? 1 : 0;
       else if (seen.has(e.source) && seen.has(e.target) && takes(path, e.when)) edges[e.id] += 1;
     }
   }

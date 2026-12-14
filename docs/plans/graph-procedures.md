@@ -164,6 +164,20 @@ graph flows:
 - `cut`, if the case stopped at one.
 
 Visualise counts the cases on each edge (*Cases that used it*), so the walked parts of the graph show by width.
+
+Built (step 5): `pathOf()` gives a graph case's path its steps in the order of its way (steps off it left out),
+`route` (`<step>=<answer>` for each decision met, answer words only) and `cut`; rounds stay in `back`, as before.
+`pathCounts()` counts a graph path's edges by the steps it went between, done or by hand, and not the edge to the end
+for a case that stopped or wasn't finished. `procedureGraph()` draws a version 3 procedure's `next` and `end`
+(`jump: true` on an edge that isn't to the step after), and `flowGraph()` a graph flow's `go` (an edge for each
+answer, and *Otherwise*), `next`, `end`, and a stop (a double border, and no edge out). Jumps are solid lines;
+going back stays dashed.
+
+Timed on the large synthetic procedure (901 steps, 646 pages, `tools/build-graph-fixture.mjs`): checking 22 ms,
+drafting 20 ms, drawing the procedure or the flow about 1 ms each, the flow's checks (`validateFlow()`) about 110 ms,
+and 200 kept paths counted onto the graph about 50 ms. Visualise in a tab of its own works a graph out again after
+each render of the sidebar (250 ms after the last), checks included: about 0.2 s on a flow that size, once the
+renders pause. Kept as it is; if it shows, the tab's graph can be kept until the flow or its paths change.
 An organisation can read the same paths back from exported activity logs to see which parts of its process have
 been walked.
 
@@ -234,7 +248,7 @@ Each is a commit with its tests; `tools/ci-local.sh` at the end of each.
    for now* on the Case tab. The assistant's files use the routes too (`decisionFieldsOf()` in
    `lib/assistant/flowfiles.js` calls `routesOf()`, and `assistant/session.js` calls it for grounding): they change
    here with the rest of grounding, not in step 6.
-5. **The walked record and Visualise**: the path's `route` and `cut`, `next` edges drawn solid, counts per edge.
+5. **The walked record and Visualise** (built; tests `graph-visualise`): the path's `route` and `cut`, `next` edges drawn solid, counts per edge.
    Timed on the large synthetic procedure: Visualise in a tab of its own (#61) works each open graph out again after
    every render of the sidebar and sends it through session storage when it has changed.
 6. **The assistant's stretch**, the conversion skill and `procedures.md` on `next` and `end`. Since #60 an
@@ -252,6 +266,9 @@ Each is a commit with its tests; `tools/ci-local.sh` at the end of each.
 ## Synthetic procedures of the right shape
 
 `tools/build-graph-fixture.mjs` makes a procedure of a given shape, so the tests and the drive meet real sizes:
+
+Built: `buildGraphFixture(shape, seed)`, and on the command line `--shape large|wide|tiny --seed n --out file`.
+Large: 901 steps, 140 decisions, 70 joins, 4 going back, 165 KB; wide: about 680 steps, 300 decisions, 150 joins.
 
 - **Large**: about 900 steps, 140 decisions with 2 to 6 answers, 70 joins, a few `back`s, 100 KB of text. It must
   load, check and draft in well under a second.

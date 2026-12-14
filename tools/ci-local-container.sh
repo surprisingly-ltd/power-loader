@@ -5,8 +5,10 @@
 #
 #   tools/ci-local-container.sh [options] [rev]      as tools/ci-local.sh; --setup checks this machine and builds only
 #
-# Needs Podman (or Docker, with CONTAINER=docker). On a Mac with Apple silicon, the Podman machine runs x86_64 with
-# Rosetta; give it 8 GiB of memory or more for CodeQL and Firefox (16 GiB is comfortable):
+# Needs Podman (or Docker, with CONTAINER=docker). On a Mac with Apple silicon, the Podman machine emulates x86_64
+# (with QEMU unless Rosetta is on in the machine), which is slow: timing tests and the Firefox suites can time out,
+# and some tools crash. tools/ci-local-mac.sh runs the jobs natively instead. Give the machine 8 GiB of memory or more
+# for CodeQL and Firefox (16 GiB is comfortable):
 #   podman machine stop && podman machine set --memory 16384 && podman machine start
 #
 # The jobs that pass are recorded in this clone's .git, as tools/ci-local.sh records them anywhere, so the pre-push

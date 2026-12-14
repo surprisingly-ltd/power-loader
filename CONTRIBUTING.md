@@ -34,23 +34,32 @@ CodeQL, gitleaks, osv-scanner and zizmor. It runs only the jobs your changes can
 `main`, and `--full` runs them all. To run it automatically before every push to this repo, run
 `git config core.hooksPath .githooks` once.
 
-It runs the runners' Linux x86_64 tools, so on a Mac run `tools/ci-local-container.sh` instead, with the same
-arguments: it runs `tools/ci-local.sh` in an Ubuntu 24.04 x86_64 container with the Node, pnpm and Playwright
-versions CI pins. The jobs it passes are recorded in your clone, so the pre-push hook then lets that commit through.
-To set a Mac up once:
+It downloads the runners' Linux x86_64 builds of its tools, so on a Mac run `tools/ci-local-mac.sh` instead, with
+the same arguments. It puts the macOS builds of the same versions of gitleaks, osv-scanner, actionlint, CodeQL and
+Firefox (ESR and release) in `tools/ci-local.sh`'s cache, each checked against its publisher's checksums, and then
+runs `tools/ci-local.sh` itself: the same jobs, recorded the same way, so the pre-push hook works as on Linux. To set
+a Mac up once:
 
 ```sh
-brew install bash podman               # bash 4 or newer for the hook: macOS's own is 3.2
-podman machine init --memory 16384     # a new Podman machine with 16 GiB
-podman machine start
-tools/ci-local-container.sh --setup    # checks the above and builds the image (Rosetta runs it on Apple silicon)
+brew install bash zstd                 # bash 4 or newer for the script and the hook; zstd to unpack CodeQL
+nvm install <the node-version in .github/actions/setup/action.yml>    # and npm install -g pnpm@<packageManager's>
+tools/ci-local-mac.sh --setup          # fetches the Mac builds of the tools
 ```
 
-For a Podman machine you already have, give it the memory with
-`podman machine stop && podman machine set --memory 16384 && podman machine start`.
+The jobs then run on macOS rather than on the runners' Ubuntu; GitHub's CI runs them there. For a closer match,
+`tools/ci-local-container.sh` runs `tools/ci-local.sh` in an Ubuntu 24.04 x86_64 container with the Node, pnpm and
+Playwright versions CI pins. On Apple silicon the container's x86_64 is emulated, which is slow: timing tests and the
+Firefox suites can time out, and some tools crash, under QEMU. It needs Podman:
 
-CodeQL and Firefox need 8 GiB or more in the Podman machine. A Podman machine on a Mac is shared by every project
-that uses it, and stopping it to change its memory stops their containers too.
+```sh
+brew install podman
+podman machine init --memory 16384     # a new Podman machine with 16 GiB (CodeQL and Firefox need 8 or more)
+podman machine start
+tools/ci-local-container.sh --setup    # builds the image
+```
+
+A Podman machine on a Mac is shared by every project that uses it, and stopping it to change its memory
+(`podman machine stop && podman machine set --memory 16384 && podman machine start`) stops their containers too.
 
 ## Rules that keep it safe
 

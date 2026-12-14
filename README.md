@@ -134,7 +134,7 @@ pnpm site              # the website and its demo, built for this computer into 
 pnpm check:site        # every link, anchor and powerloader.surprisingly.ltd address resolves
 ```
 
-`tools/ci-local.sh` runs every CI job on this computer, the way the runners do, before you push; on a Mac, where the runners' Linux tools don't run, `tools/ci-local-container.sh` runs it in a container like them ([CONTRIBUTING.md](CONTRIBUTING.md#before-you-open-a-pull-request) says how to set it up).
+`tools/ci-local.sh` runs every CI job on this computer, the way the runners do, before you push; on a Mac, where the runners' Linux tools don't run, `tools/ci-local-mac.sh` runs it with the Mac builds of the same tools ([CONTRIBUTING.md](CONTRIBUTING.md#before-you-open-a-pull-request) says how to set it up).
 
 The [Firefox stability suites](tests/firefox/README.md) cover complete sidebar/agent journeys, real request inspection, document processing and two browser restarts. `POWERLOADER_TEST_MODEL=1` adds the full WebGPU model check on target hardware; the default suite uses only synthetic data and local servers.
 

@@ -664,11 +664,93 @@ export function stepNeeded(c, lib, step) {
   return holds.includes(false) ? false : holds.includes(null) ? null : true;
 }
 
+// ------------------------------------------------------------------ a graph: the case's way (docs/plans/graph-procedures.md)
+
+/** Do the library's steps say where the case goes on to (steps.json version 2: go, next, end)? */
+export const isGraphSteps = (lib) => (lib?.steps || []).some((s) => isObj(s?.go) || typeof s?.next === 'string' || s?.end === true);
+
+// The answer a step's go is by: the option of its field the case has; '' when the case has a value that is none of
+// the step's (the step's own way); null when the case has no value yet.
+function answerFor(c, lib, go) {
+  if (conditionHolds(c, lib, { field: go.field, is: 'present' }) !== true) return null;
+  const options = [...new Set([...Object.keys(go.to || {}), ...(lib.fields?.[go.field]?.options || [])])];
+  return options.find((o) => conditionHolds(c, lib, { field: go.field, is: 'equals', value: o }) === true) ?? '';
+}
+
+const ways = new WeakMap(); // case → { lib, key, way }
+/**
+ * The case's way through a graph's steps: from the first, each step's go by the case's answer, else its next, its end
+ * or the step after it. { on: Set of the step ids on it, stopped: the index of a step whose answer the case doesn't
+ * have yet (the way after it isn't known), or -1 }. A decision whose answer the case no longer has (a case resumed
+ * from a bookmark has no values) goes as the case's path says it went (c.path: the ids of the steps on its way).
+ */
+export function caseWay(c, lib) {
+  const steps = lib?.steps || [];
+  // The way depends only on the values the case's decisions read, worked out or not: those, and today.
+  const key = JSON.stringify([c.manual || {}, c.resolved || {}, c.resolvedOn || {}, (c.clips || []).map((x) => x.id), c.lists || {}, c.listsBefore || {}, c.path || [], todayIso()]);
+  const memo = ways.get(c);
+  if (memo && memo.lib === lib && memo.key === key) return memo.way;
+  const at = new Map(steps.map((s, i) => [s.id, i]));
+  const path = Array.isArray(c.path) ? c.path : [];
+  const on = new Set();
+  let stopped = -1;
+  for (let i = 0; i >= 0 && i < steps.length;) {
+    const s = steps[i];
+    on.add(s.id);
+    const own = s.end === true ? -1 : typeof s.next === 'string' && at.has(s.next) ? at.get(s.next) : i + 1;
+    let to = own;
+    if (isObj(s.go) && isObj(s.go.to)) {
+      const answer = answerFor(c, lib, s.go);
+      if (answer === null) {
+        // As the case's path went: of the steps this one can go on to, the first the path has after it.
+        const from = path.indexOf(s.id);
+        const ways2 = [...new Set([...Object.values(s.go.to), own === -1 ? null : steps[own]?.id])].filter((id) => id && path.indexOf(id) > from);
+        const went = from < 0 ? null : ways2.sort((a, b) => path.indexOf(a) - path.indexOf(b))[0];
+        if (!went) { stopped = i; break; }
+        to = at.get(went);
+      } else if (Object.hasOwn(s.go.to, answer) && at.has(s.go.to[answer])) to = at.get(s.go.to[answer]);
+    }
+    // Only ever on to a later step (validateSteps()), so the walk ends.
+    if (to !== -1 && to <= i) break;
+    i = to;
+  }
+  const way = { on, stopped };
+  ways.set(c, { lib, key, way });
+  return way;
+}
+
+/**
+ * Is a step on the case's way through a graph? true; false (the way has gone past it, or ended); null (not known yet:
+ * the way stops at a decision before it, not answered yet). Always true for steps that aren't a graph.
+ */
+export function onCaseWay(c, lib, step) {
+  if (!isGraphSteps(lib)) return true;
+  const way = caseWay(c, lib);
+  if (way.on.has(step.id)) return true;
+  return way.stopped >= 0 && (lib.steps || []).indexOf(step) > way.stopped ? null : false;
+}
+
+/** The ids of the steps on the case's way so far, in order: what a bookmark keeps (c.path) for a graph. */
+export const casePath = (c, lib) => (isGraphSteps(lib) ? (lib.steps || []).filter((s) => caseWay(c, lib).on.has(s.id)).map((s) => s.id) : []);
+
+/**
+ * The decision a step asks for the case's way to go on: in a graph, the field of the step the way stops at (its go,
+ * which the case has no answer for yet), else null. Asked on the step, done or not.
+ */
+export function wayQuestion(c, lib, step) {
+  if (!isGraphSteps(lib) || !isObj(step?.go)) return null;
+  return caseWay(c, lib).stopped === (lib.steps || []).indexOf(step) ? step.go.field : null;
+}
+
+/** What a step not on the case's way says. */
+export const NOT_ON_WAY = 'Not on this case’s way: the case’s answers go another way.';
+
 /**
  * Why a step isn't needed, for the caseworker: the first of its conditions that doesn't hold, and what the case
- * has. label(key) names a field or ref.
+ * has; in a graph, that the step isn't on the case's way. label(key) names a field or ref.
  */
 export function notNeededWhy(c, lib, step, label) {
+  if (onCaseWay(c, lib, step) === false) return NOT_ON_WAY;
   const w = conditionsOf(step?.when).find((x) => conditionHolds(c, lib, x) === false);
   if (!w) return '';
   const what = label(w.field);
@@ -693,7 +775,10 @@ export function notNeededWhy(c, lib, step, label) {
 export function stepStatus(c, step, lib = null) {
   if (c.steps?.[step.id]?.done) return 'done';
   const own = stepStatusOwn(c, step);
-  if (own === 'done' || !conditionsOf(step.when).length || !lib || c.steps?.[step.id]?.wanted) return own;
+  if (own === 'done' || !lib || c.steps?.[step.id]?.wanted) return own;
+  // In a graph, a step not on the case's way isn't needed, as one whose condition doesn't hold.
+  if (onCaseWay(c, lib, step) === false) return 'skipped';
+  if (!conditionsOf(step.when).length) return own;
   return stepNeeded(c, lib, step) === false ? 'skipped' : own;
 }
 
@@ -719,7 +804,10 @@ export function currentStep(c, lib, url) {
   const steps = lib.steps || [];
   const here = stepForPage(lib, url, c);
   if (here) return { step: here, index: steps.indexOf(here), here: true };
-  const i = steps.findIndex((s) => !['done', 'skipped'].includes(stepStatus(c, s, lib)));
+  // In a graph, the first step on the case's way not done; past a decision not answered yet, that decision's step.
+  const graph = isGraphSteps(lib);
+  let i = steps.findIndex((s) => !['done', 'skipped'].includes(stepStatus(c, s, lib)) && (!graph || onCaseWay(c, lib, s) === true));
+  if (i < 0 && graph) i = caseWay(c, lib).stopped;
   return i < 0 ? null : { step: steps[i], index: i, here: false };
 }
 
@@ -750,7 +838,9 @@ export function stepUrl(c, lib, step, vars = caseVars(c, lib)) {
 export function nextStepAfter(c, lib, step) {
   const steps = lib.steps || [];
   const i = steps.indexOf(step);
-  const open = (x) => !['done', 'skipped'].includes(stepStatus(c, x, lib));
+  const graph = isGraphSteps(lib);
+  // In a graph, only a step known to be on the case's way: one past a decision not answered yet isn't next.
+  const open = (x) => !['done', 'skipped'].includes(stepStatus(c, x, lib)) && (!graph || onCaseWay(c, lib, x) === true);
   return steps.slice(i + 1).find(open) || steps.find((x) => open(x) && x.id !== step.id) || null;
 }
 
@@ -777,6 +867,8 @@ export function nextStepAction(c, lib, { url = null, info = {}, chosen = null, b
   // A step that isn't needed counts as done for Next; opened, it has Do it anyway, an ordinary button. Its own
   // page still counts: the page in view is always the open step, and can be clipped or filled.
   if (st === 'done' || (st === 'skipped' && !cur.here)) {
+    // Done, and the case's way goes on by its answer, not given yet: the step asks it; no button until then.
+    if (wayQuestion(c, lib, s)) return null;
     const next = nextStepAfter(c, lib, s);
     if (!next) return info?.kind === 'confirm' ? null : { kind: 'finish', label: 'Finish case', ...base };
     const at = stepUrl(c, lib, next, vars);
@@ -871,8 +963,9 @@ export function backRange(lib, step) {
 
 // The pages a step reads with (their profiles), for the clips it gave.
 const profilesOf = (s) => (s.role === 'input' ? [s.profileId] : s.role === 'fetch' ? (s.fetch?.requests || []).flatMap((r) => [r.profileId, r.each?.profileId]) : []).filter(Boolean);
-// The decision fields a step's conditions compare.
-const decisionsOf = (s) => conditionsOf(s.when).filter((w) => w?.is === 'equals' && typeof w.field === 'string').map((w) => w.field);
+// The decision fields a step's conditions compare (it is under them), and in a graph the one its go asks.
+const underOf = (s) => conditionsOf(s.when).filter((w) => w?.is === 'equals' && typeof w.field === 'string').map((w) => w.field);
+const decisionsOf = (s) => [...underOf(s), ...(isObj(s.go) && typeof s.go.field === 'string' ? [s.go.field] : [])];
 
 /**
  * Go back from a step to its target: a new round. Every step from the target to this one is open again, and what
@@ -897,7 +990,7 @@ export function goBack(c, lib, stepId, at = new Date().toISOString()) {
   const keys = new Set([...profiles].flatMap((pid) => Object.keys(lib.profiles?.find((p) => p.id === pid)?.fields || {})).filter((k) => !readElsewhere.has(k)));
   for (const s of range.steps) for (const k of Array.isArray(s.types) ? s.types : []) keys.add(k);
   const start = steps.indexOf(range.target);
-  const outer = new Set([...steps.slice(0, start).flatMap(decisionsOf), ...decisionsOf(range.target)]);
+  const outer = new Set([...steps.slice(0, start).flatMap(decisionsOf), ...underOf(range.target)]);
   for (const s of range.steps) for (const k of decisionsOf(s)) if (!outer.has(k)) keys.add(k);
   const manual = {};
   for (const k of keys) if (c.manual && Object.hasOwn(c.manual, k)) { manual[k] = c.manual[k]; delete c.manual[k]; }
@@ -912,6 +1005,8 @@ export function goBack(c, lib, stepId, at = new Date().toISOString()) {
   for (const id of ids) if (c.steps && Object.hasOwn(c.steps, id)) marks[id] = c.steps[id];
   c.steps = Object.fromEntries(Object.entries(c.steps || {}).filter(([id]) => !ids.has(id)));
   c.clips = c.clips.filter((cl) => !clips.includes(cl));
+  // The way a resumed case went (c.path) holds up to the target: from it on, the case's answers in this round say.
+  if (Array.isArray(c.path) && c.path.includes(range.target.id)) c.path = c.path.slice(0, c.path.indexOf(range.target.id) + 1);
   // A list's values these steps read or ask to be typed (lib/lists.js): kept in their rows, and the next round's go in
   // a new row, the next item's. Nothing else of the case's lists changes.
   const read = [...profiles].flatMap((pid) => Object.keys(lib.profiles?.find((p) => p.id === pid)?.fields || {}));

@@ -7,7 +7,7 @@
 // the case open, as the case's own date, and any bookmark kept is deleted.
 import { mutateStorage } from './storage.js';
 import { addDays, todayIso } from './logic.js';
-import { stepStatus } from './journey.js';
+import { casePath, isGraphSteps, stepStatus } from './journey.js';
 import { canonical } from './hash.js';
 
 /** Days a bookmark is kept after the date to check again, unopened. */
@@ -65,6 +65,9 @@ export function bookmarkOf(c, lib, step, today = todayIso(), id = `b-${Math.rand
     ref: String(c.ref || ''), step: step.id, stepName: step.name || '', days: step.wait.days, until: addDays(today, step.wait.days), made: today,
     done: doneSteps.map((s) => s.id), names: Object.fromEntries(doneSteps.map((s) => [s.id, s.name || ''])),
     ...(Object.keys(rounds).length ? { rounds } : {}),
+    // In a graph, the case's way to here (step ids only): its answers go with the case, so on Resume the way it went
+    // is followed to the same place.
+    ...(isGraphSteps(lib) ? { path: casePath(c, lib) } : {}),
     // How many rows each list had (lib/lists.js), numbers only: after a Resume, what is worked out from a list waits
     // until it has as many again.
     ...(Object.keys(lists).length ? { lists } : {}),
@@ -144,6 +147,8 @@ export function resumeSteps(c, lib, b, at = new Date().toISOString()) {
     for (let i = 0; i < Math.min(Number(r?.n) || 0, 100); i++) rounds.push({ n: rounds.length + 2, at, from, to: String(r.to || ''), steps: [], clips: [], manual: {}, filled: {}, submitted: {}, marks: {} });
   }
   if (rounds.length) c.rounds = rounds;
+  // A graph's way, as it went before the wait (caseWay() follows it where the case has no answer yet).
+  if (Array.isArray(b.path)) c.path = b.path.filter((id) => typeof id === 'string' && steps.has(id)).slice(0, steps.size);
   // The lists' rows went with the case: noted again, and nothing is worked out from them until there are as many.
   const lists = Object.fromEntries(Object.entries(isObj(b.lists) ? b.lists : {}).filter(([item, n]) => /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(item) && Number.isInteger(n) && n > 0 && n <= 100));
   if (Object.keys(lists).length) c.listsBefore = lists;

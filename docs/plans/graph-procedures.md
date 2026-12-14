@@ -1,7 +1,7 @@
 # Graph procedures: steps reached from several places, written once
 
 **Status: In progress.** Agreed 2026-12-14 and being built on the branch `graph-procedures`, in the order under
-*Order of work*. Step 1 (the format) is built. Written 2026-12-14.
+*Order of work*. Steps 1 to 3 (the format, drafting, running a case) are built. Written 2026-12-14.
 
 Builds on `procedures.md` (the procedure format, drafting by rule), `procedure-loops.md` (going back),
 `per-case-grounding.md` (routes, grounded one case at a time), `worked-out-logic.md` (decisions from values, waits
@@ -105,12 +105,20 @@ routes behind it many of them. That is the tree again. So, for a flow drafted fr
 - **The formats**: `powerloader-flow/3` (`flowSchemaFor()` gives it to a flow with any jump; an older file that has
   jumps is refused on import) and `powerloader-steps/2` (`validateSteps()`: `go`, `next` and `end` only there, each to a
   later step, `go` by the options of a field that has them). Both are in library format 4.
-- **The case keeps its path** (`c.path`: the ids of the pages it has been to, in order). A page is on the case's way
-  when the path reaches it. `nextStepAfter()` follows the decision's answer, `next`, or the next page in order. A
-  page not on the case's way is shown as *Not on this case's way*, as *Not needed* is now.
+- **The case's way** (built: `caseWay()` in `lib/journey.js`) is worked out from its answers, not stored: from the
+  first page, each page's `go` by the case's answer, else its `next`, its `end` or the page after it. A value that is
+  none of the answers goes the page's own way. Before a decision is answered the way stops at its page, which asks it
+  (`wayQuestion()`), done or not; the pages after it are neither on the way nor off it yet, and none of them is next.
+  A page off the way is *Not on this case's way*: `stepStatus()` gives `skipped` and the sidebar tags it *Not on this
+  way*. *Do it anyway* opens it as it opens a page not needed. Every page on the way done, the case can finish.
+- **The path** (`c.path`, page ids only) is only what a case resumed from a bookmark keeps of its way: its answers went
+  with its values, so a decision with no answer goes as the path went (`casePath()` gives it for the bookmark). An
+  answer given again after the Resume goes first.
 - **Decision fields don't make conditions** in graph flows. `when` stays for conditions on values ("only when the
   case has no email").
-- **Going back** works as now: a new round opens the pages from the target to here again. The path keeps the rounds.
+- **Going back** works as now: a new round opens the pages from the target to here again. A decision asked in the
+  round (the target's own `go` included) goes with the round, so its page asks it again, and a resumed case's path is
+  cut back to the target.
 - **Bookmarks** keep the case's path (page ids only), so a case resumed after a wait follows it to the same place.
 
 ## Grounding: per page, not per route
@@ -171,8 +179,9 @@ Each is a commit with its tests; `tools/ci-local.sh` at the end of each.
    every route of a graph flow: a page that went on to the page after it gets that page as its `next`, a `next` the
    new order makes the page after is dropped, and a move that would put a page before one that goes on to it is
    refused, saying which.
-3. **Running a case**: `c.path`, `nextStepAfter()`, `stepNeeded()` for graph flows, *Not on this case's way*, rounds
-   with `next`, and bookmarks keeping the path.
+3. **Running a case** (built): `c.path`, `nextStepAfter()`, `stepNeeded()` for graph flows, *Not on this case's way*, rounds
+   with `next`, and bookmarks keeping the path. Tests: `tests/js/graph-cases.test.js`, on a hand-made graph and
+   on a flow drafted from the `joins` fixture.
 4. **Grounding per page and stopping**: `flowRoutes()` and `markGrounded()` for graph flows, the stretch, *Stop here
    for now* on the Case tab. The assistant's files use the routes too (`decisionFieldsOf()` in
    `lib/assistant/flowfiles.js` calls `routesOf()`, and `assistant/session.js` calls it for grounding): they change

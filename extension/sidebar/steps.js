@@ -8,7 +8,7 @@ import { announce, errorNotice, h, plural, time } from '../ui/dom.js';
 import { saveSettings } from '../lib/ai/settings.js';
 import { tallyLine, valueList, valueRows } from './gather-ui.js';
 import { logEvent } from '../lib/activity.js';
-import { MAX_ROUNDS, backRange, caseVars, caseWaiting, conditionsOf, emailFor, fillTemplate, goBack, isBackStep, isWaitStep, markStep, nextStepAction, notNeededWhy, openStep, nextStepAfter, roundOf, roundsFrom, startWait, stepAddress, stepForPage, stepNeeded, sameForEveryCase, stepStatus, waitOf, wantStep } from '../lib/journey.js';
+import { MAX_ROUNDS, backRange, caseVars, caseWaiting, conditionsOf, emailFor, fillTemplate, goBack, isBackStep, isWaitStep, markStep, nextStepAction, notNeededWhy, openStep, nextStepAfter, roundOf, roundsFrom, startWait, stepAddress, stepForPage, stepNeeded, sameForEveryCase, stepStatus, onCaseWay, waitOf, wantStep, wayQuestion } from '../lib/journey.js';
 import { allowed } from '../lib/access.js';
 import { fewerOffered, itemOf, itemPlural, itemWords, rowsOf } from '../lib/lists.js';
 import { clipTally, clipValueState, fieldState, fromWords, listsShortAhead, markNotInFlow, notInFlow, rowsAreAll, setManual, settled } from '../lib/case.js';
@@ -184,8 +184,9 @@ export function stepsCard(context) {
     const a = !isCur && !here && !blocked ? addressOf(s) : null;
     const ifNeeded = s.when && st === 'todo' && !c.steps?.[s.id]?.wanted && stepNeeded(c, lib, s) === null;
     const waiting = isWaitStep(s) && st === 'todo' && waitOf(c, s);
-    const tag = blocked ? 'Blocked' : here ? 'This page' : waiting ? `Until ${display({ type: 'date' }, waiting.until)}` : s.notVisited && st === 'todo' ? 'Manually' : st === 'done' ? (s.role === 'guide' && s.choose && c.ref ? c.ref : 'Done') : st === 'filled' ? 'Filled' : st === 'skipped' ? 'Not needed' : ifNeeded ? 'If needed' : '';
-    const words = st === 'done' ? 'done' : st === 'filled' ? 'filled, not submitted' : st === 'skipped' ? 'not needed' : 'to do';
+    const offWay = st === 'skipped' && onCaseWay(c, lib, s) === false;
+    const tag = blocked ? 'Blocked' : here ? 'This page' : waiting ? `Until ${display({ type: 'date' }, waiting.until)}` : s.notVisited && st === 'todo' ? 'Manually' : st === 'done' ? (s.role === 'guide' && s.choose && c.ref ? c.ref : 'Done') : st === 'filled' ? 'Filled' : st === 'skipped' ? (offWay ? 'Not on this way' : 'Not needed') : ifNeeded ? 'If needed' : '';
+    const words = st === 'done' ? 'done' : st === 'filled' ? 'filled, not submitted' : st === 'skipped' ? (offWay ? 'not on this case’s way' : 'not needed') : 'to do';
     return h('li', { class: `step ${st}${isCur ? ' open' : ''}${here ? ' here' : ''}` },
       h('div', { class: 'step-row' },
         Button({
@@ -306,7 +307,7 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
   // stretch begins, with the choice to ground the route with this case (first: it makes the next case like this
   // one easier) or carry on alone. Each step of it has the procedure's words and boxes for what it would clip.
   // A step that depends on a decision the case hasn't answered: the question, with its answers, here.
-  const undecided = st === 'todo' ? decisionsFor(context, s) : [];
+  const undecided = st === 'todo' || wayQuestion(c, lib, s) ? decisionsFor(context, s) : [];
   // A decision worked out from the case's values: the answer and why, on the first step it leads to, to change.
   const worked = st !== 'skipped' ? workedFor(context, s) : [];
   if (worked.length) parts.push(workedBlock(context, worked));
@@ -553,6 +554,9 @@ function byHandBlock(context, s, steps, status) {
 function decisionsFor(context, s) {
   const { data, lib } = context;
   const c = data.case;
+  // In a graph, the step the case's way stops at asks its decision.
+  const q = wayQuestion(c, lib, s);
+  if (q) return [{ key: q, label: lib.fields?.[q]?.label || q, options: lib.fields?.[q]?.options?.length ? lib.fields[q].options : Object.keys(s.go.to || {}) }];
   if (!conditionsOf(s.when).length || stepNeeded(c, lib, s) !== null) return [];
   const keys = [...new Set(conditionsOf(s.when).filter((w) => w.is === 'equals' && lib.fields?.[w.field]?.options?.length && !settled(fieldState(c, lib, w.field).status)).map((w) => w.field))];
   return keys.map((k) => ({ key: k, label: lib.fields[k].label || k, options: lib.fields[k].options }));

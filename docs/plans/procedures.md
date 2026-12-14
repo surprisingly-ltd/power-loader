@@ -150,6 +150,15 @@ Needed: `schema`, `id`, `name`, `steps`, and on each step `id`, `kind` and `text
 helps drafting when it is there: a procedure whose steps are all plain text, with no `values`, is valid and still
 useful.
 
+A step may have a `url` (added 2026-12-11): its own address in the source, http or https, at most 2000 characters.
+Nothing is copied: a flow works out each page's addresses from the procedure it keeps (`pageSources()`: the page's
+steps, the checks that are its form's rules, and the decision it is under), and steps.json carries them as
+`sources: [{ text, url }]`. The Case tab offers them under the step's words as *Open in the procedure*, in a new
+tab beside the one in use. So do the Flow builder's page, Visualise (a procedure's step, or a flow's page) and a
+procedure's steps as text. Versions before 1.6 ignore `sources`. They list `url` as a warning on each step and
+still use the procedure. The demo's procedures point at the Northshire Handbook (`demo/handbook/`,
+`tools/build-demo-handbook.mjs`), a page for every step, made from them.
+
 ### Groups
 
 Procedures in a library often come in sets (the steps of one service, say). A procedure's `group` (optional) is
@@ -162,7 +171,7 @@ in `library.json`, as it names its sources:
 
 So a group is renamed in one place, and its procedures can't disagree about its name. `groups` is optional; the
 sync checks it as it checks `sources` (`groupsErrors()` in `lib/library-sync.js`): an object of objects, each
-key a group's id, each with a non-empty `name` of at most 80 characters, no two with the same name ignoring case
+key a group's id, each with a non-empty `name` of at most 120 characters, no two with the same name ignoring case
 and spaces. A group `library.json` doesn't name is shown by its id, as a source folder it doesn't name is by the
 folder's. `indexLibrary()` gives each library procedure its `group` (`{ id, name }` or `null`, `groupOf()` in
 `lib/procedures.js`) and keeps the names as `lib.groups`, which name an imported procedure's group too.
@@ -208,8 +217,9 @@ folder's. `indexLibrary()` gives each library procedure its `group` (`{ id, name
   the key is `kind`, not a flow page's `role`: kinds and roles don't map one to one.
 - **Branches nest.** Each answer's `steps` is a list, which can hold more decisions; after the decision, the
   procedure carries on with the next step at the outer level. An answer may have no steps ("No: carry on"). A
-  yes/no question is a decision with the answers `Yes` and `No`. There is no goto: a procedure that jumps back
-  ("repeat from step 3") is written as `other`, for the person to decide.
+  yes/no question is a decision with the answers `Yes` and `No`. An answer may end by going back (`back`: a step's
+  id) to an earlier step on its own path, not a decision, to do the steps from there again ("repeat from step
+  3"): see [procedure-loops.md](procedure-loops.md). There is no other goto.
 - **Systems are names.** `system` is the id of one of the procedure's `systems`: `{ id, name, hint? }`, `name`
   as the procedure names it ("the VAT system"), `hint` any words the procedure gives on reaching it ("open it
   from the desktop shortcut"). Where it is on this computer is given by the person, when the assistant asks
@@ -223,9 +233,10 @@ folder's. `indexLibrary()` gives each library procedure its `group` (`{ id, name
   or `number`) or `equals` (a string). A check with no `check` key is text for the caseworker to confirm.
 - **Text is text.** Every string is plain text and is shown as text (never as HTML). An address in `source.url`
   or a step's text is shown as an address and opened only by the person, through the site rules.
-- **Limits.** 200 steps counting nested ones; decisions nested at most 10 deep; 2 to 12 answers a decision; 2000
-  characters a step's text; 80 a name, an answer or a value's name; 200 values; 20 `reads` or `fills` a step;
-  20 000 characters `intro`; 20 systems; 100 KB a file. Ids: steps and systems `^[A-Za-z0-9_-]{1,40}$`, values
+- **Limits.** 1000 steps counting nested ones; decisions nested at most 10 deep (a flow's page has at most 10
+  conditions); 2 to 40 answers a decision (a field has at most 40 options); 5000 characters a step's text (a
+  page's instructions); 120 a name, an answer or a value's name; 500 values; 100 `reads` or `fills` a step;
+  20 000 characters `intro`; 50 systems; 500 KB a file. Ids: steps and systems `^[A-Za-z0-9_-]{1,40}$`, values
   as above; step ids unique in the procedure at every depth, value ids unique.
 
 ### Adding kinds later
@@ -245,6 +256,9 @@ take them without a new schema:
   gap in this design to fix first.
 - **The schema stays `powerloader-procedure/1`** while changes only add kinds or optional keys. A change that
   makes an existing file mean something else is `/2`.
+  **Since then:** library format 3 made `/2`, because a release that reads `/1` (1.5.1) would read the new keys
+  wrongly: a step's `url`, the `wait` kind with `days`, an answer's `when` and a value's `derive`
+  ([worked-out-logic.md](worked-out-logic.md)). A file is still written as `/1` when it uses none of them.
 
 ## Converting procedures
 
@@ -392,9 +406,10 @@ pure: the same input always gives the same draft. `fields` are the connected lib
   nearest step before it at the same path (or after it, for a first step), never across a decision at that path;
   with neither, a page of its own. (A `note` after a decision still goes on the page before it, so its line can
   sit before the branches: acceptable, left as is.)
-- **What a flow must have.** A flow needs a form to fill and a page to clip (`flow-authoring.md`). If the
-  procedure has no `fill` step, the draft adds an empty form to fill named "Form to fill", and the panel says the
-  procedure has none; the same for pages to clip.
+- **What a flow must have.** A flow needs a page to clip, and a form to fill unless it ends with an email or a note
+  the caseworker writes (`flow-authoring.md`; such a flow starts like any other and ends at its last step). If the
+  procedure has no `fill`, `email` or `note` step, the draft adds an empty form to fill named "Form to fill", and the
+  panel says the procedure has none; the same for pages to clip.
 - **Required.** A field drafted from a `read` is required by the draft's forms; typed fields are not.
 - **Systems.** A page for a system in `systems` gets its address.
 - Every step ends up in exactly one place (a page, a field, a rule, or a page's instructions), recorded on that
@@ -467,8 +482,8 @@ The operations behind a write, by the front matter key it changes:
 | Key | Operation | Refused when |
 |---|---|---|
 | a page's `steps`, a step added (from a page with others on it, or none); a new page's file with steps on no page | `place_step`: Puts a step on a page (new or existing) | unknown step or page; the page's other steps are on a different path (a page can't mix branches); the page has a profile and the step's kind needs a different role |
-| a page's `steps`, every step of another drafted page added | `merge_pages`: Makes drafted pages one page, keeping the first's id | fewer than 2 pages; different systems or paths; any has a profile (made) or was changed by the person |
-| a new page's file (`/flow/pages/<any new id>.md`), its `steps` from one drafted page | `split_page`: Moves steps from a drafted page to a new page after it | unknown page or step; a step not on that page; the page has a profile |
+| a page's `steps`, every step of another drafted page added | `merge_pages`: Makes drafted pages one page, keeping the first's id (or the one made from the tab) | fewer than 2 pages; different systems or paths; any whose profile has found values, or two made from the tab; any changed by the person |
+| a new page's file (`/flow/pages/<any new id>.md`), its `steps` from one drafted page | `split_page`: Moves steps from a drafted page to a new page after it | unknown page or step; a step not on that page; the page's profile has found values; a page made from the tab left with no step it is for |
 | a page's `name` | `name_page`: Gives a drafted page a short name (2 to 60 characters) in place of the procedure's words it was named from; the page stays as drafted, so it can still be merged | unknown page; a placeholder in the name; the person named the page themselves (renaming it clears the assistant's mark); by a write, once its template is made (the template carries its name) |
 | a page's `values`, a value's label on it (several in one write; one refused is said and the rest still bound), or a field's `bound`: `{ "page", "label" }` | `bind_value`: Says which label on a page holds a value; the template request then finds its selector | unknown value or page; the label isn't in what the person let in from that page |
 | a page's `values` or a field's `bound`: `"typed"` | `mark_typed`: The caseworker types this value | unknown value |
@@ -476,7 +491,16 @@ The operations behind a write, by the front matter key it changes:
 | a page's `when` | `set_condition`: Proposes a step's condition (`missing`, `present`, `equals`, or a list of them), shown to the person as the assistant's change for them to review | unknown step; a condition `whenErrors()` refuses; the step already has a condition the person set |
 
 A write never takes a step off a page except by putting it on another, never takes a condition or a rule away,
-and never unbinds a value: the person does those in the flow builder. `/flow/flow.md`, and everything below a
+and never unbinds a value: the person does those in the flow builder. One question can: `ask_user` with
+`change: { steps, to: "manually" | "notNeeded" }` asks the person a yes or no, and only on yes (`stepsOff()`, as
+the person's own Not needed and Make it… do it) makes each step's own page one the caseworker does manually (a page
+to visit with no address or template, a value only it read typed), or takes the steps out (off their pages, a page
+left with none going, their fields too) and marks them not needed. A change it can't make, or one that would add a problem to the
+flow (a step that goes back with nowhere to go), is refused before it is asked; a page the person changed, or one
+whose template found values, stays theirs. Under the question, Power Loader says what a yes does, from the change
+itself and not the assistant's words (*If you say yes, steps 15 to 20 are left out; 3 pages go*), with the steps in the
+procedure's words, the pages and the fields under ⓘ, and the yes names the steps. Splitting an email page moves its
+email with the email step. `/flow/flow.md`, and everything below a
 file's front matter, are read-only. When its turn ends, the pane offers *Check the flow*, which opens the flow
 builder at the first page its checks name.
 
@@ -1716,19 +1740,38 @@ depend on it.
    2. **Name the flow**, then *How do you want to build it?*: *✦ Describe it to the assistant* (once named; when the
       assistant isn't offered it says why, with *Open Settings* where that fixes it) or *Build it manually* (an
       empty flow with the name, as *New flow* made before).
-   3. **✦ Describe it to the assistant**: *How is the work done?*, then *✦ Send to the assistant*, previewed as any
-      ✦ request (`procedure`, titled *Draft the flow's steps from your description*;
-      `prompts/procedure-from-description.md`). The answer becomes a procedure (`procedureFromAnswer()`): the
-      person's name, an id `described-<name>`, and a placeholder the AI copied becoming the kind of value it hid
-      (`[first name]`), never the value; then `validateProcedure()`, as an imported file. One with errors is never
-      used: the dialog says why, with *Change the description* and *Build it manually*. A valid one is shown as its
-      steps (*Check the steps*); *✦ Use these steps* drafts the flow by rule and starts the assistant. Its `from` is
-      `described`; the flow's guidance is the person's own description.
+   3. **✦ Describe it to the assistant**: *How is the work done?* (a few points will do), then *✦ Start the
+      assistant*: the flow is made with the name and the description as its guidance, and the assistant starts on
+      it (2026-12-11, below: it once went to a one-shot ✦ request that drafted the steps for the person to check,
+      refused whole for one malformed step).
 
    Steps 2 and 3 never say *procedure*: the person asked for a flow. A flow from a description says *Steps from your
    description* in its panel and the assistant's pane. A flow file carries no copy of a procedure, and a described
    one is in no library, so the panel offers *Save these steps as a procedure file*. The existing ✦ requests don't
    change.
+
+13. **The assistant on every flow** (the owner, 2026-12-11). The *✦ Assistant* tab is on every flow in Build,
+   however it was made (from a procedure, described, built manually, copied from a library form, imported), unless
+   the organisation has turned the assistant off or a case is open; where it can't start (the ✦ Remote AI off) the
+   tab says why. On a flow with no procedure the start is the flow's name, the person's guidance if any and the flow
+   as it is (*Help me build this flow…*), and the assistant asks what it needs with `ask_user`, then writes the
+   steps itself with a tool of its own, `write_steps` (`writeSteps()` in `lib/assistant/tools.js`): the same shape
+   as a procedure file's systems, values and steps, made a procedure by `procedureFromAnswer()` (`from: described`)
+   and checked by `validateProcedure()`. A refusal names each problem for the assistant to fix, so a note of
+   several values or a check with no constant costs a turn, not the flow. While nothing of the flow is made (its
+   pages as the steps drafted them, or blank), the flow is drafted from the steps again, keeping its id, name and
+   the person's guidance; once a page is made, every step and value written before must be kept and new ones are
+   placed as any step not in the flow is (`procedure-missing`). A flow from a library's or a file's procedure is
+   refused: those steps are the organisation's. From then on every other tool works as on a procedure's draft, and
+   `/procedure/procedure.md` is the steps as the flow has them (so *Undo* takes them back too). The one-shot
+   ✦ request (`procedure`, `prompts/procedure-from-description.md`) is gone. On such a flow the assistant also
+   writes its emails' words (the owner, 2026-12-11): an email page's file has `email: { subject, body }`, a write
+   being `write_email` (`writeEmail()`): {ref} and the flow's field keys only, each part marked *Set by the
+   assistant · check this* until the person keeps or edits it; a part the person wrote is theirs. A recipient it
+   writes is only {key} of an email address field (the client's own, `{email}`); any address is typed by the person
+   (`ask_user` with `answerTo`), so no address reaches the model. The prompt has it check each email's content
+   and never leave an answer vague ("the client's details": which values?). `pnpm drive:assistant
+   rent-support-review --start described|empty|both` drives it end to end on the demo with no procedure.
 
 ## Decisions
 

@@ -4,11 +4,12 @@
 // with the file as the assistant was given it: each key that changed is one of the operations in tools.js, run as
 // the tools ran them, with their refusals. Like the flow's view (view.js), the files hold the flow's structure
 // only, never an address's ids, an email's words or a template's selectors. Pure functions.
-import { coverage, flattenSteps, routesOf } from '../procedures.js';
-import { ROLES, journeyOf, keysOf, pageOf, testCurrent } from '../flows.js';
+import { DESCRIBED, coverage, flattenSteps, routesOf } from '../procedures.js';
+import { isBackPage, isWaitPage, journeyOf, keysOf, pageOf, roleName, testCurrent } from '../flows.js';
+import { conditionText as inWords } from '../logic.js';
 import { conditionsOf } from '../journey.js';
 import { addressShape, checksView } from './view.js';
-import { Refusal, systemOf, tag } from './tools.js';
+import { Refusal, systemOf, tag, wordlessEmail } from './tools.js';
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const quote = (s) => `“${String(s ?? '').replace(/\s+/g, ' ').trim()}”`;
@@ -27,11 +28,12 @@ export function flowPathOf(path) {
 }
 
 const conditionText = (flow, w) => {
-  const label = w.field === 'ref' ? 'the case reference' : flow.fields[w.field]?.label || w.field;
-  return w.is === 'equals' ? `${label} (${w.field}) is ${quote(w.value)}` : `${label} (${w.field}) is ${w.is}`;
+  const label = (k) => `${k === 'ref' ? 'the case reference' : flow.fields[k]?.label || k} (${k})`;
+  if (!w || typeof w.field !== 'string' || !['equals', 'missing', 'present'].includes(w.is)) return inWords(w, flow.fields, label);
+  return w.is === 'equals' ? `${label(w.field)} is ${quote(w.value)}` : `${label(w.field)} is ${w.is}`;
 };
 // The fields of the procedure's decisions: a condition on one puts a page on some routes only.
-const decisionFieldsOf = (flow) => new Set(docOf(flow) ? routesOf(docOf(flow), flow).flat().map((x) => x.field).filter(Boolean) : []);
+export const decisionFieldsOf = (flow) => new Set(docOf(flow) ? routesOf(docOf(flow), flow).flat().map((x) => x.field).filter(Boolean) : []);
 
 /**
  * Where a page stands for a conversation grounding one route with a case (docs/plans/per-case-grounding.md):
@@ -40,10 +42,11 @@ const decisionFieldsOf = (flow) => new Set(docOf(flow) ? routesOf(docOf(flow), f
  * 'if' it is on it once the case answers the decisions in `open`, or 'other': another route, not grounded. null
  * otherwise. Only answer words: nothing of the case.
  */
-export function routeMark(flow, p, { route = null, locked = new Set() } = {}) {
+export function routeMark(flow, p, { route = null, locked = new Set() } = {}, decisions = null) {
   if (locked.has(p.id)) return { mark: 'locked' };
   if (!route) return null;
-  const decisions = decisionFieldsOf(flow);
+  // Worked out once for every page of a file by its caller (decisionFieldsOf()), or here.
+  decisions ??= decisionFieldsOf(flow);
   const open = [];
   for (const w of conditionsOf(p.step?.when)) {
     if (!decisions.has(w.field)) continue;
@@ -73,14 +76,23 @@ export function twinOf(flow, p) {
 
 // A page's template, in words.
 function templateState(p) {
+  if (isBackPage(p)) return `goes back to ${p.back.to || 'no step yet'} (the person's: nothing to open or change)`;
+  if (isWaitPage(p)) return `waits ${p.wait.days} days; the case shows the date to check again (the person's: nothing to open or change)`;
   if (!['input', 'output'].includes(p.role)) return p.role === 'guide' ? (p.url ? 'its address is set' : 'no address') : 'nothing to make';
   if (!p.draft) return 'template not made yet';
   const t = p.draft.tested;
   const tested = !t ? 'not tested' : !testCurrent(p.draft) ? 'changed since its test' : t.ok ? 'tested OK' : 'its test failed';
   return `template made, ${tested}; finds ${keysOf(p).join(', ') || 'nothing yet'}`;
 }
-// The procedure's steps, by id.
-const stepsOf = (flow) => new Map((docOf(flow) ? flattenSteps(docOf(flow)) : []).map(({ step }, i) => [step.id, { step, number: i + 1 }]));
+// The procedure's steps, by id. Kept for each copy of a procedure, which is never changed in place (a change is a new
+// copy): a page's or a field's file asks for them once a page, and a procedure has up to 1000 steps.
+const stepsKept = new WeakMap();
+function stepsOf(flow) {
+  const doc = docOf(flow);
+  if (!doc) return new Map();
+  if (!stepsKept.has(doc)) stepsKept.set(doc, new Map(flattenSteps(doc).map(({ step }, i) => [step.id, { step, number: i + 1 }])));
+  return stepsKept.get(doc);
+}
 // The fields a page is for: bound to it, or read or filled by its steps.
 function pageFields(flow, p) {
   const steps = stepsOf(flow);
@@ -117,11 +129,12 @@ export function flowIndex(flow, grounding = {}) {
     lines.push('## The route you are grounding, with a case', '', answered.length ? `The case answered: ${answered.join('; ')}.` : 'The case hasn’t answered any decision yet.', 'Each page says whether it is on this route. Work only on pages on this route that aren’t grounded; ask the person which answer the case takes at each decision you reach (ask_user with decision).', '');
   }
   lines.push('## Pages, in the caseworker’s order: each is /flow/pages/<id>.md', '');
+  const decisions = grounding.route ? decisionFieldsOf(flow) : null;
   for (const p of journeyOf(flow)) {
     const when = conditionsOf(p.step?.when);
     const steps = Array.isArray(p.procedure) && p.procedure.length ? ` · steps ${p.procedure.join(', ')}` : '';
-    const mark = markText(flow, routeMark(flow, p, grounding));
-    lines.push(`- ${p.id} · ${ROLES[p.role] || p.role}: ${quote(p.name)}${steps} · ${templateState(p)}${p.drafted ? '' : ' · changed by the person'}${when.length ? ` · only when ${when.map((w) => conditionText(flow, w)).join(' and ')}` : ''}${mark ? ` · ${mark}` : ''}`);
+    const mark = markText(flow, routeMark(flow, p, grounding, decisions));
+    lines.push(`- ${p.id} · ${roleName(p) || p.role}: ${quote(p.name)}${steps} · ${templateState(p)}${p.drafted ? '' : ' · changed by the person'}${when.length ? ` · only when ${when.map((w) => conditionText(flow, w)).join(' and ')}` : ''}${mark ? ` · ${mark}` : ''}`);
   }
   lines.push('', '## Fields: each is /flow/fields/<key>.md', '');
   for (const [key, f] of Object.entries(flow.fields)) lines.push(`- ${key}: ${quote(f.label)} · ${boundText(f)}`);
@@ -139,18 +152,20 @@ export function flowIndex(flow, grounding = {}) {
   return `${lines.join('\n')}\n`;
 }
 
+// An email whose words the assistant writes (write_email). Its subject and body are the assistant's: on a flow whose steps it wrote, or an email its procedure gives no words.
+const emailWritable = (flow, p) => p.role === 'email' && (flow.procedure?.from === DESCRIBED || wordlessEmail(flow, p));
 const front = (pairs) => ['---', ...pairs.map(([k, v]) => `${k}: ${JSON.stringify(v ?? null)}`), '---'].join('\n');
 
 /** /flow/pages/<id>.md: its name, condition and steps to change; then what it is, read-only. */
-export function pageFile(flow, p, { snapshot = false, grounding = {} } = {}) {
+export function pageFile(flow, p, { snapshot = false, grounding = {}, decisions = null } = {}) {
   const doc = docOf(flow);
   const when = conditionsOf(p.step?.when);
   const sys = doc ? systemOf(flow, p) : null;
   const system = sys ? (doc.systems || []).find((s) => s.id === sys) : null;
   const steps = stepsOf(flow);
   const lines = [
-    front([['name', p.name], ['when', when.length ? p.step.when : null], ['steps', Array.isArray(p.procedure) ? p.procedure : []], ['values', pageValues(flow, p)]]),
-    `# Page ${p.id} · ${ROLES[p.role] || p.role}`,
+    front([['name', p.name], ['when', when.length ? p.step.when : null], ['steps', Array.isArray(p.procedure) ? p.procedure : []], ['values', pageValues(flow, p)], ...(emailWritable(flow, p) ? [['email', { subject: p.email?.subject || '', body: p.email?.body || '' }]] : [])]),
+    `# Page ${p.id} · ${roleName(p) || p.role}`,
     '',
   ];
   if (system) lines.push(`- System: ${system.name} (${system.id})${p.url ? `, at ${addressShape(p.url)}` : ', no address yet'}`);
@@ -159,7 +174,7 @@ export function pageFile(flow, p, { snapshot = false, grounding = {} } = {}) {
   if (when.length) lines.push(`- Needed only when ${when.map((w) => conditionText(flow, w)).join(' and ')} (${p.step?.whenBy === 'ai' ? 'proposed by you' : 'chosen by the person or drafted'})`);
   for (const sid of p.procedure || []) { const s = steps.get(sid); if (s) lines.push(`- Step ${s.number} (${sid}) is on it`); }
   lines.push(`- ${templateState(p)[0].toUpperCase()}${templateState(p).slice(1)}`);
-  const mark = markText(flow, routeMark(flow, p, grounding));
+  const mark = markText(flow, routeMark(flow, p, grounding, decisions));
   if (mark) lines.push(`- ${mark[0].toUpperCase()}${mark.slice(1)}`);
   const t = p.draft?.tested;
   if (t && testCurrent(p.draft)) for (const [k, v] of Object.entries(t.fields || {})) if (!v.ok) lines.push(`  - the test didn’t find ${k}`);
@@ -169,37 +184,48 @@ export function pageFile(flow, p, { snapshot = false, grounding = {} } = {}) {
     const how = ['below', 'above', 'equals', 'before', 'after'].find((k) => k in r);
     if (how) lines.push(`- Rule: ${r.field} ${how} ${JSON.stringify(r[how])}${r.procedure ? ` (from ${r.procedure})` : ''}`);
   }
+  // Who it goes to is never said, only whether it is set: the person types the addresses.
+  if (p.role === 'email') lines.push(`- Recipient: ${String(p.email?.to || '').trim() ? 'set' : 'not set'}${String(p.email?.cc || '').trim() ? '; a copy is set' : ''}${emailWritable(flow, p) ? '; subject and body are in its front matter' : String(p.email?.subject || p.email?.body || '').trim() ? '; subject and body are written (the procedure’s, or the person’s): not yours to change' : ''}`);
   if (snapshot) lines.push(`- What you saw of it: /tab/${p.id}.txt`);
   return `${lines.join('\n')}\n`;
 }
 
-/** /flow/fields/<key>.md: where its value is found and its rules to change, for a procedure value's field; then what it is. */
-export function fieldFile(flow, key) {
+// What each page finds and is for, by page id, worked out once for every field's file: { keys, fields }, each a Set.
+const pageFacts = (flow) => new Map(flow.pages.map((p) => [p.id, { keys: new Set(keysOf(p)), fields: new Set(pageFields(flow, p)) }]));
+
+/**
+ * /flow/fields/<key>.md: where its value is found and its rules to change, for a procedure value's field; then what
+ * it is. facts: pageFacts(flow), when the caller has it.
+ */
+export function fieldFile(flow, key, facts = pageFacts(flow)) {
   const f = flow.fields[key];
   const bound = f.bound === 'typed' ? 'typed' : isObj(f.bound) ? { page: f.bound.page, label: f.bound.label } : null;
   const lines = [
-    front([['bound', bound], ['rules', rulesOn(flow, key)]]),
+    front([['bound', bound], ['sometimes', !!f.sometimes], ['rules', rulesOn(flow, key)]]),
     `# Field ${key}: ${quote(f.label)}${f.type ? ` (${f.type})` : ''}`,
     '',
     `- ${f.procedure ? `From the procedure’s ${f.procedure}` : 'Not from the procedure: the person’s, read-only'}`,
     `- ${boundText(f)[0].toUpperCase()}${boundText(f).slice(1)}`,
   ];
   if (f.options?.length) lines.push(`- Options: ${f.options.map(quote).join(', ')}`);
-  const read = flow.pages.filter((p) => p.role === 'input' && (keysOf(p).includes(key) || (isObj(f.bound) && f.bound.page === p.id) || pageFields(flow, p).includes(key))).map((p) => p.id);
-  const filled = flow.pages.filter((p) => p.role === 'output' && (keysOf(p).includes(key) || pageFields(flow, p).includes(key))).map((p) => p.id);
+  const has = (p) => facts.get(p.id).keys.has(key) || facts.get(p.id).fields.has(key);
+  const read = flow.pages.filter((p) => p.role === 'input' && (has(p) || (isObj(f.bound) && f.bound.page === p.id))).map((p) => p.id);
+  const filled = flow.pages.filter((p) => p.role === 'output' && has(p)).map((p) => p.id);
   if (read.length) lines.push(`- Read on ${read.join(', ')}`);
   if (filled.length) lines.push(`- Filled on ${filled.join(', ')}`);
   const conditions = flow.pages.filter((p) => conditionsOf(p.step?.when).some((w) => w.field === key)).map((p) => p.id);
   if (conditions.length) lines.push(`- In the conditions of ${conditions.join(', ')}`);
-  for (const p of flow.pages.filter((q) => q.draft && testCurrent(q.draft) && q.draft.tested?.fields?.[key])) lines.push(`- Tested on ${p.id}: ${p.draft.tested.fields[key].ok ? 'found' : 'not found'}`);
+  for (const p of flow.pages.filter((q) => q.draft && testCurrent(q.draft) && q.draft.tested?.fields?.[key])) lines.push(`- Tested on ${p.id}: ${p.draft.tested.fields[key].absent ? 'found its place, with none on that case' : p.draft.tested.fields[key].ok ? 'found' : 'not found'}`);
   return `${lines.join('\n')}\n`;
 }
 
 /** Every file below /flow/. snapshots: the pages with a snapshot in /tab/. grounding: { route, locked }, as routeMark() takes them. */
 export function flowFiles(flow, { snapshots = new Set(), grounding = {} } = {}) {
   const out = { [INDEX]: flowIndex(flow, grounding) };
-  for (const p of journeyOf(flow)) out[pagePath(p.id)] = pageFile(flow, p, { snapshot: snapshots.has(p.id), grounding });
-  for (const key of Object.keys(flow.fields)) out[fieldPath(key)] = fieldFile(flow, key);
+  const decisions = grounding.route ? decisionFieldsOf(flow) : null;
+  for (const p of journeyOf(flow)) out[pagePath(p.id)] = pageFile(flow, p, { snapshot: snapshots.has(p.id), grounding, decisions });
+  const facts = pageFacts(flow);
+  for (const key of Object.keys(flow.fields)) out[fieldPath(key)] = fieldFile(flow, key, facts);
   return out;
 }
 
@@ -238,7 +264,7 @@ export function changesOf(flow, path, text, given) {
   const next = parseFile(text);
   const was = given === null ? null : parseFile(given);
   if (was && squash(next.body) && squash(next.body) !== squash(was.body)) refuse('Only the front matter can be changed: the rest of the file is read-only');
-  const allowed = at.kind === 'page' ? ['name', 'when', 'steps', 'values'] : ['bound', 'rules'];
+  const allowed = at.kind === 'page' ? ['name', 'when', 'steps', 'values', 'email'] : ['bound', 'sometimes', 'rules'];
   for (const k of next.keys) if (!allowed.includes(k)) refuse(`${k} isn’t a key you can set: a ${at.kind}’s are ${allowed.join(', ')}`);
   const changed = (k) => next.keys.includes(k) && (!was || !same(next.front[k], was.front[k]));
   return at.kind === 'page' ? (was ? pageChanges(flow, at.id, next.front, was.front, changed) : newPage(flow, next.front)) : fieldChanges(flow, at.id, next.front, was, changed);
@@ -270,6 +296,13 @@ function pageChanges(flow, id, now, was, changed) {
   if (changed('when')) {
     if (now.when === null) refuse('The assistant never takes a condition away: the person does, in the flow builder');
     ops.push({ name: 'set_condition', args: { step: id, when: now.when } });
+  }
+  // email: { subject?, body? } of an email whose words the assistant writes (write_email).
+  if (changed('email')) {
+    if (!isObj(now.email) || Object.keys(now.email).some((k) => !['to', 'cc', 'subject', 'body'].includes(k))) refuse('email is { "subject": "…", "body": "…" }, with {key} for a value from the case, and "to" or "cc" only as {key} of an email address field; an address is the person’s to type (ask_user with answerTo)');
+    const before = isObj(was.email) ? was.email : {};
+    const args = Object.fromEntries(['to', 'cc', 'subject', 'body'].filter((k) => k in now.email && !same(now.email[k], before[k])).map((k) => [k, now.email[k]]));
+    if (Object.keys(args).length) ops.push({ name: 'write_email', args: { page: id, ...args } });
   }
   // values: each value's label on this page (bind_value), or "typed" (mark_typed); a key left out is unchanged.
   if (changed('values')) {
@@ -309,7 +342,7 @@ function fieldChanges(flow, key, now, was, changed) {
   if (!f || !was) refuse('There is no field with that key in the flow: the fields are in /flow/flow.md');
   const values = new Set((docOf(flow)?.values || []).map((v) => v.id));
   if (!(values.has(key) && f.procedure === key)) {
-    if (changed('bound') || changed('rules')) refuse(`${tag(key)} isn’t a procedure value’s field: only those can be changed`);
+    if (changed('bound') || changed('sometimes') || changed('rules')) refuse(`${tag(key)} isn’t a procedure value’s field: only those can be changed`);
     return [];
   }
   const ops = [];
@@ -320,6 +353,9 @@ function fieldChanges(flow, key, now, was, changed) {
     else if (b === null) refuse('The assistant never unbinds a value: bind it to another label, or mark it typed');
     else refuse('bound is { "page": a page id, "label": the page’s words next to the value }, or "typed"');
   }
+  // sometimes: true when only some cases have the value (the person said so); after bound, so a value bound in the
+  // same write can be marked.
+  if (changed('sometimes')) ops.push({ name: 'mark_sometimes', args: { value: key, sometimes: now.sometimes } });
   if (changed('rules')) {
     if (!Array.isArray(now.rules) || !now.rules.every((x) => typeof x === 'string')) refuse('rules is a list of check step ids, such as ["s20"]');
     const before = Array.isArray(was.front.rules) ? was.front.rules : [];

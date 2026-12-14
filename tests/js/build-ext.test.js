@@ -22,8 +22,21 @@ test('build.hosts: granted at install, nothing optional, and connect-src limits 
   const m = organisationManifest(manifest, sample('locked-down'));
   assert.deepEqual(m.host_permissions, ['https://*.example.gov.uk/*']);
   assert.equal(m.optional_host_permissions, undefined);
-  assert.match(m.content_security_policy.extension_pages, /; connect-src 'self' https:\/\/example\.gov\.uk:\* https:\/\/\*\.example\.gov\.uk:\*$/);
-  assert.match(m.content_security_policy.extension_pages, /^script-src 'self' 'wasm-unsafe-eval';/);
+  const csp = m.content_security_policy.extension_pages;
+  assert.match(csp, /; connect-src 'self' https:\/\/example\.gov\.uk:\* https:\/\/\*\.example\.gov\.uk:\*;/);
+  assert.match(csp, /^default-src 'none'; script-src 'self' 'wasm-unsafe-eval';/);
+});
+
+test('build.hosts: the extension pages can send nowhere else: fonts, form posts and <base> closed too', () => {
+  const csp = organisationManifest(manifest, sample('locked-down')).content_security_policy.extension_pages;
+  const directives = Object.fromEntries(csp.split(';').map((d) => d.trim().split(/\s+/)).map(([k, ...v]) => [k, v.join(' ')]));
+  assert.equal(directives['default-src'], "'none'");
+  assert.equal(directives['font-src'], "'self'");
+  assert.equal(directives['form-action'], "'none'");
+  assert.equal(directives['base-uri'], "'none'");
+  // The public build's own directives are kept as they are.
+  for (const d of manifest.content_security_policy.extension_pages.split(';').map((x) => x.trim())) assert.ok(csp.split('; ').includes(d), d);
+  assert.equal(csp.split('; ').length, new Set(csp.split('; ').map((d) => d.split(' ')[0])).size, 'each directive once');
 });
 
 test('capture on a build with fixed hosts: activeTab, the page menu and a command, left out when capture is off', () => {

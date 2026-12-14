@@ -35,3 +35,15 @@ test('snake_case and arithmetic aren’t emphasis', () => {
   assert.equal(el.querySelector('i'), null);
   assert.equal(el.textContent, 'the field first_name_here, and 2 * 3 * 4');
 });
+
+test('an address that isn’t one of the person’s systems is plain text, said so: never a link', async () => {
+  const { foreignIn } = await import('../../extension/lib/assistant/addresses.js');
+  const hosts = new Set(['cm.example.org']);
+  const el = document.createElement('div');
+  document.body.append(el);
+  rerender(el, h('div', {}, markdown('Open [the case](https://cm.example.org/case) and [sign in](https://login.elsewhere.example/reset), or go to login.elsewhere.example/reset.', { foreign: (t) => foreignIn(t, hosts) })));
+  assert.deepEqual([...el.querySelectorAll('a')].map((a) => a.href), ['https://cm.example.org/case']);
+  assert.equal(el.querySelectorAll('.md-foreign').length, 2);
+  assert.match(el.textContent, /sign in \(https:\/\/login\.elsewhere\.example\/reset\) \(not one of your systems\)/);
+  assert.match(el.textContent, /go to login\.elsewhere\.example\/reset \(not one of your systems\)\./);
+});

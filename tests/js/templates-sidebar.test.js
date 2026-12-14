@@ -9,6 +9,7 @@ import '../../extension/lib/locators.js';
 import { demoSet } from './helpers/library.js';
 import { indexLibrary } from '../../extension/lib/library.js';
 import { registerStorageWriter } from '../../extension/lib/storage.js';
+import { flowsOf } from './helpers/stored-flows.js';
 
 const set = demoSet();
 // The demo library without its Change of circumstances flow: that form is then in no flow.
@@ -64,7 +65,7 @@ test('the Templates tab lists the pages and forms the flows use, by system, each
   assert.match(doc.body.textContent, /localhost:8787/, 'grouped by system');
   const cs = byKey('tpl-page_cm_case');
   assert.ok(cs, 'the case page');
-  assert.match(cs.textContent, /Used in .*Step 2 of Rent support review \(library\)/);
+  assert.match(cs.textContent, /Used in ?.*Step 2 of Rent support review \(library\)/);
   assert.match(cs.textContent, /Step 2 of Rent support review \(messages as data\) \(library\)/);
   // Not in a flow: the library's form and pages no flow uses, never started on their own.
   const loose = byKey('tpl-loose');
@@ -94,8 +95,8 @@ test('one template, opened: its address, what it reads, its flows, and a flow’
 
 test('a flow on this computer: its page’s Template link opens the template, and the template’s link opens the page', async () => {
   byKey(`fl-lib-copy-f-lib-rent-support-review`).click();
-  await until(() => local.flows.length === 1 && byKey('fl-try'), 'copied and open');
-  const copy = local.flows[0];
+  await until(() => flowsOf(local).length === 1 && byKey('fl-try'), 'copied and open');
+  const copy = flowsOf(local)[0];
   const caseP = copy.pages.find((p) => p.profileId === 'cm/case');
   byKey(`fl-tpl-${caseP.id}`).click();
   const d = await until(() => tabNamed('Templates').getAttribute('aria-selected') === 'true' && byKey('tpl-detail'), 'template');
@@ -111,8 +112,8 @@ test('a flow on this computer: its page’s Template link opens the template, an
 
 test('Make a flow from it: a form no flow uses becomes a flow on this computer', async () => {
   (await until(() => byKey('tpl-make-form_coc'), 'not in a flow')).click();
-  await until(() => local.flows.length === 2, 'made');
-  const made = local.flows[1];
+  await until(() => flowsOf(local).length === 2, 'made');
+  const made = flowsOf(local)[1];
   assert.equal(made.name, 'Change of circumstances');
   assert.ok(made.pages.some((p) => p.role === 'output' && p.formId === 'coc'));
   await until(() => tabNamed('Flows').getAttribute('aria-selected') === 'true' && byKey('fl-try'), 'opened in Build');
@@ -120,6 +121,6 @@ test('Make a flow from it: a form no flow uses becomes a flow on this computer',
   await until(() => byKey('tpl-form_coc') && !byKey('tpl-make-form_coc'), 'now in a flow');
   // A case page can be made into a flow too.
   byKey('tpl-make-page_cm_case-notes').click();
-  await until(() => local.flows.length === 3, 'made from a page');
-  assert.ok(local.flows[2].pages.some((p) => p.role === 'input' && p.profileId === 'cm/case-notes'));
+  await until(() => flowsOf(local).length === 3, 'made from a page');
+  assert.ok(flowsOf(local)[2].pages.some((p) => p.role === 'input' && p.profileId === 'cm/case-notes'));
 });

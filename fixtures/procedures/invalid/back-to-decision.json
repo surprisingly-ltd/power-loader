@@ -1,0 +1,58 @@
+{
+  "schema": "powerloader-procedure/1",
+  "id": "loops",
+  "name": "Loops",
+  "systems": [
+    {
+      "id": "cm",
+      "name": "Case Manager"
+    }
+  ],
+  "values": [
+    {
+      "id": "arrears",
+      "name": "Arrears",
+      "type": "money"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "kind": "read",
+      "system": "cm",
+      "text": "Read",
+      "reads": [
+        "arrears"
+      ]
+    },
+    {
+      "id": "s2",
+      "kind": "decide",
+      "text": "Paid?",
+      "answers": [
+        {
+          "answer": "Yes"
+        },
+        {
+          "answer": "No",
+          "steps": [
+            {
+              "id": "s5",
+              "kind": "decide",
+              "text": "Sent three?",
+              "answers": [
+                {
+                  "answer": "No",
+                  "back": "s2"
+                },
+                {
+                  "answer": "Yes"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

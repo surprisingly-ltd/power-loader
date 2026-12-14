@@ -48,7 +48,12 @@
         // The background script is the only storage writer; this plays its part (lib/storage.js).
         if (msg?.type === 'powerloader:storage-commit') {
           if ((local.storageRevision || 0) !== msg.revision) return false;
-          await browser.storage.local.set({ ...msg.patch, storageRevision: (local.storageRevision || 0) + 1 });
+          const next = (local.storageRevision || 0) + 1;
+          if (!msg.remove?.length) { await browser.storage.local.set({ ...msg.patch, storageRevision: next }); return true; }
+          // As the writer does: the revision moves last.
+          await browser.storage.local.set(msg.patch);
+          await browser.storage.local.remove(msg.remove);
+          await browser.storage.local.set({ storageRevision: next });
           return true;
         }
         if (msg?.type === 'powerloader:storage-wipe') { await browser.storage.local.clear(); await browser.storage.local.set({ storageRevision: Date.now() }); return true; }
@@ -74,7 +79,7 @@
         if (msg.type === 'powerloader:probe') return Object.fromEntries(Object.entries(msg.profile.fields).map(([k, s]) => [k, E().probe(d, s, { profile: msg.profile })]));
         if (msg.type === 'powerloader:describeForm') {
           // Boxes named as the in-page agent names them: by label for a /2 template (lib/agent.js controlTarget()).
-          const v2 = msg.schema === 'powerloader-profile/2';
+          const v2 = msg.schema === 'powerloader-profile/2' || msg.schema === 'powerloader-profile/3';
           const named = (el, label) => (v2 ? (label ? `page.getByLabel(${globalThis.PowerLoaderLocators.str(label)}, { exact: true })` : `page.locator('#${el.id}')`) : `#${el.id}`);
           const controls = [...d.querySelectorAll('input:not([type=hidden]), textarea, select')].map((el) => { const label = d.querySelector(`label[for="${el.id}"]`)?.textContent.trim(); return { selector: named(el, label), label: label || el.id }; });
           return { url: page.url, documentId: 'doc-1', controls, groups: [] };

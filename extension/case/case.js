@@ -10,9 +10,10 @@ import { CaseEnded, caseLibrary, currentAccess, updateCase } from '../lib/core.j
 import { allowed } from '../lib/access.js';
 import {
   caseKeys, caseLabel, caseText, clipValueState, contribution, decide, excludeValue, fieldState, fillStale, formProgress, isRequired, neededBy,
-  restoreValue, setManual, settled, undecide,
+  restoreValue, setManual, settled, undecide, fromWords,
 } from '../lib/case.js';
 import { display, norm } from '../lib/fields.js';
+import { itemWords } from '../lib/lists.js';
 import { ACTIVITIES, allRows, exportRows, logEvent, toCsv } from '../lib/activity.js';
 import { returnToSidebar } from '../lib/pages.js';
 import { CASE_ENDED } from '../lib/teardown.js';
@@ -91,9 +92,11 @@ function srcLink(cl) {
 const kindLabel = (cl) => ({ page: `Page profile ${cl.profile?.id || ''} ${cl.profile?.version || ''}${cl.profile?.draft ? ' (your draft)' : ''}`, document: 'Document, read on this computer', region: 'Screen region, read on this computer', ai: 'AI extraction, redacted', fetch: `${cl.format === 'json' ? 'Data' : 'Page'} fetched by a step, page profile ${cl.profile?.id || ''} ${cl.profile?.version || ''}` }[cl.kind] || 'Source');
 
 function statusPill(k, st) {
-  if (settled(st.status) && !st.valid) return h('span', { class: 'pill bad' }, 'Needs fixing');
+  if ((settled(st.status) || st.list) && !st.valid) return h('span', { class: 'pill bad' }, 'Needs fixing');
+  // A list's value (lib/lists.js): how many rows have it.
+  if (st.status === 'list') return h('span', { class: 'pill ok' }, plural(st.rows.filter((r) => r.value != null).length, 'row'));
   const req = view.required.has(k);
-  const [cls, text] = { ok: ['ok', 'Gathered'], resolved: ['acc', 'You chose'], manual: ['acc', 'Edited by you'], conflict: ['bad', 'Conflict'], missing: ['warn', req ? 'Missing, required' : 'Missing'] }[st.status];
+  const [cls, text] = { ok: ['ok', 'Gathered'], worked: ['ok', 'Worked out'], resolved: ['acc', 'You chose'], manual: ['acc', st.worked ? 'Changed by you' : 'Edited by you'], conflict: ['bad', 'Conflict'], missing: ['warn', req ? 'Missing, required' : 'Missing'] }[st.status];
   return h('span', { class: `pill ${cls}` }, text);
 }
 
@@ -141,7 +144,8 @@ function curatePanel(k, st) {
           h('span', {}, `${cl.name} · clipped ${time(cl.capturedAt)}`), srcLink(cl),
           cl.quotes?.[k] ? h('q', {}, cl.quotes[k]) : null,
           Button({ variant: 'link', size: 's', 'data-key': `${key}-ex-${cl.id}`, onclick: () => setExcluded(cl, k, true) }, 'Exclude'))))),
-      !st.cands.length ? Paragraph({ muted: true }, where.length ? `No source has this yet. It’s usually on ${where.join(' or ')}.` : 'No source has this yet.') : null,
+      st.worked ? Paragraph({ 'data-key': `${key}-worked` }, `Worked out: ${display(d, st.worked.value)}${st.worked.reason ? `, ${st.worked.reason.replace(/^./, (ch) => ch.toLowerCase())}` : ''}${st.worked.from.length ? ` (from ${fromWords(c, data.lib, st.worked.from)})` : ''}`) : null,
+      !st.cands.length && !st.worked ? Paragraph({ muted: true }, where.length ? `No source has this yet. It’s usually on ${where.join(' or ')}.` : 'No source has this yet.') : null,
       excludedHere.length ? [h('h4', { style: 'margin-top:4px' }, 'Excluded'), excludedHere.map((cl) => h('div', { class: 'srcrow ex' },
         h('s', {}, display(d, cl.values[k])), h('span', {}, `from ${cl.name}`), srcLink(cl),
         Button({ variant: 'link', size: 's', 'data-key': `${key}-re-${cl.id}`, onclick: () => setExcluded(cl, k, false) }, 'Restore')))] : null),
@@ -171,7 +175,7 @@ function fieldsView() {
     const st = states[k];
     if ((d.section || '') !== section) { section = d.section || ''; rows.push(h('tr', { class: 'sechead' }, h('th', { colspan: '4', scope: 'colgroup' }, section || 'Other'))); }
     const open = ui.open === k;
-    const value = settled(st.status) ? display(d, st.value) : st.status === 'conflict' ? st.cands.map((x) => display(d, x.value)).join(' ≠ ') : d.manual ? 'Not on any page. Enter it here' : 'Missing';
+    const value = st.status === 'list' ? st.rows.map((r, i) => `${i + 1}. ${r.value == null ? '–' : display(d, r.valid ? r.normalised : r.value)}`).join(' · ') : settled(st.status) ? display(d, st.value) : st.status === 'conflict' ? st.cands.map((x) => display(d, x.value)).join(' ≠ ') : d.manual ? 'Not on any page. Enter it here' : 'Missing';
     const multi = st.cands.length > 1;
     let srcs = st.cands.flatMap((cd) => cd.sources.map((id) => clipOf(id)).filter(Boolean).map((cl) => h('div', { class: 'srcref' },
       h('b', {}, cl.name), multi ? h('span', { class: 'muted' }, display(d, cd.value)) : null, srcLink(cl))));
@@ -187,7 +191,9 @@ function fieldsView() {
       h('td', { class: 'v' }, value),
       h('td', {}, statusPill(k, st)),
       h('td', {}, srcs)));
-    if (open) rows.push(h('tr', { class: 'cur', id: `cp-row-${k}` }, h('td', { colspan: '4' }, curatePanel(k, st))));
+    if (open) rows.push(h('tr', { class: 'cur', id: `cp-row-${k}` }, h('td', { colspan: '4' }, st.list
+      ? Paragraph({ muted: true, 'data-key': `cp-${k}-list` }, `One for each ${itemWords(st.list)}, a row each. Add, change or remove a row in the sidebar’s Case tab.`)
+      : curatePanel(k, st))));
   }
   const workings = c.workings || [];
   return [

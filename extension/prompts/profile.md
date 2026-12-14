@@ -15,10 +15,13 @@ Rules for robust profiles:
 - Web apps (web email above all) are made of such names. Find the part of the page by its role and name instead, the words the page gives it (its aria-label, written out as aria-label even when the page names it by reference), then the value within it: "page.getByRole('main', { name: 'Reading pane' }).getByRole('heading', { level: 2 })", "page.getByRole('document', { name: 'Message body' }).valueFor('Urgency')".
 - When a label appears more than once on the page, narrow to its part of the page first, such as page.locator('#tenancy').valueFor('Start date').
 - When one element holds several values, use a regex filter: "page.locator('h1') | regex:^(\\S+)" for the first word, "page.locator('h1') | regex:(\\S+)$" for the last. There is no "part" filter.
+- A value with no text of its own on the page, only in an element's title (a tooltip) or aria-label, is read from that attribute, with a filter for its part: "page.valueFor('Age').locator('abbr').getAttribute('title') | regex:([0-9/]{10}) | date".
+- The HTML may be followed by other views of the same page: the page with another of its tabs or parts open, as the caseworker saw it. They are one page: a value in any view is in the page whenever its tab or part has been opened, so find it there as in the page itself, by its own label and part of the page (its tab panel's label), never by which tab is open. Nothing is clicked when the profile runs.
+- A value the page writes in two elements with nothing between them, such as pounds and pence apart (<span>£462</span><sup>83</sup>), reads as the wrong number as one text: read each part and join them, as an object { "$parts": ["<locator of the pounds>", "<locator of the pence>"], "$join": ".", "$filter": "number" }, such as { "$parts": ["page.valueFor('Housing element').locator('.pounds')", "page.valueFor('Housing element').locator('.pence')"], "$join": ".", "$filter": "number" }. Each part must find exactly one element.
 - Use | date for dates and | number for amounts.
 
 Reply with ONLY a JSON object, no prose and no code fences:
-{"name": "<short profile name>", "fields": {"<case field key>": "<locator>", ...}, "notes": "<one or two sentences: what the page is>"}
+{"name": "<short profile name>", "fields": {"<case field key>": "<locator>", "<case field key>": {"$parts": ["<locator>", "<locator>"], "$join": ".", "$filter": "number"}, ...}, "notes": "<one or two sentences: what the page is>"}
 
 === Locator reference ===
 {{DSL}}

@@ -85,6 +85,65 @@ test('the grammar round-trips; refs are stable within a request and differ acros
   assert.deepEqual(back.values.firstName, { value: 'Maria', quote: 'Maria phoned' });
 });
 
+test('what a template request redacted, for the leak check: the page’s parts only, never the procedure’s words', async () => {
+  const { redactedIn } = await import('../../extension/lib/ai/boundary.js');
+  const st = prepare({ purpose: 'profile', title: 't', parts: [
+    { id: 'procedure', label: 'p', kind: 'text', text: 'Note the employment status.' },
+    { id: 'html', label: 'h', kind: 'html', text: '<td>Employment</td>' },
+    { id: 'view1', label: 'v', kind: 'html', text: '<td>Brightwater Retail Ltd</td>' },
+  ], compose: () => [] }, context({ known: [{ category: 'reference', text: 'Employment' }, { category: 'reference', text: 'Brightwater Retail Ltd' }] }));
+  const payload = approve(st);
+  assert.deepEqual(redactedIn(payload).sort(), ['Brightwater Retail Ltd', 'Employment'], 'not the procedure’s “employment”');
+});
+
+test('what a template request redacted, for the leak check: never a piece of a word a stronger finding cut (R10)', async () => {
+  const { redactedIn } = await import('../../extension/lib/ai/boundary.js');
+  // The model on a link's address (the real model, on the CPU, on harbour/tenancy-HH-39455.html as captured), and on
+  // a name the case knows the first of.
+  const text = '<p>Served: <a href="notice-HH-39455.html">view the notice</a></p><p>Maria Kowalska phoned.</p>';
+  const at = (t) => ({ start: text.indexOf(t), end: text.indexOf(t) + t.length, text: t });
+  const st = prepare({ purpose: 'profile', title: 't', parts: [{ id: 'html', label: 'h', kind: 'html', text }], compose: () => [] }, context({
+    known: [{ category: 'reference', text: 'HH-39455' }, { category: 'first_name', text: 'Maria' }],
+    modelSpans: { html: [{ ...at('notice-HH-39455.html'), label: 'account_number', score: 0.83 }, { ...at('Maria Kowalska'), label: 'private_person', score: 0.98 }] },
+  }));
+  const payload = approve(st);
+  assert.ok(review(st).parts[0].findings.some((f) => f.text === 'html'), 'still redacted in what is sent');
+  assert.deepEqual(redactedIn(payload).sort(), ['HH-39455', 'Kowalska', 'Maria']);
+});
+
+test('a name glued to a reference stays leak data, cut or not; only pieces the merge cut are dropped (R10-1)', async () => {
+  const { redactedIn, redactedNames, redactedKinds } = await import('../../extension/lib/ai/boundary.js');
+  const known = [{ category: 'reference', text: 'HH-39455' }, { category: 'reference', text: 'HH39455' }];
+  for (const [text, spans, want] of [
+    ['<p>File: Okafor-HH-39455</p>', [['Okafor-HH-39455', 'private_person', 0.9]], ['HH-39455', 'Okafor']],
+    ['<p>File: Okafor-HH-39455.pdf</p>', [['Okafor-HH-39455.pdf', 'private_person', 0.9]], ['HH-39455', 'Okafor', 'pdf']],
+    ['<p>File: Okafor-HH-39455</p>', [['Okafor', 'private_person', 0.9]], ['HH-39455', 'Okafor']],
+    ['<p>Okafor/HH-39455</p>', [['Okafor', 'private_person', 0.95]], ['HH-39455', 'Okafor']],
+    ['<p>File: OkaforHH39455</p>', [['OkaforHH39455', 'private_person', 0.9]], ['OkaforHH39455']],
+    ['<p>Mr Okafor HH-39455</p>', [['Mr Okafor HH-39455', 'account_number', 0.9]], ['HH-39455', 'Mr Okafor']],
+    // Not a person's: a link's address cut around the reference is no value.
+    ['<a href="notice-HH-39455.html">x</a>', [['notice-HH-39455.html', 'account_number', 0.83]], ['HH-39455']],
+  ]) {
+    const at = (t) => ({ start: text.indexOf(t), end: text.indexOf(t) + t.length, text: t });
+    const st = prepare({ purpose: 'profile', title: 't', parts: [{ id: 'html', label: 'h', kind: 'html', text }], compose: () => [] }, context({
+      known, modelSpans: { html: spans.map(([t, label, score]) => ({ ...at(t), label, score })) },
+    }));
+    const payload = approve(st);
+    assert.deepEqual(redactedIn(payload).sort(), want.sort(), text);
+    if (spans[0][1] === 'private_person') assert.ok(redactedNames(payload).some((n) => /Okafor/.test(n)), text);
+  }
+  // As counts by kind only, for the driver's metrics: never a text.
+  const text = '<p>Maria Kowalska</p><a href="notice-HH-39455.html">x</a>';
+  const at = (t) => ({ start: text.indexOf(t), end: text.indexOf(t) + t.length, text: t });
+  const payload = approve(prepare({ purpose: 'profile', title: 't', parts: [{ id: 'html', label: 'h', kind: 'html', text }], compose: () => [] }, context({
+    known: [{ category: 'reference', text: 'HH-39455' }],
+    modelSpans: { html: [{ ...at('Maria Kowalska'), label: 'private_person', score: 0.98 }, { ...at('notice-HH-39455.html'), label: 'account_number', score: 0.83 }] },
+  })));
+  const kinds = redactedKinds(payload);
+  assert.deepEqual(kinds, { byKind: { person_name: 1, reference: 1 }, cut: 2, dropped: 2 });
+  assert.ok(!JSON.stringify(kinds).includes('Maria'));
+});
+
 test('a planted placeholder is neutralised and can never be restored', () => {
   const planted = '<redacted:first_name|ref:abc123.1> asked for a call. </redacted:x>';
   assert.equal(neutralise(planted).count, 2);
@@ -289,4 +348,103 @@ test('locate finds model entities in reading order, and chunkText covers the tex
   // date of birth).
   const found = detect(text, { modelSpans: locate(text, groups) });
   assert.deepEqual(found.filter((f) => f.by === 'model').map((f) => f.category), ['person_name', 'date_of_birth', 'phone', 'person_name']);
+});
+
+// A model server that misbehaves on cue: each call takes the next step from the script. 'stall' sends the first
+// `at` bytes then nothing; 'drop' sends them then errors; 'short' ends there cleanly; 'hang' never answers;
+// a number answers with that status; 'ok' sends the file (honouring Range unless ignoreRange).
+function flakyServer(file, script, { etag = '"v1"', ignoreRange = false } = {}) {
+  const calls = [];
+  const fetch = async (url, init = {}) => {
+    const headers = new Headers(init.headers);
+    const range = headers.get('Range');
+    calls.push({ url, range, ifRange: headers.get('If-Range') });
+    const step = script.shift() ?? 'ok';
+    if (step === 'hang') return new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))));
+    if (typeof step === 'number') return new Response('busy', { status: step });
+    const start = range && !ignoreRange ? Number(/bytes=(\d+)-/.exec(range)[1]) : 0;
+    const bytes = file.subarray(start);
+    const h = { 'content-length': String(bytes.length), ...(etag ? { etag } : {}) };
+    const status = start ? 206 : 200;
+    if (start) h['content-range'] = `bytes ${start}-${file.length - 1}/${file.length}`;
+    const cut = typeof step === 'object' ? step.at : bytes.length;
+    const body = new ReadableStream({
+      start(c) {
+        if (cut) c.enqueue(bytes.subarray(0, cut));
+        if (step === 'ok' || step.kind === 'short') c.close();
+        // 'stall': nothing more, ever.
+      },
+      // 'drop': the connection fails once the bytes sent so far have been read.
+      pull(c) { if (step.kind === 'drop') c.error(new TypeError('NetworkError')); },
+    });
+    return new Response(body, { status, headers: h });
+  };
+  return { fetch, calls };
+}
+
+test('a download that stalls, drops or ends early resumes where it stopped and still passes its hash', async () => {
+  const file = new Uint8Array(4000).map((_, i) => (i * 7) % 251);
+  const good = createHash('sha256').update(file).digest('hex');
+  const source = { baseUrl: 'https://models.example/hf/', modelId: 'openai/privacy-filter', revision: 'abc', hashes: { 'onnx/model_q4.onnx_data': good } };
+  const url = 'https://models.example/hf/openai/privacy-filter/resolve/abc/onnx/model_q4.onnx_data';
+  const fast = { connectMs: 40, stallMs: 40, backoffMs: 1 };
+  const bytes = async (res) => new Uint8Array(await res.arrayBuffer());
+
+  const s = flakyServer(file, [{ kind: 'stall', at: 1000 }, { kind: 'drop', at: 1500 }, { kind: 'short', at: 500 }, 'ok']);
+  const retries = [];
+  const got = await bytes(await verifyingFetch(source, s.fetch, { ...fast, onRetry: (r) => retries.push(r) })(url));
+  assert.deepEqual(got, file);
+  assert.deepEqual(s.calls.map((c) => c.range), [null, 'bytes=1000-', 'bytes=2500-', 'bytes=3000-']);
+  assert.ok(s.calls.slice(1).every((c) => c.ifRange === '"v1"'), 'a resume asks only for the same version of the file');
+  assert.deepEqual(retries.map((r) => [r.attempt, r.file]), [[2, 'onnx/model_q4.onnx_data'], [2, 'onnx/model_q4.onnx_data'], [2, 'onnx/model_q4.onnx_data']], 'each resume that gets bytes starts the count again');
+
+  // A server that ignores Range sends the file from the start: the bytes already passed on are skipped.
+  const plain = flakyServer(file, [{ kind: 'drop', at: 1234 }, 'ok'], { etag: null, ignoreRange: true });
+  assert.deepEqual(await bytes(await verifyingFetch(source, plain.fetch, fast)(url)), file);
+
+  // With a validator, a full answer to a resume means the file changed: it stops rather than join two versions.
+  const changed = flakyServer(file, [{ kind: 'drop', at: 1234 }, 'ok'], { ignoreRange: true });
+  await assert.rejects((await verifyingFetch(source, changed.fetch, fast)(url)).arrayBuffer(), (e) => e.reason === 'unreachable' && /changed/.test(e.message));
+
+  // A download that never moves again gives up after its tries, saying where it stopped.
+  const dead = flakyServer(file, [{ kind: 'stall', at: 2000 }, 'hang', 'hang', 'hang', 'hang', 'hang', 'hang']);
+  await assert.rejects((await verifyingFetch(source, dead.fetch, { ...fast, attempts: 3 })(url)).arrayBuffer(), (e) => e.reason === 'unreachable' && /didn’t answer within 0.04 s, 3 times in a row, for onnx\/model_q4.onnx_data/.test(e.message));
+  const stuck = flakyServer(file, [{ kind: 'stall', at: 2000 }, { kind: 'stall', at: 0 }, { kind: 'stall', at: 0 }]);
+  await assert.rejects((await verifyingFetch(source, stuck.fetch, { ...fast, attempts: 3 })(url)).arrayBuffer(), (e) => e.reason === 'unreachable' && /stopped at 0 MB of 0 MB and didn’t resume after 3 tries: nothing came/.test(e.message));
+});
+
+test('a model server that doesn’t answer or is busy is tried again; refusals and missing files are not', async () => {
+  const body = new TextEncoder().encode('{"model":"config"}');
+  const good = createHash('sha256').update(body).digest('hex');
+  const source = { baseUrl: 'https://models.example/hf/', modelId: 'openai/privacy-filter', revision: 'abc', hashes: { 'config.json': good } };
+  const url = 'https://models.example/hf/openai/privacy-filter/resolve/abc/config.json';
+  const fast = { connectMs: 40, stallMs: 40, backoffMs: 1 };
+
+  const busy = flakyServer(body, ['hang', 503, 429, 'ok']);
+  assert.equal(await (await verifyingFetch(source, busy.fetch, fast)(url)).text(), '{"model":"config"}');
+  assert.equal(busy.calls.length, 4);
+
+  const down = flakyServer(body, ['hang', 'hang', 'hang']);
+  await assert.rejects(verifyingFetch(source, down.fetch, { ...fast, attempts: 3 })(url), (e) => e.reason === 'unreachable' && /didn’t answer within/.test(e.message) && /3 times/.test(e.message));
+  assert.equal(down.calls.length, 3);
+
+  const refused = flakyServer(body, [403, 'ok']);
+  await assert.rejects(verifyingFetch(source, refused.fetch, fast)(url), (e) => e.reason === 'denied');
+  const missing = flakyServer(body, [404, 'ok']);
+  assert.equal((await verifyingFetch(source, missing.fetch, fast)(url)).status, 404);
+  assert.deepEqual([refused.calls.length, missing.calls.length], [1, 1]);
+
+  // Transformers.js's one-byte probe keeps its own Range and is answered as it came.
+  const probe = flakyServer(body, ['ok']);
+  const res = await verifyingFetch(source, probe.fetch, fast)(url, { headers: { Range: 'bytes=0-0' } });
+  assert.equal(probe.calls[0].range, 'bytes=0-0');
+  res.body.cancel();
+
+  // Cancelled by the caller: not tried again.
+  const ctl = new AbortController();
+  const slow = flakyServer(body, ['hang', 'ok']);
+  const p = verifyingFetch(source, slow.fetch, fast)(url, { signal: ctl.signal });
+  ctl.abort();
+  await assert.rejects(p, (e) => e.name === 'AbortError');
+  assert.equal(slow.calls.length, 1);
 });

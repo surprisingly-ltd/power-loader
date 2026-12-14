@@ -7,6 +7,7 @@ import { approve, prepare } from '../../../extension/lib/ai/boundary.js';
 import { effectiveSettings } from '../../../extension/lib/privacy-detect.js';
 import { assistantFetch } from '../../../extension/lib/ai/assistant-fetch.js';
 import { apiEndpoint, assistantBase } from '../../../extension/lib/ai/settings.js';
+import { bedrockFetch } from '../../../extension/lib/ai/bedrock.js';
 import { draftFromProcedure } from '../../../extension/lib/procedures.js';
 import { noteProblem } from '../../../extension/lib/assistant/notes.js';
 
@@ -21,26 +22,30 @@ export const draftOf = (doc = RSR, systems = { cm: 'http://localhost:8787/demo/c
 
 /**
  * The host. options: flow; api; gateway (a fetch, the fake); policy; decide(request) → 'accept' | 'refuse' |
- * { redact: ['text', …] } for each preview; tab { url, title, text }; answers: a list of answers to ask_user and
+ * { redact: ['text' or { text, category, notIn }, …] } for each preview; tab { url, title, text }; answers: a list of answers to ask_user and
  * open_page in turn (for open_page: true, or { address } on a system's first page, or null to skip); template(pageId) → { found, test }; toolCalling: the kept check, or null. A test may set
  * host.modelReadyNow, host.keepNotes (the person's answer when a note is shown to them) and host.caseOpenNow.
  */
 export function makeHost({ flow = draftOf(), api = 'openai-completions', gateway, policy = { values: {}, locked: new Set() }, decide = () => 'accept', tab = null, answers = [], template = null, toolCalling = { ok: true }, notes = {}, library = null, systems = { cm: 'http://localhost:8787/demo/cm/' }, limits = {} } = {}) {
   let current = structuredClone(flow);
-  const baseUrl = 'https://ai.example.test/v1';
+  // A model behind a Bedrock InvokeModel API is at the gateway's /bedrock, as lib/ai/settings.js assistantConfig() calls it.
+  const baseUrl = api === 'bedrock-invoke' ? 'https://ai.example.test/bedrock' : 'https://ai.example.test/v1';
   const host = {
     previews: [], events: [], asked: [], saved: [], notesData: { ...notes }, policyNow: policy, toolCallingNow: toolCalling, templatesMade: [],
     // The on-device model: ready unless a test says not; without it, each note is shown to the person (confirmed).
     modelReadyNow: true, keepNotes: true, confirmed: [], caseOpenNow: false,
     modelReady: async () => host.modelReadyNow,
-    async confirmNote(path, text, { replaces = false } = {}) { host.confirmed.push({ path, text, replaces }); return host.keepNotes; },
+    async confirmNote(path, text, { replaces = false, orders = null } = {}) { host.confirmed.push({ path, text, replaces, ...(orders ? { orders } : {}) }); return host.keepNotes; },
+    async confirmWords(what, words) { host.confirmed.push({ what, words }); return host.keepNotes; },
     caseOpen: async () => host.caseOpenNow,
     get flowNow() { return current; },
     async config() {
       if (host.policyNow.values?.gateway?.assistant === false) throw new Error('Your organisation has turned off the assistant');
       const ai = { baseUrl, model: 'test-model', api, auth: 'bearer', requestTimeoutMs: 5000, ...(limits.context ? { assistantContextTokens: limits.context } : {}), ...(limits.page ? { assistantPageTokens: limits.page } : {}) };
-      const endpoint = apiEndpoint(baseUrl, api);
-      return { ...ai, apiKey: 'gateway-key', endpoint, apiBase: assistantBase(ai), fetch: assistantFetch(endpoint, host.policyNow, gateway) };
+      const endpoint = apiEndpoint(baseUrl, api, ai.model);
+      const send = assistantFetch(endpoint, host.policyNow, gateway);
+      const bedrock = api === 'bedrock-invoke';
+      return { ...ai, apiKey: 'gateway-key', endpoint, apiBase: assistantBase(ai), send, agentApi: bedrock ? 'anthropic-messages' : api, fetch: bedrock ? bedrockFetch({ ...ai, apiKey: 'gateway-key' }, send) : send };
     },
     async policy() { return host.policyNow; },
     async toolCalling() { return host.toolCallingNow; },
@@ -60,7 +65,7 @@ export function makeHost({ flow = draftOf(), api = 'openai-completions', gateway
       host.previews.push({ purpose: request.purpose, browser, parts: request.parts.map((p) => ({ id: p.id, text: p.text })), decision: d });
       if (d === 'refuse') return null;
       const state = prepare(request, { known: [], patterns: undefined, settings: effectiveSettings(), model: { ready: true, required: false } });
-      if (d?.redact) state.extra.push(...d.redact.map((text) => ({ text, category: 'person_name' })));
+      if (d?.redact) state.extra.push(...d.redact.map((x) => (typeof x === 'string' ? { text: x, category: 'person_name' } : { category: 'reference', ...x })));
       return approve(state);
     },
     async tab() { return tab; },

@@ -92,5 +92,20 @@
         "arrears"
       ]
     }
+  },
+  "withoutProcedure": {
+    "name": "Rent support review",
+    "outline": "1. Pick up the next case from the Case Manager queue and note the client's details\n2. Check rent and arrears on Harbour Homes - rent has to be under £885\n3. Check their income on BIV, make sure it's the right person\n4. Look in their messages for a change of circumstances\n5. Fill in the rent support review form on the case, submit it and email the reference to the income team",
+    "facts": [
+      "There is no written procedure for this work: you do it from experience, and the assistant knows only what you have told it.",
+      "From the case page you note the case reference, the client ID, their name, date of birth, NI number, address and postcode, email address and the landlord reference (HH-…). If a case has no landlord reference you email the client at the email on the case asking for their Harbour Homes tenancy reference, and leave the case until they reply.",
+      "On Harbour Homes you note the monthly rent, the arrears, the tenancy start date and the tenancy type (Assured, Assured shorthold or Starter), and compare the tenant's name and address with the case. A monthly rent of £885 or more goes to your team leader, not you.",
+      "On BIV you compare the name, date of birth and NI number with the case before using the record, then note the employment status, current employer and weekly income. A record that is someone else's isn't used and no review is submitted.",
+      "In the client's messages you open each one looking for a Tell us about a change form: for a change of income its effective date and new weekly income, for a move its effective date and tenancy end date. Often there is none.",
+      "The Rent support review form is under Forms on the case (Start a rent support review). You fill in every part from what you noted, write the recommendation yourself, and submit it.",
+      "The email to the income team goes to income.team@example.org, subject \"Rent support review for\" and the client ID, and says the case reference, the review reference, the client's name and ID, the tenancy reference and the arrears.",
+      "Whether to look at the team inbox first for urgent referrals is your own judgement; nothing from the inbox goes on the review, and you don't need it in the flow.",
+      "When you are asked whether to merge or split pages, agree when they are really one page (or really two) in the systems; keep apart steps with a check in between."
+    ]
   }
 }

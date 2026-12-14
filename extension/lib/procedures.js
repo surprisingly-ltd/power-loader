@@ -2,15 +2,26 @@
 // text only: steps in plain language, each of a kind, and the values the procedure talks about. It never
 // starts a case and adds no hosts or site rules. Pure functions, no browser APIs.
 
-import { TYPES, ruleErrors, typeOf } from './fields.js';
-import { EMAIL_PARTS as EMAIL_LIMITS, FLOW_SCHEMA, ROLES, cleanDef, fieldKey, guessType, journeyOf, libraryDef } from './flows.js';
-import { conditionsOf, isAddress, templateVars } from './journey.js';
+import { TYPES, ruleErrors, typeOf, validateValue } from './fields.js';
+import { BACK_NAME, EMAIL_PARTS as EMAIL_LIMITS, FLOW_SCHEMA, ROLES, cleanDef, fieldKey, guessType, journeyOf, libraryDef } from './flows.js';
+import { MAX_CONDITIONS, MAX_SOURCES, MAX_WAIT, conditionsOf, isAddress, templateVars } from './journey.js';
+import { COMPARE, LIST_KINDS, MAX_ANY, MAX_DAYS, MAX_SUM, MAX_WAYS, comparedAs, compare as compareValues, compareFits } from './logic.js';
+import { ITEM, itemWords } from './lists.js';
 
 export const SCHEMA = 'powerloader-procedure/1';
+/**
+ * Version 2 (docs/plans/worked-out-logic.md): a step's `url` (read in version 1 too, after 1.5.1), an answer's `when`
+ * (the decision worked out from the case's values), a value's `derive` (worked out from others), the kind `wait`, and
+ * a value's `each` (one for each item, a list in the case: docs/plans/lists.md).
+ * A file is written at the lowest version that holds what it uses (procedureSchemaFor()); a version 1 file is read
+ * exactly as before, its version 2 keys and kinds warned about and ignored.
+ */
+export const SCHEMA_2 = 'powerloader-procedure/2';
+export const SCHEMAS = [SCHEMA, SCHEMA_2];
 
 // Lengths are in characters (code points), as JSON Schema counts them; bytes is the file's size in UTF-8.
 export const LIMITS = {
-  steps: 200, depth: 10, answers: [2, 12], text: 2000, name: 80, values: 200, uses: 20, intro: 20000, systems: 20, bytes: 100_000,
+  url: 2000, steps: 1000, depth: 10, answers: [2, 40], text: 5000, name: 120, values: 500, uses: 100, intro: 20000, systems: 50, bytes: 500_000,
 };
 
 const ID = /^[A-Za-z0-9_-]{1,40}$/; // the procedure's, its steps' and its systems'
@@ -33,6 +44,10 @@ const typeName = (v) => (Array.isArray(v) ? 'a list' : v === null ? 'null' : { o
 // "<at> has an id that isn't allowed, "x": rule", or "(it is a list)" for an id that isn't text.
 const badId = (at, v, rule) => `${at} has an id that isn't allowed${typeof v === 'string' ? `, ${show(v)}` : ` (it is ${typeName(v)})`}: ${rule}`;
 const squash = (s) => s.trim().replace(/\s+/g, ' ').toLowerCase();
+// A step's own address in its source (optional): an http or https address with a host, and no spaces.
+const WEB = /^https?:\/\/[^\s/?#]+[^\s]*$/i;
+/** Is it an address a step's `url` may have? */
+export const isStepUrl = (v) => typeof v === 'string' && chars(v) <= LIMITS.url && WEB.test(v);
 
 // ------------------------------------------------------------------ the kinds
 
@@ -66,6 +81,7 @@ const check = (v, at, c) => {
   if (value && (value.type === undefined || TYPES.includes(value.type)) && !['money', 'number'].includes(value.type)) c.errors.push(`${at} checks ${v.value} with ${how[0]}, which needs a value of type money or number`);
 };
 const answers = (v, at, c, step, path, jsonPath) => {
+  const index = c.index ? c.index() : 0;
   const list = Array.isArray(v) ? v : [];
   const [min, max] = LIMITS.answers;
   if (!Array.isArray(v) || list.length < min || list.length > max) c.errors.push(`${at} is a decision with ${list.length} answer${list.length === 1 ? '' : 's'}: it needs ${min} to ${max}`);
@@ -76,23 +92,229 @@ const answers = (v, at, c, step, path, jsonPath) => {
   list.forEach((a, i) => {
     const where = `${at}, answer ${i + 1},`;
     if (!isObj(a)) { c.errors.push(`${where} isn't an object`); return; }
-    c.unused(a, ['answer', 'steps'], where);
+    c.unused(a, ['answer', 'steps', 'back', ...(c.v2 ? ['when'] : [])], where);
+    if (c.v2 && 'when' in a) whenOf(a.when, `${where} when`, c);
     if (!isText(a.answer)) c.errors.push(`${where} has no text`);
     else {
       if (chars(a.answer) > LIMITS.name) c.errors.push(`${where} is over ${LIMITS.name} characters`);
       if (seen.has(squash(a.answer))) c.errors.push(`${at} has the answer ${show(a.answer.trim())} twice`);
       seen.add(squash(a.answer));
     }
-    if (a.steps === undefined || (Array.isArray(a.steps) && !a.steps.length)) { empty++; return; }
+    // Going back (docs/plans/procedure-loops.md): checked once every step's place is known.
+    if ('back' in a) {
+      if (typeof a.back !== 'string' || !ID.test(a.back)) c.errors.push(`${where} goes back to a step that isn't allowed${typeof a.back === 'string' ? `, ${show(a.back)}` : ` (it is ${typeName(a.back)})`}: a step's id`);
+      else c.backs.push({ where, target: a.back, decision: step.id, path });
+    }
+    if (a.steps === undefined || (Array.isArray(a.steps) && !a.steps.length)) { if (!('back' in a)) empty++; return; }
     if (!Array.isArray(a.steps)) { c.errors.push(`${where} has steps that aren't a list`); return; }
     c.walk(a.steps, [...path, { step: step.id, answer: isText(a.answer) ? a.answer : '' }], `${jsonPath}.answers[${i}].steps`);
   });
   if (list.length && empty === list.length) c.warnings.push(`${at} is a decision whose answers all have no steps`);
+  if (c.v2 && list.some((a) => isObj(a) && 'when' in a)) c.decisions.push({ at, step, path, index });
+};
+
+// ------------------------------------------------------------------ worked out (procedure 2; lib/logic.js)
+
+// A comparison's other side: a number, an ISO date, "today", or another value's id.
+// A date as the flow's checks take it: YYYY-MM-DD, and a day the month has.
+const DATE = { test: (x) => /^\d{4}-\d{2}-\d{2}$/.test(x) && validateValue({ type: 'date' }, x).ok };
+const isValueId = (v) => typeof v === 'string' && VALUE_ID.test(v) && v !== 'today';
+// An answer's `when`: { value, <comparison>: x } | { value, equals: text } | { any: [2 to MAX_ANY of them] }, or a
+// list of 1 to MAX_CONDITIONS of those (all must hold). Each value one the procedure has, of a type its comparison fits.
+function whenOf(when, at, c) {
+  if (Array.isArray(when) && (!when.length || when.length > MAX_CONDITIONS)) { c.errors.push(`${at} must be one condition or a list of 1 to ${MAX_CONDITIONS}`); return; }
+  const one = (w, where, inAny = false) => {
+    if (isObj(w) && 'any' in w) {
+      if (inAny || !Array.isArray(w.any) || w.any.length < 2 || w.any.length > MAX_ANY || Object.keys(w).length !== 1) { c.errors.push(`${where}: any must be the only key, a list of 2 to ${MAX_ANY} conditions, none of them an any itself`); return; }
+      w.any.forEach((x, i) => one(x, `${where}, either ${i + 1},`, true));
+      return;
+    }
+    const how = isObj(w) ? [...COMPARE, 'equals'].filter((k) => k in w) : [];
+    if (!isObj(w) || typeof w.value !== 'string' || how.length !== 1 || Object.keys(w).length !== 2) { c.errors.push(`${where} must be { value, and one of ${[...COMPARE, 'equals'].join(', ')} }, or { any: [conditions] }`); return; }
+    c.use(w.value, where.replace(/ when$/, ''), 'decides on');
+    const v = c.values.get(w.value);
+    if (!v) return;
+    const k = how[0];
+    if (k === 'equals') { if (typeof w.equals !== 'string' || !w.equals.trim()) c.errors.push(`${where}: equals must be text`); return; }
+    const type = v.type || null;
+    if (!compareFits(type, k)) { c.errors.push(`${where} compares ${w.value} with ${k}, which needs a value of type ${['before', 'after'].includes(k) ? 'date' : ['above', 'below'].includes(k) ? 'money or number' : 'money, number or date'}${type ? `, and it is ${type}` : ''}`); return; }
+    const x = w[k];
+    if (isValueId(x)) {
+      c.use(x, where.replace(/ when$/, ''), 'decides on');
+      const o = c.values.get(x);
+      if (o && comparedAs(o.type) !== comparedAs(type)) c.errors.push(`${where} compares ${w.value} (${type}) with ${x}, which isn't of a type it can be compared with${o.type ? ` (${o.type})` : ''}`);
+      if (x === w.value) c.errors.push(`${where} compares ${w.value} with itself`);
+    } else if (comparedAs(type) === 'number' ? !(typeof x === 'number' && Number.isFinite(x)) : !(x === 'today' || (typeof x === 'string' && DATE.test(x)))) {
+      c.errors.push(`${where}: ${k} must be ${comparedAs(type) === 'number' ? 'a number' : 'a date (YYYY-MM-DD) or "today"'}, or another value's id`);
+    }
+  };
+  if (Array.isArray(when)) when.forEach((w, i) => one(w, `${at} ${i + 1}`));
+  else one(when, at);
+}
+
+// A comparison as a range of the value it compares: { value, lo, loIn, hi, hiIn } (lo/hi null: no end), or null when
+// it isn't one on a constant (another value, today, equals).
+const rangeOf = (w) => {
+  const k = isObj(w) ? COMPARE.find((x) => x in w) : null;
+  if (!k || isValueId(w[k]) || w[k] === 'today' || typeof w.value !== 'string') return null;
+  const x = w[k];
+  const r = { value: w.value, lo: null, loIn: false, hi: null, hiIn: false };
+  if (k === 'above' || k === 'after') Object.assign(r, { lo: x });
+  if (k === 'atLeast') Object.assign(r, { lo: x, loIn: true });
+  if (k === 'below' || k === 'before') Object.assign(r, { hi: x });
+  if (k === 'atMost') Object.assign(r, { hi: x, hiIn: true });
+  return r;
+};
+// An answer's when as one range of one value (a comparison, or a list of them on the same value), else null.
+const answerRange = (when) => {
+  const list = (Array.isArray(when) ? when : [when]).map(rangeOf);
+  if (!list.length || list.some((r) => !r) || list.some((r) => r.value !== list[0].value)) return null;
+  return list.reduce((a, b) => {
+    const lo = a.lo === null ? b : b.lo === null ? a : compareValues(a.lo, 'above', b.lo) ? a : compareValues(b.lo, 'above', a.lo) ? b : { lo: a.lo, loIn: a.loIn && b.loIn };
+    const hi = a.hi === null ? b : b.hi === null ? a : compareValues(a.hi, 'below', b.hi) ? a : compareValues(b.hi, 'below', a.hi) ? b : { hi: a.hi, hiIn: a.hiIn && b.hiIn };
+    return { value: a.value, lo: lo.lo, loIn: lo.loIn, hi: hi.hi, hiIn: hi.hiIn };
+  });
+};
+// Do two ranges share a value? Does a list of them cover every value?
+const overlap = (a, b) => {
+  const below = (x, y) => x.hi !== null && y.lo !== null && (compareValues(x.hi, 'below', y.lo) || (x.hi === y.lo && !(x.hiIn && y.loIn)));
+  return !below(a, b) && !below(b, a);
+};
+const covers = (ranges) => {
+  const sorted = [...ranges].sort((a, b) => (a.lo === null ? -1 : b.lo === null ? 1 : compareValues(a.lo, 'below', b.lo) ? -1 : compareValues(b.lo, 'below', a.lo) ? 1 : (b.loIn ? 1 : 0) - (a.loIn ? 1 : 0)));
+  if (!sorted.length || sorted[0].lo !== null) return false;
+  let hi = sorted[0].hi;
+  let hiIn = sorted[0].hiIn;
+  for (const r of sorted.slice(1)) {
+    if (hi === null) return true;
+    if (r.lo !== null && (compareValues(r.lo, 'above', hi) || (r.lo === hi && !hiIn && !r.loIn))) return false;
+    if (r.hi === null || compareValues(r.hi, 'above', hi) || (r.hi === hi && r.hiIn)) { hi = r.hi; hiIn = r.hiIn; }
+  }
+  return hi === null;
+};
+const valuesIn = (when) => [...new Set((Array.isArray(when) ? when : [when]).flatMap((w) => (Array.isArray(w) ? valuesIn(w) : isObj(w) && Array.isArray(w.any) ? valuesIn(w.any) : isObj(w) ? [w.value, ...COMPARE.filter((k) => isValueId(w[k])).map((k) => w[k])] : [])).filter((x) => typeof x === 'string'))];
+
+/**
+ * A decision worked out from values (its answers have `when`): at most one answer without when (the answer for every
+ * other case); answers on ranges of one value don't overlap and, with no such answer, cover every value; and every
+ * value it decides on is read, written down or worked out by a step before it on its path.
+ */
+function decisionErrors({ at, step, path, index }, flat, values) {
+  const errors = [];
+  const answers = step.answers.filter(isObj);
+  const without = answers.map((a, i) => ('when' in a ? -1 : i + 1)).filter((i) => i > 0);
+  if (without.length > 1) errors.push(`${at}'s answers ${without.join(' and ')} have no when: only one answer can be the one for every other case`);
+  const ranges = answers.filter((a) => 'when' in a).map((a) => ({ a, r: answerRange(a.when) }));
+  if (ranges.length > 1 && ranges.every((x) => x.r && x.r.value === ranges[0].r.value)) {
+    for (let i = 0; i < ranges.length; i++) for (let j = i + 1; j < ranges.length; j++) {
+      if (overlap(ranges[i].r, ranges[j].r)) errors.push(`${at}'s answers ${show(ranges[i].a.answer)} and ${show(ranges[j].a.answer)} both hold for some ${ranges[0].r.value}: make them not overlap`);
+    }
+    if (!without.length && !covers(ranges.map((x) => x.r))) errors.push(`${at}'s answers don't cover every ${ranges[0].r.value}: add the missing range, or an answer without when for every other case`);
+  }
+  // Got before the decision: read or written down by a step before it whose path it is on, or worked out from such.
+  const got = new Set();
+  flat.slice(0, index).forEach((x) => {
+    if (!within(x.path, path)) return;
+    const k = kindOf(x.step);
+    if (k === 'read' && Array.isArray(x.step.reads)) x.step.reads.forEach((v) => got.add(v));
+    if (k === 'note' && typeof x.step.notes === 'string') got.add(x.step.notes);
+  });
+  const has = (id, seen = new Set()) => got.has(id) || (!seen.has(id) && values.get(id)?.derive !== undefined && deriveIds(values.get(id).derive).every((s) => has(s, new Set([...seen, id]))));
+  // A value for each item has a value a row: the decision is on one worked out from it (a total, a count).
+  const lists = answers.flatMap((a) => ('when' in a ? valuesIn(a.when) : [])).filter((v, i, all) => all.indexOf(v) === i && isEach(values.get(v)));
+  if (lists.length) errors.push(`${at} decides on ${lists.join(', ')}, a value for each ${itemWords(values.get(lists[0]).each)}: decide on a value worked out from ${lists.length === 1 ? 'it' : 'them'} (derive: sum, count, min or max)`);
+  const missing = answers.flatMap((a) => ('when' in a ? valuesIn(a.when) : [])).filter((v, i, all) => all.indexOf(v) === i && values.has(v) && !has(v));
+  if (missing.length) errors.push(`${at} decides on ${missing.join(', ')}, which no step before it reads, writes down or works out from what was read: read ${missing.length === 1 ? 'it' : 'them'} first`);
+  return errors;
+}
+
+// An answer's when as a flow's condition (journey.js): { field, is, value }, { field: id } for another value's.
+const flowWhen = (when) => {
+  const one = (w) => {
+    if (isObj(w) && Array.isArray(w.any)) return { any: w.any.map(one) };
+    const k = [...COMPARE, 'equals'].find((x) => x in w);
+    return { field: w.value, is: k, value: isValueId(w[k]) && k !== 'equals' ? { field: w[k] } : w[k] };
+  };
+  return Array.isArray(when) ? (when.length === 1 ? one(when[0]) : when.map(one)) : one(when);
+};
+// A value's derive as a flow field's (lib/logic.js): the same, its ids the fields' keys.
+const flowDerive = (d) => structuredClone(d);
+
+// A value's derive (procedure 2): { age: id } | { sum: [ids] } | { addDays: [id | "today", days] } | { today: true },
+// or from a list's value (each): { count: id } | { min: id } | { max: id }, and a sum may add a list's value in every
+// row; or a list of 1 to MAX_WAYS of them, the first that can be worked out.
+const DERIVE = ['age', 'sum', 'addDays', 'today', ...LIST_KINDS];
+const deriveWays = (d) => (Array.isArray(d) ? d : [d]);
+const deriveIds = (d) => deriveWays(d).flatMap((x) => (!isObj(x) ? [] : typeof x.age === 'string' ? [x.age] : Array.isArray(x.sum) ? x.sum : Array.isArray(x.addDays) && x.addDays[0] !== 'today' ? [x.addDays[0]]
+  : LIST_KINDS.filter((k) => typeof x[k] === 'string').map((k) => x[k]))).filter((x) => typeof x === 'string');
+const deriveType = (x, values) => (typeof x.age === 'string' ? 'number' : Array.isArray(x.sum) ? (x.sum.some((k) => values.get(k)?.type === 'money') ? 'money' : 'number')
+  : typeof x.count === 'string' ? 'number' : typeof (x.min ?? x.max) === 'string' ? values.get(x.min ?? x.max)?.type || 'number' : 'date');
+// A value that names a person: its id ends in Name, or its name says name ("Name of a person in the household").
+const nameLike = (v) => /^[a-z]\w*Name$/.test(v.id) || /\bname\b/i.test(String(v.name || ''));
+const isEach = (v) => isObj(v) && typeof v.each === 'string' && ITEM.test(v.each);
+function deriveCheck(v, at, c) {
+  const ways = deriveWays(v.derive);
+  if (!ways.length || ways.length > MAX_WAYS) { c.errors.push(`${at}: derive must be a way to work it out, or a list of 1 to ${MAX_WAYS}`); return; }
+  ways.forEach((x, i) => {
+    const where = Array.isArray(v.derive) ? `${at}'s derive ${i + 1}` : `${at}'s derive`;
+    const kind = isObj(x) && Object.keys(x).length === 1 ? DERIVE.find((k) => k in x) : null;
+    if (!kind) { c.errors.push(`${where} must be one of { age }, { sum }, { addDays }, { today: true }, { count }, { min }, { max }`); return; }
+    const type = (id) => { c.use(id, at, 'is worked out from'); return c.values.get(id)?.type; };
+    const listed = (id) => isEach(c.values.get(id));
+    // Only a sum, a count, the least and the most read a list's value (one for each row).
+    const lists = deriveIds(x).filter(listed);
+    if (!['sum', ...LIST_KINDS].includes(kind) && lists.length) { c.errors.push(`${where} reads ${lists.join(', ')}, a value for each item: only a sum, count, min or max reads a list`); return; }
+    if (kind === 'age' && (typeof x.age !== 'string' || type(x.age) !== 'date')) c.errors.push(`${where}: an age is worked out from a value of type date`);
+    if (kind === 'sum' && (!Array.isArray(x.sum) || x.sum.length < (x.sum.some(listed) ? 1 : 2) || x.sum.length > MAX_SUM || !x.sum.every((id) => typeof id === 'string' && comparedAs(type(id)) === 'number'))) c.errors.push(`${where}: a sum adds 2 to ${MAX_SUM} values of type money or number, or one value for each item (each) in every row`);
+    if (LIST_KINDS.includes(kind)) {
+      if (typeof x[kind] === 'string') c.use(x[kind], at, 'is worked out from');
+      if (typeof x[kind] !== 'string' || !listed(x[kind])) c.errors.push(`${where}: ${kind} is of a value with each (one for each item)`);
+      else if (kind !== 'count' && !comparedAs(c.values.get(x[kind]).type)) c.errors.push(`${where}: the ${kind === 'min' ? 'least' : 'most'} is of a value of type money, number or date`);
+    }
+    if (kind === 'addDays') {
+      const [from, n] = Array.isArray(x.addDays) ? x.addDays : [];
+      if (!(Array.isArray(x.addDays) && x.addDays.length === 2 && (from === 'today' || (typeof from === 'string' && type(from) === 'date')) && Number.isInteger(n) && Math.abs(n) <= MAX_DAYS)) c.errors.push(`${where}: addDays is [a value of type date or "today", a whole number of days, at most ${MAX_DAYS}]`);
+    }
+    if (kind === 'today' && x.today !== true) c.errors.push(`${where}: today is { today: true }`);
+    const gives = deriveType(x, c.values);
+    if (v.type !== undefined && TYPES.includes(v.type) && v.type !== gives) c.errors.push(`${where} gives ${gives}, but ${v.id} is ${v.type}`);
+  });
+}
+// A value worked out from itself, through any number of others.
+function deriveCycles(values) {
+  const out = [];
+  for (const [id, v] of values) {
+    if (v.derive === undefined) continue;
+    const seen = new Set();
+    const stack = deriveIds(v.derive);
+    while (stack.length) {
+      const k = stack.pop();
+      if (k === id) { out.push(`Value ${id} is worked out from itself`); break; }
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const o = values.get(k);
+      if (o?.derive !== undefined) stack.push(...deriveIds(o.derive));
+    }
+  }
+  return out;
+}
+const days = (v, at, c) => {
+  if (!Number.isInteger(v) || v < 1 || v > MAX_WAIT) c.errors.push(`${at}: days must be a whole number of days, 1 to ${MAX_WAIT}`);
 };
 const EMAIL_PARTS = ['to', 'cc', 'subject', 'body'];
 const email = (v, at, c) => {
   if (!isObj(v) || EMAIL_PARTS.some((k) => k in v && typeof v[k] !== 'string')) { c.errors.push(`${at}: email must be an object of text (${EMAIL_PARTS.join(', ')})`); return; }
   c.unused(v, EMAIL_PARTS, `${at}'s email`);
+  // A value for each item goes in the text, a line for each row: an address or a subject takes one value.
+  for (const k of ['to', 'cc', 'subject']) {
+    const lists = templateVars(v[k] || '').filter((id) => isEach(c.values.get(id)));
+    if (lists.length) c.errors.push(`${at}'s email has ${lists.map((id) => `{${id}}`).join(', ')} in its ${k}: a value for each item goes in the body, where its line is written once for each`);
+  }
+  // A line of the body is written once for each row of one list: two lists' values on one line can't be paired.
+  for (const line of String(v.body || '').split('\n')) {
+    const items = [...new Set(templateVars(line).map((id) => c.values.get(id)).filter(isEach).map((x) => x.each))];
+    if (items.length > 1) c.errors.push(`${at}'s email has a line with values of ${items.join(' and ')}: a line is written once for each row of one list, so put each list's values on lines of their own`);
+  }
 };
 
 // The drafting rules (*Drafting by rule*), one a kind. Each gets the step and its drafting context (`d`, made by
@@ -116,7 +338,11 @@ const draftRead = (step, d) => {
 const draftNote = (step, d) => {
   if (typeof step.notes === 'string') d.value(step.notes);
   else d.field({ label: nameFrom(step.text, LABEL), type: 'longtext', manual: true });
-  d.later('lines', () => d.line(d.pageBefore(), step.text));
+  // Gone back to (docs/plans/procedure-loops.md): a page of its own, carrying the step, so it shows each round, no
+  // form is filled again, and the Go back is tied to it. Its field still places it (a flow drafted before had the
+  // page with no steps).
+  if (d.goneBackTo) d.join(d.newPage('guide'));
+  else d.later('lines', () => d.line(d.pageBefore(), step.text));
 };
 // The rule a check is drafted as: its value's field, below, above or equal to its constant. null for a check with none.
 const checkRule = (step) => {
@@ -141,9 +367,14 @@ const draftCheck = (step, d) => {
 };
 const draftDecide = (step, d) => {
   const label = nameFrom(step.text, LABEL);
-  d.field({ label, type: 'choice', options: step.answers.map((a) => a.answer), manual: true });
+  // Worked out from the case's values (procedure 2): the choice is answered from them, the answer without `when` for
+  // every other case last. The caseworker answers it while they aren't there, and can change it.
+  const worked = step.answers.some((a) => 'when' in a);
+  const choose = worked ? [...step.answers.filter((a) => 'when' in a), ...step.answers.filter((a) => !('when' in a))].map((a) => ({ option: a.answer, ...('when' in a ? { when: flowWhen(a.when) } : {}) })) : null;
+  if (worked) for (const vid of valuesIn(step.answers.map((a) => a.when).filter(Boolean))) d.value(vid);
+  d.field({ label, type: 'choice', options: step.answers.map((a) => a.answer), ...(worked ? { derive: { choose } } : { manual: true }) });
   // Asked before the pages its answers lead to: never on a later page at its path.
-  d.later('lines', () => d.line(d.pageBefore({ later: false }), `Answer “${label}”`));
+  d.later('lines', () => d.line(d.pageBefore({ later: false }), worked ? `“${label}” is worked out from the case’s values: check it, and change it if it’s wrong` : `Answer “${label}”`));
 };
 const draftFill = (step, d) => {
   for (const id of step.fills || []) d.value(id);
@@ -186,8 +417,18 @@ const draftEmail = (step, d) => {
 };
 // A line in the instructions of the page of the nearest step before it at its path, or after it, with no decision
 // at its path between (its answers' pages come between); with neither, a page to visit of its own, so a branch's
-// words show only on that branch.
-const draftOther = (step, d) => d.later('others', () => d.join(d.samePath(-1) || d.samePath(1) || d.newPage('guide')));
+// words show only on that branch. A step an answer goes back to ("Wait 14 days", then check again) is a line on the
+// page after it first: going back to the page before would do that page's steps again (send a form again).
+// A wait (procedure 2): a page of its own with no address, the case checked again its days on.
+const draftWait = (step, d) => {
+  if (!Number.isInteger(step.days)) { draftOther(step, d); return; }
+  const p = d.newPage('guide');
+  delete p.match;
+  p.wait = { days: step.days };
+  d.join(p);
+};
+// Gone back to (a wait, "check again after 14 days"): a page of its own, as a note gone back to is.
+const draftOther = (step, d) => (d.goneBackTo ? d.join(d.newPage('guide')) : d.later('others', () => d.join(d.samePath(-1) || d.samePath(1) || d.newPage('guide'))));
 
 /**
  * The kinds of step this version knows: the words the panel uses, the step's own keys with their checks, the
@@ -199,19 +440,68 @@ export const KINDS = {
   read: { label: 'Read', keys: { system, reads: valueList('reads', 'reads') }, draft: draftRead, prompt: 'read: take the values in `reads` from what is on screen, on a system' },
   note: { label: 'Write down', keys: { notes }, draft: draftNote, prompt: 'note: the caseworker writes something down or makes a judgement, the value in `notes`' },
   check: { label: 'Check', keys: { check }, draft: draftCheck, prompt: 'check: confirm something holds; `check` gives a value and a constant it must be below, above or equal to' },
-  decide: { label: 'Decide', keys: { answers }, draft: draftDecide, prompt: 'decide: a question with two or more answers, and the steps for each answer' },
+  decide: { label: 'Decide', keys: { answers }, draft: draftDecide, prompt: 'decide: a question with two or more answers, and the steps for each answer; an answer may end by going back (`back`) to an earlier step at its level or above, not a decision, to do the steps from there again; in version 2 an answer may say `when` it is the answer, from values known before the decision, and the decision is then worked out' },
   fill: { label: 'Fill in', keys: { system, fills: valueList('fills', 'fills') }, draft: draftFill, prompt: 'fill: put the values in `fills` into a form, on a system' },
   email: { label: 'Email', keys: { email }, draft: draftEmail, prompt: 'email: send an email; `to` and `cc` are who the procedure says, in words' },
   other: { label: 'Other', keys: {}, draft: draftOther, prompt: 'other: a step the conversion did not place; the person decides what it becomes' },
+  // Procedure 2: in a version 1 file a wait is a kind this version doesn't know, treated as other.
+  wait: { label: 'Wait', keys: { days }, draft: draftWait, since: 2, prompt: 'wait: wait `days` days before the steps after it (a reminder, then check again; work weeks later); the case shows the date to check again' },
 };
 // A step on a system: of a kind with a system, naming one.
 const onSystem = (step) => Object.hasOwn(KINDS[kindOf(step)].keys, 'system') && isText(step.system);
 
-const STEP_KEYS = ['id', 'kind', 'text'];
+const STEP_KEYS = ['id', 'kind', 'text', 'url'];
 const TOP_KEYS = ['schema', 'id', 'name', 'version', 'summary', 'tags', 'source', 'group', 'systems', 'intro', 'values', 'steps'];
 
-/** The kind a step is treated as: its own when this version knows it, otherwise `other`. */
-export const kindOf = (step) => (Object.hasOwn(KINDS, step.kind) ? step.kind : 'other');
+/**
+ * The kind a step is treated as: its own when this version knows it, otherwise `other`. A kind version 2 added (a
+ * wait) is other in a version 1 procedure: given the procedure (doc), by its schema, whatever copy of it the step is
+ * from; without it, as recorded when the procedure's steps were walked (flattenSteps(), validateProcedure()).
+ */
+export const kindOf = (step, doc) => {
+  if (!Object.hasOwn(KINDS, step.kind)) return 'other';
+  if (!KINDS[step.kind].since) return step.kind;
+  if (isObj(doc) && (doc.schema === SCHEMA || doc.schema === SCHEMA_2)) return doc.schema === SCHEMA ? 'other' : step.kind;
+  return OLDER.has(step) ? 'other' : step.kind;
+};
+// The steps of a version 1 procedure of a kind version 2 added (a wait): a kind that version doesn't know, so other,
+// as it was read before. Recorded when its steps are first walked (flattenSteps(), validateProcedure()).
+const OLDER = new WeakSet();
+// Only a document that says it is version 1 is read so; one read again as version 2 (the same steps) is a wait again.
+const noteOlder = (doc) => {
+  if (!isObj(doc) || (doc.schema !== SCHEMA && doc.schema !== SCHEMA_2)) return;
+  const older = doc.schema === SCHEMA;
+  const walk = (steps) => (Array.isArray(steps) ? steps : []).forEach((st) => {
+    if (!isObj(st)) return;
+    if (Object.hasOwn(KINDS, st.kind) && KINDS[st.kind].since) { if (older) OLDER.add(st); else OLDER.delete(st); } else if (st.kind === 'decide') for (const a of Array.isArray(st.answers) ? st.answers : []) walk(a?.steps);
+  });
+  walk(doc.steps);
+};
+
+/**
+ * The lowest schema that holds what a procedure uses: powerloader-procedure/2 with a step's url, a wait, an answer's
+ * when, a value's derive or each; else /1, which Power Loader 1.5 and earlier read.
+ */
+export function procedureSchemaFor(doc) {
+  const steps = isObj(doc) && Array.isArray(doc.steps) ? flattenSteps({ steps: doc.steps.filter(isObj) }).map((x) => x.step) : [];
+  const v2 = steps.some((st) => st.url !== undefined || st.kind === 'wait' || (Array.isArray(st.answers) && st.answers.some((a) => isObj(a) && 'when' in a)))
+    || (Array.isArray(doc?.values) && doc.values.some((v) => isObj(v) && ('derive' in v || 'each' in v)));
+  return v2 ? SCHEMA_2 : SCHEMA;
+}
+
+// A version 1 procedure as this version reads it: what version 2 added is ignored (each was warned about), a wait
+// is a kind it doesn't know, so other. Drafting reads it so, and a version 1 file drafts as it did before.
+const asRead = (doc) => {
+  if (doc?.schema !== SCHEMA) return doc;
+  const out = structuredClone(doc);
+  const walk = (steps) => (Array.isArray(steps) ? steps : []).forEach((st) => {
+    if (!isObj(st)) return;
+    for (const a of Array.isArray(st.answers) ? st.answers : []) if (isObj(a)) { delete a.when; walk(a.steps); }
+  });
+  walk(out.steps);
+  for (const v of Array.isArray(out.values) ? out.values : []) if (isObj(v)) { delete v.derive; delete v.each; }
+  return out;
+};
 
 // ------------------------------------------------------------------ validation
 
@@ -231,6 +521,18 @@ const personalIn = (texts) => {
 };
 const personalWarning = (at, found) => `${at} may have personal data in it, ${found.join(' and ')}: a procedure must not have any, so replace it with a description or a team’s address`;
 
+// An answer may go back to a step before its decision, at the decision's own level or one it is nested in, and
+// not to a decision: in a flow a decision is asked where its answer is first needed (procedure-loops.md).
+function backError({ where, target, decision, path }, places) {
+  const to = places.get(target);
+  const from = places.get(decision);
+  if (!to) return `${where} goes back to ${show(target)}, which isn't one of the procedure's steps`;
+  if (!from || to.index >= from.index) return `${where} goes back to step ${target}, which isn't before the decision: an answer can only go back to an earlier step`;
+  if (!within(to.path, path)) return `${where} goes back to step ${target}, which is on another answer's branch: an answer can only go back to a step at its decision's level or one it is under`;
+  if (to.kind === 'decide') return `${where} goes back to step ${target}, a decision: go back to the step before it, and the decision is asked again`;
+  return '';
+}
+
 /**
  * Check a parsed procedure. Returns { errors, warnings }, each a list of sentences; a procedure with errors is
  * left out. Kinds this version doesn't know, and keys nothing uses, are warnings, so a newer conversion never
@@ -243,7 +545,9 @@ export function validateProcedure(doc) {
   const unused = (obj, keys, at, who = 'this version') => {
     for (const k of Object.keys(obj)) if (!keys.includes(k)) warnings.push(`${at} has a key ${who} doesn't use, ${show(k)}: it is ignored`);
   };
-  if (doc.schema !== SCHEMA) errors.push(`schema must be ${show(SCHEMA)}`);
+  if (!SCHEMAS.includes(doc.schema)) errors.push(`schema must be ${show(SCHEMA)}${doc.schema === undefined || typeof doc.schema !== 'string' || !/^powerloader-procedure\//.test(doc.schema) ? '' : ` or ${show(SCHEMA_2)}`}`);
+  const v2 = doc.schema === SCHEMA_2;
+  noteOlder(doc);
   if (doc.id === undefined) errors.push('The procedure has no id');
   else if (typeof doc.id !== 'string' || !ID.test(doc.id)) errors.push(`The procedure's id ${typeof doc.id === 'string' ? `${show(doc.id)} isn't allowed` : `isn't allowed (it is ${typeName(doc.id)})`}: ${ID_RULE}`);
   if (!isText(doc.name)) errors.push('The procedure has no name');
@@ -303,16 +607,23 @@ export function validateProcedure(doc) {
         else if (chars(v.name) > LIMITS.name) errors.push(`${at} has a name over ${LIMITS.name} characters`);
         if (v.type !== undefined && !TYPES.includes(v.type)) errors.push(typeof v.type === 'string' ? `${at} has the type ${show(v.type)}, which isn't one of ${TYPES.join(', ')}` : `${at} has a type that isn't one of ${TYPES.join(', ')} (it is ${typeName(v.type)})`);
         if (v.note !== undefined && typeof v.note !== 'string') errors.push(`${at}: note must be text`);
-        unused(v, ['id', 'name', 'type', 'note'], at);
+        unused(v, ['id', 'name', 'type', 'note', ...(v2 ? ['derive', 'each'] : [])], at);
+        // One for each item (procedure 2): what the list is of, an id; it is read or typed, never worked out.
+        if (v2 && v.each !== undefined) {
+          if (typeof v.each !== 'string' || !ITEM.test(v.each)) errors.push(`${at}: each must be the id of what the value is one of for each, such as householdMember (letters and digits)`);
+          else if (v.derive !== undefined) errors.push(`${at} has each and derive: a value for each item is read or written down, and what is worked out from it is a value of its own`);
+        }
       });
     }
   }
 
   const used = new Set();
   const stepIds = new Set();
+  // Each step's place, in reading order: its index and path, for checking where an answer goes back to.
+  const places = new Map();
   let count = 0;
   const c = {
-    errors, warnings, systems, values, unused,
+    errors, warnings, systems, values, unused, backs: [], v2, decisions: [], index: () => places.size - 1,
     use(id, at, verb) {
       used.add(id);
       if (!values.has(id)) errors.push(`${at} ${verb} ${show(id)}, which isn't one of the procedure's values`);
@@ -327,14 +638,16 @@ export function validateProcedure(doc) {
         else if (typeof step.id !== 'string' || !ID.test(step.id)) errors.push(badId(p, step.id, ID_RULE));
         else {
           if (stepIds.has(step.id)) errors.push(`The step id ${step.id} is used more than once`);
+          else places.set(step.id, { index: places.size, path, kind: step.kind });
           stepIds.add(step.id);
           at = `Step ${step.id}`;
         }
         if (!isText(step.kind)) errors.push(`${at} has no kind`);
         if (!isText(step.text)) errors.push(`${at} has no text`);
         else if (chars(step.text) > LIMITS.text) errors.push(`${at} has text over ${LIMITS.text} characters`);
+        if (step.url !== undefined && !isStepUrl(step.url)) errors.push(typeof step.url === 'string' ? `${at}'s url ${show(step.url)} isn't a web address: it must start http:// or https://, have no spaces and be at most ${LIMITS.url} characters` : `${at}'s url must be a web address (it is ${typeName(step.url)})`);
         if (!isText(step.kind)) return;
-        if (!Object.hasOwn(KINDS, step.kind)) {
+        if (kindOf(step) === 'other' && step.kind !== 'other') {
           // Kept, and treated as other. Its keys may mean something to a newer version, so none is checked.
           warnings.push(`${at} is of a kind this version doesn't know, ${show(step.kind)}: it is treated as other`);
           return;
@@ -346,7 +659,8 @@ export function validateProcedure(doc) {
           allowed.push('answers'); // reported once, as the error
         }
         unused(step, allowed, at, 'its kind');
-        for (const [k, fn] of Object.entries(own)) if (k in step || k === 'answers') fn(step[k], at, c, step, path, p);
+        // A wait is its days: it has nothing else to say how long.
+        for (const [k, fn] of Object.entries(own)) if (k in step || k === 'answers' || (k === 'days' && step.kind === 'wait')) fn(step[k], at, c, step, path, p);
         const email = step.kind === 'email' && isObj(step.email) ? Object.values(step.email) : [];
         const found = personalIn([step.text, ...email, ...(step.kind === 'decide' && Array.isArray(step.answers) ? step.answers.map((a) => a?.answer) : [])]);
         if (found.length) warnings.push(personalWarning(at, found));
@@ -355,16 +669,156 @@ export function validateProcedure(doc) {
       });
     },
   };
+  if (v2) {
+    for (const v of values.values()) if (v.derive !== undefined) deriveCheck(v, `Value ${v.id}`, c);
+    errors.push(...deriveCycles(values));
+  }
   if (!Array.isArray(doc.steps) || !doc.steps.length) errors.push('The procedure has no steps');
   else {
     c.walk(doc.steps, [], 'steps');
     if (count > LIMITS.steps) errors.push(`The procedure has ${count} steps counting nested ones: at most ${LIMITS.steps}`);
+    for (const b of c.backs) { const e = backError(b, places); if (e) errors.push(e); }
+    if (v2 && !errors.length) {
+      const flat = flattenSteps(doc);
+      for (const dc of c.decisions) errors.push(...decisionErrors(dc, flat, values));
+      // A worked-out value is the case's to work out: no step reads it from a page.
+      for (const { step } of flat) for (const vid of kindOf(step) === 'read' && Array.isArray(step.reads) ? step.reads : []) if (values.get(vid)?.derive !== undefined) errors.push(`Step ${step.id} reads ${vid}, which is worked out: no step reads a worked-out value`);
+    }
   }
   for (const id of values.keys()) if (!used.has(id)) warnings.push(`Value ${id} isn't used by any step`);
   const about = personalIn([doc.name, doc.summary, doc.intro, ...(Array.isArray(doc.tags) ? doc.tags : []),
     ...[...values.values()].flatMap((v) => [v.name, v.note]), ...(Array.isArray(doc.systems) ? doc.systems.flatMap((x) => (isObj(x) ? [x.name, x.hint] : [])) : [])]);
   if (about.length) warnings.push(personalWarning('The procedure’s name, summary, intro, tags, values or systems', about));
+  if (!errors.length) warnings.push(...messWarnings(doc));
+  // The version a file is written in: the lowest that holds what it uses (procedureSchemaFor()).
+  if (!errors.length && SCHEMAS.includes(doc.schema) && procedureSchemaFor(doc) !== doc.schema) {
+    if (v2) warnings.push(`Nothing in this procedure needs version 2: write it as ${show(SCHEMA)}, which Power Loader 1.5.1 reads too`);
+    else {
+      const steps = flattenSteps({ steps: doc.steps }).map((x) => x.step);
+      const uses = [steps.some((st) => st.url !== undefined) ? 'a step’s url' : null, steps.some((st) => st.kind === 'wait') ? 'a wait' : null,
+        steps.some((st) => Array.isArray(st.answers) && st.answers.some((a) => isObj(a) && 'when' in a)) ? 'an answer’s when' : null,
+        (doc.values || []).some((v) => isObj(v) && 'derive' in v) ? 'a value’s derive' : null,
+        (doc.values || []).some((v) => isObj(v) && 'each' in v) ? 'a value’s each' : null].filter(Boolean);
+      warnings.push(`Version 1 can’t hold ${uses.join(', ')}: make the schema ${show(SCHEMA_2)} (read by Power Loader after 1.5.1)`);
+    }
+  }
   return { errors, warnings };
+}
+
+// ------------------------------------------------------------------ what a written procedure often gets wrong
+
+// Words that make a step work away from the computer (a call, a letter, a home visit, a paper form to print or
+// sign): on a step of a kind that needs a page on a system, the flow would wait for a page no system has. Each
+// warning is a question for the person, so each pattern is work done, not a word about it: a call to a person said
+// first in its clause ("Phone the tenant", not "Call the API" or "(phone the tenant / letter)"); a letter or the
+// post (not a payment posted to an account); a visit to a person or their home (not "the visit record" or "Visit the
+// tenant record"); a form printed or a PDF filled (not the PDF viewer, or print preview); someone signing (not a
+// signature recorded, or a declaration signed on screen); meeting in person (not "the in person verification flag").
+const PERSON = '(?:the (?:client|tenant|landlord|applicant|customer|claimant)(?![’\'])|them|him|her)';
+const AWAY = new RegExp([
+  `(?:^|[.;:!?]\\s+|\\b(?:then|and)\\s+)(?:phone|ring|call|telephone) ${PERSON}`,
+  '\\b(?:by|in the) (?:post|phone|telephone|letter)\\b|\\b(?:on|over) the (?:phone|telephone)\\b',
+  `\\bwrite to ${PERSON}|\\b(?:send|post) (?:a|the) letter\\b|\\bpost(?:ed)? (?:${PERSON} )?(?:it|them|a|the) (?:letter|form|copy|pack)\\b|\\bpost (?:it|them) (?:out|back|to)\\b|\\bpost it\\b(?![\\w ]{0,12}\\b(?:on|to) the (?:account|system|record))`,
+  '\\bprint (?:it|them|out|off|the (?:[\\w-]+ )?(?:form|letter|copy|pack|declaration))\\b',
+  '\\b(?:a|the|this) (?:[\\w-]+ )?PDF\\b(?! (?:viewer|reader|preview))|\\bPDF form\\b|\\bpaper (?:form|copy)\\b',
+  `\\bvisit (?:the|their) (?:property|home|house)\\b|\\bvisit ${PERSON}(?! (?:record|file|page|account|details|notes|screen))\\b|\\bat (?:their )?home\\b`,
+  '\\b(?:at|do|make|book|arrange|carry out|during) (?:a|the) home visit\\b',
+  `\\b(?:get|ask) ${PERSON} to sign\\b|\\bhave ${PERSON} sign\\b|\\bwet signature\\b`,
+  `\\bwait for ${PERSON} to (?:call|ring|phone|reply|write)\\b|\\bmeet ${PERSON}`,
+  '\\bin person\\b(?! (?:verification|check|flag|id\\b))',
+].join('|'), 'i');
+// A value's name as words to compare: synonyms and abbreviations made the same ("NI number", "NINO" and "National
+// Insurance no."; "Tel", "Phone number" and "Telephone"; "Post code"; "E-mail"; "Surname"), and a possessive made
+// plain. A role word that tells two people apart stays ("Tenant phone" isn't "Client phone"), except before an
+// identifier only one person has here: "Client's NI number" is the NI number. "No" or "Ref" alone are left alone.
+const SAME_WORDS = [
+  [/\be-?mail address\b|\be-mail\b/g, 'email'], [/\bnino\b/g, 'national insurance number'], [/\bn\.?\s?i\.?(?=\s|$)/g, 'national insurance'],
+  [/\bref\.?(?=\s+(?:no|num|nr|number)\b)/g, 'reference'], [/(?<=\S\s+)(?:no|num|nr)\.?(?=\s|$)/g, 'number'], [/\bd\.?o\.?b\.?(?=\s|$)/g, 'date of birth'],
+  [/(?<=\S\s+)ref\.?(?=\s|$)/g, 'reference'], [/\b(?:telephone|tel)\b/g, 'phone'], [/\bphone number\b/g, 'phone'], [/\bpost code\b/g, 'postcode'],
+  [/\bsurname\b|\bfamily name\b/g, 'last name'], [/\bforename\b|\bgiven name\b/g, 'first name'],
+];
+const ONLY_ONE = /^(?:client|tenant|customer|applicant|claimant) (national insurance number|date of birth)$/;
+const nameWords = (name) => {
+  const plain = String(name).toLowerCase().replace(/[’']s\b/g, '').replace(/[^a-z0-9. -]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const w = SAME_WORDS.reduce((t, [re, to]) => t.replace(re, to), plain).replace(/[.-]/g, ' ').replace(/\s+/g, ' ').trim();
+  return w.replace(ONLY_ONE, '$1');
+};
+// Words that start work days or weeks later (a review six weeks after a referral, a reminder to chase in two weeks):
+// a case is worked one at a time, so in version 2 a wait step goes before it (in version 1, it may be a procedure of
+// its own). Each sentence on its own; one about
+// a date ("the date 14 days after the claim", "the 28 days after notice served date") is a value, not a wait.
+const N = '(?:\\d+|a|an|one|a few|few|two|three|four|five|six|seven|eight|nine|ten|twelve)';
+const SPAN = `${N} (?:working )?(?:days?|weeks?|months?)`;
+const LATER = new RegExp([
+  `\\b${SPAN} later\\b`,
+  `(?:^|\\b(?:then|and)\\s+)${SPAN} (?:after|on)\\b`,
+  `\\b(?:after|in|wait|waiting) ${SPAN}\\b`,
+  `\\bno (?:reply|answer|response|payment|contact)\\b[^.;:!?]{0,40}\\bwithin ${SPAN}\\b`,
+].join('|'), 'i');
+const laterIn = (text) => {
+  for (const part of String(text).split(/[.;:!?]\s+|,\s*/)) {
+    if (/\bdate\b/i.test(part)) continue;
+    const m = LATER.exec(part.trim());
+    if (m) return m[0];
+  }
+  return null;
+};
+const listIds = (ids) => (ids.length === 1 ? ids[0] : `${ids.slice(0, -1).join(', ')} and ${ids.at(-1)}`);
+
+/**
+ * Warnings for what written procedures often get wrong, on a valid procedure: a value used (filled, checked or put
+ * in an email) before any step reads it or writes it down; two values that are one under different names ("NI
+ * number", "National Insurance no."); an email naming a {value} the procedure doesn't have; a step on a system
+ * whose words are work away from the computer (a phone call, a letter, a paper form); the first step that starts
+ * work days or weeks later (a procedure that is really two).
+ */
+export function messWarnings(doc) {
+  const out = [];
+  const flat = flattenSteps(doc);
+  const ids = new Set((doc.values || []).map((v) => v.id));
+  const gotAt = new Map(); // value id → the first step that reads it or writes it down
+  flat.forEach(({ step }) => {
+    const kind = kindOf(step);
+    for (const vid of [...(kind === 'read' && Array.isArray(step.reads) ? step.reads : []), ...(kind === 'note' && typeof step.notes === 'string' ? [step.notes] : [])]) if (!gotAt.has(vid)) gotAt.set(vid, step.id);
+  });
+  const seen = new Set();
+  let laterSaid = false;
+  // A wait inside work done again until something holds (an answer going back to an earlier step, such as a reminder
+  // every 14 days until they pay) is how the procedure repeats, not a procedure of its own.
+  const at = new Map(flat.map(({ step }, i) => [step.id, i]));
+  const loops = flat.flatMap(({ step }, i) => (kindOf(step) === 'decide' && Array.isArray(step.answers) ? step.answers.filter((a) => isText(a?.back) && at.has(a.back)).map((a) => [at.get(a.back), i]) : []));
+  const inLoop = (id) => loops.some(([from, to]) => at.get(id) >= from && at.get(id) <= to);
+  // A step right after a wait at its path is the work later the wait is for (procedure 2).
+  const afterWait = (i) => { for (let j = i - 1; j >= 0; j--) if (JSON.stringify(flat[j].path) === JSON.stringify(flat[i].path)) return kindOf(flat[j].step) === 'wait'; return false; };
+  flat.forEach(({ step }, i) => {
+    const kind = kindOf(step);
+    const uses = [];
+    if (kind === 'fill' && Array.isArray(step.fills)) uses.push(...step.fills);
+    if (kind === 'check' && isObj(step.check)) uses.push(step.check.value);
+    const named = kind === 'email' && isObj(step.email) ? [step.email.subject, step.email.body, step.email.to, step.email.cc].flatMap((t) => templateVars(typeof t === 'string' ? t : '')) : [];
+    uses.push(...named.filter((k) => ids.has(k)));
+    const early = [...new Set(uses)].filter((vid) => gotAt.has(vid) && !seen.has(gotAt.get(vid)));
+    if (early.length) out.push(`Step ${step.id} uses ${listIds(early)} before any step reads ${early.length === 1 ? 'it' : 'them'} (step ${listIds([...new Set(early.map((v) => gotAt.get(v)))])}, later): put the steps in the order they are done`);
+    const unknown = [...new Set(named.filter((k) => !ids.has(k) && k !== 'ref'))];
+    if (unknown.length) out.push(`Step ${step.id}’s email has ${unknown.map((k) => `{${k}}`).join(', ')}, which ${unknown.length === 1 ? 'isn’t one' : 'aren’t'} of the procedure’s values: it is sent as it is`);
+    const away = (kind === 'visit' ? isText(step.system) : ['read', 'fill'].includes(kind)) && typeof step.text === 'string' ? AWAY.exec(step.text) : null;
+    if (away) out.push(`Step ${step.id} reads like work away from the computer (“${away[0].replace(/^[.;:!?\s]*(?:(?:then|and)\s+)?/i, '')}”): as a ${kind} step it waits for a page on a system, so make it other if no system has a page for it`);
+    const later = typeof step.text === 'string' && !inLoop(step.id) && kind !== 'wait' && !afterWait(i) ? laterIn(step.text) : null;
+    if (later && !laterSaid) {
+      laterSaid = true;
+      const said = `Step ${step.id} starts work later (“${later.replace(/^(?:then|and)\s+/i, '')}”): a case is worked one at a time, so `;
+      out.push(doc.schema === SCHEMA_2 ? `${said}put a wait step (kind wait, with its days) before it: the case waits, then the steps from here follow` : `${said}the steps from here may be a procedure of their own`);
+    }
+    seen.add(step.id);
+  });
+  const byWords = new Map();
+  for (const v of doc.values || []) {
+    const w = nameWords(v.name);
+    if (!w) continue;
+    if (byWords.has(w)) out.push(`Values ${byWords.get(w).id} (“${byWords.get(w).name}”) and ${v.id} (“${v.name}”) look like the same value: make them one if they are`);
+    else byWords.set(w, v);
+  }
+  return out;
 }
 
 /**
@@ -388,6 +842,7 @@ export function readProcedure(text) {
  * so nothing under it is walked.
  */
 export function flattenSteps(procedure) {
+  noteOlder(procedure);
   const out = [];
   const walk = (steps, path) => {
     for (const step of steps) {
@@ -439,16 +894,21 @@ const usesOf = (flat) => {
 // The field drafted for a value: keyed by its id, labelled with its name, typed by its hint or a guess from its
 // name; the library's own field when it has one by that key, with clash saying so when the types differ. Typed by
 // the caseworker when it is written down or checked, and never read on a page. { def, clash: text | null }
-const valueField = (v, how = new Set(), library = {}) => {
-  const typed = !how.has('reads') && (how.has('notes') || how.has('checks'));
-  const type = v.type || guessType(v.name);
+// v2: a version 2 procedure's: a yes/no value reads "Yes, since …" as yes (fields.js yesNoFirst).
+const valueField = (v, how = new Set(), library = {}, v2 = false) => {
+  // Worked out (procedure 2): never typed, of the type its way gives when the procedure doesn't say.
+  const worked = v.derive !== undefined;
+  const typed = !worked && !how.has('reads') && (how.has('notes') || how.has('checks'));
+  const type = v.type || (worked ? deriveType(deriveWays(v.derive)[0] || {}, new Map()) : guessType(v.name));
   let def = { label: nameFrom(v.name, LABEL), type, ...(typed ? { manual: true } : {}) };
   let clash = null;
   if (Object.hasOwn(library, v.id) && isObj(library[v.id])) {
-    if (typeOf(library[v.id]) !== type) clash = `${v.name} (${v.id}) is ${type} in the procedure but ${typeOf(library[v.id])} in the library’s fields: the library’s field is used`;
+    if (typeOf(library[v.id]) !== type) clash = `${v.name} (${v.id}) ${v.type ? `is ${type} in the procedure but` : `looks like ${type} by its name but is`} ${typeOf(library[v.id])} in the library’s fields: the library’s field is used`;
     def = { ...libraryDef(library[v.id]), ...(typed ? { manual: true } : {}) };
   }
-  return { def: cleanDef({ ...def, procedure: v.id, drafted: true }), clash };
+  // One for each item (a list in the case, lib/lists.js): its field is a list's column, whatever the library's is.
+  // A name of each of them (each person in the household's) is personal data: the AI boundary knows it as a name.
+  return { def: cleanDef({ ...def, ...(worked ? { derive: flowDerive(v.derive) } : {}), ...(v2 && typeOf(def) === 'boolean' ? { yesNoFirst: true } : {}), ...(isEach(v) ? { each: v.each } : {}), ...(isEach(v) && !def.privacy && nameLike(v) ? { privacy: 'person_name' } : {}), procedure: v.id, drafted: true }), clash };
 };
 
 // A page as drafting makes it: no template, no instructions yet, marked as drafted.
@@ -470,7 +930,8 @@ const addressFor = (role, system, systems) => (['guide', 'input', 'output'].incl
  * decision or a yes/no check) or rules (`rule.procedure`). Returns { flow, notes }: notes are what the panel
  * says about the draft, each { code, text, step? }.
  */
-export function draftFromProcedure(procedure, { fields: library = {}, systems = {}, from = 'library', id = `f-${procedure.id}`, at = '' } = {}) {
+export function draftFromProcedure(original, { fields: library = {}, systems = {}, from = 'library', id = `f-${original.id}`, at = '' } = {}) {
+  const procedure = asRead(original);
   const flat = flattenSteps(procedure);
   const keys = flat.map(({ path }) => pathKey(path));
   const values = new Map((procedure.values || []).map((v) => [v.id, v]));
@@ -480,16 +941,18 @@ export function draftFromProcedure(procedure, { fields: library = {}, systems = 
   if (intro.length > TEXT) notes.push({ code: 'intro-cut', text: `The procedure’s intro is over ${TEXT} characters, so the flow’s guidance has only its first ${TEXT}` });
   const flow = {
     schema: FLOW_SCHEMA, id, name: nameFrom(procedure.name, 80), guidance: cutTo(intro, TEXT), created: at, updated: at, fields: {}, pages: [], journey: [], timelines: [],
-    procedure: { id: procedure.id, version: procedure.version || '', name: procedure.name, from, doc: structuredClone(procedure), notNeeded: [] },
+    procedure: { id: procedure.id, version: procedure.version || '', name: procedure.name, from, doc: structuredClone(original), notNeeded: [] },
   };
 
   // Fields. A value's key is its id; a step's own field (a decision, a yes/no) gets a key no value or library field has.
   const taken = Object.fromEntries([...Object.keys(library), ...values.keys()].map((k) => [k, true]));
   const value = (vid) => {
     if (Object.hasOwn(flow.fields, vid)) return;
-    const { def, clash } = valueField(values.get(vid), uses.get(vid), library);
+    const { def, clash } = valueField(values.get(vid), uses.get(vid), library, original?.schema === SCHEMA_2);
     if (clash) notes.push({ code: 'clash', value: vid, text: clash });
     flow.fields[vid] = def;
+    // A value worked out from others: they are fields too.
+    if (values.get(vid)?.derive !== undefined) for (const src of deriveIds(values.get(vid).derive)) if (values.has(src)) value(src);
   };
   const field = (def, stepId) => {
     const key = fieldKey(def.label, taken);
@@ -529,11 +992,13 @@ export function draftFromProcedure(procedure, { fields: library = {}, systems = 
     }
     return start;
   };
+  // The steps an answer goes back to.
+  const goneBackTo = goneBackIds(procedure);
   const ctx = (i) => {
     const { step } = flat[i];
     const sibling = (j) => (j >= 0 && j < flat.length && keys[j] === keys[i] ? { step: flat[j].step, index: j } : null);
     return {
-      index: i, first: i === 0, fields: flow.fields, valueIds: new Set((procedure.values || []).map((v) => v?.id)),
+      index: i, first: i === 0, goneBackTo: goneBackTo.has(step.id), fields: flow.fields, valueIds: new Set((procedure.values || []).map((v) => v?.id)),
       value, field: (def) => field(def, step.id),
       gathered: (vid) => !!uses.get(vid)?.has('reads'),
       fillers: (vid) => fillers.get(vid) || [],
@@ -575,16 +1040,19 @@ export function draftFromProcedure(procedure, { fields: library = {}, systems = 
   for (const fn of pending.rules) fn();
   for (const i of [...visits.keys()]) pageOf(i);
   for (const fn of pending.others) fn();
-  // A flow needs a form to fill and a page to clip.
+  // A flow needs a page to clip, and a form to fill unless it ends with an email or a note.
   if (!entries.some((e) => e.page.role === 'input')) {
     page('input', 'Page to clip', 'p-clip', Infinity, []);
     notes.push({ code: 'no-read', text: 'The procedure has no step that reads values from a page, so the draft has an empty page to clip, “Page to clip”: a flow needs one' });
   }
-  if (!entries.some((e) => e.page.role === 'output')) {
+  // A procedure that fills no form but sends an email or has the caseworker write a note ends with those: it needs no
+  // form (lib/flows.js startable()).
+  if (!entries.some((e) => e.page.role === 'output') && !entries.some((e) => e.page.role === 'email') && !flat.some(({ step }) => kindOf(step) === 'note')) {
     page('output', 'Form to fill', 'p-form', Infinity, []);
     notes.push({ code: 'no-fill', text: 'The procedure has no step that fills in a form, so the draft has an empty form to fill, “Form to fill”: a flow needs one' });
   }
   for (const fn of pending.lines) fn();
+  draftBacks(flat, keys, entries, { placed, held, page, notes });
   firstPage();
 
   // Instructions in reading order, and a condition for each decision the page's steps are under.
@@ -607,13 +1075,60 @@ export function draftFromProcedure(procedure, { fields: library = {}, systems = 
   return { flow, notes };
 }
 
+/**
+ * A page for each answer that goes back (procedure-loops.md, *Drafting*): a page to visit with no address, after the
+ * answer's own pages, with `back: { to, procedure: { step, answer } }`. It goes back to a page made before the
+ * decision at the target step's own path: the page the step is on or its words are a line on, else the first page
+ * after it, else the last page before it; with none, a note says so and the page has no target.
+ */
+function draftBacks(flat, keys, entries, { placed, held, page, notes }) {
+  const index = new Map(flat.map(({ step }, i) => [step.id, i]));
+  flat.forEach(({ step, path }, i) => {
+    if (kindOf(step) !== 'decide') return;
+    // Each answer's steps come after the earlier answers' in reading order: its page goes after the last of them.
+    let upTo = i;
+    step.answers.forEach((a, n) => {
+      const branch = [...path, { step: step.id, answer: a.answer }];
+      const own = flat.map((x, j) => (within(branch, x.path) ? j : -1)).filter((j) => j > i);
+      const last = own.length ? Math.max(...own) : upTo;
+      upTo = Math.max(upTo, last);
+      if (typeof a?.back !== 'string' || !index.has(a.back)) return;
+      const ti = index.get(a.back);
+      // A page made before the decision, at the target's own path, so going back never re-asks an outer question.
+      const made = (p) => entries.find((e) => e.page === p);
+      const before = (p) => !!p && made(p)?.index < i && pathKey(made(p).path) === keys[ti];
+      const at = (from, to) => entries.filter((e) => e.index > from && e.index < to && pathKey(e.path) === keys[ti]).sort((x, y) => x.index - y.index);
+      // A step that is a line in an earlier step's page (a note, a check, a step of another kind) is gone back to on
+      // the first page after it, so the earlier page's steps aren't done again; failing that, on the page it is on.
+      const line = !PAGE_ROLE[kindOf(flat[ti].step)];
+      const its = [placed.get(ti), held.get(ti)].find((p) => before(p) && !(line && made(p).index < ti));
+      const target = its || at(ti, i)[0]?.page || [placed.get(ti), held.get(ti)].find(before) || at(-Infinity, ti).at(-1)?.page || null;
+      // Named Go back: the step it goes back to is named as it is when the flow is compiled (flows.js stepName()).
+      const p = page('guide', BACK_NAME, `p-back-${step.id}-${n + 1}`, last + 0.5, branch);
+      delete p.match;
+      p.back = { to: target ? target.id : '', procedure: { step: step.id, answer: a.answer } };
+      if (!target) notes.push({ code: 'back-no-page', step: step.id, text: `Step ${step.id}’s answer “${a.answer}” goes back to step ${a.back}, which isn’t on a page, so its Go back step has no step to go back to yet: choose one` });
+    });
+  });
+}
+
+// The ids of the steps an answer goes back to.
+const goneBackIds = (procedure) => new Set(flattenSteps(procedure).flatMap(({ step }) => (kindOf(step) === 'decide' ? (step.answers || []).map((a) => a?.back) : [])).filter((x) => typeof x === 'string'));
+
 // The kinds whose step is a page of a role of its own; any other step on a page is a line in its instructions.
-const PAGE_ROLE = { visit: 'guide', read: 'input', fill: 'output', email: 'email' };
+const PAGE_ROLE = { visit: 'guide', read: 'input', fill: 'output', email: 'email', wait: 'guide' };
 // The field drafted for a value, if the flow still has it: keyed by the value's id, with that id as its procedure.
 const fieldFor = (flow, vid) => (Object.hasOwn(flow.fields, vid) && flow.fields[vid].procedure === vid ? vid : null);
 // The field drafted for a step (a decision, a yes/no), if the flow still has it. A step and a value may share an
 // id; a step's own field never has a value's id as its key, so the value's field is not the step's.
 const stepFieldFor = (flow, procedure, sid) => Object.keys(flow.fields).find((k) => flow.fields[k].procedure === sid && !(k === sid && (procedure.values || []).some((v) => v.id === sid))) || null;
+// stepFieldFor() for every step, from one pass over the fields: (step id) → its field's key, or null.
+const stepFields = (flow, procedure) => {
+  const values = new Set((procedure.values || []).map((v) => v.id));
+  const by = new Map();
+  for (const [k, f] of Object.entries(flow.fields)) if (typeof f?.procedure === 'string' && !(k === f.procedure && values.has(k)) && !by.has(f.procedure)) by.set(f.procedure, k);
+  return (sid) => by.get(sid) ?? null;
+};
 
 // Is a step's own page conditioned as its path says, a condition on each decision's field it is under for its
 // answer? null when it is; 'lost' when a decision's field is gone; 'changed' when the field is there but the page's
@@ -636,10 +1151,14 @@ const conditionOf = (flow, procedure, page, path) => {
  */
 export function coverage(flow, procedure) {
   const notNeeded = flow.procedure?.notNeeded || [];
+  // The first page each step is on, and each step's own field: looked up once, not for every step.
+  const pageOfStep = new Map();
+  for (const p of flow.pages) for (const id of Array.isArray(p.procedure) ? p.procedure : []) if (!pageOfStep.has(id)) pageOfStep.set(id, p);
+  const own = stepFields(flow, procedure);
   const steps = flattenSteps(procedure).map(({ step, path }) => {
     const kind = kindOf(step);
-    const page = flow.pages.find((p) => Array.isArray(p.procedure) && p.procedure.includes(step.id));
-    const key = kind === 'note' && typeof step.notes === 'string' ? fieldFor(flow, step.notes) : stepFieldFor(flow, procedure, step.id);
+    const page = pageOfStep.get(step.id);
+    const key = kind === 'note' && typeof step.notes === 'string' ? fieldFor(flow, step.notes) : own(step.id);
     const rules = flow.pages.filter((p) => (p.form?.rules || []).some((r) => r?.procedure === step.id));
     let place = null;
     const condition = page && PAGE_ROLE[kind] === page.role ? conditionOf(flow, procedure, page, path) : null;
@@ -747,6 +1266,7 @@ const MAKE = {
   fill: ['output', 'line'],
   email: ['email', 'line'],
   other: ['line', 'guide', 'field'],
+  wait: ['guide', 'line'],
 };
 const MAKE_LABELS = { guide: 'A page to visit', input: 'A page to clip', output: 'A form to fill', email: 'An email to send', line: 'A line in a page’s instructions', rule: 'A rule on the form that fills its value' };
 const FIELD_LABELS = { note: 'A field the caseworker fills in', check: 'A yes or no the caseworker answers', decide: 'A choice the caseworker makes', other: 'A field the caseworker fills in' };
@@ -825,7 +1345,7 @@ export function makeStep(flow, stepId, as, { fields: library = {}, systems = {},
     if (!values.has(vid)) return null;
     if (Object.hasOwn(flow.fields, vid)) flow.fields[vid] = { ...flow.fields[vid], procedure: vid };
     else {
-      const { def, clash } = valueField(values.get(vid), uses.get(vid), library);
+      const { def, clash } = valueField(values.get(vid), uses.get(vid), library, doc?.schema === SCHEMA_2);
       if (clash) notes.push({ code: 'clash', value: vid, text: clash });
       flow.fields[vid] = def;
     }
@@ -860,7 +1380,9 @@ export function makeStep(flow, stepId, as, { fields: library = {}, systems = {},
       return finish({ text: `Step ${i + 1} is now the field ${flow.fields[key].label}`, key });
     }
     if (kind === 'check' && isObj(step.check)) value(step.check.value);
-    const def = kind === 'decide' ? { label, type: 'choice', options: step.answers.map((a) => a.answer), manual: true }
+    const worked = kind === 'decide' && doc.schema === SCHEMA_2 && step.answers.some((a) => 'when' in a);
+    if (worked) for (const vid of valuesIn(step.answers.map((a) => a.when).filter(Boolean))) value(vid);
+    const def = kind === 'decide' ? { label, type: 'choice', options: step.answers.map((a) => a.answer), ...(worked ? { derive: { choose: [...step.answers.filter((a) => 'when' in a), ...step.answers.filter((a) => !('when' in a))].map((a) => ({ option: a.answer, ...('when' in a ? { when: flowWhen(a.when) } : {}) })) } } : { manual: true }) }
       : kind === 'check' ? { label, type: 'boolean', manual: true } : { label, type: 'longtext', manual: true };
     const taken = Object.fromEntries([...Object.keys(library), ...values.keys(), ...Object.keys(flow.fields)].map((k) => [k, true]));
     const key = fieldKey(def.label, taken);
@@ -873,6 +1395,7 @@ export function makeStep(flow, stepId, as, { fields: library = {}, systems = {},
   const p = blankPage(as, nameFrom(step.text, PAGE_NAME), id, addressFor(as, onSystem(step) ? step.system : null, systems));
   p.procedure = [step.id];
   p.step.text = cutTo(step.text, TEXT);
+  if (as === 'guide' && kind === 'wait' && doc.schema === SCHEMA_2 && Number.isInteger(step.days)) { delete p.match; p.wait = { days: step.days }; }
   if (as === 'input' && kind === 'read') for (const vid of step.reads || []) value(vid);
   if (as === 'output' && kind === 'fill') {
     for (const vid of step.fills || []) value(vid);
@@ -1019,10 +1542,16 @@ export function procedureGuidance(flow, page) {
   const used = [...new Set(steps.flatMap((s) => [...(kindOf(s) === 'read' ? s.reads || [] : []), ...(kindOf(s) === 'fill' ? s.fills || [] : [])]))];
   // A value bound to a label on this page (by the assistant, from what the person let it see) says where
   // it is, so the template request finds it there.
-  const near = (key) => { const b = flow.fields[key]?.bound; return isObj(b) && b.page === page.id && b.label ? `, next to “${b.label}”` : ''; };
+  // A label bound by its end ("’s weekly income"), its start a name the person kept back: the words before it differ
+  // from case to case, so the template finds it by the part of the page it is in. ("* Date of birth" is whole.)
+  const near = (key) => {
+    const b = flow.fields[key]?.bound;
+    if (!isObj(b) || b.page !== page.id || !b.label) return '';
+    return /^['’]s\s/.test(b.label) ? `, next to a label that ends “${b.label}” (the words before it differ from case to case: find it by the part of the page it is in, never with valueFor())` : `, next to “${b.label}”`;
+  };
   const boundHere = Object.keys(flow.fields).filter((k) => near(k) && !used.some((vid) => fieldFor(flow, vid) === k));
   const rows = [
-    ...used.map((vid) => [vid, fieldFor(flow, vid)]).filter(([, key]) => key).map(([vid, key]) => `- ${names.get(vid)}: key ${key}, ${typeOf(flow.fields[key])}${near(key)}`),
+    ...used.map((vid) => [vid, fieldFor(flow, vid)]).filter(([, key]) => key).map(([vid, key]) => `- ${names.get(vid)}: key ${key}, ${typeOf(flow.fields[key])}${near(key)}${typeof flow.fields[key].each === 'string' ? `, one for each ${itemWords(flow.fields[key].each)} (on a form, the box in the first row of its table)` : ''}`),
     ...boundHere.map((key) => `- ${flow.fields[key].label}: key ${key}, ${typeOf(flow.fields[key])}${near(key)}`),
   ];
   const head = [...(rows.length ? ['Values, with the key to give each:', ...rows] : []), 'Steps:'];
@@ -1041,6 +1570,32 @@ export function procedureGuidance(flow, page) {
   }
   const cut = (t) => (t.length <= cap ? t : cap > 1 ? `${cutTo(t, cap - 1)}…` : '…');
   return cutTo([...head, ...items.map(([num, t]) => num + cut(t))].join('\n'), GUIDANCE_CHARS);
+}
+
+// ------------------------------------------------------------------ where each step is in its source
+
+/**
+ * Where a page's procedure steps are in their source: each step it came from (its own, the checks that are its
+ * form's rules, and the decision whose answer it is under, which the Case tab asks on it) that has a `url`, in the
+ * procedure's order, each address once. Worked out from the procedure the flow keeps, never stored on the page, so
+ * a newer copy of the procedure brings its addresses with it. [{ step, text, url }]; [] for a page from no
+ * procedure or whose steps have no address.
+ */
+export function pageSources(flow, page) {
+  const doc = flow?.procedure?.doc;
+  if (!isObj(doc) || !Array.isArray(doc.steps) || !isObj(page)) return [];
+  const flat = flattenSteps(doc);
+  const own = Array.isArray(page.procedure) ? page.procedure : [];
+  const under = flat.find(({ step }) => own.includes(step.id))?.path.at(-1)?.step;
+  const ids = new Set([...own, ...(under ? [under] : []), ...(Array.isArray(page.form?.rules) ? page.form.rules.map((r) => r?.procedure) : [])]);
+  const seen = new Set();
+  const out = [];
+  for (const { step } of flat) {
+    if (!ids.has(step.id) || !isStepUrl(step.url) || seen.has(step.url)) continue;
+    seen.add(step.url);
+    out.push({ step: step.id, text: step.text, url: step.url });
+  }
+  return out.slice(0, MAX_SOURCES);
 }
 
 // ------------------------------------------------------------------ search
@@ -1114,7 +1669,7 @@ export function bySource(list) {
 
 // A procedure names its group by id; the library names the groups once, in library.json's `groups`:
 // { [id]: { name } }, checked by the sync (lib/library-sync.js groupsErrors()).
-export const MAX_GROUP_NAME = 80;
+export const MAX_GROUP_NAME = 120;
 /** Is this an id a group may have? The same rule as a procedure's id. */
 export const isGroupId = (id) => typeof id === 'string' && ID.test(id);
 /** A group's name as library.json gives it, trimmed, or null when it has none it may use. */
@@ -1247,6 +1802,23 @@ export function describedId(name) {
   return `${DESCRIBED}-${slug || 'flow'}`.slice(0, 40).replace(/-+$/, '');
 }
 
+// A procedure's answer `when` ({ value, above: 500 }, { any: [ … ] }, a list), in words: val(id) names a value.
+const PROC_IS = { above: 'is over', below: 'is under', atLeast: 'is at least', atMost: 'is at most', before: 'is before', after: 'is after', equals: 'is' };
+export function whenWords(w, val) {
+  if (Array.isArray(w)) return w.map((x) => whenWords(x, val)).join(' and ');
+  if (!isObj(w)) return String(w);
+  if (Array.isArray(w.any)) return `either ${w.any.map((x) => whenWords(x, val)).join(', or ')}`;
+  const is = Object.keys(PROC_IS).find((k) => k in w);
+  const to = typeof w[is] === 'string' && !/^\d{4}-\d\d-\d\d$/.test(w[is]) && w[is] !== 'today' && is !== 'equals' ? val(w[is]) : JSON.stringify(w[is]);
+  return `${val(w.value)} ${PROC_IS[is] || 'is'} ${to}`;
+}
+// A value's `derive`, in words: val(id) names a value.
+export function deriveWords(d, val) {
+  return (Array.isArray(d) ? d : [d]).map((x) => (!isObj(x) ? '' : 'age' in x ? `the age from ${val(x.age)}` : 'sum' in x ? `the sum of ${x.sum.map(val).join(', ')}`
+    : 'addDays' in x ? `${x.addDays[1]} days after ${x.addDays[0] === 'today' ? 'today' : val(x.addDays[0])}` : 'today' in x ? 'today'
+      : 'count' in x ? `how many ${val(x.count)}` : 'min' in x ? `the least ${val(x.min)}` : 'max' in x ? `the most ${val(x.max)}` : '')).filter(Boolean).join(', else ');
+}
+
 /**
  * The procedure the ✦ request wrote from a description (lib/ai/tasks.js, 'procedure'), as a procedure file has
  * it: the answer's systems, values and steps, with the person's name for the flow, an id from it, and a
@@ -1264,6 +1836,8 @@ export function procedureFromAnswer(answer, { name }) {
     ...(Array.isArray(a.values) && a.values.length ? { values: a.values } : {}),
     steps: Array.isArray(a.steps) ? a.steps : [],
   };
+  // At the lowest version that holds what the steps use (a wait, a decision worked out, a value worked out).
+  doc.schema = procedureSchemaFor(doc);
   const { errors, warnings } = validateProcedure(doc);
   return { doc, errors, warnings };
 }

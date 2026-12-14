@@ -82,11 +82,24 @@ test('the demo library’s procedures and context note are indexed: procedures r
   const lib = demoLibrary();
   assert.deepEqual([lib.problems, lib.procedureProblems], [[], []]);
   assert.deepEqual(lib.procedures.map((b) => [b.path, b.id, b.name, b.version, b.warnings]), [
+    ['procedures/northshire-handbook/arrears-chase.json', 'arrears-chase', 'Arrears chase', '2026-12-11', []],
     ['procedures/northshire-handbook/arrears-recovery.json', 'arrears-recovery', 'Rent arrears recovery', '2026-12-10', []],
     ['procedures/northshire-handbook/change-of-circumstances.json', 'change-of-circumstances', 'Change of circumstances', '4', []],
+    ['procedures/northshire-handbook/council-tax-support.json', 'council-tax-support', 'Council Tax Support application', '2026-12-12', []],
+    ['procedures/northshire-handbook/hardship-fund.json', 'hardship-fund', 'Hardship fund award', '2026-12-12', []],
+    ['procedures/northshire-handbook/housing-costs-check.json', 'housing-costs-check', 'Housing costs check', '1', []],
     ['procedures/northshire-handbook/rent-support-review.json', 'rent-support-review', 'Rent support review', '2026-12-09', []],
+    ['procedures/northshire-handbook/tenancy-records-check.json', 'tenancy-records-check', 'Tenancy records check', '1', []],
+    ['procedures/northshire-handbook/tenancy-support-award.json', 'tenancy-support-award', 'Tenancy support award', '2', []],
+    // Messy on purpose (fixtures/procedures/demo/tenancy-sustainment.report.md): its warnings are the checks' test.
+    ['procedures/northshire-handbook/tenancy-sustainment.json', 'tenancy-sustainment', 'Tenancy sustainment', '2', [
+      'Step s5 uses tenancyRef and arrears before any step reads them (step s7, later): put the steps in the order they are done',
+      'Step s12 reads like work away from the computer (“a PDF”): as a fill step it waits for a page on a system, so make it other if no system has a page for it',
+      'Step s13 reads like work away from the computer (“post the client a copy”): as a fill step it waits for a page on a system, so make it other if no system has a page for it',
+      'Values nino (“NI number”) and niNumber (“National Insurance no.”) look like the same value: make them one if they are',
+    ]],
   ]);
-  const rsr = lib.procedures[2];
+  const rsr = lib.procedures[6];
   assert.deepEqual(rsr.doc, JSON.parse(demoProcedure('rent-support-review')));
   assert.equal(rsr.summary, rsr.doc.summary);
   assert.deepEqual(rsr.tags, ['housing', 'rent', 'reviews']);
@@ -111,7 +124,7 @@ test('a bad procedure is skipped and reported, never a problem for the library: 
   const lib = indexLibrary(withFiles({
     'procedures/not-json.json': '{ "schema": ',
     'procedures/invalid.json': JSON.stringify({ schema: 'powerloader-procedure/1', id: 'x', name: 'No steps' }),
-    'procedures/too-big.json': `${demoProcedure('rent-support-review')}${' '.repeat(100_000)}`,
+    'procedures/too-big.json': `${demoProcedure('rent-support-review')}${' '.repeat(500_000)}`,
     'procedures/parsed.json': JSON.parse(demoProcedure('rent-support-review')),
     'procedures/not-utf8.json': null,
     'procedures/new-kind.json': JSON.stringify(unknownKind),
@@ -122,7 +135,7 @@ test('a bad procedure is skipped and reported, never a problem for the library: 
   assert.equal(by['procedures/not-utf8.json'], 'The file was left out by the sync', 'held as null with no reason kept');
   assert.match(by['procedures/not-json.json'], /isn't JSON/);
   assert.match(by['procedures/invalid.json'], /steps/);
-  assert.match(by['procedures/too-big.json'], /over 100000 bytes/);
+  assert.match(by['procedures/too-big.json'], /over 500000 bytes/);
   assert.match(by['procedures/parsed.json'], /kept as text/);
   // A kind this version doesn't know is a warning, not a problem: the procedure is used.
   const kept = lib.procedures.find((b) => b.id === 'with-a-new-kind');
@@ -137,7 +150,7 @@ test('two procedures with one id are both left out, each reported; a context fil
     'context/glossary.md': { not: 'text' }, 'context/latin1.md': null, 'context/big.md': 'é'.repeat(50_001), 'context/fits.md': 'é'.repeat(50_000),
   }), skipped: { 'context/latin1.md': 'The file isn’t UTF-8 text' } });
   assert.deepEqual(lib.problems, [], 'none of them stops the library being used');
-  assert.deepEqual(lib.procedures.map((b) => b.id), ['arrears-recovery', 'change-of-circumstances']);
+  assert.deepEqual(lib.procedures.map((b) => b.id), ['arrears-chase', 'arrears-recovery', 'change-of-circumstances', 'council-tax-support', 'hardship-fund', 'housing-costs-check', 'tenancy-records-check', 'tenancy-support-award', 'tenancy-sustainment']);
   const by = Object.fromEntries(lib.procedureProblems.map((p) => [p.path, p.errors]));
   assert.deepEqual(by['procedures/northshire-handbook/rent-support-review.json'], ['procedures/copy.json, procedures/again.json have the same id, rent-support-review: procedures that share an id aren’t used']);
   assert.deepEqual(by['procedures/copy.json'], ['procedures/northshire-handbook/rent-support-review.json, procedures/again.json have the same id, rent-support-review: procedures that share an id aren’t used']);
@@ -164,7 +177,7 @@ test('a procedure without a version, summary or tags is listed with empty ones',
 
 test('a library procedure’s source is its folder under procedures/, named by library.json’s sources, else by the folder', () => {
   const NH = { id: 'northshire-handbook', name: 'Northshire Handbook' };
-  assert.deepEqual(demoLibrary().procedures.map((b) => b.source), [NH, NH, NH], 'the demo’s procedures come from one named source');
+  assert.deepEqual(demoLibrary().procedures.map((b) => b.source), [NH, NH, NH, NH, NH, NH, NH, NH, NH, NH], 'the demo’s procedures come from one named source');
   const copy = (id) => JSON.stringify({ ...JSON.parse(demoProcedure('rent-support-review')), id });
   const lib = indexLibrary(withFiles({ 'procedures/flat.json': copy('flat'), 'procedures/hub/a.json': copy('in-hub'), 'procedures/hub/deeper/b.json': copy('deeper') }));
   const by = Object.fromEntries(lib.procedures.map((b) => [b.id, b.source]));
@@ -175,7 +188,7 @@ test('a library procedure’s source is its folder under procedures/, named by l
   // A library with no sources and flat procedures/ is indexed as before, each with no source.
   const set = demoSet();
   const flat = { ...set, manifest: { ...set.manifest, sources: undefined }, files: Object.fromEntries(Object.entries(set.files).map(([p, v]) => [p.replace('procedures/northshire-handbook/', 'procedures/'), v])) };
-  assert.deepEqual(indexLibrary(flat).procedures.map((b) => [b.path, b.source]), [['procedures/arrears-recovery.json', null], ['procedures/change-of-circumstances.json', null], ['procedures/rent-support-review.json', null]]);
+  assert.deepEqual(indexLibrary(flat).procedures.map((b) => [b.path, b.source]), [['procedures/arrears-chase.json', null], ['procedures/arrears-recovery.json', null], ['procedures/change-of-circumstances.json', null], ['procedures/council-tax-support.json', null], ['procedures/hardship-fund.json', null], ['procedures/housing-costs-check.json', null], ['procedures/rent-support-review.json', null], ['procedures/tenancy-records-check.json', null], ['procedures/tenancy-support-award.json', null], ['procedures/tenancy-sustainment.json', null]]);
   assert.deepEqual(sourceOf('procedures/hub/x.json', { sources: { hub: { name: ' Policies Hub ' } } }), { id: 'hub', name: 'Policies Hub' });
   assert.equal(sourceOf('procedures/x.json', { sources: { hub: { name: 'Policies Hub' } } }), null);
   assert.deepEqual(sourceOf('procedures/toString/x.json', {}), { id: 'toString', name: 'toString' }, 'only the manifest’s own keys name a source');

@@ -29,7 +29,11 @@ export const POLICY_DEFAULTS = Object.freeze({
   // 'openai-completions' or 'anthropic-messages' (lib/ai/settings.js AI_APIS); null leaves it to the caseworker. The
   // ✦ requests always use chat completions. assistant false turns the assistant off; the rest of
   // procedures works.
-  gateway: Object.freeze({ baseUrl: null, model: null, api: null, enabled: true, assistant: true }),
+  // models: instead of an address and model, the organisation's list, each { name, model, api, baseUrl?, maxTokens? }
+  // (lib/ai/settings.js orgModels): the caseworker chooses one by name, and enters only their key. Each is called
+  // its own way for everything, ✦ requests too; api may also be 'bedrock-invoke' (Claude behind a Bedrock
+  // InvokeModel API). baseUrl defaults to gateway.baseUrl. With a list, gateway.model and gateway.api are unused.
+  gateway: Object.freeze({ baseUrl: null, model: null, api: null, enabled: true, assistant: true, models: null }),
   privacyModel: Object.freeze({
     // filesUrl: the folder that holds the model's files (config.json, onnx/…), on any web server. baseUrl: a server
     // in Hugging Face's layout ({model}/resolve/{revision}/). Both null: Hugging Face, or the caseworker's own
@@ -56,17 +60,15 @@ export const POLICY_DEFAULTS = Object.freeze({
   // caseworker can change them in Settings unless the organisation sets them, which locks them.
   // clearCaseMaxHours: instead of fixing the time, the most the caseworker may choose (never is then refused),
   // as redaction.maxThreshold caps the threshold. A fixed clearCaseAfterHours wins over it. See lib/teardown.js.
-  workstation: Object.freeze({ idleConfirmMinutes: 120, clearCaseOnClose: true, clearCaseAfterHours: 24, clearCaseMaxHours: null }),
+  // waitBookmarks: at a wait step the case is deleted and a bookmark kept (the flow, the case reference, the step and
+  // the date to check again; lib/bookmarks.js), on by default. false switches bookmarks off: a wait keeps the case open
+  // (and so subject to the two above), and any bookmark kept is deleted.
+  workstation: Object.freeze({ idleConfirmMinutes: 120, clearCaseOnClose: true, clearCaseAfterHours: 24, clearCaseMaxHours: null, waitBookmarks: true }),
   // Site rules above the library's and the caseworker's (lib/access.js): allow and deny are lists of
   // patterns, rules a list of full rules. lockLibraryRules makes every rule in the library's access.json locked.
   // backgroundReading true or false sets and locks "Read pages in the background" (fetch steps); null leaves
   // it to the library and the caseworker (default: access.js BACKGROUND_READING_DEFAULT).
   siteAccess: Object.freeze({ allow: null, deny: null, rules: null, lockLibraryRules: false, backgroundReading: null }),
-  // composeUrl: the organisation's web email's address for a new email, with {to}, {cc}, {subject} and {body} where
-  // they go (lib/journey.js composeLink), such as "https://mail.example/mail/deeplink/compose?to={to}&subject={subject}&body={body}".
-  // An email step then opens there, in a new tab, instead of in the email app (a mailto: link). Set, it is locked;
-  // null leaves it to the caseworker in Settings.
-  email: Object.freeze({ composeUrl: null }),
   // A switch for each tool (lib/tools.js): true or false sets and locks it; null leaves it to the caseworker (on).
   tools: Object.freeze({ capture: null, reader: null, calculator: null, timeline: null, notes: null }),
   // Only from a built-in policy file: { setting: [pattern] }. The caseworker may choose any value that matches

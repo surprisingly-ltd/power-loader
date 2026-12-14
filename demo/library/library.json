@@ -1,10 +1,11 @@
 {
   "schema": "powerloader-library/1",
-  "format": 2,
+  "format": 3,
   "older": {
-    "1": "older/1/"
+    "1": "older/1/",
+    "2": "older/2/"
   },
-  "commit": "af4149f",
+  "commit": "d6a27ba",
   "message": "Demo library for the fictional Northshire pages",
   "approvedHosts": [
     "localhost:8787",
@@ -73,16 +74,44 @@
       "sha256": "62fae0bb38d0504fe9c23513bcee2a6a4db0598d0358dfe1a113a5afe18776b2"
     },
     {
+      "path": "procedures/northshire-handbook/arrears-chase.json",
+      "sha256": "fe1cebca20d1bf8d36f2dd6c3079310bf65df43188b56123aae670de82c06817"
+    },
+    {
       "path": "procedures/northshire-handbook/arrears-recovery.json",
-      "sha256": "6fe718b5ccc2e2edc12456f66dd9ae439d3287d3880f5317e75517007adad257"
+      "sha256": "191590931506cb0f6ffb9cf5dc0be259d5ff04e2f874fad44fd33c442edffadf"
     },
     {
       "path": "procedures/northshire-handbook/change-of-circumstances.json",
-      "sha256": "b3fe23a39c971577d005b677bcbde7950125b2cc8dca49e3d1ae0a991b9005ff"
+      "sha256": "69db4ff176164032246710e655c57fb6987ed2535cfac4d726b4ec99952c958d"
+    },
+    {
+      "path": "procedures/northshire-handbook/council-tax-support.json",
+      "sha256": "f949fae3d694dc4942ca32eb2385c7538bbccdf7221cb1a2e0c65b820a5959fd"
+    },
+    {
+      "path": "procedures/northshire-handbook/hardship-fund.json",
+      "sha256": "bb08a2d8a087f0d2dfa0653abf9502ce67f6583389bd1518a725b7ead8798c80"
+    },
+    {
+      "path": "procedures/northshire-handbook/housing-costs-check.json",
+      "sha256": "0db4f1b439ff633ca66afc963a42cc68c04c75308ef2552805ea020a6aabe86e"
     },
     {
       "path": "procedures/northshire-handbook/rent-support-review.json",
-      "sha256": "f3b92b62ce01d9afb84b172a90d0eabf32b24e0bcc7a69173cef8c35ef2f285f"
+      "sha256": "115556410925bcc2c80997e0163701e745c9c2fe13d6745237ef88dca80e4367"
+    },
+    {
+      "path": "procedures/northshire-handbook/tenancy-records-check.json",
+      "sha256": "d762a60ad8fd200029ac7669b9801a8926628ab5f69adfd8eb460b238ac19318"
+    },
+    {
+      "path": "procedures/northshire-handbook/tenancy-support-award.json",
+      "sha256": "0157ef0f632a74490e8d7c43db406b4a8778065f8ac3dd8421437ffbbded0234"
+    },
+    {
+      "path": "procedures/northshire-handbook/tenancy-sustainment.json",
+      "sha256": "57d86dadacf3d735c96abcfbb518a9985c20e99782c1c5b0cc3823217617f320"
     },
     {
       "path": "profiles/documents/payslip.json",

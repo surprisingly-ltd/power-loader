@@ -289,3 +289,12 @@ test('a clip’s line is worked out from the case now: matched, new, used, overr
   assert.deepEqual(sum.conflicts, ['phone']);
   assert.equal(sum.records, 11 + (mc.records || []).length);
 });
+
+test('a clip keeps nothing for a value only some cases have when the page shows something else in its place', () => {
+  const some = { ...lib, fields: { ...lib.fields, dob: { ...lib.fields.dob, sometimes: true } } };
+  const profile = { id: 'x', version: 'v1', name: 'X' };
+  const at = { url: 'http://localhost:8787/demo/x.html', title: 'X' };
+  assert.equal(clipFromExtract(some, profile, { ...at, data: { dob: 'None requested' } }).values.dob, undefined);
+  assert.equal(clipFromExtract(some, profile, { ...at, data: { dob: '06/11/2026' } }).values.dob, '2026-11-06');
+  assert.equal(clipFromExtract(lib, profile, { ...at, data: { dob: 'None requested' } }).values.dob, 'None requested', 'on every case: kept, to be seen to');
+});

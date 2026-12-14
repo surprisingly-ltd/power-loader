@@ -1,7 +1,11 @@
 {
-  "schema": "powerloader-procedure/1",
+  "schema": "powerloader-procedure/2",
   "id": "rent-check",
   "name": "Rent check",
+  "source": {
+    "url": "https://procedures.example/rent-check/",
+    "updated": "2026-12-11"
+  },
   "systems": [
     {
       "id": "cm",
@@ -13,10 +17,6 @@
       "id": "monthlyRent",
       "name": "Monthly rent",
       "type": "money"
-    },
-    {
-      "id": "tenantName",
-      "name": "Tenant's name"
     }
   ],
   "steps": [
@@ -24,17 +24,18 @@
       "id": "s1",
       "kind": "visit",
       "system": "cm",
-      "text": "Open the case in Case Manager"
+      "text": "Open the case in Case Manager",
+      "url": "https://procedures.example/rent-check/s1"
     },
     {
       "id": "s2",
       "kind": "read",
       "system": "cm",
-      "text": "Read the tenant's name and monthly rent",
+      "text": "Read the monthly rent",
       "reads": [
-        "tenantName",
         "monthlyRent"
-      ]
+      ],
+      "url": "https://procedures.example/rent-check/s2"
     },
     {
       "id": "s3",
@@ -43,12 +44,14 @@
       "check": {
         "value": "monthlyRent",
         "below": 1500
-      }
+      },
+      "url": "https://procedures.example/rent-check/s3"
     },
     {
       "id": "s4",
       "kind": "decide",
       "text": "Does the tenant rent from Harbour Homes?",
+      "url": "https://procedures.example/rent-check/s4",
       "answers": [
         {
           "answer": "Yes",
@@ -60,7 +63,8 @@
               "text": "Record the rent on the review form",
               "fills": [
                 "monthlyRent"
-              ]
+              ],
+              "url": "https://procedures.example/rent-check/s5"
             }
           ]
         },
@@ -70,44 +74,17 @@
             {
               "id": "s6",
               "kind": "other",
-              "text": "Tell the tenant to contact their landlord"
+              "text": "Tell the tenant to contact their landlord",
+              "url": "http://localhost:8787/demo/handbook/rent-check/s6.html#what-to-say"
             }
           ]
-        },
-        {
-          "answer": "Other 0"
-        },
-        {
-          "answer": "Other 1"
-        },
-        {
-          "answer": "Other 2"
-        },
-        {
-          "answer": "Other 3"
-        },
-        {
-          "answer": "Other 4"
-        },
-        {
-          "answer": "Other 5"
-        },
-        {
-          "answer": "Other 6"
-        },
-        {
-          "answer": "Other 7"
-        },
-        {
-          "answer": "Other 8"
-        },
-        {
-          "answer": "Other 9"
-        },
-        {
-          "answer": "Other 10"
         }
       ]
+    },
+    {
+      "id": "s7",
+      "kind": "other",
+      "text": "Finish: a step with no address of its own"
     }
   ]
 }

@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Controls</title></head>
+<!-- Form controls and their words: what is hidden is never sent, whole (its label, options, placeholder, value,
+     its attributes); a list shown is sent with its options, and they are in the look too. A picture that didn't
+     load shows its alt, so that is seen. -->
+<body>
+<form>
+<label for="a">SEEN_LABEL</label><input id="a" type="text">
+<div style="display:none"><label for="b">GONE_LABEL</label><input id="b" type="text" placeholder="GONE_PLACEHOLDER"></div>
+<select style="display:none"><option>GONE_OPTION</option></select>
+<select><option>SEEN_CHOSEN</option><option>SEEN_OPTION</option></select>
+<input type="submit" style="display:none" value="GONE_SUBMIT">
+<button type="button" style="display:none">GONE_BUTTON</button>
+<input type="checkbox" style="visibility:hidden" value="GONE_TICK">
+</form>
+<img src="nope.png" alt="GONE_BROKEN" style="display:none">
+<img src="nope2.png" alt="SEEN_BROKEN">
+<p style="display:none" title="GONE_TITLE" aria-label="GONE_ARIA" data-testid="GONE_TESTID">x</p>
+<!-- A seen control's words are only those seen: a hidden part of its label, legend, heading or button is never sent. -->
+<form>
+<label for="l1"><span style="display:none">GONE_LABEL_SPAN</span>SEEN_LABEL_REST</label><input id="l1" type="text">
+<label for="l2" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">GONE_SR_ONLY</label><input id="l2" type="text">
+<input id="l3" type="text" aria-labelledby="l3by"><span id="l3by" style="display:none">GONE_LABELLED_BY</span>
+<button type="button"><span style="display:none">GONE_IN_BUTTON</span>SEEN_BUTTON_WORD</button>
+<select><option>SEEN_SHOWN_OPTION</option><option style="display:none">GONE_HIDDEN_OPTION</option></select>
+<fieldset><legend style="display:none">GONE_LEGEND</legend><input type="radio" name="r" value="a"><label>SEEN_RADIO</label></fieldset>
+</form>
+<h2 style="display:none">GONE_HEADING</h2><table><tr><td><input type="text"></td></tr></table>
+<!-- Cut to a sliver under 4px: nothing readable shows. -->
+<p>x <span style="display:inline-block;width:2px;overflow:hidden;white-space:nowrap">GONE_NARROW_TEXT</span> x</p>
+<p>x <span style="display:inline-block;width:2px;overflow:hidden;white-space:nowrap"><img src="nope3.png" alt="GONE_NARROW_IMG"></span> x</p>
+<p>x <span style="display:inline-block;height:2px;overflow:hidden">GONE_SHORT_TEXT</span> x</p>
+</body></html>

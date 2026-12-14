@@ -13,6 +13,7 @@ import { libraryFlow, pagesOf, startable } from '../../extension/lib/flows.js';
 import { registerStorageWriter } from '../../extension/lib/storage.js';
 import { DEMO_FLOWS } from '../../tools/build-demo-flows.mjs';
 import { demoLibraryFlows } from '../../tools/build-demo-library.mjs';
+import { flowsOf, flowsPatch, storeFlows } from './helpers/stored-flows.js';
 
 const set = demoSet();
 const lib = indexLibrary(set);
@@ -27,7 +28,7 @@ test('the demo library carries the demo flows, valid, the same as a fresh build,
     assert.match(flow.id, /^f-lib-/);
     assert.ok(flow.pages.every((p) => !p.draft || p.draft.tested === null), 'pages come back untested, as for an import');
     // Change of circumstances is unfinished on purpose: the library has no fill profile for its form yet.
-    if (f.name === 'Change of circumstances') assert.match(startable(flow).reason, /Make a form to fill first/);
+    if (f.name === 'Change of circumstances') assert.match(startable(flow).reason, /Make its form first/);
     else assert.equal(startable(flow).ok, true, f.name);
   }
   assert.equal(pagesOf(libraryFlow(lib, 'flows/inbox-triage.flow.json'), 'output').length, 0);
@@ -89,7 +90,7 @@ test('the start screen and the Flows tab list the library’s flows, labelled, b
   assert.match(doc.body.textContent, /Flows · 6star the ones you work, and they come first/);
   assert.equal(list.querySelectorAll('.fcard').length, 6);
   assert.match(byKey(`flow-card-${rsr.id}`).textContent, /from your library/);
-  assert.match(byKey('flow-cant-f-lib-change-of-circumstances').textContent, /Can’t start yet: Make a form to fill first/);
+  assert.match(byKey('flow-cant-f-lib-change-of-circumstances').textContent, /Can’t start yet. Make its form first./);
   tab('Flows');
   const group = await until(() => byKey('fl-library-flows'), 'library group');
   assert.equal(group.querySelectorAll('.fcard').length, 6);
@@ -109,8 +110,8 @@ test('the start screen and the Flows tab list the library’s flows, labelled, b
 
 test('copying a library flow makes a flow on this computer that says where it came from', async () => {
   byKey(`fl-lib-copy-${rsr.id}`).click();
-  await until(() => local.flows.length === 1, 'copied');
-  const copy = local.flows[0];
+  await until(() => flowsOf(local).length === 1, 'copied');
+  const copy = flowsOf(local)[0];
   assert.equal(copy.name, 'Rent support review');
   assert.deepEqual(copy.copiedFrom, { commit: set.commit, path: 'flows/rent-support-review.flow.json', name: 'Rent support review' });
   assert.notEqual(copy.id, rsr.id);
@@ -138,24 +139,25 @@ test('a case starts from a library flow through the same path as any flow, pinni
 
 test('in a case of a library flow, Add this page to the flow copies the flow, opens Build, and the new step goes after the open one', async () => {
   // The case of the library's rent support review is open, in Casework; the copy made earlier is set aside.
-  local.flows = [];
-  await browser.storage.local.set({ flows: [] });
+  delete flowsOf(local);
+  Object.assign(local, flowsPatch([]));
+  await storeFlows(browser.storage.local, []);
   page.url = 'http://localhost:8787/demo/index.html';
   const box = await until(() => byKey('flow-incomplete-copy') && byKey('flow-incomplete'), 'the box');
   assert.match(box.textContent, /This flow is from your library, so a copy is made on this computer for you to change/);
   const open = doc.querySelector('[aria-current="step"]').getAttribute('data-key').replace('step-go-', '');
   byKey('flow-incomplete-add').click();
-  await until(() => local.flows.length === 1 && doc.querySelector('.sb-head.mode-build'), 'copied, in Build');
-  const copy = local.flows[0];
+  await until(() => flowsOf(local).length === 1 && doc.querySelector('.sb-head.mode-build'), 'copied, in Build');
+  const copy = flowsOf(local)[0];
   assert.equal(copy.copiedFrom.path, 'flows/rent-support-review.flow.json');
   assert.ok(copy.pages.some((p) => p.id === open), 'the copy keeps the library flow’s page ids, which are the case’s step ids');
   const card = await until(() => byKey('fl-add-here'), 'Add this page');
   assert.match(card.textContent, /a step after Choose a case/);
   assert.ok(byKey('fl-add-sometimes'), 'Only needed sometimes');
   byKey('fl-add-here-guide').click();
-  await until(() => (local.flows[0].journey || []).length > 0 && local.flows[0].pages.length === copy.pages.length + 1, 'added');
-  const j = local.flows[0].journey;
-  const made = local.flows[0].pages.find((p) => !copy.pages.some((q) => q.id === p.id));
+  await until(() => (flowsOf(local)[0].journey || []).length > 0 && flowsOf(local)[0].pages.length === copy.pages.length + 1, 'added');
+  const j = flowsOf(local)[0].journey;
+  const made = flowsOf(local)[0].pages.find((p) => !copy.pages.some((q) => q.id === p.id));
   assert.equal(j[j.indexOf(open) + 1], made.id, 'after the step that was open');
   // The case can take the changed flow, from Build or from Casework, when asked.
   await until(() => byKey('fl-use-changed') || byKey('fl-step-of'), 'the page editor');
@@ -164,7 +166,7 @@ test('in a case of a library flow, Add this page to the flow copies the flow, op
   assert.match(line.textContent, /This flow has been changed on this computer since the case started/);
   const clips = local.case.clips.length;
   byKey('flow-use-changed').click();
-  await until(() => local.case.library.flow.id === local.flows[0].id, 'the case uses the changed flow');
+  await until(() => local.case.library.flow.id === flowsOf(local)[0].id, 'the case uses the changed flow');
   assert.equal(local.case.clips.length, clips);
   assert.ok(local.case.log.some((e) => e.activity === 'update_flow' && e.detail === 'Rent support review'));
   await until(() => !byKey('flow-changed'), 'no longer offered');

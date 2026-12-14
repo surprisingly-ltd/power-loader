@@ -11,12 +11,37 @@
   },
   "answer-too-long.json": {
     "errors": [
-      "Step s4, answer 2, is over 80 characters"
+      "Step s4, answer 2, is over 120 characters"
     ]
   },
   "answers-on-read.json": {
     "errors": [
       "Step s2 has answers, but only a decide step has answers"
+    ]
+  },
+  "back-later-step.json": {
+    "errors": [
+      "Step s2, answer 2, goes back to step s4, which isn't before the decision: an answer can only go back to an earlier step"
+    ]
+  },
+  "back-not-text.json": {
+    "errors": [
+      "Step s2, answer 2, goes back to a step that isn't allowed (it is a number): a step's id"
+    ]
+  },
+  "back-other-branch.json": {
+    "errors": [
+      "Step s5, answer 1, goes back to step s3, which is on another answer's branch: an answer can only go back to a step at its decision's level or one it is under"
+    ]
+  },
+  "back-to-decision.json": {
+    "errors": [
+      "Step s5, answer 1, goes back to step s2, a decision: go back to the step before it, and the decision is asked again"
+    ]
+  },
+  "back-unknown-step.json": {
+    "errors": [
+      "Step s2, answer 2, goes back to \"s9\", which isn't one of the procedure's steps"
     ]
   },
   "bad-id.json": {
@@ -64,9 +89,9 @@
       "Step s3's check needs exactly one of below, above or equals"
     ]
   },
-  "decide-13-answers.json": {
+  "decide-41-answers.json": {
     "errors": [
-      "Step s4 is a decision with 13 answers: it needs 2 to 12"
+      "Step s4 is a decision with 41 answers: it needs 2 to 40"
     ]
   },
   "decide-answer-no-text.json": {
@@ -76,17 +101,32 @@
   },
   "decide-no-answers.json": {
     "errors": [
-      "Step s4 is a decision with 0 answers: it needs 2 to 12"
+      "Step s4 is a decision with 0 answers: it needs 2 to 40"
     ]
   },
   "decide-one-answer.json": {
     "errors": [
-      "Step s4 is a decision with 1 answer: it needs 2 to 12"
+      "Step s4 is a decision with 1 answer: it needs 2 to 40"
     ]
   },
   "decide-same-answers.json": {
     "errors": [
       "Step s4 has the answer \"YES\" twice"
+    ]
+  },
+  "derive-cycle.json": {
+    "errors": [
+      "Value monthlyCharge is worked out from itself"
+    ]
+  },
+  "derive-read.json": {
+    "errors": [
+      "Step s1 reads age, which is worked out: no step reads a worked-out value"
+    ]
+  },
+  "derive-wrong-type.json": {
+    "errors": [
+      "Value age's derive: an age is worked out from a value of type date"
     ]
   },
   "duplicate-step-id.json": {
@@ -102,6 +142,32 @@
   "duplicate-value-id.json": {
     "errors": [
       "The value id monthlyRent is used more than once"
+    ]
+  },
+  "each-bad-item.json": {
+    "errors": [
+      "Value memberName: each must be the id of what the value is one of for each, such as householdMember (letters and digits)",
+      "Value membersNoted's derive: count is of a value with each (one for each item)"
+    ]
+  },
+  "each-count-not-list.json": {
+    "errors": [
+      "Value membersNoted's derive: count is of a value with each (one for each item)"
+    ]
+  },
+  "each-decided.json": {
+    "errors": [
+      "Step s4 decides on memberIncome, a value for each household member: decide on a value worked out from it (derive: sum, count, min or max)"
+    ]
+  },
+  "each-derived.json": {
+    "errors": [
+      "Value householdIncome has each and derive: a value for each item is read or written down, and what is worked out from it is a value of its own"
+    ]
+  },
+  "each-in-subject.json": {
+    "errors": [
+      "Step s6's email has {memberName} in its subject: a value for each item goes in the body, where its line is written once for each"
     ]
   },
   "email-not-object.json": {
@@ -121,7 +187,7 @@
   },
   "file-too-big.json": {
     "errors": [
-      "The file is over 100000 bytes"
+      "The file is over 500000 bytes"
     ]
   },
   "fills-not-strings.json": {
@@ -161,7 +227,7 @@
   },
   "name-too-long.json": {
     "errors": [
-      "The procedure's name is over 80 characters"
+      "The procedure's name is over 120 characters"
     ]
   },
   "no-id.json": {
@@ -231,7 +297,20 @@
   },
   "step-text-too-long.json": {
     "errors": [
-      "Step s6 has text over 2000 characters"
+      "Step s6 has text over 5000 characters"
+    ]
+  },
+  "step-url-not-text.json": {
+    "errors": [
+      "Step s1's url must be a web address (it is a number)",
+      "Step s3's url \"https://procedures.example/xxxxxxxxxxxxx…\" isn't a web address: it must start http:// or https://, have no spaces and be at most 2000 characters"
+    ]
+  },
+  "step-url-not-web.json": {
+    "errors": [
+      "Step s1's url \"javascript:alert(1)\" isn't a web address: it must start http:// or https://, have no spaces and be at most 2000 characters",
+      "Step s2's url \"https://procedures.example/a step\" isn't a web address: it must start http:// or https://, have no spaces and be at most 2000 characters",
+      "Step s5's url \"procedures.example/rent-check/s5\" isn't a web address: it must start http:// or https://, have no spaces and be at most 2000 characters"
     ]
   },
   "summary-not-text.json": {
@@ -256,7 +335,7 @@
   },
   "system-name-too-long.json": {
     "errors": [
-      "System cm has a name over 80 characters"
+      "System cm has a name over 120 characters"
     ]
   },
   "system-no-id.json": {
@@ -294,27 +373,27 @@
   },
   "too-many-fills.json": {
     "errors": [
-      "Step s5 fills 21 values: at most 20"
+      "Step s5 fills 101 values: at most 100"
     ]
   },
   "too-many-reads.json": {
     "errors": [
-      "Step s2 reads 21 values: at most 20"
+      "Step s2 reads 101 values: at most 100"
     ]
   },
   "too-many-steps.json": {
     "errors": [
-      "The procedure has 201 steps counting nested ones: at most 200"
+      "The procedure has 1001 steps counting nested ones: at most 1000"
     ]
   },
   "too-many-systems.json": {
     "errors": [
-      "The procedure has 21 systems: at most 20"
+      "The procedure has 51 systems: at most 50"
     ]
   },
   "too-many-values.json": {
     "errors": [
-      "The procedure has 201 values: at most 200"
+      "The procedure has 501 values: at most 500"
     ]
   },
   "unknown-check-value.json": {
@@ -360,7 +439,7 @@
   },
   "value-name-too-long.json": {
     "errors": [
-      "Value tenantName has a name over 80 characters"
+      "Value tenantName has a name over 120 characters"
     ]
   },
   "value-no-id.json": {
@@ -393,9 +472,49 @@
       "The procedure's version must be text"
     ]
   },
+  "wait-no-days.json": {
+    "errors": [
+      "Step s10: days must be a whole number of days, 1 to 365"
+    ]
+  },
+  "wait-too-long.json": {
+    "errors": [
+      "Step s10: days must be a whole number of days, 1 to 365"
+    ]
+  },
+  "when-any-too-many.json": {
+    "errors": [
+      "Step s6, answer 1, when: any must be the only key, a list of 2 to 10 conditions, none of them an any itself"
+    ]
+  },
+  "when-gap.json": {
+    "errors": [
+      "Step s4's answers don't cover every age: add the missing range, or an answer without when for every other case"
+    ]
+  },
+  "when-not-read-before.json": {
+    "errors": [
+      "Step s12 decides on outcome, which no step before it reads, writes down or works out from what was read: read it first"
+    ]
+  },
+  "when-overlap.json": {
+    "errors": [
+      "Step s4's answers \"66 or older\" and \"Under 66\" both hold for some age: make them not overlap"
+    ]
+  },
+  "when-two-otherwise.json": {
+    "errors": [
+      "Step s12's answers 2 and 3 have no when: only one answer can be the one for every other case"
+    ]
+  },
+  "when-wrong-type.json": {
+    "errors": [
+      "Step s7, answer 1, when compares noticeServed with above, which needs a value of type money or number, and it is date"
+    ]
+  },
   "wrong-schema.json": {
     "errors": [
-      "schema must be \"powerloader-procedure/1\""
+      "schema must be \"powerloader-procedure/1\" or \"powerloader-procedure/2\""
     ]
   }
 }

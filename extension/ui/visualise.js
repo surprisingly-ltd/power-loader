@@ -1,6 +1,6 @@
 // Visualise: a graph from lib/visualise.js drawn with Cytoscape.js and its dagre layout (vendor/cytoscape/), in
 // any page: the sidebar's Case tab and Build. Drag or scroll to move around it, Ctrl and scroll (or pinch) to zoom,
-// and the buttons under it zoom, fit and make it taller. Choosing a node calls onSelect(id). Cytoscape is loaded
+// and the buttons under it zoom, fit and open it in a tab of its own. Choosing a node calls onSelect(id). Cytoscape is loaded
 // the first time a graph is drawn. Beside the canvas, a list of buttons, one for each node, is what a keyboard or
 // screen reader moves through: the node of the button focused is shown chosen on the graph.
 import { h } from './dom.js';
@@ -15,7 +15,7 @@ const load = () => (loading ||= Promise.all([import('../vendor/cytoscape/cytosca
 }));
 
 const ROLE_WORDS = { guide: 'Visit', input: 'Clip', output: 'Fill', email: 'Email', document: 'Document', scan: 'Scan', fetch: 'Fetch' };
-const KIND_WORDS = { visit: 'Visit', read: 'Read', note: 'Note', check: 'Check', decide: 'Decide', fill: 'Fill', email: 'Email', other: 'Do' };
+const KIND_WORDS = { visit: 'Visit', read: 'Read', note: 'Note', check: 'Check', decide: 'Decide', fill: 'Fill', email: 'Email', wait: 'Wait', other: 'Do' };
 
 /**
  * The words on a node: its number and what it is, then its name; a step of a procedure, or a page named from a
@@ -30,7 +30,7 @@ export function nodeLabel(x) {
   const name = String(x.name || '');
   const cut = name.replace(/…$/, '').trim();
   const words = x.text && cut && x.text.replace(/\s+/g, ' ').includes(cut) ? x.text : name;
-  return `${x.n} · ${ROLE_WORDS[x.role] || 'Step'}\n${words}`;
+  return `${x.n} · ${x.wait ? `Wait ${x.wait} days` : ROLE_WORDS[x.role] || 'Step'}\n${words}`;
 }
 
 const css = (name, fallback) => {
@@ -66,6 +66,8 @@ function style() {
       width: 'data(width)', 'line-color': c.border, 'target-arrow-color': c.border, 'target-arrow-shape': 'triangle', 'curve-style': 'taxi', 'taxi-direction': 'downward',
       label: 'data(label)', 'font-size': 16, 'font-family': c.font, color: c.text, 'text-background-color': c.bg, 'text-background-opacity': 1, 'text-background-padding': 2, 'text-wrap': 'wrap', 'text-max-width': 180,
     } },
+    // Going back: dashed, curving back up beside the steps it goes back over (docs/plans/procedure-loops.md).
+    { selector: 'edge.back', style: { 'line-style': 'dashed', 'curve-style': 'unbundled-bezier', 'control-point-distances': 'data(bend)', 'control-point-weights': 0.5 } },
     { selector: 'edge.route', style: { 'line-color': c.accent, 'target-arrow-color': c.accent } },
     { selector: 'edge.away', style: { opacity: 0.35 } },
   ];
@@ -84,13 +86,13 @@ function elements(graph, look) {
   for (const e of graph.edges) into.set(e.target, (into.get(e.target) || 0) + 1);
   const edges = graph.edges.map((e) => {
     const l = look.edges?.[e.id] || {};
-    const label = [e.label, l.note].filter(Boolean).join(' · ');
-    return { group: 'edges', data: { id: e.id, source: e.source, target: e.target, label, width: l.width || 1.5, weight: into.get(e.target) > 1 ? 1 : 8 }, classes: [l.route ? 'route' : '', l.away ? 'away' : ''].filter(Boolean).join(' ') };
+    const label = [e.label, e.rows ? `a row for each ${e.rows}` : '', l.note].filter(Boolean).join(' · ');
+    return { group: 'edges', data: { id: e.id, source: e.source, target: e.target, label, width: l.width || 1.5, weight: e.back ? 0 : into.get(e.target) > 1 ? 1 : 8, ...(e.back ? { bend: -120 } : {}) }, classes: [e.back ? 'back' : '', l.route ? 'route' : '', l.away ? 'away' : ''].filter(Boolean).join(' ') };
   });
   return [...nodes, ...edges];
 }
 
-const shapeOf = (graph) => JSON.stringify([graph.nodes.map((x) => [x.id, nodeLabel(x)]), graph.edges.map((e) => [e.id, e.source, e.target, e.label])]);
+const shapeOf = (graph) => JSON.stringify([graph.nodes.map((x) => [x.id, nodeLabel(x)]), graph.edges.map((e) => [e.id, e.source, e.target, e.label, !!e.back])]);
 
 // Scroll moves around the graph; Ctrl and scroll (a pinch, on a touchpad) zooms where the pointer is. At an edge
 // of the graph, scroll goes on to the page, so the sidebar still scrolls past it.
@@ -141,15 +143,19 @@ function sync(key) {
   }
   const { cy } = g;
   if (g.drawn !== g.shape) {
+    // Drawn before, here: the steps changed. Where the person had moved and zoomed to stays.
+    const kept = g.drawn ? { zoom: cy.zoom(), pan: { ...cy.pan() } } : null;
     cy.elements().remove();
     cy.add(elements(g.graph, g.look));
-    cy.layout({ name: 'dagre', rankDir: 'TB', nodeSep: 30, rankSep: 44, edgeSep: 12, fit: false, edgeWeight: (edge) => edge.data('weight') }).run();
+    // Laid out without the edges back, so the steps stay in their order; those are drawn over it.
+    cy.elements().not('edge.back').layout({ name: 'dagre', rankDir: 'TB', nodeSep: 30, rankSep: 44, edgeSep: 12, fit: false, edgeWeight: (edge) => edge.data('weight') }).run();
     // Readable from the start: as near full size as the window's width lets a step be, at the chosen node, or
     // with the start at the top.
-    cy.zoom(Math.min(1, Math.max(0.5, (g.el.clientWidth - 24) / 270)));
     const first = cy.$id(g.selected || g.centre || '');
+    if (kept) { cy.zoom(kept.zoom); cy.pan(kept.pan); }
+    else cy.zoom(Math.min(1, Math.max(0.5, (g.el.clientWidth - 24) / 270)));
     g.recentre = false;
-    if (first.length) cy.center(first);
+    if (kept) { /* left where it was */ } else if (first.length) cy.center(first);
     else {
       const s = cy.$id('start');
       const z = cy.zoom();
@@ -191,9 +197,10 @@ function sync(key) {
  * edges: { id: { route, away, width, note } } }: state is one of grounded, done, todo, notVisited, byHand, warn,
  * problem, notNeeded. describe(node): what the node's button says to a screen reader, after its words.
  * selected: the chosen node's id, marked. centre: a node to keep in view, unmarked (the open step). onSelect(id). legend: what the colours mean here, as [[class, words]].
+ * onOpen: given, a New tab button calls it, to open the graph larger in a tab of its own.
  */
-export function graphView({ key, graph, look = {}, selected = null, centre = null, onSelect, label, describe = () => '', legend = [] }) {
-  const g = graphs.get(key) || { tall: false };
+export function graphView({ key, graph, look = {}, selected = null, centre = null, onSelect, label, describe = () => '', legend = [], onOpen = null }) {
+  const g = graphs.get(key) || {};
   graphs.set(key, g);
   if (centre !== g.centre) g.recentre = true;
   Object.assign(g, { graph, look, selected, centre, onSelect, shape: shapeOf(graph) });
@@ -206,12 +213,12 @@ export function graphView({ key, graph, look = {}, selected = null, centre = nul
   const zoom = (f) => { if (g.cy) g.cy.zoom({ level: g.cy.zoom() * f, renderedPosition: { x: g.el.clientWidth / 2, y: g.el.clientHeight / 2 } }); };
   const choosable = graph.nodes.filter((x) => x.type !== 'start' && x.type !== 'end');
   return h('div', { class: 'vis stack', style: 'gap:6px', 'data-key': `vis-${key}` },
-    h('div', { class: `vis-canvas${g.tall ? ' tall' : ''}`, ref, role: 'img', 'aria-label': label, 'data-key': `vis-canvas-${key}` }),
+    h('div', { class: 'vis-canvas', ref, role: 'img', 'aria-label': label, 'data-key': `vis-canvas-${key}` }),
     h('div', { class: 'row vis-tools', style: 'gap:6px' },
       Button({ size: 's', 'data-key': `vis-fit-${key}`, onclick: () => g.cy?.fit(g.cy.elements(), 12) }, 'Fit'),
       Button({ size: 's', 'data-key': `vis-in-${key}`, 'aria-label': 'Zoom in', onclick: () => zoom(1.25) }, '+'),
       Button({ size: 's', 'data-key': `vis-out-${key}`, 'aria-label': 'Zoom out', onclick: () => zoom(0.8) }, '−'),
-      Button({ size: 's', 'data-key': `vis-tall-${key}`, 'aria-pressed': String(!!g.tall), onclick: (e) => { g.tall = !g.tall; e.currentTarget.closest('.vis').querySelector('.vis-canvas').classList.toggle('tall', g.tall); e.currentTarget.setAttribute('aria-pressed', String(g.tall)); setTimeout(() => { g.cy?.resize(); }, 0); } }, 'Taller'),
+      onOpen ? Button({ size: 's', icon: 'external', 'data-key': `vis-big-${key}`, onclick: onOpen }, 'New tab') : null,
       legend.length ? h('span', { class: 'vis-legend', 'aria-hidden': 'true' }, legend.map(([cls, words]) => h('span', { class: `vis-key ${cls}` }, words))) : null),
     h('ol', { class: 'sr', 'aria-label': `${label}: its steps` }, choosable.map((x) => h('li', {},
       Button({

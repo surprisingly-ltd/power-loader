@@ -6,7 +6,7 @@ export const SCHEMA = 'powerloader-activity/1';
 
 // Stable activity ids. Display labels are separate, so renaming one never breaks analysis.
 export const ACTIVITIES = {
-  start_case: 'Start case', finish_case: 'Finish case', discard_case: 'Discard case', close_case: 'Deleted when Firefox closed', expire_case: 'Deleted after being left without use', keep_case: 'Keep the case',
+  start_case: 'Start case', finish_case: 'Finish case', discard_case: 'Discard case', close_case: 'Deleted when Firefox closed', expire_case: 'Deleted after being left without use', set_aside_case: 'Set aside to wait, with a bookmark', resume_case: 'Start again from a bookmark', keep_case: 'Keep the case',
   visit_page: 'Visit page', open_document: 'Open document',
   clip_page: 'Clip page', auto_clip_page: 'Auto-clip page', fetch_page: 'Fetch page', read_document: 'Read document', read_screen_region: 'Read screen region', read_pasted_image: 'Read pasted image',
   resolve_conflict: 'Resolve conflict', choose_value: 'Choose value', edit_value: 'Edit value', clear_my_value: 'Clear my value',
@@ -15,7 +15,7 @@ export const ACTIVITIES = {
   send_to_ai: 'Send to AI', ai_extract_page: 'AI extract page', ai_read_document: 'AI read document',
   ai_calculator: 'AI calculator question', ai_timeline_find: 'AI find periods', ai_timeline_accept: 'Accept AI period', ai_timeline_explain: 'AI explain timeline',
   fill_form: 'Fill form', submit_form: 'Submit form',
-  complete_step: 'Complete step', by_hand: 'Carry on alone', reopen_step: 'Do a step that isn’t needed', set_reference: 'Set the case reference', skip_step: 'Skip step', follow_step_link: 'Follow step link', open_email: 'Open email', make_document: 'Make document',
+  complete_step: 'Complete step', by_hand: 'Carry on alone', reopen_step: 'Do a step that isn’t needed', go_back: 'Go back', start_wait: 'Start a wait', set_reference: 'Set the case reference', skip_step: 'Skip step', follow_step_link: 'Follow step link', open_email: 'Open email', make_document: 'Make document',
   update_flow: 'Use the changed flow',
   blocked_action: 'Blocked by site rules',
 };

@@ -1,0 +1,283 @@
+{
+  "schema": "powerloader-procedure/2",
+  "id": "arrears-review",
+  "name": "Arrears review",
+  "version": "1",
+  "summary": "Help a tenant in arrears, and check the account again after 14 days",
+  "systems": [
+    {
+      "id": "cm",
+      "name": "Case Manager"
+    },
+    {
+      "id": "rents",
+      "name": "Rent account"
+    }
+  ],
+  "values": [
+    {
+      "id": "dob",
+      "name": "Date of birth",
+      "type": "date"
+    },
+    {
+      "id": "age",
+      "name": "Age today",
+      "type": "number",
+      "derive": {
+        "age": "dob"
+      }
+    },
+    {
+      "id": "arrears",
+      "name": "Arrears",
+      "type": "money"
+    },
+    {
+      "id": "employmentStatus",
+      "name": "Employment status"
+    },
+    {
+      "id": "universalCredit",
+      "name": "Universal Credit",
+      "type": "boolean"
+    },
+    {
+      "id": "rentDue",
+      "name": "Rent due",
+      "type": "money"
+    },
+    {
+      "id": "serviceCharge",
+      "name": "Service charge",
+      "type": "money"
+    },
+    {
+      "id": "monthlyCharge",
+      "name": "Monthly charge",
+      "type": "money",
+      "derive": {
+        "sum": [
+          "rentDue",
+          "monthlyCharge"
+        ]
+      }
+    },
+    {
+      "id": "noticeServed",
+      "name": "Date the notice was served",
+      "type": "date"
+    },
+    {
+      "id": "reviewDue",
+      "name": "Review due",
+      "type": "date",
+      "derive": [
+        {
+          "addDays": [
+            "noticeServed",
+            28
+          ]
+        },
+        {
+          "addDays": [
+            "today",
+            28
+          ]
+        }
+      ]
+    },
+    {
+      "id": "arrearsNow",
+      "name": "Arrears now",
+      "type": "money"
+    },
+    {
+      "id": "outcome",
+      "name": "What you told the client",
+      "type": "longtext"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "kind": "read",
+      "system": "cm",
+      "text": "On the case page, note the date of birth, the employment status and whether they get Universal Credit.",
+      "reads": [
+        "dob",
+        "employmentStatus",
+        "universalCredit"
+      ]
+    },
+    {
+      "id": "s2",
+      "kind": "read",
+      "system": "rents",
+      "text": "On the rent account, note the arrears, the rent due, the service charge and the date any notice was served.",
+      "reads": [
+        "arrears",
+        "rentDue",
+        "serviceCharge",
+        "noticeServed"
+      ]
+    },
+    {
+      "id": "s3",
+      "kind": "decide",
+      "text": "Are the arrears more than the monthly charge (rent and service charge)?",
+      "answers": [
+        {
+          "answer": "Yes",
+          "when": {
+            "value": "arrears",
+            "above": "monthlyCharge"
+          },
+          "steps": [
+            {
+              "id": "s4",
+              "kind": "decide",
+              "text": "Is the client 66 or older?",
+              "answers": [
+                {
+                  "answer": "66 or older",
+                  "when": {
+                    "value": "age",
+                    "atLeast": 66
+                  },
+                  "steps": [
+                    {
+                      "id": "s5",
+                      "kind": "email",
+                      "text": "Pass the case to the Pension Support Team.",
+                      "email": {
+                        "to": "the Pension Support Team",
+                        "subject": "Arrears case"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "answer": "Under 66",
+                  "when": {
+                    "value": "age",
+                    "below": 66
+                  },
+                  "steps": [
+                    {
+                      "id": "s6",
+                      "kind": "decide",
+                      "text": "Is the client either not working, or getting Universal Credit?",
+                      "answers": [
+                        {
+                          "answer": "Yes",
+                          "when": {
+                            "any": [
+                              {
+                                "value": "employmentStatus",
+                                "equals": "Not working"
+                              },
+                              {
+                                "value": "universalCredit",
+                                "equals": "Yes"
+                              }
+                            ]
+                          },
+                          "steps": [
+                            {
+                              "id": "s7",
+                              "kind": "decide",
+                              "text": "The arrears must be under £5,000. If they are £5,000 or more, the fund can't help: stop.",
+                              "answers": [
+                                {
+                                  "answer": "Under £5,000",
+                                  "when": {
+                                    "value": "arrears",
+                                    "below": 5000
+                                  },
+                                  "steps": [
+                                    {
+                                      "id": "s8",
+                                      "kind": "note",
+                                      "text": "The review is due 28 days after the notice was served, or 28 days from today: write it down.",
+                                      "notes": "reviewDue"
+                                    },
+                                    {
+                                      "id": "s9",
+                                      "kind": "fill",
+                                      "system": "cm",
+                                      "text": "Fill in the hardship application.",
+                                      "fills": [
+                                        "arrears",
+                                        "age",
+                                        "reviewDue"
+                                      ]
+                                    },
+                                    {
+                                      "id": "s10",
+                                      "kind": "wait",
+                                      "text": "Wait 14 days.",
+                                      "days": 14
+                                    },
+                                    {
+                                      "id": "s11",
+                                      "kind": "read",
+                                      "system": "rents",
+                                      "text": "Note the arrears now.",
+                                      "reads": [
+                                        "arrearsNow"
+                                      ]
+                                    },
+                                    {
+                                      "id": "s12",
+                                      "kind": "decide",
+                                      "text": "Are the arrears now less than when you applied?",
+                                      "answers": [
+                                        {
+                                          "answer": "Yes",
+                                          "when": {
+                                            "value": "arrearsNow",
+                                            "below": "arrears"
+                                          }
+                                        },
+                                        {
+                                          "answer": "No",
+                                          "back": "s10"
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "answer": "£5,000 or more: stop"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "answer": "No"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "answer": "No",
+          "steps": [
+            {
+              "id": "s13",
+              "kind": "note",
+              "text": "Give the client advice on paying, and write down what you told them.",
+              "notes": "outcome"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

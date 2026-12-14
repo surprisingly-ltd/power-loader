@@ -23,10 +23,13 @@
 //                        procedures/<source>/… come from a source, named in library.json's sources (sourceOf())
 //   context/…            plain-text notes the assistant reads (system notes, a glossary), at most
 //                        MAX_CONTEXT bytes each; nothing else reads them. Skipped and reported as procedures are
-import { ruleErrors, validateFieldDefs } from './fields.js';
+import { ruleErrors, typeOf, validateFieldDefs } from './fields.js';
+import { partFits } from './fill.js';
 import { validatePrivacy } from './privacy-detect.js';
 import { validateDocumentProfile } from './reader/match.js';
-import { validateSteps, validateTimelines } from './journey.js';
+import { linkFilterProblems, validateSteps, validateTimelines, whenErrors } from './journey.js';
+import { deriveErrors } from './logic.js';
+import { isList } from './lists.js';
 import { accessOf, globVerdict, validateAccess } from './access.js';
 import { isFlowCommit, libraryFlowErrors } from './flows.js';
 import { groupOf, readProcedure } from './procedures.js';
@@ -63,6 +66,8 @@ export function profileHostsApproved(profile, approvedHosts = []) {
 export function validateForm(form, fields) {
   const errors = [];
   if (!isObj(form)) return ['Form must be a JSON object'];
+  // A version this one doesn't know is refused, never read as one it does (lib/schemas.js).
+  if (form.schema != null && form.schema !== 'powerloader-form/1') return [`The form is in ${String(form.schema).slice(0, 60)}, which this version of Power Loader can’t read. Update Power Loader.`];
   for (const k of ['id', 'name', 'version']) if (typeof form[k] !== 'string' || !form[k].trim()) errors.push(`"${k}" must be a non-empty string`);
   if (!Array.isArray(form.fields) || !form.fields.length) errors.push('"fields" must be a non-empty list');
   else {
@@ -95,16 +100,38 @@ export function validateLibraryProfile(profile, { approvedHosts = [], fields = {
   if (profile.urlPattern !== undefined) {
     if (typeof profile.urlPattern !== 'string') errors.push('"urlPattern" must be a string');
     else if (!hostApproved(hostOf(profile.urlPattern), approvedHosts)) errors.push('"urlPattern" host isn’t on the approved systems list');
+    else for (const e of linkFilterProblems(profile.urlPattern)) errors.push(`"urlPattern" ${e}`);
   }
   if (profile.kind === 'fill') {
     // Filling sets values only. Row creation clicks page elements, so it is refused for the first release.
     if ((profile.lists || []).some((l) => l && l.add)) errors.push('Fill profiles can’t click: remove lists[].add');
+    // A list (lib/fill.js): source "CaseData.<item>", each row's boxes the values of that item (".key").
+    if (Array.isArray(profile.fields) || profile.lists !== undefined) {
+      (Array.isArray(profile.lists) ? profile.lists : []).forEach((l, i) => {
+        if (!isObj(l)) return;
+        const item = /^CaseData\.([A-Za-z][A-Za-z0-9]*)$/.exec(String(l.source))?.[1];
+        if (!item) { errors.push(`lists[${i}].source: fill a list from "CaseData.<item>", what each row is one of`); return; }
+        (Array.isArray(l.fields) ? l.fields : []).forEach((f, j) => {
+          const key = /^(?:CaseData)?\.([A-Za-z][A-Za-z0-9_]*)$/.exec(String(f?.value))?.[1];
+          if (!key) errors.push(`lists[${i}].fields[${j}]: map to ".<field>", the row's value`);
+          else if (Object.keys(fields).length && fields[key]?.each !== item) errors.push(`lists[${i}].fields[${j}]: "${key}" isn’t one for each ${item}`);
+        });
+      });
+    }
     // Fields as an object of box → value (powerloader-profile/1) or a list of { target, value } (/2).
-    const pairs = Array.isArray(profile.fields) ? profile.fields.map((f, i) => [f?.target ?? `[${i}]`, f?.value]) : Object.entries(profile.fields || {});
-    for (const [box, path] of pairs) {
+    const pairs = Array.isArray(profile.fields) ? profile.fields.map((f, i) => [f?.target ?? `[${i}]`, f?.value, isObj(f) ? f : {}]) : Object.entries(profile.fields || {});
+    for (const [box, path, item = {}] of pairs) {
       const m = /^CaseData\.([A-Za-z][A-Za-z0-9_]*)$/.exec(String(path));
       if (!m) errors.push(`fields.${box}: map to "CaseData.<field>"`);
       else if (Object.keys(fields).length && !fields[m[1]]) errors.push(`fields.${box}: "${m[1]}" isn’t defined in fields.json`);
+      // A list's value (each) has a value a row: it goes in the template's lists, a box in each row.
+      else if (fields[m[1]] && isList(fields[m[1]])) errors.push(`fields.${box}: "${m[1]}" is one for each ${fields[m[1]].each}: fill it in "lists", a box in each row`);
+      // A part or rounding rule only for a value that has one (lib/fill.js ruleValue()).
+      else if (fields[m[1]]) {
+        const type = typeOf(fields[m[1]]);
+        if (typeof item.part === 'string' && E().FILL_PARTS.includes(item.part) && !partFits(item.part, type)) errors.push(`fields.${box}: "${m[1]}" has no ${item.part} part`);
+        if (item.round !== undefined && type !== 'money') errors.push(`fields.${box}: only money is rounded, and "${m[1]}" isn’t money`);
+      }
     }
   }
   return errors;
@@ -151,6 +178,17 @@ export function indexLibrary(set, manifest = set.manifest || {}) {
     : set.skipped && Object.hasOwn(set.skipped, path) ? String(set.skipped[path]) : 'The file was left out by the sync');
   const fieldsDoc = set.files['fields.json'];
   const fieldErrors = validateFieldDefs(fieldsDoc?.fields);
+  // Values worked out from others (lib/logic.js), and yes/no values read by their first word, belong to a flow (flow
+  // version 2): a flow's own set has them, from fields of the right types, none from itself. A library's own
+  // fields.json (powerloader-fields/1) never: a version that reads only that would read the field differently.
+  const ownFlow = !set.commit || isFlowCommit(set.commit) || !!set.flow;
+  if (!fieldErrors.length && !ownFlow) {
+    for (const [k, f] of Object.entries(fieldsDoc.fields)) {
+      if (f?.derive !== undefined) fieldErrors.push(`fields.${k}: derive (a value worked out) is for a flow’s own values, not the library’s fields.json: put it in the flow`);
+      if (f?.yesNoFirst !== undefined) fieldErrors.push(`fields.${k}: yesNoFirst is for a flow’s own values, not the library’s fields.json: put it in the flow`);
+    }
+  }
+  if (!fieldErrors.length && ownFlow) fieldErrors.push(...deriveErrors(fieldsDoc.fields, (w, at) => whenErrors(w, fieldsDoc.fields, at)));
   if (fieldErrors.length) problems.push({ path: 'fields.json', errors: fieldErrors });
   const fields = fieldErrors.length ? {} : fieldsDoc.fields;
   const approvedHosts = Array.isArray(manifest.approvedHosts) ? manifest.approvedHosts : [];

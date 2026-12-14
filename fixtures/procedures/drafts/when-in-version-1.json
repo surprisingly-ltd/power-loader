@@ -1,0 +1,496 @@
+{
+  "about": "The flow draftFromProcedure() must give for valid/when-in-version-1.json with the inputs below (fields: a library fields.json; systems: this computer’s addresses). flow.procedure.doc, the copy of the procedure, is left out here and checked by the test.",
+  "input": {},
+  "flow": {
+    "schema": "powerloader-flow/1",
+    "id": "f-arrears-review",
+    "name": "Arrears review",
+    "guidance": "",
+    "created": "",
+    "updated": "",
+    "fields": {
+      "dob": {
+        "label": "Date of birth",
+        "type": "date",
+        "procedure": "dob",
+        "drafted": true
+      },
+      "employmentStatus": {
+        "label": "Employment status",
+        "procedure": "employmentStatus",
+        "drafted": true
+      },
+      "universalCredit": {
+        "label": "Universal Credit",
+        "type": "boolean",
+        "procedure": "universalCredit",
+        "drafted": true
+      },
+      "arrears": {
+        "label": "Arrears",
+        "type": "money",
+        "procedure": "arrears",
+        "drafted": true
+      },
+      "rentDue": {
+        "label": "Rent due",
+        "type": "money",
+        "procedure": "rentDue",
+        "drafted": true
+      },
+      "serviceCharge": {
+        "label": "Service charge",
+        "type": "money",
+        "procedure": "serviceCharge",
+        "drafted": true
+      },
+      "noticeServed": {
+        "label": "Date the notice was served",
+        "type": "date",
+        "procedure": "noticeServed",
+        "drafted": true
+      },
+      "areTheArrearsMoreThanTheMonthlyChargeRen": {
+        "label": "Are the arrears more than the monthly charge (rent and service charge)?",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "manual": true,
+        "procedure": "s3",
+        "drafted": true
+      },
+      "isTheClient66OrOlder": {
+        "label": "Is the client 66 or older?",
+        "type": "choice",
+        "options": [
+          "66 or older",
+          "Under 66"
+        ],
+        "manual": true,
+        "procedure": "s4",
+        "drafted": true
+      },
+      "isTheClientEitherNotWorkingOrGettingUniv": {
+        "label": "Is the client either not working, or getting Universal Credit?",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "manual": true,
+        "procedure": "s6",
+        "drafted": true
+      },
+      "theArrearsMustBeUnder5000IfTheyAre5000Or": {
+        "label": "The arrears must be under £5,000. If they are £5,000 or more, the fund can't he…",
+        "type": "choice",
+        "options": [
+          "Under £5,000",
+          "£5,000 or more: stop"
+        ],
+        "manual": true,
+        "procedure": "s7",
+        "drafted": true
+      },
+      "reviewDue": {
+        "label": "Review due",
+        "type": "date",
+        "manual": true,
+        "procedure": "reviewDue",
+        "drafted": true
+      },
+      "age": {
+        "label": "Age today",
+        "type": "number",
+        "procedure": "age",
+        "drafted": true
+      },
+      "arrearsNow": {
+        "label": "Arrears now",
+        "type": "money",
+        "procedure": "arrearsNow",
+        "drafted": true
+      },
+      "areTheArrearsNowLessThanWhenYouApplied": {
+        "label": "Are the arrears now less than when you applied?",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "manual": true,
+        "procedure": "s12",
+        "drafted": true
+      },
+      "outcome": {
+        "label": "What you told the client",
+        "type": "longtext",
+        "manual": true,
+        "procedure": "outcome",
+        "drafted": true
+      }
+    },
+    "pages": [
+      {
+        "id": "p-s1",
+        "role": "input",
+        "name": "On the case page, note the date of birth, the employment status and whether the…",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "On the case page, note the date of birth, the employment status and whether they get Universal Credit.",
+          "links": []
+        },
+        "procedure": [
+          "s1"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-s2",
+        "role": "input",
+        "name": "On the rent account, note the arrears, the rent due, the service charge and the…",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "On the rent account, note the arrears, the rent due, the service charge and the date any notice was served.\nAnswer “Are the arrears more than the monthly charge (rent and service charge)?”",
+          "links": []
+        },
+        "procedure": [
+          "s2"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-s4",
+        "role": "guide",
+        "name": "Is the client 66 or older?",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Answer “Is the client 66 or older?”",
+          "links": [],
+          "when": {
+            "field": "areTheArrearsMoreThanTheMonthlyChargeRen",
+            "is": "equals",
+            "value": "Yes"
+          }
+        },
+        "procedure": [],
+        "drafted": true
+      },
+      {
+        "id": "p-s5",
+        "role": "email",
+        "name": "Pass the case to the Pension Support Team.",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "email": {
+          "to": "",
+          "cc": "",
+          "subject": "Arrears case",
+          "body": ""
+        },
+        "step": {
+          "text": "Pass the case to the Pension Support Team.",
+          "links": [],
+          "when": [
+            {
+              "field": "areTheArrearsMoreThanTheMonthlyChargeRen",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "isTheClient66OrOlder",
+              "is": "equals",
+              "value": "66 or older"
+            }
+          ]
+        },
+        "procedure": [
+          "s5"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-s6",
+        "role": "guide",
+        "name": "Is the client either not working, or getting Universal Credit?",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Answer “Is the client either not working, or getting Universal Credit?”",
+          "links": [],
+          "when": [
+            {
+              "field": "areTheArrearsMoreThanTheMonthlyChargeRen",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "isTheClient66OrOlder",
+              "is": "equals",
+              "value": "Under 66"
+            }
+          ]
+        },
+        "procedure": [],
+        "drafted": true
+      },
+      {
+        "id": "p-s7",
+        "role": "guide",
+        "name": "The arrears must be under £5,000. If they are £5,000 or more, the fund can't he…",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Answer “The arrears must be under £5,000. If they are £5,000 or more, the fund can't he…”",
+          "links": [],
+          "when": [
+            {
+              "field": "areTheArrearsMoreThanTheMonthlyChargeRen",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "isTheClient66OrOlder",
+              "is": "equals",
+              "value": "Under 66"
+            },
+            {
+              "field": "isTheClientEitherNotWorkingOrGettingUniv",
+              "is": "equals",
+              "value": "Yes"
+            }
+          ]
+        },
+        "procedure": [],
+        "drafted": true
+      },
+      {
+        "id": "p-s9",
+        "role": "output",
+        "name": "Fill in the hardship application.",
+        "url": "",
+        "required": [
+          "arrears"
+        ],
+        "draft": null,
+        "step": {
+          "text": "The review is due 28 days after the notice was served, or 28 days from today: write it down.\nFill in the hardship application.",
+          "links": [],
+          "when": [
+            {
+              "field": "areTheArrearsMoreThanTheMonthlyChargeRen",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "isTheClient66OrOlder",
+              "is": "equals",
+              "value": "Under 66"
+            },
+            {
+              "field": "isTheClientEitherNotWorkingOrGettingUniv",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "theArrearsMustBeUnder5000IfTheyAre5000Or",
+              "is": "equals",
+              "value": "Under £5,000"
+            }
+          ]
+        },
+        "procedure": [
+          "s9"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-s10",
+        "role": "guide",
+        "name": "Wait 14 days.",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Wait 14 days.",
+          "links": [],
+          "when": [
+            {
+              "field": "areTheArrearsMoreThanTheMonthlyChargeRen",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "isTheClient66OrOlder",
+              "is": "equals",
+              "value": "Under 66"
+            },
+            {
+              "field": "isTheClientEitherNotWorkingOrGettingUniv",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "theArrearsMustBeUnder5000IfTheyAre5000Or",
+              "is": "equals",
+              "value": "Under £5,000"
+            }
+          ]
+        },
+        "procedure": [
+          "s10"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-s11",
+        "role": "input",
+        "name": "Note the arrears now.",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "Note the arrears now.\nAnswer “Are the arrears now less than when you applied?”",
+          "links": [],
+          "when": [
+            {
+              "field": "areTheArrearsMoreThanTheMonthlyChargeRen",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "isTheClient66OrOlder",
+              "is": "equals",
+              "value": "Under 66"
+            },
+            {
+              "field": "isTheClientEitherNotWorkingOrGettingUniv",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "theArrearsMustBeUnder5000IfTheyAre5000Or",
+              "is": "equals",
+              "value": "Under £5,000"
+            }
+          ]
+        },
+        "procedure": [
+          "s11"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-back-s12-2",
+        "role": "guide",
+        "name": "Go back",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "",
+          "links": [],
+          "when": [
+            {
+              "field": "areTheArrearsMoreThanTheMonthlyChargeRen",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "isTheClient66OrOlder",
+              "is": "equals",
+              "value": "Under 66"
+            },
+            {
+              "field": "isTheClientEitherNotWorkingOrGettingUniv",
+              "is": "equals",
+              "value": "Yes"
+            },
+            {
+              "field": "theArrearsMustBeUnder5000IfTheyAre5000Or",
+              "is": "equals",
+              "value": "Under £5,000"
+            },
+            {
+              "field": "areTheArrearsNowLessThanWhenYouApplied",
+              "is": "equals",
+              "value": "No"
+            }
+          ]
+        },
+        "procedure": [],
+        "drafted": true,
+        "back": {
+          "to": "p-s10",
+          "procedure": {
+            "step": "s12",
+            "answer": "No"
+          }
+        }
+      },
+      {
+        "id": "p-s13",
+        "role": "guide",
+        "name": "Give the client advice on paying, and write down what you told them.",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Give the client advice on paying, and write down what you told them.",
+          "links": [],
+          "when": {
+            "field": "areTheArrearsMoreThanTheMonthlyChargeRen",
+            "is": "equals",
+            "value": "No"
+          }
+        },
+        "procedure": [],
+        "drafted": true
+      }
+    ],
+    "journey": [
+      "p-s1",
+      "p-s2",
+      "p-s4",
+      "p-s5",
+      "p-s6",
+      "p-s7",
+      "p-s9",
+      "p-s10",
+      "p-s11",
+      "p-back-s12-2",
+      "p-s13"
+    ],
+    "timelines": [],
+    "procedure": {
+      "id": "arrears-review",
+      "version": "1",
+      "name": "Arrears review",
+      "from": "library",
+      "notNeeded": []
+    }
+  },
+  "notes": [
+    {
+      "code": "email-who",
+      "step": "s5",
+      "text": "Step s5’s email goes to “the Pension Support Team”, as the procedure says, which isn’t one email address, so it is left out: put in the address, or the field that holds it (such as {email})"
+    }
+  ]
+}

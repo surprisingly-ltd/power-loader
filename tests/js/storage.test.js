@@ -52,7 +52,7 @@ beforeEach(() => {
 const clip = (values, source = 'p|u') => ({ source, kind: 'page', profile: { id: 'p', version: 'v1' }, name: 'Page', url: 'https://cm.example/clients/C-1', values, records: [], extra: {} });
 
 test('a case starts from a flow, needs it to be there, and only one case is open at a time', async () => {
-  await assert.rejects(startDemoFlow('Change of circumstances'), /Make a form to fill first/);
+  await assert.rejects(startDemoFlow('Change of circumstances'), /Make its form first/);
   const c = await startDemoFlow('Housing support referral', { ref: 'CM-1' });
   assert.equal(state.case.id, c.id);
   assert.equal(state.case.log[0].activity, 'start_case');

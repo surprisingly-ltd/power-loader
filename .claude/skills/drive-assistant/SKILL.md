@@ -34,8 +34,9 @@ at, and run it again before calling it a regression.
 - A provider's key in the environment or `.env.eval` (as for the evals; the same provider `tools/try-local.sh`
   gives the assistant: `POWERLOADER_AI_PROVIDER`, else the first of Anthropic, OpenRouter, OpenAI).
 - Port 8787 free, or serving this checkout's demo (`tools/try-local.sh` or `pnpm demo` already running is used
-  as it is). A server from another checkout (another worktree, another agent's run) is refused, not used: wait
-  for it to stop, and never stop someone else's. Port 8799 free (the driver's own, which the sidebar's bridge
+  as it is). A server from another checkout (another worktree, another agent's run) is refused, not used: give
+  this run another port with `--demo-port n` (the demo and the copy of the extension have every address moved
+  there, as `tools/try-local.sh --port` does), or wait for it to stop; never stop someone else's. Port 8799 free (the driver's own, which the sidebar's bridge
   polls), or give another with `--port`.
   A driver that started the demo server leaves it running while another driver is.
 - Firefox with WebGPU: the on-device privacy model must be ready before anything is sent. It runs headless
@@ -54,8 +55,23 @@ pnpm drive:assistant rent-support-review --no-case     # one procedure, the flow
 pnpm drive:assistant change-of-circumstances --watch   # see it: Firefox's own sidebar, paced
 pnpm drive:assistant change-of-circumstances --runs 3 --out /tmp/before   # three runs: run-1/, run-2/, run-3/
 pnpm drive:assistant arrears-recovery                  # several cases, one route at a time (about 10 minutes)
+pnpm drive:assistant arrears-chase                     # a procedure that goes back: cases going round again
+pnpm drive:assistant council-tax-support               # a two-page form of awkward boxes (date parts, a combobox…)
+pnpm drive:assistant arrears-chase --demo-port 8793 --port 8803   # beside another checkout's demo on 8787
 node tests/tools/assistant-drive-compare.mjs /tmp/before /tmp/after       # two sets of runs compared
 ```
+
+### Without the procedure
+
+`--start described|empty|both` makes the same flow with no procedure, from the scenario's `withoutProcedure`
+(only `rent-support-review.json` has one): its `name`, the `outline` the caseworker types (a few numbered points,
+as a person would type by hand, never the procedure) and `facts` (what they know of the work, in place of the facts
+that name the procedure). `described` is New flow → the name → ✦ Describe it to the assistant → the outline →
+✦ Start the assistant; `empty` is New flow → the name → Build it manually → the flow's ✦ Assistant tab → ✦ Start
+the assistant. Either way the assistant asks, writes the steps (`write_steps`), then grounds them as usual; the
+report has the steps it wrote. The case run is the same
+case, compared by value, not field key, as the flow names its fields its own way. Reports are
+`rent-support-review.<start>.md`; the outline and the steps drafted from it are in them.
 
 `--watch` shows Firefox's own sidebar, as when it is opened from Firefox's sidebar menu, pauses between actions
 (`--pace ms` changes it) and leaves Firefox open at the end until it is closed or Ctrl+C is pressed. Started in
@@ -100,9 +116,13 @@ for each set and the change in the median; ≈ marks a change where each median 
 or buttons clicked after it opens, such as a closed section; with `from`, the page opened first, whose `then`
 leads to `url`, such as a form's confirmation screen), and `case` (`start`, the pages to `clip` in order,
 the case's `no` and what it should give, `expect`: each value's key and its path in the demo's record of the case
-(`buildData()` in `tools/build-demo-systems.mjs`, such as `person.dob`), the `form` to fill: the case page it
+(`buildData()` in `tools/build-demo-systems.mjs`, such as `person.dob`, or a list of paths joined with spaces, such as a whole name), the `form` to fill: the case page it
 is opened `from`, its `link`, the boxes it should fill `atLeast`, and `boxes`: each box's label and the value it
-should hold; `submit`: the form's `button`, which the caseworker clicks, the `ref` pattern the confirmation screen
+should hold: a key, a part of one for a box that takes only that part (`dob.day`, `dob.month`, `dob.year`,
+`tenantName.first`, `tenantName.last`, `monthlyRent.pounds`), or `=words`, the box's value exactly (a radio's or
+checkbox's value when chosen); `yourself`: boxes, by the same specs, that Power Loader should leave empty for the
+caseworker (whole pounds, and the case's value has pence), which the caseworker then types; and, for a form of more than one page, `next`: the `button` that shows the next page
+(Continue), then its own `atLeast`, `boxes`, `yourself` and `next`, each page filled as it is on screen; `submit`: the form's `button`, which the caseworker clicks, the `ref` pattern the confirmation screen
 shows and the value it goes `into`, clipped there; and `email`: the values it `has`, which it must hold and be
 ready to open in an email app; with more than one email in the flow, it is the one that names them all).
 Build on one case and run the case on another, so a template that only fits the first fails. A new procedure
@@ -120,5 +140,10 @@ its own page, a grounded case meets no step by hand, and the one carried on alon
 three times without being done stops the run, saying which template clipped and which the step wants. The report
 lists each case (with its conversation's cost), the reruns' clips, and any note rewritten from an earlier case and
 kept; `<procedure>.json` holds the flow as it was at the end.
+
+`arrears-chase.json` is the same for a procedure that goes back (`docs/plans/procedure-loops.md`). A case's answer
+may be a list, one for each time the decision is asked: at a step that goes back the driver presses *Go back to …*
+(*Carry on* after the most rounds) and the next round's answers are used. Its route is its last round's answers.
+A page clipped again is counted per round.
 
 When a procedure's systems or demo pages change, update its scenario in the same change.

@@ -7,6 +7,9 @@
 //         journey?: [pageId] (the order the caseworker takes the pages), timelines?: [Timeline] }
 // Page: { id, role: 'output' | 'input' | 'guide' | 'email' | 'scan' | 'fetch' | 'document', name, url, required: [key], draft: Draft | null,
 //         match? (guide pages and fetch steps), step?: { text, links: [{ id, label, url, to }], when? (a condition or a list: lib/journey.js) },
+//         back?: { to: pageId, procedure?: { step, answer } } (a guide page with no address that goes back to an
+//         earlier step, to, to do the steps from there again: docs/plans/procedure-loops.md; procedure, the answer it
+//         was drafted from),
 //         choose?: { label, next: pageId } (a guide page where the caseworker chooses the case: the next page's
 //         address, which has {ref} in it, gives the case reference),
 //         fetch? { requests: [{ id, name, pageId, url, required, each? }], then: { to, url, open: 'ask' }, show? } (fetch
@@ -30,18 +33,51 @@
 //             source: { type: 'page', pageId, rows, label, start, end, at } | { type: 'fields', start, end, at } }] }
 import './locators.js';
 import { canonical } from './hash.js';
-import { TYPES, ruleErrors, validateFieldDefs } from './fields.js';
+import { TYPES, ruleErrors, typeOf, validateFieldDefs } from './fields.js';
+import { partFits } from './fill.js';
 import { indexLibrary } from './library.js';
-import { addressFromSystem, coverage, flattenSteps, flowRoutes, KINDS, kindOf } from './procedures.js';
+import { addressFromSystem, coverage, flattenSteps, flowRoutes, KINDS, kindOf, LIMITS as PROCEDURE_LIMITS, pageSources } from './procedures.js';
 import { allowed, globVerdict, isBackgroundRule } from './access.js';
 import { LIMITS as NOTE_LIMITS, annotationErrors, noteVars } from './annotations.js';
 import { newerMessage, unreadableSchemas } from './schemas.js';
-import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, SHAPES, STEPS_SCHEMA, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, showErrors, emailErrors, documentErrors, documentKeys, cleanTemplate, FILENAME_MAX, fetchTemplateErrors, scanErrors, templateErrors, templateVars, whenErrors } from './journey.js';
+import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, MAX_WAIT, SHAPES, STEPS_SCHEMA, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, newerCondition, showErrors, emailErrors, documentErrors, documentKeys, cleanTemplate, FILENAME_MAX, fetchTemplateErrors, scanErrors, templateErrors, templateVars, linkNames, linkUsesFilters, whenErrors } from './journey.js';
+import { COMPARE, LIST_KINDS, MAX_ANY, MAX_SUM, MAX_WAYS, conditionFields, deriveErrors, deriveSources, isAny, waysOf, wayKind } from './logic.js';
+import { ITEM, isList, itemWords } from './lists.js';
 import {
-  editDraft, editPicks, exportBody, newFillDraft, newPageDraft, picksOf, randomDraftId, rowPicksOf, SCHEMA as PROFILE_SCHEMA, SCHEMA_1, suggestPatterns,
+  editDraft, editPicks, exportBody, isV2, settleSchema, MAX_FORM_PAGES, newFillDraft, pageMarker, newPageDraft, picksOf, randomDraftId, rowPicksOf, SCHEMA as PROFILE_SCHEMA, SCHEMA_1, suggestPatterns,
+  elsewhereBoxes,
 } from './drafts.js';
 
 export const FLOW_SCHEMA = 'powerloader-flow/1';
+// Version 2 adds two things, each written only when a flow uses it (flowSchemaFor()), so a flow that uses neither
+// still reads in a Power Loader that knows only /1: an address that writes a value another way ({key|filter}) or
+// leaves a part to the caseworker ({*}) (lib/journey.js); and working something out (a comparison, an "either … or",
+// a worked-out value) or waiting (lib/logic.js, docs/plans/worked-out-logic.md); and a flow with no form to fill, or no
+// page to clip, which a version that knows only /1 would give an empty one and not start.
+export const FLOW_SCHEMA_2 = 'powerloader-flow/2';
+const FLOW_SCHEMAS = [FLOW_SCHEMA, FLOW_SCHEMA_2];
+
+/**
+ * The flow file's schema: the lowest version that holds what it uses. Version 2: a link, a page's address, a fetch's
+ * or a template's address with a filter or a part left to the caseworker; a field worked out (`derive`); a condition
+ * comparing an amount or a date, an "either … or" or equals on a field without options; a step that waits; a list's
+ * value (`each`, lib/lists.js); or no form to fill (and no list of links), or no page to clip.
+ */
+export function flowSchemaFor(flow) {
+  if (usesV2Content(flow)) return FLOW_SCHEMA_2;
+  // A flow with no page to clip, or no form to fill and no list of links: 1.5.1 would add an empty one and refuse to
+  // start it. As version 2, 1.5.1 refuses the file instead.
+  if (!pagesOf(flow, 'input').length || (!pagesOf(flow, 'output').length && !hasListRequest(flow))) return FLOW_SCHEMA_2;
+  return FLOW_SCHEMA;
+}
+/** Whether a flow holds what only version 2 can: a link filter, a worked-out or list value, a wait, a newer condition. */
+export function usesV2Content(flow) {
+  const urls = flow.pages.flatMap((p) => [p.url, p.draft?.profile?.urlPattern, ...(p.step?.links || []).map((l) => l.url), ...(p.fetch?.requests || []).map((r) => r.url), p.fetch?.then?.url]);
+  if (urls.some((u) => typeof u === 'string' && linkUsesFilters(u))) return true;
+  const fields = flow.fields || {};
+  const conds = flow.pages.flatMap((p) => conditionsOf(p.step?.when));
+  return Object.values(fields).some((f) => f?.derive !== undefined || f?.yesNoFirst === true || f?.each !== undefined) || flow.pages.some(isWaitPage) || conds.some((w) => newerCondition(w, fields));
+}
 export const ROLES = { output: 'Form to fill', input: 'Page to clip', guide: 'Page to visit', email: 'Email to send', scan: 'Screenshot to read', fetch: 'Pages to fetch', document: 'Document to make' };
 // Steps that aren't a web page: nothing to bind, read or fill on a page.
 export const OFF_PAGE = ['email', 'scan', 'document'];
@@ -50,7 +86,14 @@ export const OFF_PAGE = ['email', 'scan', 'document'];
 const NEEDED = ['output', 'input'];
 export const isListRequest = (r) => isObj(r?.each);
 export const hasListRequest = (flow) => flow.pages.some((p) => p.role === 'fetch' && requestsOf(p).some(isListRequest));
-const needed = (flow, role) => role === 'input' || !hasListRequest(flow);
+// What a flow ends with: a form it fills, or, with no online form, an email it sends or a note the caseworker writes
+// (a page to visit with instructions), or a list of links it fetches (an inbox triage, whose results are rows). A
+// flow made from a procedure ends with what the procedure does.
+const endsInWords = (flow) => flow.pages.some((p) => p.role === 'email' || (p.role === 'guide' && !isBackPage(p) && !isWaitPage(p) && String(p.step?.text || '').trim()));
+const endsOffForm = (flow) => hasListRequest(flow) || isObj(flow.procedure) || endsInWords(flow);
+/** Whether a flow needs a page of this role: a form to fill unless it ends off a form; a page to clip unless it ends
+ *  with an email or a note (all its work done manually, say). */
+export const needed = (flow, role) => (role === 'input' ? !endsInWords(flow) : !endsOffForm(flow));
 const now = () => new Date().toISOString();
 const rid = (p) => `${p}-${randomDraftId().slice(2)}`;
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'page';
@@ -94,6 +137,7 @@ export function removePage(flow, id) {
   for (const q of flow.pages) if (q.role === 'fetch') q.fetch.requests = requestsOf(q).filter((r) => r.pageId !== id && r.each?.pageId !== id);
   for (const q of flow.pages) for (const l of q.step?.links || []) if (l.to === id) l.to = '';
   for (const q of flow.pages) if (q.choose?.next === id) delete q.choose;
+  for (const q of flow.pages) if (isBackPage(q) && q.back.to === id) q.back.to = '';
   for (const q of flow.pages) if (q.fetch?.then?.to === id) q.fetch.then.to = '';
   for (const t of flow.timelines || []) for (const s of t.series) if (s.source?.pageId === id) s.source.pageId = '';
   // What a procedure's draft said about the page's steps goes with it: making a step again says it anew.
@@ -115,7 +159,8 @@ const ROLE_ORDER = { guide: 0, fetch: 0, input: 1, scan: 1, output: 2, email: 3,
 export function journeyOf(flow) {
   const byId = new Map(flow.pages.filter((p) => !p.parent).map((p) => [p.id, p]));
   const placed = [...new Set(flow.journey || [])].filter((id) => byId.has(id));
-  const rest = [...byId.values()].filter((p) => !placed.includes(p.id)).sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role]);
+  const isPlaced = new Set(placed);
+  const rest = [...byId.values()].filter((p) => !isPlaced.has(p.id)).sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role]);
   return [...placed.map((id) => byId.get(id)), ...rest];
 }
 
@@ -137,10 +182,17 @@ const changed = (page) => { delete page.drafted; };
 
 export function setStepText(page, text) { stepOf(page).text = String(text || '').slice(0, 5000); changed(page); }
 
-// A condition as a flow keeps it: its shape only. validateFlow() says what's wrong with its field or value.
-const cleanCondition = (w) => (isObj(w) && typeof w.field === 'string' && w.field && WHEN_IS.includes(w.is)
-  ? { field: w.field.slice(0, 40), is: w.is, ...(w.is === 'equals' ? { value: String(w.value ?? '').slice(0, 200) } : {}) }
-  : null);
+// A condition as a flow keeps it: its shape only. validateFlow() says what's wrong with its field or value. A
+// comparison keeps its number, date or { field }; an "either … or" its conditions, none of them one itself.
+const cleanCondition = (w) => {
+  if (isAny(w)) { const any = w.any.slice(0, MAX_ANY).filter((x) => !isAny(x)).map(cleanCondition).filter(Boolean); return any.length ? { any } : null; }
+  if (!isObj(w) || typeof w.field !== 'string' || !w.field) return null;
+  if (COMPARE.includes(w.is)) {
+    const v = isObj(w.value) && typeof w.value.field === 'string' ? { field: w.value.field.slice(0, 40) } : typeof w.value === 'number' && Number.isFinite(w.value) ? w.value : String(w.value ?? '').slice(0, 10);
+    return { field: w.field.slice(0, 40), is: w.is, value: v };
+  }
+  return WHEN_IS.includes(w.is) ? { field: w.field.slice(0, 40), is: w.is, ...(w.is === 'equals' ? { value: String(w.value ?? '').slice(0, 200) } : {}) } : null;
+};
 
 /**
  * When the step is needed: null (always), one condition, or a list of them that must all hold, at most 10:
@@ -212,6 +264,66 @@ export function setChoose(page, next) {
 }
 /** The page a choose step takes the reference from, if it has one. */
 export const choosesFrom = (flow, page) => (page?.role === 'guide' && page.choose?.next ? pageOf(flow, page.choose.next) : null);
+
+// ------------------------------------------------------------------ going back (docs/plans/procedure-loops.md)
+
+export const BACK_NAME = 'Go back';
+/** Does the page go back to an earlier step? A page to visit with `back`. */
+export const isBackPage = (p) => p?.role === 'guide' && isObj(p.back);
+/** The step a back step goes back to, when it is one of the flow's steps before it; null otherwise. */
+export function backTarget(flow, page) {
+  if (!isBackPage(page) || !page.back.to) return null;
+  const order = journeyOf(flow);
+  const t = order.findIndex((x) => x.id === page.back.to);
+  return t >= 0 && t < order.indexOf(page) ? order[t] : null;
+}
+/** What kind of step a page is, in words: its role's, or Go back. */
+export const roleName = (p) => (isBackPage(p) ? BACK_NAME : isWaitPage(p) ? WAIT_NAME : ROLES[p?.role] || '');
+/** The steps a back step can go back to: every step before it in the caseworker's order. */
+export const backChoices = (flow, page) => { const order = journeyOf(flow); return order.slice(0, Math.max(0, order.indexOf(page))); };
+/** Add a step that goes back, after the page `after` (or last), going back to `to` (or nothing yet). */
+export function addBackPage(flow, { after = null, to = '' } = {}) {
+  const p = { ...newPage('guide'), name: BACK_NAME, back: { to: String(to || '') } };
+  delete p.match;
+  flow.pages.push(p);
+  const order = journeyOf(flow).map((x) => x.id).filter((x) => x !== p.id);
+  const at = after ? order.indexOf(after) : -1;
+  order.splice(at < 0 ? order.length : at + 1, 0, p.id);
+  flow.journey = order;
+  return p;
+}
+/** A step's name for the caseworker: its page's, and a back step named only Go back says where to, by that page's name now. */
+export const stepName = (flow, p) => (isBackPage(p) && p.name === BACK_NAME && backTarget(flow, p) ? `${BACK_NAME} to ${backTarget(flow, p).name}`.slice(0, PAGE_NAME_MAX) : p.name);
+/** Choose the step a back step goes back to; a page drafted from a procedure is the person's once changed. */
+export function setBack(page, to) {
+  if (!isBackPage(page)) return;
+  page.back = { ...page.back, to: String(to || '') };
+  changed(page);
+}
+
+// ------------------------------------------------------------------ waiting (docs/plans/worked-out-logic.md)
+
+/** Is the page a wait: a page to visit with `wait: { days }`, the case checked again that many days on? */
+export const isWaitPage = (p) => p?.role === 'guide' && isObj(p.wait) && !isBackPage(p);
+export const WAIT_NAME = 'Wait';
+/** Add a step that waits, after the page `after` (or last). */
+export function addWaitPage(flow, { after = null, days = 14 } = {}) {
+  const p = { ...newPage('guide'), name: `Wait ${cleanDays(days)} days`, wait: { days: cleanDays(days) } };
+  delete p.match;
+  flow.pages.push(p);
+  const order = journeyOf(flow).map((x) => x.id).filter((x) => x !== p.id);
+  const at = after ? order.indexOf(after) : -1;
+  order.splice(at < 0 ? order.length : at + 1, 0, p.id);
+  flow.journey = order;
+  return p;
+}
+const cleanDays = (n) => Math.min(MAX_WAIT, Math.max(1, Number.parseInt(n, 10) || 1));
+/** Set the days a wait waits; a page drafted from a procedure is the person's once changed. */
+export function setWait(page, days) {
+  if (!isWaitPage(page)) return;
+  page.wait = { days: cleanDays(days) };
+  changed(page);
+}
 
 // ------------------------------------------------------------------ fetch steps
 
@@ -309,7 +421,7 @@ export function requestPreview(flow, r) {
   const m = /^(https?:\/\/[^/?#]*)(.*)$/i.exec(url);
   return {
     method: 'GET', site: m ? m[1] : '', path: m ? m[2] : url,
-    sends: templateVars(url).map((k) => ({ key: k, label: k === 'ref' ? 'Case reference' : flow.fields[k]?.label || k })),
+    sends: linkNames(url).map((k) => ({ key: k, label: k === 'ref' ? 'Case reference' : flow.fields[k]?.label || k })),
     page: pageOf(flow, r.pageId)?.name || null,
     data: readsJson(pageOf(flow, r.pageId)),
   };
@@ -518,7 +630,7 @@ const seriesComplete = (s) => (s.source.type === 'page'
  */
 export function seriesSpec(s, schema = SCHEMA_1) {
   const src = s.source;
-  const v2 = schema === PROFILE_SCHEMA;
+  const v2 = isV2({ schema });
   const lit = (x) => globalThis.PowerLoaderLocators.str(x);
   const cell = (sel) => {
     if (!v2) return sel;
@@ -555,6 +667,9 @@ export function guessType(label) {
   if (/e-?mail/.test(l)) return 'email';
   if (/phone|mobile|telephone/.test(l)) return 'phone';
   if (/\bdate\b|birth|\bdob\b|\bstart\b|\bend\b|\bfrom\b|\buntil\b/.test(l)) return 'date';
+  // A reference to something is its name, not an amount: "Award reference", "Payment ref" (but "Local reference
+  // rent" is rent).
+  if (/\b(references?|ref|id)\.?$/.test(l.trim()) && !/£/.test(l)) return 'text';
   // Whole words: "current employer" holds "rent" but isn't money.
   if (/\b(rents?|rental|income|arrears|amount|award|salary|wages?|pay|payment|balance|costs?)\b|£/.test(l)) return 'money';
   if (/address/.test(l)) return 'longtext';
@@ -574,6 +689,8 @@ export const cleanDef = (d) => {
   if (Array.isArray(d.options) && d.options.length) out.options = d.options.map(String).slice(0, 40);
   if (d.long) out.long = true;
   if (d.manual) out.manual = true;
+  // Only some cases have it: where the value would be, a case without it shows something else ("None requested").
+  if (d.sometimes && !['boolean', 'choice'].includes(out.type)) out.sometimes = true;
   if (d.identity === true || d.identity === 'strong') out.identity = d.identity;
   if (Array.isArray(d.accepts) && d.accepts.every((a) => typeof a === 'string')) out.accepts = [...d.accepts];
   if (typeof d.privacy === 'string') out.privacy = d.privacy;
@@ -582,10 +699,30 @@ export const cleanDef = (d) => {
   if (d.bound === 'typed') out.bound = 'typed';
   else if (isObj(d.bound) && typeof d.bound.page === 'string' && typeof d.bound.label === 'string') out.bound = { page: d.bound.page.slice(0, 40), label: d.bound.label.slice(0, 80), ...(d.bound.by === 'ai' ? { by: 'ai' } : {}) };
   if (d.drafted === true) out.drafted = true;
+  // Flow 2: a yes/no that reads its first word ("Yes, since 14 Jul 2026" is yes; fields.js validateValue()).
+  if (d.yesNoFirst === true && out.type === 'boolean') out.yesNoFirst = true;
+  if (typeof d.each === 'string' && ITEM.test(d.each)) out.each = d.each;
+  const derive = cleanDerive(d.derive);
+  if (derive) out.derive = derive;
   return out;
 };
+// How a field is worked out (lib/logic.js), as a flow keeps it: its shape only; validateFlow() says what's wrong.
+function cleanDerive(derive) {
+  const one = (x) => {
+    const kind = wayKind(x);
+    if (kind === 'age') return { age: String(x.age).slice(0, 40) };
+    if (kind === 'sum') return { sum: (Array.isArray(x.sum) ? x.sum : []).slice(0, MAX_SUM).map((k) => String(k).slice(0, 40)) };
+    if (kind === 'addDays') return { addDays: [String((Array.isArray(x.addDays) ? x.addDays : [])[0] ?? '').slice(0, 40), Number((Array.isArray(x.addDays) ? x.addDays : [])[1])] };
+    if (kind === 'today') return { today: true };
+    if (LIST_KINDS.includes(kind)) return { [kind]: String(x[kind]).slice(0, 40) };
+    if (kind === 'choose') return { choose: (Array.isArray(x.choose) ? x.choose : []).filter(isObj).slice(0, 40).map((y) => ({ option: String(y.option ?? '').slice(0, 80), ...(y.when !== undefined && cleanWhen(y.when) ? { when: cleanWhen(y.when) } : {}) })) };
+    return null;
+  };
+  const ways = waysOf(derive).slice(0, MAX_WAYS).map(one).filter(Boolean);
+  return !ways.length ? null : Array.isArray(derive) ? ways : ways[0];
+}
 // A field definition as a library file has it: without what a flow keeps about its procedure.
-export const libraryDef = (d) => { const { procedure, bound, drafted, ...out } = cleanDef(d); return out; }; // eslint-disable-line no-unused-vars
+export const libraryDef = (d) => { const { procedure, bound, drafted, sometimes, ...out } = cleanDef(d); return out; }; // eslint-disable-line no-unused-vars
 
 /**
  * Add a field to the contract, or find the one with the same key or label. Returns its key.
@@ -694,8 +831,12 @@ const bareUrl = (url) => { const u = new URL(url); return `${u.origin}${u.pathna
 /**
  * Bind a page of the flow to the web page open now: its address, a name (unless it would hold a value from
  * the page) and an empty draft of the right kind. values: text on the page, which a name must not contain.
+ * known: the case's values read so far ({ key: value }, never kept), so a part of the address that is one of them
+ * is that value's {key} in a page to clip's link pattern, not {ref} (lib/drafts.js addressPattern()). Only the
+ * flow's own fields (and ref) count.
  */
-export function bindPage(flow, pageId, { url, title = '', values = [] }) {
+export function bindPage(flow, pageId, { url, title = '', values = [], known: given = null }) {
+  const known = given && Object.fromEntries(Object.entries(given).filter(([k]) => k === 'ref' || flow.fields?.[k]));
   const p = pageOf(flow, pageId);
   if (!p) throw new Error('That page is no longer in the flow');
   changed(p);
@@ -715,11 +856,11 @@ export function bindPage(flow, pageId, { url, title = '', values = [] }) {
     p.match = suggestPatterns(url).match;
     return p;
   }
-  p.url = p.role === 'output' ? bareUrl(url) : suggestPatterns(url).urlPattern;
+  p.url = p.role === 'output' ? bareUrl(url) : suggestPatterns(url, known, flow.fields).urlPattern;
   if (p.role === 'output') {
     p.draft = newFillDraft({ id: slug(p.name), name: p.name, version: 'v1' }, { url, from: 'you' });
   } else {
-    p.draft = newPageDraft({ url, title: p.name, from: 'you' });
+    p.draft = newPageDraft({ url, title: p.name, from: 'you', known, fields: flow.fields });
     p.draft.profile.name = p.name;
   }
   return p;
@@ -796,18 +937,88 @@ export function renamePage(page, name) {
 const KEY = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
 
 /**
+ * A form as a flow fills it (describeForm's): a flow's form fills boxes, never a list, so a box in a repeating table
+ * row is offered only as the box from the page that finds it alone ("Person 2: name" in the members table: its
+ * `page`). A table whose rows can't be told apart (the same or no labels in each row) offers none of its boxes, and
+ * says so (`apart: false`): they are filled manually. Each box offered keeps the row's own selector (`row`), so a box
+ * chosen before, as row.…, is still known. row.… is only for a library template's lists.
+ */
+export function flowForm(form) {
+  if (!form || !Array.isArray(form.groups) || form.forFlow) return form;
+  const groups = form.groups.map((g) => {
+    const all = Array.isArray(g.controls) ? g.controls : [];
+    const controls = all.filter((c) => typeof c?.page === 'string' && c.page).map((c) => ({ ...c, selector: c.page, row: c.selector, rows: g.rows, rowCount: g.rowCount }));
+    return { ...g, controls, apart: controls.length === all.length };
+  });
+  return { ...form, groups, forFlow: true };
+}
+
+/** A form's boxes, those in its table rows too, as a flow fills them (flowForm). */
+export const formBoxes = (form) => {
+  const f = flowForm(form);
+  return [...(f?.controls || []), ...(f?.groups || []).flatMap((g) => g.controls || [])];
+};
+
+/** Is this box the one a pick names: by its selector, or by its row's own (a pick made before, as row.…)? */
+export const isBox = (box, c) => !!c && (box === c.selector || (!!c.row && box === c.row));
+
+/** The tables of a form whose rows can't be told apart, so a flow fills them manually: each one's heading, or ''. */
+export const tablesNotApart = (form) => (flowForm(form)?.groups || []).filter((g) => g.apart === false).map((g) => g.heading || '');
+
+/**
  * Apply the AI's answer for an output page: the fields the form collects, and the box each goes in. Fields
  * join the contract (an existing one with the same key or label is reused); mappings the author made
- * themselves are kept. Returns { added, mapped, dropped }.
+ * themselves are kept. With newFields false, a box for a field the flow hasn't is left unmapped (left: { box, label }).
+ * Returns { added, mapped, dropped, left, kept: [the boxes kept from another page of the form] }.
  */
-export function applyFormAnswer(flow, pageId, answer, boxes) {
+// passed and url: the boxes tests of the template as it is now found, by address, and the address of this page
+// (lib/drafts.js passedFor()). A box not on this page that was found on another page of the form (a Continue away:
+// another address its match takes, which showed none of this page's boxes) is kept: made from that page, it isn't
+// in this answer. Any other box the AI made before is replaced.
+// The rule an answer gives a box (lib/ai/tasks.js answerRule()), kept only when it fits the field: a part the
+// field's type has, rounding for money, a map only of a field's own choices (or Yes and No), so no case value is
+// ever written into the template.
+function answerRule(f, def) {
+  const type = typeOf(def);
+  if (f.part && partFits(f.part, type)) return { part: f.part };
+  if (f.round && type === 'money') return { round: f.round };
+  if (f.map && (type === 'choice' || type === 'boolean')) {
+    const choices = type === 'boolean' ? ['Yes', 'No'] : def.options || [];
+    const map = Object.entries(f.map).filter(([k]) => choices.some((o) => o.toLowerCase() === k.toLowerCase()));
+    if (map.length) return { map: Object.fromEntries(map) };
+  }
+  return {};
+}
+
+// A box in one row of a table, as the box in every row (a list's value, lib/lists.js): its label with each number in
+// it any number ("Person 1: name" → /^Person \d+: name$/), when that finds exactly one box in each of the table's rows.
+// null when it can't be told so.
+const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+export function everyRow(box, boxes) {
+  if (!box?.rows || !box.label || !/\d/.test(box.label)) return null;
+  const src = `^${escapeRe(box.label).replace(/\d+/g, '\\d+')}$`;
+  const re = new RegExp(src);
+  const same = boxes.filter((b) => b.rows === box.rows && re.test(b.label || ''));
+  if (same.length !== box.rowCount) return null;
+  // Exactly one in each row, when the boxes say their rows: never two in one row and none in another.
+  if (same.every((b) => Number.isInteger(b.rowIndex))) {
+    const rows = new Set(same.map((b) => b.rowIndex));
+    if (rows.size !== box.rowCount || [...rows].some((i) => i < 0 || i >= box.rowCount)) return null;
+  }
+  return `row.getByLabel(/${src}/)`;
+}
+
+export function applyFormAnswer(flow, pageId, answer, boxes, { passed = {}, url = null, newFields = true } = {}) {
   const page = pageOf(flow, pageId);
   const known = new Map(boxes.map((b) => [b.selector, b]));
-  const mine = picksOf(page.draft).filter((p) => p.by === 'you');
+  const away = elsewhereBoxes(page.draft, passed, url, [...known.keys()]);
+  const elsewhere = (p) => p.box && !known.has(p.box) && away.has(p.box);
+  const mine = picksOf(page.draft).filter((p) => p.by === 'you' || elsewhere(p));
   const taken = new Set(mine.map((p) => p.box));
   let added = 0;
   const mapped = [];
   const dropped = [];
+  const left = [];
   for (const f of answer.fields || []) {
     const box = known.get(f.box);
     if (!box || taken.has(f.box) || !f.label) { dropped.push(f.box); continue; }
@@ -816,22 +1027,57 @@ export function applyFormAnswer(flow, pageId, answer, boxes) {
       label: f.label, key: KEY.test(f.key || '') ? f.key : undefined, type: TYPES.includes(f.type) ? f.type : undefined,
       options: box.options?.length ? box.options.filter((o) => !/^(choose|select|please)/i.test(o)) : undefined, long: box.tag === 'textarea', manual: !!f.typed,
     });
-    if (Object.keys(flow.fields).length > before) added++;
+    if (Object.keys(flow.fields).length > before) {
+      // A box for no field the flow has, when only its own are wanted (a form made for a procedure's values):
+      // left for the caseworker, rather than a field no page gathers.
+      if (!newFields) { delete flow.fields[key]; left.push({ box: f.box, label: f.label }); continue; }
+      added++;
+    }
     taken.add(f.box);
-    mapped.push({ box: f.box, key, required: f.required !== false });
+    // A list's value: the box in every row of its table, one row for each item; the other rows' boxes are it too.
+    if (isList(flow.fields[key])) {
+      const every = everyRow(box, boxes);
+      if (!every) { left.push({ box: f.box, label: f.label }); continue; }
+      if (!mapped.some((m) => m.key === key && m.list)) mapped.push({ box: every, key, list: box.rows, each: flow.fields[key].each, required: f.required !== false, ...answerRule(f, flow.fields[key]) });
+      continue;
+    }
+    mapped.push({ box: f.box, key, required: f.required !== false, ...answerRule(f, flow.fields[key]) });
   }
-  editPicks(page.draft, (ps) => { ps.splice(0, ps.length, ...mine, ...mapped.map((m) => ({ box: m.box, key: m.key, by: 'ai', check: true }))); });
+  // A form of more than one page at one address: this page is told by its heading (answer.formPage), and its boxes
+  // are on it (lib/drafts.js pageMarker()).
+  const pages = Array.isArray(page.draft.profile.pages) ? [...page.draft.profile.pages] : [];
+  const marker = typeof answer.formPage === 'string' && answer.formPage.trim() ? pageMarker(answer.formPage.trim()) : null;
+  if (marker && !pages.includes(marker) && pages.length < MAX_FORM_PAGES) pages.push(marker);
+  const on = marker && pages.includes(marker) ? { page: pages.indexOf(marker) + 1 } : {};
+  editPicks(page.draft, (ps) => { ps.splice(0, ps.length, ...mine, ...mapped.map(({ required, ...m }) => ({ ...m, ...on, by: 'ai', check: true }))); }); // eslint-disable-line no-unused-vars
+  if (pages.length) editDraft(page.draft, (p) => { p.pages = pages; });
   page.required = [...new Set([...(page.required || []).filter((k) => mine.some((p) => p.key === k)), ...mapped.filter((m) => m.required).map((m) => m.key)])];
-  return { added, mapped: mapped.length, dropped };
+  return { added, mapped: mapped.length, dropped, left, kept: mine.filter(elsewhere).map((p) => p.box) };
 }
 
 /** Apply the AI's selectors for an input page; the author's own picks are kept. */
-export function applyPageAnswer(page, fields, { only = null } = {}) {
+// A value read from parts ({ $parts }, /3) isn't a pick: it goes into the template's fields as it is, and one the AI
+// now finds as a locator replaces it.
+const isPartsSpec = (s) => isObj(s) && Array.isArray(s.$parts);
+/**
+ * A yes/no field that reads its first word (yesNoFirst: "Yes, since 14 Jul 2026" is yes) reads it so on the page
+ * too: its locator's `| bool` is `| bool:first` (lib/extract.js), so the template's test, a clip and the case agree.
+ * Any other field's locator is as it was.
+ */
+export const firstWordBool = (spec, def) => (def?.yesNoFirst === true && typeof spec === 'string' ? spec.replace(/\|\s*bool(?=\s*(\||$))/g, '| bool:first') : spec);
+
+export function applyPageAnswer(page, fields, { only = null, defs = null } = {}) {
+  if (defs) fields = Object.fromEntries(Object.entries(fields).map(([k, s]) => [k, firstWordBool(s, defs[k])]));
+  let taken = new Set();
+  const swept = Object.keys(fields).filter((k) => isPartsSpec(page.draft.profile.fields?.[k]));
+  if (swept.length) editDraft(page.draft, (p) => { for (const k of swept) delete p.fields[k]; });
   editPicks(page.draft, (ps) => {
     const keep = ps.filter((p) => p.by === 'you' || (only && !only.includes(p.key)));
-    const taken = new Set(keep.map((p) => p.key));
-    ps.splice(0, ps.length, ...keep, ...Object.entries(fields).filter(([k]) => !taken.has(k)).map(([key, selector]) => ({ key, selector, part: 'all', by: 'ai', check: true })));
+    taken = new Set(keep.map((p) => p.key));
+    ps.splice(0, ps.length, ...keep, ...Object.entries(fields).filter(([k, s]) => !taken.has(k) && typeof s === 'string').map(([key, selector]) => ({ key, selector, part: 'all', by: 'ai', check: true })));
   });
+  const parts = Object.entries(fields).filter(([k, s]) => !taken.has(k) && isPartsSpec(s));
+  if (parts.length) editDraft(page.draft, (p) => { for (const [k, s] of parts) p.fields[k] = structuredClone(s); });
 }
 
 /**
@@ -864,6 +1110,7 @@ const notVisited = (p) => issue('todo', p.role === 'guide' ? 'guide-unbound' : '
  * page to go through with its address, or with words only; an email, a scan or a fetch as they are.
  */
 export function pageGrounded(flow, p) {
+  if (isBackPage(p) || isWaitPage(p)) return true;
   if (p.role === 'guide') return (!!p.url && !addressFromSystem(p)) || instructionsOnly(flow, p);
   if (p.role !== 'input' && p.role !== 'output') return true;
   return !!(p.draft && testCurrent(p.draft) && p.draft.tested.ok);
@@ -901,7 +1148,7 @@ function unvisited(flow, routes) {
 /** The keys of a page's fields whose locators find things by generated names (lib/locators.js generatedIn). */
 export function fragileKeys(p) {
   const L = globalThis.PowerLoaderLocators;
-  if (!L?.generatedIn || !p?.draft || p.draft.profile?.schema !== PROFILE_SCHEMA) return [];
+  if (!L?.generatedIn || !p?.draft || !isV2(p.draft.profile)) return [];
   const strings = (v, out = []) => {
     if (typeof v === 'string') out.push(v);
     else if (Array.isArray(v)) v.forEach((x) => strings(x, out));
@@ -931,10 +1178,18 @@ export function validateFlow(flow, { access = null } = {}) {
   const todo = unvisited(flow, routesOfFlow(flow));
   const later = todoKeys(flow, todo);
   for (const e of defErrors) out.push(issue('error', 'field-def', e));
+  const first = journeyOf(flow)[0]?.id;
   for (const p of flow.pages) {
     const what = `${p.name}`;
-    stepIssues(flow, p, out);
+    stepIssues(flow, p, out, first);
+    if (isBackPage(p)) {
+      if (!p.back.to) out.push(issue('error', 'back-to', `${what}: choose the step to go back to`, { pageId: p.id }));
+      else if (!backTarget(flow, p)) out.push(issue('error', 'back-to', `${what} goes back to ${pageOf(flow, p.back.to)?.name || 'a step the flow doesn’t have'}, which isn’t a step before it: choose another`, { pageId: p.id }));
+      continue;
+    }
     if (p.role === 'guide') {
+      // A wait has no page: the case is checked again on its date.
+      if (isWaitPage(p)) continue;
       if (!p.url && !instructionsOnly(flow, p)) out.push(todo.has(p.id) ? notVisited(p) : issue('warn', 'guide-unbound', `${what} has no address yet: open it on its page`, { pageId: p.id }));
       // Only its system's start, on a route a case has taken: it opens, but nobody has checked it is the page.
       else if (addressFromSystem(p) && !instructionsOnly(flow, p)) out.push(todo.has(p.id) ? notVisited(p) : issue('warn', 'guide-system', `${what} opens its system’s start page: check it is the right page`, { pageId: p.id }));
@@ -969,6 +1224,13 @@ export function validateFlow(flow, { access = null } = {}) {
     if (fragile.length) out.push(issue('warn', 'fragile', `${what}: ${fragile.map((k) => flow.fields[k]?.label || k).join(', ')} ${fragile.length === 1 ? 'is' : 'are'} found by names the site’s software made, which can change when it is updated: make the template again, or pick ${fragile.length === 1 ? 'it' : 'them'} by ${fragile.length === 1 ? 'its' : 'their'} label`, { pageId: p.id, keys: fragile, ai: true }));
     const unknown = picks.filter((x) => !flow.fields[x.key]).map((x) => x.key);
     if (unknown.length) out.push(issue('error', 'unknown-field', `${what} maps ${unknown.join(', ')}, which ${unknown.length === 1 ? 'isn’t a field' : 'aren’t fields'} of this flow`, { pageId: p.id, keys: unknown }));
+    // A list's value (lib/lists.js) goes in a box in every row of a table; any other value in one box.
+    if (p.role === 'output') {
+      for (const x of picks.filter((y) => flow.fields[y.key] && isList(flow.fields[y.key]) !== !!y.list)) {
+        const f = flow.fields[x.key];
+        out.push(issue('error', 'fill-list', x.list ? `${what}: ${f.label} is one value, but the template fills it in every row of a table: map its box again` : `${what}: ${f.label} is one for each ${itemWords(f.each)}, but the template fills it in one box: map it again, to the box in a row of its table`, { pageId: p.id, key: x.key, keys: [x.key], ai: true }));
+      }
+    }
     const t = p.draft.tested;
     if (!t) out.push(issue('error', 'untested', `${what} hasn’t been tested ${readsJson(p) ? 'on a sample' : 'on its page'}`, { pageId: p.id }));
     else if (!testCurrent(p.draft)) out.push(issue('error', 'changed', `${what} changed since its test`, { pageId: p.id }));
@@ -984,17 +1246,23 @@ export function validateFlow(flow, { access = null } = {}) {
   }
   const inputs = pagesOf(flow, 'input');
   const elsewhere = usedElsewhere(flow);
+  const toDecide = readToDecide(flow);
+  for (const e of deriveErrors(flow.fields, (w, at) => whenErrors(w, flow.fields, at))) out.push(issue('error', 'field-def', e));
   for (const row of contract(flow)) {
-    if (row.manual) continue;
+    // Typed by the caseworker, or worked out from other values: no page gathers it.
+    if (row.manual || row.derive !== undefined) continue;
     if (!row.gathered.length && row.needed.length) {
       const req = row.required.length > 0;
       out.push(issue(req ? 'error' : 'warn', 'not-gathered', `No page gathers ${row.label}${req ? ', which a form requires' : ''}`, { key: row.key, keys: [row.key], ai: inputs.some((p) => p.draft) }));
     }
     // A field a page not visited yet will gather or fill isn't unused: its route is still to ground.
     if (later.has(row.key)) continue;
-    if (row.gathered.length && !row.needed.length && !elsewhere.has(row.key)) out.push(issue('warn', 'not-used', `${row.label} is gathered, but no form uses it`, { key: row.key }));
+    if (row.gathered.length && !row.needed.length && !elsewhere.has(row.key)) {
+      out.push(issue('warn', 'not-used', `${row.label} is gathered, but no form or email uses it${toDecide.has(row.key) ? '. If you need it to decide, leave it.' : ''}`, { key: row.key }));
+    }
     if (!row.gathered.length && !row.needed.length && !elsewhere.has(row.key)) out.push(issue('warn', 'unused', `${row.label} isn’t used by any page`, { key: row.key }));
   }
+  gatheredLater(flow, out);
   timelineIssues(flow, out);
   // A flow made from a procedure: the steps of it the flow has nowhere yet (lib/procedures.js coverage()). A
   // warning, so a half-made flow can still be exported for someone else to finish.
@@ -1104,32 +1372,61 @@ function accessFlowIssues(flow, access, out) {
   }
 }
 
+// A procedure's steps by id, kept for each copy of a procedure (a flow's copy is never changed in place: a change is
+// a new copy), as the checks ask for them once a page, and a procedure has up to 1000 steps.
+const stepsKept = new WeakMap();
+function stepsById(doc) {
+  if (!stepsKept.has(doc)) stepsKept.set(doc, new Map(flattenSteps(doc).map(({ step }) => [step.id, step])));
+  return stepsKept.get(doc);
+}
+
 /**
  * A page to visit drafted from a procedure whose steps are on no system ("speak to your team leader", questions to
  * ask the client): words for the caseworker, shown in order, with no page of its own to open.
  */
 function instructionsOnly(flow, p) {
   if (!Array.isArray(p.procedure) || !isObj(flow.procedure?.doc)) return false;
-  const steps = new Map(flattenSteps(flow.procedure.doc).map(({ step }) => [step.id, step]));
+  const steps = stepsById(flow.procedure.doc);
   return p.procedure.every((id) => { const st = steps.get(id); return !st || !(Object.hasOwn(KINDS[kindOf(st)].keys, 'system') && st.system); });
 }
 
 // Fields used other than by a form: a timeline, a link, a fetch, an email, a note, a step's condition, or a check of
 // the procedure the flow was made from. Not reported as unused, nor as gathered for nothing.
+// The values a procedure reads for the caseworker's own judgement: the next step at the read's path, past visits and
+// others, is a decision or a note they make from it ("Note the employment status", then "Is the client working?").
+// No form uses them, and a flow can't work the decision out: its not-used warning says they may be read to decide from.
+function readToDecide(flow) {
+  const keys = new Set();
+  if (!isObj(flow.procedure?.doc)) return keys;
+  const flat = flattenSteps(flow.procedure.doc);
+  flat.forEach(({ step, path }, i) => {
+    if (kindOf(step) !== 'read' || !Array.isArray(step.reads)) return;
+    const same = (x) => JSON.stringify(x.path) === JSON.stringify(path);
+    const next = flat.slice(i + 1).find((x) => same(x) && !['visit', 'other'].includes(kindOf(x.step)));
+    if (next && ['decide', 'note'].includes(kindOf(next.step))) for (const v of step.reads) if (typeof v === 'string') keys.add(v);
+  });
+  return keys;
+}
+
 function usedElsewhere(flow) {
   const keys = new Set();
-  for (const p of flow.pages) for (const w of conditionsOf(p.step?.when)) if (w.field !== 'ref') keys.add(w.field);
+  for (const p of flow.pages) for (const k of conditionFields(p.step?.when)) if (k !== 'ref') keys.add(k);
+  // A value another is worked out from (an age from the date of birth, a decision from the arrears).
+  for (const f of Object.values(flow.fields)) for (const k of deriveSources(f?.derive)) keys.add(k);
   if (isObj(flow.procedure?.doc)) for (const { step } of flattenSteps(flow.procedure.doc)) if (isObj(step.check) && typeof step.check.value === 'string') keys.add(step.check.value);
   for (const t of flow.timelines || []) for (const s of t.series) if (s.source.type === 'fields') ['start', 'end', 'at'].forEach((k) => s.source[k] && keys.add(s.source[k]));
-  for (const p of flow.pages) for (const l of p.step?.links || []) templateVars(linkUrl(flow, l)).forEach((v) => keys.add(v));
-  for (const p of pagesOf(flow, 'fetch')) for (const u of [...requestsOf(p).map((r) => requestUrl(flow, r)), thenUrl(flow, p)]) templateVars(u).forEach((v) => keys.add(v));
+  for (const p of flow.pages) for (const l of p.step?.links || []) linkNames(linkUrl(flow, l)).forEach((v) => keys.add(v));
+  // A value in another page's own address (a tenancy page keyed by the tenancy reference) opens that page for the case.
+  for (const p of flow.pages) linkNames(p.draft?.profile?.urlPattern || '').forEach((v) => keys.add(v));
+  for (const p of pagesOf(flow, 'fetch')) for (const u of [...requestsOf(p).map((r) => requestUrl(flow, r)), thenUrl(flow, p)]) linkNames(u).forEach((v) => keys.add(v));
   for (const p of pagesOf(flow, 'email')) for (const v of Object.values(p.email || {})) templateVars(v).forEach((k) => keys.add(k));
   for (const p of pagesOf(flow, 'document')) documentKeys(p.document, flow.fields).forEach((k) => keys.add(k));
   for (const p of flow.pages) for (const n of notesOf(p)) noteVars(n).forEach((k) => keys.add(k));
   return keys;
 }
 
-function stepIssues(flow, p, out) {
+// first: the id of the caseworker's first step (journeyOf()).
+function stepIssues(flow, p, out, first) {
   const list = conditionsOf(p.step?.when);
   const bad = [];
   list.forEach((w, i) => {
@@ -1146,7 +1443,7 @@ function stepIssues(flow, p, out) {
   out.push(...bad);
   if (list.length && !bad.length) {
     const fix = { pageId: p.id, fix: 'remove-when' };
-    if (journeyOf(flow)[0]?.id === p.id) out.push(issue('error', 'when-bad', `${p.name}: the first step can’t depend on the case: nothing has been looked at yet`, fix));
+    if (first === p.id) out.push(issue('error', 'when-bad', `${p.name}: the first step can’t depend on the case: nothing has been looked at yet`, fix));
     else if (choosesFrom(flow, p)) out.push(issue('error', 'when-bad', `${p.name}: the step that chooses the case is always needed`, fix));
   }
   for (const l of p.step?.links || []) {
@@ -1155,6 +1452,62 @@ function stepIssues(flow, p, out) {
     if (!url) { out.push(issue('error', 'link-empty', `${p.name}: the link “${name}” has no address`, { pageId: p.id, linkId: l.id })); continue; }
     for (const e of templateErrors(url, flow.fields)) out.push(issue('error', 'link-bad', `${p.name}: the link “${name}” ${e}`, { pageId: p.id, linkId: l.id }));
   }
+}
+
+// A form or an email that uses a value only a later page gathers (a written procedure that emails the arrears before
+// the step that reads them): when a case gets there, the value isn't in it yet. A page gathers a value its template
+// reads, its field is bound to, or its procedure steps read; one it fills or names in its email is one it uses. A
+// page that fetches pages may gather anything, so nothing after one is said to be early.
+function gatheredLater(flow, out) {
+  const doc = isObj(flow.procedure?.doc) ? flow.procedure.doc : null;
+  const steps = new Map(doc ? flattenSteps(doc).map(({ step }) => [step.id, step]) : []);
+  const ofSteps = (p, k) => (p.procedure || []).flatMap((id) => { const s = steps.get(id); return s && kindOf(s) === k && Array.isArray(s[`${k}s`]) ? s[`${k}s`] : []; });
+  // Fields bound to each page, and each page's set, worked out once: a flow near the limits has 300 pages and 500 fields.
+  const boundTo = new Map();
+  for (const [k, f] of Object.entries(flow.fields)) if (isObj(f.bound)) boundTo.set(f.bound.page, [...(boundTo.get(f.bound.page) || []), k]);
+  const gathered = new Map();
+  const gathers = (p) => {
+    if (!gathered.has(p)) gathered.set(p, new Set(p.role === 'input' ? [...keysOf(p), ...ofSteps(p, 'read'), ...(boundTo.get(p.id) || [])] : scanKeys(p)));
+    return gathered.get(p);
+  };
+  const uses = (p) => (p.role === 'output' ? [...keysOf(p), ...(p.required || []), ...ofSteps(p, 'fill')]
+    : p.role === 'email' ? Object.keys(EMAIL_PARTS).flatMap((k) => templateVars(p.email?.[k])) : []);
+  const order = journeyOf(flow);
+  // Whether two pages are on one route a case can take: from the procedure's routes; on a flow with none, pages
+  // with no condition are, and one with a condition may not be (null: can't tell).
+  const routes = flowRoutes(flow, () => true);
+  const conditioned = (p) => conditionsOf(p.step?.when).length > 0;
+  const together = (a, b) => (routes ? routes.some((r) => r.pages.includes(a.id) && r.pages.includes(b.id)) : !conditioned(a) && !conditioned(b) ? true : null);
+  const before = new Set(); // what the pages before this one gather
+  let fetched = false; // a page before this one fetches pages
+  order.forEach((p, i) => {
+    if (i) { for (const k of gathers(order[i - 1])) before.add(k); fetched ||= order[i - 1].role === 'fetch'; }
+    if (fetched) return;
+    const early = [...new Set(uses(p))].filter((k) => Object.hasOwn(flow.fields, k) && !flow.fields[k].manual && !before.has(k));
+    // The later page that gathers each: one on this page's route first.
+    const later = early.map((k) => {
+      const at = order.slice(i + 1).filter((q) => gathers(q).has(k));
+      return [k, at.find((q) => together(p, q) === true) || at.find((q) => together(p, q) === null) || at[0]];
+    }).filter(([, q]) => q);
+    if (!later.length) return;
+    // Said per value: where each is gathered, and whether that page is on this page's route.
+    const groups = new Map();
+    for (const [k, q] of later) {
+      const same = together(p, q);
+      const g = groups.get(same) || { labels: [], pages: [] };
+      g.labels.push(flow.fields[k].label || k);
+      if (!g.pages.includes(q.name)) g.pages.push(q.name);
+      groups.set(same, g);
+    }
+    const said = [true, null, false].filter((x) => groups.has(x)).map((same) => {
+      const { labels, pages } = groups.get(same);
+      const them = labels.length === 1 ? 'it' : 'them';
+      return same === true ? `${labels.join(', ')}, which only a later page gathers (${pages.join(', ')}): move it after ${pages.length === 1 ? 'that page' : 'those pages'}`
+        : same === false ? `${labels.join(', ')}, which only a page on another route gathers (${pages.join(', ')}): a case on this page’s route doesn’t have ${them}`
+          : `${labels.join(', ')}, which only a later page gathers (${pages.join(', ')}), maybe on another route: a case may not have ${them} here`;
+    });
+    out.push(issue('warn', 'gathered-later', `${p.name} uses ${said.join('; and ')}`, { pageId: p.id, keys: later.map(([k]) => k) }));
+  });
 }
 
 function timelineIssues(flow, out) {
@@ -1233,23 +1586,37 @@ function compileSteps(flow, compiled) {
   // before 1.6 doesn't know the mark and shows such a step as a page to go through.
   const todo = unvisited(flow, routesOfFlow(flow));
   const reads = isObj(flow.procedure?.doc) ? new Map(flattenSteps(flow.procedure.doc).map(({ step }) => [step.id, Array.isArray(step.reads) ? step.reads : []])) : new Map();
+  // Where the page's procedure steps are written, for the caseworker to refer back to. Versions before 1.6 ignore it.
+  const sourcesOf = (p) => pageSources(flow, p).map(({ text, url }) => ({ text, url }));
   for (const p of journeyOf(flow)) {
-    const byHand = todo.has(p.id);
+    const byHand = todo.has(p.id) && !isBackPage(p) && !isWaitPage(p);
     if (['input', 'output'].includes(p.role) && !compiled[p.id] && !byHand) continue;
     const types = byHand && p.role === 'input' ? [...new Set((p.procedure || []).flatMap((id) => reads.get(id) || []))].filter((k) => Object.hasOwn(flow.fields, k)) : [];
     const links = (p.step?.links || []).map((l) => ({ label: l.label.trim() || `Open ${pageOf(flow, l.to)?.name || 'the page'}`, url: linkUrl(flow, l), ...(l.to ? { to: l.to } : {}) })).filter((l) => l.url);
     steps.push({
-      id: p.id, name: p.name, role: byHand && !compiled[p.id] ? 'guide' : p.role, text: p.step?.text || '', links, ...compiled[p.id],
+      id: p.id, name: stepName(flow, p), role: byHand && !compiled[p.id] ? 'guide' : p.role, text: p.step?.text || '', links, ...compiled[p.id],
       ...(byHand ? { notVisited: true, ...(types.length ? { types } : {}) } : {}),
       ...((p.role === 'guide' || p.role === 'fetch') && p.url ? { url: p.url, match: [p.match || `${p.url}*`] } : {}),
       ...(choosesFrom(flow, p) ? { choose: { label: p.choose.label || CHOOSE_LABEL, next: p.choose.next, url: pageAddress(choosesFrom(flow, p)) } } : {}),
+      ...(backTarget(flow, p) ? { back: { to: p.back.to } } : {}),
+      ...(isWaitPage(p) ? { wait: { days: cleanDays(p.wait.days) } } : {}),
       ...(p.role === 'fetch' ? { fetch: fetchSpec(flow, p, compiled) } : {}),
       ...(p.role === 'email' ? { email: emailSpec(p) } : {}), ...(p.role === 'scan' ? { scan: scanSpec(p) } : {}),
       ...(p.role === 'document' ? { document: documentSpec(p) } : {}),
       ...(notesOf(p).length ? { annotations: structuredClone(notesOf(p)) } : {}),
+      ...(sourcesOf(p).length ? { sources: sourcesOf(p) } : {}),
       ...(p.role === 'input' && p.autoClipDelay ? { autoClipDelay: p.autoClipDelay } : {}),
       ...(conditionsOf(p.step?.when).length && !whenErrors(p.step.when, flow.fields).length ? { when: structuredClone(p.step.when) } : {}),
     });
+  }
+  // A back step's target that isn't a step of its own (a page not made, left out) is the next step that is.
+  const order = journeyOf(flow).map((p) => p.id);
+  for (const st of steps) {
+    if (!st.back) continue;
+    const here = steps.indexOf(st);
+    const to = steps.find((x, i) => i < here && order.indexOf(x.id) >= order.indexOf(st.back.to));
+    if (to) st.back = { to: to.id };
+    else delete st.back;
   }
   return { schema: STEPS_SCHEMA, steps };
 }
@@ -1296,6 +1663,11 @@ function pageExtras(p) {
   // A visit whose address is only its system's start (lib/procedures.js useSystemAddress()): not grounded yet.
   if (p.role === 'guide' && typeof p.fromSystem === 'string' && p.fromSystem && p.fromSystem === p.url) out.fromSystem = p.fromSystem.slice(0, 2000);
   if (p.role === 'input' && typeof p.parent === 'string' && p.parent) out.parent = p.parent.slice(0, 40);
+  if (p.role === 'guide' && isObj(p.back)) {
+    const from = isObj(p.back.procedure) && typeof p.back.procedure.step === 'string' && typeof p.back.procedure.answer === 'string' ? { procedure: { step: p.back.procedure.step.slice(0, 40), answer: p.back.procedure.answer.slice(0, 80) } } : {};
+    out.back = { to: typeof p.back.to === 'string' ? p.back.to.slice(0, 40) : '', ...from };
+  }
+  if (p.role === 'guide' && isObj(p.wait) && !isObj(p.back)) out.wait = { days: cleanDays(p.wait.days) };
   if (p.role === 'guide' && isObj(p.choose) && typeof p.choose.next === 'string' && p.choose.next) out.choose = { label: String(p.choose.label || CHOOSE_LABEL).slice(0, 80), next: p.choose.next.slice(0, 40) };
   if (p.role === 'fetch') {
     const f = isObj(p.fetch) ? p.fetch : {};
@@ -1314,8 +1686,8 @@ function pageExtras(p) {
   if (p.role === 'email') {
     const e = isObj(p.email) ? p.email : {};
     out.email = Object.fromEntries(Object.entries(EMAIL_PARTS).map(([k, max]) => [k, typeof e[k] === 'string' ? e[k].slice(0, max) : '']));
-    // The parts set from the person's answer to the assistant, for them to check.
-    const by = isObj(p.emailBy) ? Object.keys(p.emailBy).filter((k) => ['to', 'cc'].includes(k) && p.emailBy[k] === 'ai') : [];
+    // The parts set from the person's answer to the assistant, or written by it, for them to check.
+    const by = isObj(p.emailBy) ? Object.keys(p.emailBy).filter((k) => Object.hasOwn(EMAIL_PARTS, k) && p.emailBy[k] === 'ai') : [];
     if (by.length) out.emailBy = Object.fromEntries(by.map((k) => [k, 'ai']));
   }
   if (p.role === 'document') {
@@ -1340,7 +1712,7 @@ function pageExtras(p) {
     };
   }
   // Where a page drafted from a procedure came from: its steps' ids, and whether the person has changed it.
-  if (Array.isArray(p.procedure)) out.procedure = [...new Set(p.procedure.filter((x) => typeof x === 'string' && PROCEDURE_ID.test(x)))].slice(0, 200);
+  if (Array.isArray(p.procedure)) out.procedure = [...new Set(p.procedure.filter((x) => typeof x === 'string' && PROCEDURE_ID.test(x)))].slice(0, PROCEDURE_LIMITS.steps);
   if (p.drafted === true) out.drafted = true;
   if (typeof p.formId === 'string' && /^[A-Za-z0-9][\w-]*$/.test(p.formId)) out.formId = p.formId;
   if (typeof p.profileId === 'string' && /^[\w.-]+(\/[\w.-]+)*$/.test(p.profileId)) out.profileId = p.profileId;
@@ -1364,8 +1736,8 @@ function pageExtras(p) {
 export function procedureLink(b) {
   if (!isObj(b) || typeof b.id !== 'string' || !PROCEDURE_ID.test(b.id)) return null;
   return {
-    id: b.id, version: typeof b.version === 'string' ? b.version.slice(0, 200) : '', name: typeof b.name === 'string' ? b.name.slice(0, 80) : '', from: ['file', 'described'].includes(b.from) ? b.from : 'library',
-    notNeeded: (Array.isArray(b.notNeeded) ? [...new Set(b.notNeeded.filter((x) => typeof x === 'string' && PROCEDURE_ID.test(x)))] : []).slice(0, 200),
+    id: b.id, version: typeof b.version === 'string' ? b.version.slice(0, 200) : '', name: typeof b.name === 'string' ? b.name.slice(0, PROCEDURE_LIMITS.name) : '', from: ['file', 'described'].includes(b.from) ? b.from : 'library',
+    notNeeded: (Array.isArray(b.notNeeded) ? [...new Set(b.notNeeded.filter((x) => typeof x === 'string' && PROCEDURE_ID.test(x)))] : []).slice(0, PROCEDURE_LIMITS.steps),
     // The date each route was first grounded: a route key and a date, nothing about the case.
     ...(Array.isArray(b.grounded) && b.grounded.length ? { grounded: b.grounded.filter((g) => isObj(g) && typeof g.route === 'string' && g.route.length <= 2000 && /^\d{4}-\d{2}-\d{2}$/.test(String(g.on))).slice(0, 500).map((g) => ({ route: g.route, on: g.on })) } : {}),
   };
@@ -1375,9 +1747,9 @@ export function procedureLink(b) {
 export function exportFlow(flow, issues = validateFlow(flow)) {
   const { files, hosts } = compileFlow(flow);
   return {
-    schema: FLOW_SCHEMA, id: flow.id, name: flow.name, guidance: flow.guidance || '', hosts, ...(flow.procedure ? { procedure: procedureLink(flow.procedure) } : {}),
+    schema: flowSchemaFor(flow), id: flow.id, name: flow.name, guidance: flow.guidance || '', hosts, ...(flow.procedure ? { procedure: procedureLink(flow.procedure) } : {}),
     fields: structuredClone(flow.fields), journey: journeyOf(flow).map((p) => p.id), timelines: structuredClone(flow.timelines || []),
-    pages: flow.pages.map((p) => ({ id: p.id, role: p.role, name: p.name, url: p.url || '', required: [...(p.required || [])], ...pageExtras(p), ...(p.draft ? { kind: p.draft.kind, profile: structuredClone(p.draft.profile), picks: structuredClone(picksOf(p.draft)) } : {}) })),
+    pages: flow.pages.map((p) => ({ id: p.id, role: p.role, name: p.name, url: p.url || '', required: [...(p.required || [])], ...pageExtras(p), ...(p.draft ? { kind: p.draft.kind, profile: settleSchema(structuredClone(p.draft.profile)), picks: structuredClone(picksOf(p.draft)) } : {}) })),
     problems: issues.filter((i) => i.level === 'error').map((i) => i.text),
     files,
   };
@@ -1392,9 +1764,9 @@ export const exportBlocked = (issues) => issues.find((i) => i.code === 'leaks') 
  */
 const PAGE_ID = /^p-[\w-]{1,40}$/;
 export function importFlow(doc, { keepIds = false } = {}) {
-  if (!isObj(doc) || doc.schema !== FLOW_SCHEMA) throw new Error('This isn’t a Power Loader flow file');
-  // A template or steps in a version this one can't read would be read wrong: refused, not guessed at.
+  // A template, steps or a flow in a version this one can't read would be read wrong: refused, not guessed at.
   const newer = unreadableSchemas(doc);
+  if (!isObj(doc) || !(FLOW_SCHEMAS.includes(doc.schema) || newer.includes(doc.schema))) throw new Error('This isn’t a Power Loader flow file');
   if (newer.length) throw new Error(`This flow needs a newer Power Loader. ${newerMessage(newer)}`);
   if (!isObj(doc.fields) || validateFieldDefs(doc.fields).length) throw new Error('The flow’s fields aren’t valid');
   if (!Array.isArray(doc.pages) || !doc.pages.length) throw new Error('The flow has no pages');
@@ -1412,7 +1784,7 @@ export function importFlow(doc, { keepIds = false } = {}) {
       page.draft = {
         id: randomDraftId(), kind, base: null, from: 'you', created: now(), updated: now(), use: false, tested: null, second: null, exported: null, conflict: null,
         // Its own schema (one with none is /1): an old template still reads, and is converted when it is first edited.
-        profile: { ...structuredClone(p.profile), schema: p.profile.schema === PROFILE_SCHEMA ? PROFILE_SCHEMA : SCHEMA_1, kind },
+        profile: settleSchema({ ...structuredClone(p.profile), schema: isV2(p.profile) ? p.profile.schema : SCHEMA_1, kind }),
       };
       if (Array.isArray(p.picks)) page.draft.picks = structuredClone(p.picks).filter(isObj);
     }
@@ -1424,6 +1796,8 @@ export function importFlow(doc, { keepIds = false } = {}) {
   for (const p of flow.pages) for (const l of p.step?.links || []) l.to = id(l.to);
   // A choose step follows the page it reads the reference from, and is dropped if that page is missing.
   for (const p of flow.pages) if (p.choose) { p.choose.next = id(p.choose.next); if (!p.choose.next) delete p.choose; }
+  // A back step follows the step it goes back to; one that is missing is left to choose (a problem).
+  for (const p of flow.pages) if (isBackPage(p)) p.back.to = id(p.back.to);
   // A fetch step's requests follow their pages; a request whose page is missing is dropped, and a page whose
   // fetch step is missing is an ordinary page to clip.
   for (const p of flow.pages) if (p.parent) p.parent = id(p.parent);
@@ -1447,6 +1821,11 @@ export function importFlow(doc, { keepIds = false } = {}) {
     }
     return out;
   });
+  // A file that says version 1 but uses what only version 2 holds (a worked-out value, a wait, a comparison, a link
+  // filter) would be read differently by a version that reads only 1: refused, as a file in a newer version is.
+  // Only what it holds: a version 1 file with no form or no page to clip (written before such a flow was version 2)
+  // reads as it says.
+  if (doc.schema === FLOW_SCHEMA && usesV2Content(flow)) throw new Error(`This flow file says ${FLOW_SCHEMA} but uses what only ${FLOW_SCHEMA_2} holds (a worked-out value, a list, a wait, a comparison or a link filter): export it again from the Power Loader it was made in`);
   return flow;
 }
 
@@ -1529,10 +1908,15 @@ export function startable(flow, { access = null } = {}) {
   const unmade = flow.pages.filter((p) => ['input', 'output'].includes(p.role) && !todo.has(p.id) && (!p.draft || !keysOf(p).length)).map((p) => p.name);
   let reason = null;
   // A flow that fetches a list of links can start a case with no form: its results are rows. So can a flow made
-  // from a procedure: its forms may be on routes no case has taken yet, or the procedure fills none.
-  const noForms = !formIds.length && (!!routes || (lib.steps || []).some((s) => s.role === 'fetch' && (s.fetch?.requests || []).some((r) => r.each)));
+  // from a procedure: its forms may be on routes no case has taken yet, or the procedure fills none. So can a flow
+  // with no form to fill at all, whose end is an email or a note: it starts like any other and ends at its last step.
+  // (One with a form not made yet waits for it.)
+  const noForms = !formIds.length && (!!routes || (!pagesOf(flow, 'output').length && endsOffForm(flow)) || (lib.steps || []).some((s) => s.role === 'fetch' && (s.fetch?.requests || []).some((r) => r.each)));
+  const loose = flow.pages.find((p) => isBackPage(p) && (!p.back.to || !backTarget(flow, p)));
   if (lib.problems.length) reason = `${lib.problems[0].path}: ${lib.problems[0].errors[0]}`;
-  else if (!formIds.length && !noForms) reason = 'Make a form to fill first: a case starts from the forms it fills';
+  // A step that goes back has to have a step before it to go back to: a case would loop nowhere.
+  else if (loose) reason = `${loose.name}: choose the step to go back to first`;
+  else if (!formIds.length && !noForms) reason = 'Make its form first';
   // (A flow with no form has none for the rules to block: every([]) would say they all are.)
   else if (access && pagesOf(flow, 'output').some((p) => p.draft) && pagesOf(flow, 'output').filter((p) => p.draft).every((p) => [p.url, ...[p.draft.profile.match].flat()].filter(Boolean).some((a) => globVerdict(access, a, 'fill').verdict === 'blocked'))) {
     reason = 'The site rules block every form this flow fills, so Power Loader can’t fill any of them';

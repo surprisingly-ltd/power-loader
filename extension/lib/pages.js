@@ -62,3 +62,39 @@ export function registerPageRoutes({ ask }) {
     return undefined;
   });
 }
+
+// ------------------------------------------------------------------ a graph in a tab of its own
+
+const SHOWN = 'graphsShown'; // session storage: the graphs open in a tab of their own, by id
+
+/**
+ * Open a graph larger, in a new tab beside the sidebar (visualise/visualise.html). shown: { title, label, graph,
+ * look, legend, describe: { id: words }, details: { id: words }, source }. Kept in session storage, where the
+ * sidebar keeps it up to date (putGraph()), so the tab follows it; gone when Firefox closes. The last few are kept.
+ */
+export async function openGraph(id, shown) {
+  await putGraph(id, shown, { opened: Date.now() });
+  const win = await browser.windows.getCurrent().catch(() => null);
+  await browser.tabs.create({ url: browser.runtime.getURL(`visualise/visualise.html?g=${encodeURIComponent(id)}`), windowId: win?.id });
+}
+
+/** Send a graph open in a tab its new state. */
+export async function putGraph(id, shown, { opened } = {}) {
+  const { [SHOWN]: kept = {} } = await browser.storage.session.get(SHOWN);
+  const at = opened || kept[id]?.opened;
+  if (!at) return; // dropped meanwhile: no tab follows it any more
+  const others = Object.entries(kept).filter(([k]) => k !== id).sort(([, a], [, b]) => a.opened - b.opened).slice(-7);
+  await browser.storage.session.set({ [SHOWN]: { ...Object.fromEntries(others), [id]: { ...shown, opened: at } } });
+}
+
+/** Every graph open in a tab, by id. */
+export async function graphsShown() {
+  const { [SHOWN]: kept = {} } = await browser.storage.session.get(SHOWN);
+  return kept;
+}
+
+/** The graph a Visualise tab shows, or null when it has gone; and its changes, to onChange(shown). */
+export async function graphShown(id, onChange = null) {
+  if (onChange) browser.storage.onChanged.addListener((changes, area) => { if (area === 'session' && changes[SHOWN]) onChange(changes[SHOWN].newValue?.[id] || null); });
+  return (id && (await graphsShown())[id]) || null;
+}

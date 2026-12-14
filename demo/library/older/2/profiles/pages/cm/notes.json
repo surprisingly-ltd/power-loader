@@ -1,0 +1,29 @@
+{
+  "schema": "powerloader-profile/2",
+  "id": "cm/notes",
+  "kind": "extract",
+  "name": "Case file notes",
+  "version": "v1",
+  "match": [
+    "http://localhost:8787/demo/cm/notes-*.html*"
+  ],
+  "urlPattern": "http://localhost:8787/demo/cm/notes-{ref}.html",
+  "fields": {
+    "notes": [
+      "page.locator('.note')",
+      {
+        "@type": "note",
+        "date": "row.locator('small .date') | date",
+        "by": "row.locator('small .by')",
+        "text": "row.locator('p')"
+      }
+    ]
+  },
+  "expect": [
+    {
+      "check": "expect(page.locator('#notes')).not.toHaveCount(0)",
+      "kind": "page",
+      "message": "This isn’t the page this template reads"
+    }
+  ]
+}

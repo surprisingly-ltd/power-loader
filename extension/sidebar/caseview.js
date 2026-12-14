@@ -4,14 +4,14 @@ import { h, plural, time, draftInput, clearDraft, drafts, copyText, announce, de
 import {
   caseKeys, clipTally, conflictKeys, confirmIdentity, contribution, decide, excludeValue, fieldState, fillStale, formProgress, identityWarnings,
   isRequired, markSubmitted, neededBy, notNeededKeys, removeClip, restoreValue, setManual, settled, undecide, unmarkSubmitted,
-  clearCaseRef, refChangeable, setCaseRef,
+  clearCaseRef, refChangeable, setCaseRef, fromWords,
 } from '../lib/case.js';
 import { display } from '../lib/fields.js';
 import { logEvent } from '../lib/activity.js';
 import { pageLogInfo } from '../lib/core.js';
 import { confirmDialog } from '../ui/dialog.js';
 import { aiReady } from '../lib/ai/settings.js';
-import { MAILTO_SAFE, caseVars, composeLink, documentFor, documentKeys, documentUnknown, emailApp, emailFor, markStep, stepAddress } from '../lib/journey.js';
+import { MAILTO_SAFE, caseVars, documentFor, documentKeys, documentUnknown, emailFor, markStep, stepAddress } from '../lib/journey.js';
 import { DOCX_TYPE, MAX_PICKED, fromBase64, mergeDocx, templateFields } from '../lib/docx.js';
 import { saveFile } from '../ui/download.js';
 import { stepReader } from './tools/reader-ui.js';
@@ -19,7 +19,9 @@ import { SOURCE_TEXT, allowed, globVerdict } from '../lib/access.js';
 import { stepsCard } from './steps.js';
 import { followNotice, isRinging, tallyLine, valueList } from './gather-ui.js';
 import { listNoun } from '../lib/fetch-steps.js';
-import { Button, Paragraph } from '../ui/components.js';
+import { Button, Info, Paragraph } from '../ui/components.js';
+import { deriveSources } from '../lib/logic.js';
+import { MAX_ROWS, addRow, itemOf, itemPlural, itemWords, listsShort, moveClipRow, removeRow, rowWords, rowsOf, setRowValue, typeIntoRow, usePageValue } from '../lib/lists.js';
 
 const label = (lib, k) => lib.fields[k]?.label || k;
 const labels = (lib, keys) => keys.map((k) => label(lib, k)).join(', ');
@@ -61,6 +63,8 @@ export function missingInput(context, k) {
         clearDraft(key);
         act.update((cs, l) => {
           if (k === 'ref') cs.ref = v.slice(0, 80);
+          // A list's value (one for each household member): this round's row, or the next.
+          else if (itemOf(l, k)) { typeIntoRow(cs, l, k, v); logEvent(cs, 'edit_value', { page: here(context), detail: label(l, k) }); }
           else { setManual(cs, k, v); logEvent(cs, 'edit_value', { page: here(context), detail: label(l, k) }); }
         }, `${varLabel(lib, k)} saved`);
       },
@@ -73,12 +77,9 @@ export function missingInput(context, k) {
  */
 export function emailBlock(context, s, done, { main = !done } = {}) {
   const { data, lib, act } = context;
-  const e = emailFor(s.email, caseVars(data.case, lib, { text: true }));
-  // In the organisation's web email when there is one (Settings, or its policy), else the email app.
-  const app = emailApp(data.policy, data.settings);
-  const web = app.composeUrl ? composeLink(app.composeUrl, e) : null;
-  const link = web || e.mailto;
-  const where = web ? 'web email' : 'your email app';
+  const e = emailFor(s.email, caseVars(data.case, lib, { text: true, lists: true }));
+  const link = e.mailto;
+  const where = 'your email app';
   const row = (name, v) => (v ? h('div', { class: 'row', style: 'gap:6px;flex-wrap:nowrap;align-items:baseline' }, h('span', { class: 'muted', style: 'min-width:4.5em' }, name), h('span', { style: 'min-width:0;overflow-wrap:anywhere' }, v)) : null);
   const opened = () => act.update((cs) => {
     logEvent(cs, 'open_email', { detail: s.name });
@@ -92,7 +93,7 @@ export function emailBlock(context, s, done, { main = !done } = {}) {
     link && link.length > MAILTO_SAFE ? Paragraph({ muted: true }, 'This email is long, and some email apps cut a long email short. If the text is cut, paste it in with Copy the text.') : null,
     h('div', { class: 'row' },
       link
-        ? h('a', { class: main ? 'button primary big' : 'button sm', href: link, 'data-key': 'step-email-open', role: 'button', onclick: opened, ...(web ? { target: '_blank', rel: 'noopener' } : {}) }, `Open in ${where}`)
+        ? h('a', { class: main ? 'button primary big' : 'button sm', href: link, 'data-key': 'step-email-open', role: 'button', onclick: opened }, `Open in ${where}`)
         : Button({ class: main ? 'primary big' : 'sm', 'data-key': 'step-email-open', disabled: true, title: e.missing.length ? `Needs ${e.missing.map((k) => varLabel(lib, k)).join(', ')}` : 'Correct the addresses first' }, `Open in ${where}`),
       e.subject ? Button({ icon: 'copy', size: 's', 'data-key': 'step-email-subject', onclick: () => copyText(e.subject, 'Subject') }, 'Copy the subject') : null,
       e.body ? Button({ icon: 'copy', size: 's', 'data-key': 'step-email-text', onclick: () => copyText(e.body, 'Text') }, 'Copy the text') : null),
@@ -311,6 +312,7 @@ export function contextCard(context, { inStep = false, main = true } = {}) {
       clip ? [
         Paragraph({ muted: true }, `Clipped at ${time(clip.capturedAt)}${ui.lastClip?.url === ui.page.url && ui.lastClip.auto ? ' automatically' : ''}.`),
         tallyLine(context, clipTally(c, lib, clip)),
+        rowLine(context, clip),
         h('div', { class: 'row' },
           Button({ icon: 'refresh', size: 's', 'data-key': 'clip', disabled: !!ui.busy, onclick: () => act.clip(p) }, 'Clip again'),
           Button({ icon: 'undo', size: 's', 'data-key': 'undo-clip', onclick: () => act.removeClip(clip.id) }, 'Undo this clip')),
@@ -584,10 +586,11 @@ function clipsCard(context) {
 // ------------------------------------------------------------------ fields
 
 function statusOf(st, def) {
-  if (settled(st.status) && !st.valid) return { cls: 'invalid', icon: '!', text: 'Needs fixing' };
+  if ((settled(st.status) || st.list) && !st.valid) return { cls: 'invalid', icon: '!', text: 'Needs fixing' };
+  if (st.status === 'list') return { cls: 'ok', icon: '✓', text: `${st.rows.length} ${st.rows.length === 1 ? 'row' : 'rows'}` };
   return {
     ok: { cls: 'ok', icon: '✓', text: 'Gathered' }, resolved: { cls: 'resolved', icon: '✓', text: 'You chose' },
-    manual: { cls: 'manual', icon: '✓', text: 'You typed' }, conflict: { cls: 'conflict', icon: '!', text: 'Conflict' },
+    manual: { cls: 'manual', icon: '✓', text: st.worked ? 'You changed it' : 'You typed' }, worked: { cls: 'ok', icon: '✓', text: 'Worked out' }, conflict: { cls: 'conflict', icon: '!', text: 'Conflict' },
     missing: { cls: 'missing', icon: '–', text: def?.manual ? 'To enter' : 'Missing' },
   }[st.status];
 }
@@ -604,13 +607,17 @@ function fieldRow(context, k) {
   let src = '';
   if (settled(st.status)) {
     val = display(d, st.value);
-    src = st.status === 'manual' ? 'typed' : st.status === 'resolved' ? 'you chose' : st.cands[0].sources.length > 1 ? `${st.cands[0].sources.length} agree` : c.clips.find((x) => x.id === st.cands[0].sources[0])?.name || '';
+    src = st.status === 'worked' ? 'worked out' : st.status === 'manual' ? (st.worked ? 'changed' : 'typed') : st.status === 'resolved' ? 'you chose' : st.cands[0].sources.length > 1 ? `${st.cands[0].sources.length} agree` : c.clips.find((x) => x.id === st.cands[0].sources[0])?.name || '';
   } else if (st.status === 'conflict') {
     val = st.cands.map((cd) => display(d, cd.value)).join(' ≠ ');
     src = 'decide above';
   } else {
     const where = whereFound(lib, k);
-    val = d.manual ? 'Not on any page. Open to enter it.' : where.length ? `Missing. Usually on ${where.join(' or ')}` : 'Missing';
+    // Worked out from a list: it waits for every row's value (lib/logic.js workOut()), or for the rows noted again.
+    const list = d.derive !== undefined ? deriveSources(d.derive).find((x) => itemOf(lib, x)) : null;
+    const short = list ? listsShort(c)[itemOf(lib, list)] : 0;
+    val = list ? (short ? `Waits until all ${short} ${itemPlural(itemOf(lib, list))} are noted again` : `Waits for every ${itemWords(itemOf(lib, list))}’s ${shortLabel(label(lib, list)).toLowerCase()}`)
+      : d.manual ? 'Not on any page. Open to enter it.' : where.length ? `Missing. Usually on ${where.join(' or ')}` : 'Missing';
   }
   const detailId = `fd-${k}`;
   const row = Button({
@@ -642,6 +649,11 @@ function fieldDetail(context, k, st, id) {
     parts.push(h('div', {}, h('b', {}, display(d, cd.value)), ' from ',
       cd.sources.map((sid) => c.clips.find((x) => x.id === sid)).filter(Boolean).map((x) => `${x.name} at ${time(x.capturedAt)}`).join(', ')));
   }
+  // Worked out from the case's other values (lib/logic.js): what from, and the way back to it once changed.
+  if (st.worked) {
+    const why = `${display(d, st.worked.value)}${st.worked.reason ? `, ${st.worked.reason.replace(/^./, (ch) => ch.toLowerCase())}` : ''}${st.worked.from.length ? ` (from ${fromWords(c, lib, st.worked.from)})` : ''}`;
+    parts.push(Paragraph({ 'data-key': `${key}-worked` }, `Worked out: ${why}`));
+  }
   if (settled(st.status) && !st.valid) parts.push(Paragraph({ class: 'error-text', id: errId }, `Needs fixing: ${st.error}. It won’t be filled until it’s fixed.`));
   if (st.status === 'missing' && !d.manual) {
     const where = whereFound(lib, k);
@@ -661,9 +673,117 @@ function fieldDetail(context, k, st, id) {
         Button({ size: 's', 'data-key': `${key}-save`, onclick: () => { const v = (drafts.get(key) ?? document.getElementById(key)?.value ?? '').trim(); clearDraft(key); save(v); } }, 'Save')));
   }
   if (st.status === 'manual' && st.cands.length) parts.push(Button({ variant: 'link', size: 's', 'data-key': `${key}-back`, style: 'align-self:flex-start', onclick: () => { clearDraft(key); save(''); } }, 'Go back to the clipped value'));
+  else if (st.status === 'manual' && st.worked) parts.push(Button({ variant: 'link', size: 's', 'data-key': `${key}-back`, style: 'align-self:flex-start', onclick: () => { clearDraft(key); save(''); } }, 'Go back to the worked-out value'));
   parts.push(Button({ variant: 'link', size: 's', 'data-key': `${key}-full`, style: 'align-self:flex-start', onclick: () => act.openPage('case', { field: k }, `frow-${k}`) }, 'Open in the full case page'));
   if (st.status === 'resolved') parts.push(Button({ variant: 'link', size: 's', 'data-key': `${key}-change`, style: 'align-self:flex-start', onclick: () => act.update((cs) => undecide(cs, k), `${d.label} is open again`) }, 'Change my choice'));
   return h('div', { class: 'fdetail', id }, parts);
+}
+
+// ------------------------------------------------------------------ lists (lib/lists.js)
+
+/**
+ * Which row a clip's values of a list went into ("Into household member 2 (Gemma Jackson)"), with a way to move them
+ * to another row or a row of their own, for a page clipped for the wrong person.
+ */
+export function rowLine(context, clip) {
+  const { data, lib, act } = context;
+  const c = data.case;
+  return Object.keys(c.lists || {}).map((item) => {
+    const rows = rowsOf(c, item);
+    const row = rows.find((r) => Object.values(r.from || {}).includes(clip.id));
+    if (!row) return null;
+    const key = `row-move-${item}`;
+    const words = rowWords(c, lib, item, row.id);
+    const choices = [...rows.filter((r) => r !== row).map((r) => [r.id, rowWords(c, lib, item, r.id)]), ...(rows.length < MAX_ROWS ? [['new', `a new ${itemWords(item)}`]] : [])];
+    return h('div', { class: 'stack', style: 'gap:4px', 'data-key': `row-line-${item}` },
+      Paragraph({}, `Into ${words}.`),
+      choices.length ? h('div', { class: 'row', style: 'flex-wrap:nowrap;gap:6px' },
+        h('label', { class: 'sr', for: key }, `Move this page’s values to`),
+        h('select', { id: key, 'data-key': key }, choices.map(([id, l]) => h('option', { value: id }, `Move to ${l}`))),
+        Button({
+          size: 's', 'data-key': `${key}-go`,
+          onclick: () => {
+            const to = document.getElementById(key)?.value || choices[0][0];
+            return act.update((cs, l) => { moveClipRow(cs, l, item, clip.id, clip.source, to); logEvent(cs, 'edit_value', { page: here(context), detail: `Moved to ${itemWords(item)} ${rowsOf(cs, item).findIndex((r) => r.id === cs.lists[item].open) + 1}` }); }, `Moved to ${to === 'new' ? `a new ${itemWords(item)}` : rowWords(c, lib, item, to)}`);
+          },
+        }, 'Move')) : null);
+  });
+}
+
+const cap = (t) => t.replace(/^./, (ch) => ch.toUpperCase());
+// "Weekly income of a person in the household" → "Weekly income": a column's words in a list's table.
+export const shortLabel = (l) => String(l).replace(/\s+(?:of|for)\s+(?:a|an|the|each)\s+.+$/i, '') || String(l);
+
+/**
+ * A list's values in one case: a table with a row for each item (a person in the household), each row changed or
+ * removed here, and rows added. A row a round of the steps or a clip added is the same as one added here.
+ */
+function listBlock(context, item, keys) {
+  const { ui, data, lib, act } = context;
+  const c = data.case;
+  const rows = rowsOf(c, item);
+  const states = Object.fromEntries(keys.map((k) => [k, fieldState(c, lib, k)]));
+  const editing = ui.view.rowEdit?.item === item ? ui.view.rowEdit.id : null;
+  const draftKey = (id, k) => `row-${item}-${id}-${k}`;
+  const cellOf = (k, r) => states[k].rows.find((x) => x.rowId === r.id);
+  const shown = (k, x) => (x?.value == null ? '–' : display(lib.fields[k], x.valid ? x.normalised : x.value));
+  // A cell: its value, and what is wrong with it in words, not colour alone.
+  const cell = (k, x) => (x?.value != null && !x.valid ? [shown(k, x), h('div', { class: 'cell-note' }, '⚠ Needs fixing')]
+    : x?.clash != null ? [shown(k, x), h('div', { class: 'cell-note' }, '⚠ Conflict')] : shown(k, x));
+  // A column's heading: the value's words without what the block's title says ("Name of a person in the household" is
+  // Name); the whole words are behind ⓘ.
+  const heading = (k) => shortLabel(label(lib, k));
+  const editor = (id) => {
+    const row = rows.find((r) => r.id === id);
+    const n = row ? rows.indexOf(row) + 1 : rows.length + 1;
+    const save = () => {
+      const values = Object.fromEntries(keys.map((k) => [k, (drafts.get(draftKey(id, k)) ?? row?.values[k] ?? '').trim()]));
+      keys.forEach((k) => clearDraft(draftKey(id, k)));
+      ui.view.rowEdit = null;
+      return act.update((cs, l) => {
+        if (row) for (const k of keys) { if ((row.values[k] ?? '') !== values[k]) setRowValue(cs, l, item, id, k, values[k]); } else addRow(cs, l, item, values);
+        logEvent(cs, 'edit_value', { page: here(context), detail: `${cap(itemWords(item))} ${n}` });
+      }, `${cap(itemWords(item))} ${n} saved`);
+    };
+    return h('div', { class: 'stack lrow-edit', style: 'gap:4px', 'data-key': `list-${item}-edit` },
+      h('b', {}, `${cap(itemWords(item))} ${n}`),
+      keys.map((k) => {
+        const x = row ? cellOf(k, row) : null;
+        return [h('label', { for: draftKey(id, k) }, label(lib, k)),
+          draftInput(draftKey(id, k), { type: 'text', id: draftKey(id, k), value: row?.values[k] ?? '' }),
+          x?.value != null && !x.valid ? Paragraph({ class: 'error-text' }, `Needs fixing: ${x.error}`) : null,
+          // A page says otherwise than the value typed: the caseworker's stays until they choose.
+          x?.clash != null ? h('div', { class: 'notice warn stack', style: 'gap:4px', 'data-key': `list-${item}-clash-${k}` },
+            Paragraph({}, h('b', {}, 'Conflict. '), `You typed ${shown(k, x)}; the page says ${display(lib.fields[k], x.clash)}.`),
+            h('div', { class: 'row', style: 'gap:6px' },
+              Button({ size: 's', 'data-key': `list-${item}-keep-${k}`, onclick: () => act.update((cs, l) => { setRowValue(cs, l, item, id, k, row.values[k]); logEvent(cs, 'resolve_conflict', { page: here(context), detail: label(l, k) }); }, 'Yours is kept') }, 'Keep mine'),
+              Button({ size: 's', 'data-key': `list-${item}-use-${k}`, onclick: () => { clearDraft(draftKey(id, k)); return act.update((cs, l) => { usePageValue(cs, item, id, k); logEvent(cs, 'resolve_conflict', { page: here(context), detail: label(l, k) }); }, 'The page’s value is used'); } }, 'Use the page’s'))) : null];
+      }),
+      h('div', { class: 'row' },
+        Button({ variant: 'primary', size: 's', 'data-key': `list-${item}-save`, onclick: save }, 'Save'),
+        Button({ size: 's', 'data-key': `list-${item}-cancel`, onclick: () => { keys.forEach((k) => clearDraft(draftKey(id, k))); ui.view.rowEdit = null; act.render(); } }, 'Cancel'),
+        row ? Button({
+          icon: 'trash', size: 's', 'data-key': `list-${item}-remove`,
+          onclick: () => { ui.view.rowEdit = null; act.update((cs) => { removeRow(cs, item, id); logEvent(cs, 'clear_my_value', { page: here(context), detail: `${cap(itemWords(item))} ${n}` }); }, `${cap(itemWords(item))} ${n} removed`); },
+        }, 'Remove') : null));
+  };
+  const bad = keys.some((k) => !states[k].valid);
+  return h('div', { class: `lrows${bad ? ' s-invalid' : ''}`, 'data-key': `list-${item}` },
+    h('div', { class: 'row between' },
+      h('b', {}, `${cap(itemPlural(item))} · ${rows.length}`),
+      Info({ label: `About the ${itemPlural(item)}` }, `One row for each ${itemWords(item)}. Going back for the next one adds a row, and so does clipping another one’s page. Totals and counts change when the rows do.`,
+        ...keys.filter((k) => heading(k) !== label(lib, k)).map((k) => h('div', {}, h('b', {}, heading(k)), `: ${label(lib, k)}`)))),
+    rows.length ? h('table', { class: 'grid ltable' },
+      h('caption', { class: 'sr' }, cap(itemPlural(item))),
+      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, h('span', { class: 'sr' }, 'Row')), keys.map((k) => h('th', { scope: 'col', title: label(lib, k) }, heading(k))), h('th', { scope: 'col' }, h('span', { class: 'sr' }, 'Change')))),
+      h('tbody', {}, rows.map((r, i) => h('tr', { 'data-key': `list-${item}-row-${i + 1}` },
+        h('td', { class: 'muted' }, String(i + 1)),
+        keys.map((k) => { const x = cellOf(k, r); return h('td', { class: (x?.value != null && !x.valid) || x?.clash != null ? 'error-text' : x?.value == null ? 'muted' : '' }, cell(k, x)); }),
+        h('td', {}, Button({ variant: 'link', size: 's', 'data-key': `list-${item}-change-${i + 1}`, 'aria-label': `Change ${itemWords(item)} ${i + 1}`, onclick: () => { ui.view.rowEdit = { item, id: r.id }; act.render(); } }, 'Change'))))))
+      : Paragraph({ muted: true }, `No ${itemPlural(item)} yet.`),
+    editing ? editor(editing) : rows.length < MAX_ROWS
+      ? Button({ size: 's', 'data-key': `list-${item}-add`, style: 'align-self:flex-start', onclick: () => { ui.view.rowEdit = { item, id: 'new' }; act.render(); } }, `Add ${itemWords(item)}`)
+      : Paragraph({ muted: true }, `${MAX_ROWS} ${itemPlural(item)}, the most a case holds.`));
 }
 
 function fieldsBlock(context) {
@@ -671,7 +791,7 @@ function fieldsBlock(context) {
   const c = data.case;
   const keys = caseKeys(c, lib).filter((k) => !ui.view.formFilter || neededBy(c, lib, k).includes(ui.view.formFilter));
   const states = Object.fromEntries(keys.map((k) => [k, fieldState(c, lib, k)]));
-  const bucket = (k) => { const st = states[k]; return st.status === 'missing' ? 'missing' : st.status === 'conflict' ? 'conflict' : st.valid ? 'done' : 'fix'; };
+  const bucket = (k) => { const st = states[k]; return st.status === 'missing' ? 'missing' : st.status === 'conflict' || st.conflict ? 'conflict' : st.valid ? 'done' : 'fix'; };
   const counts = { all: keys.length, missing: 0, conflict: 0, fix: 0, done: 0 };
   keys.forEach((k) => counts[bucket(k)]++);
   const filters = [['all', 'All'], ['missing', 'Missing'], ['conflict', 'Conflicts'], ['fix', 'Needs fixing'], ['done', 'Gathered']].filter(([f]) => f !== 'fix' || counts.fix);
@@ -680,9 +800,14 @@ function fieldsBlock(context) {
     filters.map(([f, l]) => Button({ 'data-key': `ff-${f}`, 'aria-pressed': String(ui.view.fieldFilter === f), onclick: () => { ui.view.fieldFilter = f; act.render(); } }, `${l} `, h('span', { class: 'num' }, String(counts[f])))))];
   let section = null;
   const rows = [];
+  const lists = new Set();
   for (const k of shown) {
     const sec = lib.fields[k].section || '';
+    // A list's values: one table, where its first is.
+    const item = itemOf(lib, k);
+    if (item && lists.has(item)) continue;
     if (sec !== section || !rows.length) { section = sec; rows.push({ title: sec, items: [] }); }
+    if (item) { lists.add(item); rows[rows.length - 1].items.push(listBlock(context, item, Object.keys(lib.fields).filter((x) => itemOf(lib, x) === item))); continue; }
     rows[rows.length - 1].items.push(fieldRow(context, k));
   }
   out.push(h('div', { class: 'stack', style: 'gap:2px' }, rows.length

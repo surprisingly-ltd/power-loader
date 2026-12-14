@@ -77,6 +77,7 @@ test('field keys and types come from the name, and a field is defined once', () 
   assert.equal(fieldKey('Date of birth', { dateOfBirth: {} }), 'dateOfBirth2');
   assert.equal(fieldKey('2nd line'), 'f2ndLine');
   assert.deepEqual(['Date of birth', 'NI number', 'Monthly rent (£)', 'Postcode', 'Landlord', 'Current employer', 'Rent arrears', 'Weekly pay'].map(guessType), ['date', 'nino', 'money', 'postcode', 'text', 'text', 'money', 'money']);
+  assert.deepEqual(['Award reference', 'Payment ref', 'Award (£)', 'Local reference rent'].map(guessType), ['text', 'text', 'money', 'money'], 'a reference is no amount');
   const flow = newFlow();
   const a = addField(flow, { label: 'Landlord' });
   assert.equal(addField(flow, { label: 'landlord' }), a, 'the same label is the same field');
@@ -228,6 +229,42 @@ test('the AI’s answers: form fields join the contract, own picks stay, unknown
   assert.ok(contract(flow).find((c) => c.key === 'dob').gathered.length);
 });
 
+test('a form’s next page mapped by the AI keeps the boxes made on the page before; parts of one value share its key', () => {
+  const { flow, out } = rentFlow();
+  const page1 = [{ selector: '#day', label: 'Day' }, { selector: '#month', label: 'Month' }];
+  applyFormAnswer(flow, out.id, { fields: [
+    { box: '#day', key: 'dob', label: 'Date of birth', type: 'date' }, { box: '#month', key: 'dob', label: 'Date of birth', type: 'date' },
+  ] }, page1);
+  assert.deepEqual(out.draft.picks.filter((p) => p.by === 'ai').map((p) => [p.box, p.key]), [['#day', 'dob'], ['#month', 'dob']]);
+  const employer = { fields: [{ box: '#employer', key: 'employer', label: 'Employer', type: 'text' }] };
+  const u1 = `${base}dhp.html?x=1`;
+  const u2 = `${base}dhp.html?x=1&page=2`;
+  const page2 = [{ selector: '#employer', label: 'Employer' }];
+  // Page 2 (after Continue, at another address) has other boxes. Page 1's were never found by a test: replaced.
+  let r = applyFormAnswer(flow, out.id, employer, page2, { url: u2 });
+  assert.deepEqual(out.draft.picks.filter((p) => p.by === 'ai').map((p) => p.box), ['#employer']);
+  assert.deepEqual(r.kept, []);
+  const remap = () => applyFormAnswer(flow, out.id, { fields: [{ box: '#day', key: 'dob', label: 'Date of birth', type: 'date' }, { box: '#month', key: 'dob', label: 'Date of birth', type: 'date' }] }, page1);
+  remap();
+  // Found by page 1's test (at u1, which the template's match takes, and which showed none of page 2's boxes): kept
+  // on page 2, and said so (their finds carry over).
+  r = applyFormAnswer(flow, out.id, employer, page2, { url: u2, passed: { [u1]: ['#day', '#month'] } });
+  assert.deepEqual(out.draft.picks.filter((p) => p.by === 'ai').map((p) => p.box), ['#day', '#month', '#employer']);
+  assert.deepEqual(r.kept, ['#day', '#month']);
+  // Found only on this same address: not another page of the form, so replaced.
+  remap();
+  r = applyFormAnswer(flow, out.id, employer, page2, { url: u1, passed: { [u1]: ['#day', '#month'] } });
+  assert.deepEqual(out.draft.picks.filter((p) => p.by === 'ai').map((p) => p.box), ['#employer']);
+  // Found on an address the template's match doesn't take (another page altogether): replaced.
+  remap();
+  r = applyFormAnswer(flow, out.id, employer, page2, { url: u2, passed: { [`${base}other.html`]: ['#day', '#month'] } });
+  assert.deepEqual(r.kept, []);
+  // Found at an address that also showed a box of this page (the same page, or another record of it): replaced.
+  remap();
+  r = applyFormAnswer(flow, out.id, employer, page2, { url: u2, passed: { [u1]: ['#day', '#month', '#employer'] } });
+  assert.deepEqual(r.kept, []);
+});
+
 test('✦ for a form to fill sends the guidance and the boxes, never typed values, and keeps only real boxes', async () => {
   registerPresenter(async () => true);
   const flow = newFlow({ name: 'Test', guidance: 'Collect the landlord and the arrears.' });
@@ -288,7 +325,7 @@ test('a flow from a library form copies its fill profile and the pages that read
   assert.ok(flowLibrary.privacy, 'the library’s privacy patterns come along');
   assert.deepEqual([...new Set(validateFlow(flow).filter((i) => i.level === 'error').map((i) => i.code))], ['untested']);
   // A new flow with nothing made can't start a case.
-  assert.match(startable(newFlow({ name: 'x' })).reason, /Make a form to fill first/);
+  assert.match(startable(newFlow({ name: 'x' })).reason, /Make its form first/);
 });
 
 test('templatesOf: the demo library’s pages and forms, each with the flows that use it, copies gathered and compared', async () => {
@@ -586,34 +623,4 @@ test('✦ Write the steps from the guidance may propose equals conditions and li
   setStepWhen(e2, null);
   applyStepsAnswer(flow2, res.steps);
   assert.equal(e2.step.when, undefined);
-});
-
-test('✦ the procedure from a description: the name and description are previewed and sent, the answer checked as a file is', async () => {
-  registerPresenter(async () => true);
-  const ctx = { known: [], patterns: [], settings: effectiveSettings(), identifierTypes: {}, model: { ready: true, required: false } };
-  const description = 'Look up the arrears on Harbour Homes, check they are under £2,000, then fill the DHP form.';
-  let payload;
-  const reply = {
-    summary: 'Help with arrears',
-    systems: [{ id: 'hh', name: 'Harbour Homes' }],
-    values: [{ id: 'rentArrears', name: 'Rent arrears', type: 'money' }],
-    steps: [
-      { id: 's1', kind: 'read', text: 'Read the arrears.', system: 'hh', reads: ['rentArrears'] },
-      { id: 's2', kind: 'check', text: 'Under £2,000.', check: { value: 'rentArrears', below: 2000 } },
-      { id: 's3', kind: 'fill', text: 'Fill the DHP form.', fills: ['rentArrears'] },
-    ],
-    notes: 'The form’s system isn’t named.',
-  };
-  const request = buildRequest('procedure', { name: 'Rent arrears help', description }, { lib: { fields: {} }, system: 'sys' });
-  assert.deepEqual(request.parts.map((p) => [p.id, p.label]), [['name', 'The flow’s name'], ['description', 'Your description of the work']]);
-  const res = await runTask('procedure', { name: 'Rent arrears help', description }, { lib: { fields: {} }, context: () => ctx, config: {}, completeFn: async (p) => { payload = p; return JSON.stringify(reply); } });
-  const sent = payload.messages[1].content;
-  assert.match(sent, /^Flow name: Rent arrears help/);
-  assert.match(sent, /under £2,000/);
-  assert.match(sent, /- read: take the values in `reads`/, 'the kinds, from KINDS');
-  assert.match(payload.messages[0].content, /Write it as a procedure/);
-  assert.deepEqual(res.errors, []);
-  assert.equal(res.doc.id, 'described-rent-arrears-help');
-  assert.equal(res.notes, 'The form’s system isn’t named.');
-  assert.deepEqual(res.doc.steps.map((s) => s.kind), ['read', 'check', 'fill']);
 });

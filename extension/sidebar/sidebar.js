@@ -2,13 +2,16 @@
 /* global browser */
 import '../lib/extract.js';
 import '../lib/locators.js';
+import { MAX_ROWS, itemPlural } from '../lib/lists.js';
 import { h, rerender, announce, describeError, plural, drafts, focusFallback, clearError, errorNotice, errorPlaced, watchErrors } from '../ui/dom.js';
 import { tabList, tabPanel } from '../ui/tabs.js';
 import {
   CaseEnded, caseLibrary, clipTab, confirmationFor, describeForm, hasPageAccess, libraryAt, pageLogInfo, pageTextOf,
-  profilesForTab, startFlowCase, toggleStar, updateCase, updateCaseFlow,
+  profilesForTab, readFlows, startFlowCase, toggleStar, updateCase, updateCaseFlow,
 } from '../lib/core.js';
-import { CASE_ENDED } from '../lib/teardown.js';
+import { CASE_ENDED, endCase } from '../lib/teardown.js';
+import { addBookmark, bookmarkOf, bookmarksOn, keptBookmarks, pruneBookmarks, removeBookmark, restoreBookmark, resumeSteps } from '../lib/bookmarks.js';
+import { FLOW_KEY } from '../lib/storage.js';
 import { caseLabel, conflictKeys, markSubmitted, setCaseRef } from '../lib/case.js';
 import { logBlocked, logEvent } from '../lib/activity.js';
 import { renderStart } from './start.js';
@@ -17,6 +20,7 @@ import { mainControl, valuesWanted } from './steps.js';
 import { clearValues, followSource, gather, gatherUi, outlineFirst, syncValues } from './gather-ui.js';
 import { renderTemplates } from './templates.js';
 import { proceduresTabName, renderProcedures } from './procedures.js';
+import { syncShown } from './shown.js';
 import { caseOpened, onPreviewMessage, resumeAssistant, useContext } from './assistant.js';
 import { renderWelcome } from './welcome.js';
 import { renderSettings } from './settings.js';
@@ -34,9 +38,10 @@ import { saveSettings, settingsUnderPolicy } from '../lib/ai/settings.js';
 import { closeNote, expiryNotice, guardClose, watchExpiry } from './close-warning.js';
 import { NOT_HERE, canBeGranted } from '../lib/build-hosts.js';
 import { fillProfileForCase } from '../lib/fill.js';
-import { arriveInBuild, fixInBuild, flowNotePreview, flowUi, loadFlowEditing, onFlowDragPick, onFlowPicked, renderFlows, startFromFlow, syncFlowPicking } from './flows.js';
+import { arriveInBuild, fixInBuild, flowNotePreview, flowUi, forgetValuesBut, loadFlowEditing, onFlowDragPick, onFlowPicked, renderFlows, startFromFlow, syncFlowPicking } from './flows.js';
 import { clearNotes, syncNotes } from './annotate.js';
 import { autoClipDelay, refOnArrival, stepForPage } from '../lib/journey.js';
+import { display } from '../lib/fields.js';
 import { accessLayers, allowed, backgroundReading, blockedHere, originVerdict } from '../lib/access.js';
 import { cancelFetches, runAgain, syncLists } from './fetch-ui.js';
 import { recordFailure } from '../lib/diagnostics.js';
@@ -72,7 +77,8 @@ export const ui = {
 let data = { drafts: [], flows: [], starred: [] };
 
 async function load() {
-  const s = await browser.storage.local.get(['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'settings', 'cases', 'profiles', 'processLog', 'procedures', 'procedureSystems', 'assistantNotes']);
+  const s = await browser.storage.local.get(['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'flowIds', 'settings', 'cases', 'profiles', 'processLog', 'procedures', 'procedureSystems', 'assistantNotes', 'bookmarks']);
+  s.flows = await readFlows(s);
   const c = s.case && !s.teardown ? s.case : null;
   let caseLib = null;
   let caseError = null;
@@ -81,9 +87,14 @@ async function load() {
   }
   const libraryCfg = await libraryConfig().catch(() => ({}));
   const policy = await getPolicy().catch(() => ({ values: {}, locked: new Set() }));
+  // Waiting cases' bookmarks: those past keeping (or all, switched off by the organisation) aren't shown, and are deleted.
+  const bookmarks = bookmarksOn(policy) ? keptBookmarks(s.bookmarks) : [];
+  if (Array.isArray(s.bookmarks) && bookmarks.length !== s.bookmarks.length) void pruneBookmarks(policy).catch(() => {});
   const lib = s.library ? libraryAt(s.library, s.library.current) : null;
+  // Values read while making a flow, for its pages' addresses: forgotten as soon as their case ends or changes.
+  forgetValuesBut(c?.id || null, s.flows || []);
   data = {
-    ...s, settings: settingsUnderPolicy(s.settings, policy), case: c, caseLib, caseError, flows: s.flows || [], starred: s.starred || [], libraryCfg, libraryForm: data.libraryForm, policy, aiForm: data.aiForm, aiStatus: data.aiStatus,
+    ...s, bookmarks, settings: settingsUnderPolicy(s.settings, policy), case: c, caseLib, caseError, flows: s.flows || [], starred: s.starred || [], libraryCfg, libraryForm: data.libraryForm, policy, aiForm: data.aiForm, aiStatus: data.aiStatus,
     lib, siteForm: data.siteForm,
     // The site rules, for decisions that must be made in a click (asking Firefox for a permission). The
     // choke points in lib/core.js read them again, live, when they act.
@@ -179,7 +190,9 @@ async function refreshPageOnce(seq) {
   // Tab events arrive in bursts, so the source being clipped is remembered until the case has reloaded.
   const c = data.case;
   const source = info.kind === 'source' ? `${info.profile.id}|${page.url}` : null;
-  if (c && data.settings?.autoClip && source && page.loaded && ui.autoClipping !== source && !c.clips.some((x) => x.source === source)) {
+  // A page clipped in an earlier round (before going back) isn't clipped again by itself: the caseworker clips it.
+  const clippedBefore = (cs) => (Array.isArray(cs.rounds) ? cs.rounds : []).some((r) => (r.clips || []).some((x) => x.source === source));
+  if (c && data.settings?.autoClip && source && page.loaded && ui.autoClipping !== source && !c.clips.some((x) => x.source === source) && !clippedBefore(c)) {
     ui.autoClipping = source;
     try {
       // A page that fetches its data after it loads: its step says how long to wait. Still on it after
@@ -331,8 +344,12 @@ export const act = {
       ui.lastClip = { url: ui.page.url, summary };
       const n = summary.conflicts.length;
       const how = auto ? 'Clipped automatically' : 'Clipped';
+      // A list already at its most rows (lib/lists.js MAX_ROWS): this page added no row to it.
+      const full = summary.full?.length ? ` No row added: the case holds ${MAX_ROWS} ${itemPlural(summary.full[0])}, the most it can.` : '';
+      // Which row (person) it went into, or the row that has its values already.
+      const into = (summary.rows || []).map((x) => ` Into ${x.words}.`).join('') + (summary.same || []).map((x) => ` No row added: ${x.words} has these values already.`).join('');
       announce(summary.identity.length ? `${how}. This may be a different person: check before anything else.`
-        : n ? `${how}. ${plural(n, 'conflict')} found` : `${how}: ${profile.name}`);
+        : `${n ? `${how}. ${plural(n, 'conflict')} found` : `${how}: ${profile.name}`}${full || into ? `.${full}${into}` : ''}`);
       ui.lastClip.auto = auto;
     } catch (e) {
       if (e.name === 'Blocked') await act.blocked(e.action, e.rule);
@@ -363,6 +380,61 @@ export const act = {
   removeClip: (clipId, preset) => openRemoveClip(ctx(), clipId, preset),
   finish: () => openFinish(ctx()),
   discard: (opts) => openDiscard(ctx(), opts),
+  /**
+   * Set the case aside at a wait (lib/bookmarks.js): a bookmark is kept, then the case is deleted as Finish deletes
+   * it. With bookmarks switched off, the wait is the case's own, and the case stays open.
+   */
+  async setAside(step) {
+    const c = data.case;
+    const lib = data.caseLib;
+    if (!c || !lib || !bookmarksOn(data.policy)) return;
+    try {
+      const b = bookmarkOf(c, lib, step);
+      const { replaced } = await addBookmark(b);
+      await updateCase(c.id, (cs) => { logEvent(cs, 'start_wait', { detail: step.name || '' }); });
+      await endCase(c.id, 'waiting', { until: b.until });
+      ui.view.step = null;
+      announce(`Set aside until ${display({ type: 'date' }, b.until)}: the case is deleted, and its bookmark kept${replaced ? `. It replaces the earlier bookmark for ${b.ref}, due ${display({ type: 'date' }, replaced.until)}` : ''}`);
+    } catch (e) { announce(describeError(e), { error: true }); }
+    await load();
+    await refreshPage();
+  },
+  /** Start a waiting case again from its bookmark: its flow, its reference; the steps before the wait done, but its pages to clip again. */
+  async resumeBookmark(b) {
+    try {
+      const c = await startFlowCase(b.flow.id, { ref: b.ref, windowId: ui.windowId, libraryPath: b.flow.path || null });
+      await load();
+      await updateCase(c.id, (cs) => { resumeSteps(cs, caseLibrary(data.library, cs), b); logEvent(cs, 'resume_case', { detail: b.flow.name || 'Flow' }); });
+      await removeBookmark(b.id);
+      ui.removedBookmark = null;
+      ui.start = { search: '', flowRef: {} };
+      ui.tab = 'case';
+      ui.focusMain = true;
+      announce(`${b.flow.name || 'The case'} started again${b.ref ? ` for ${b.ref}` : ''}: clip its pages again, then carry on after the wait`);
+    } catch (e) { announce(describeError(e), { error: true }); }
+    await load();
+    await refreshPage();
+  },
+  /** Remove a bookmark: its card says Removed, with Undo, until the list changes again. */
+  async removeBookmark(b) {
+    try {
+      await removeBookmark(b.id);
+      ui.removedBookmark = b;
+      announce('Bookmark removed');
+    } catch (e) { announce(describeError(e), { error: true }); }
+    await load();
+    render();
+  },
+  async undoRemoveBookmark() {
+    const b = ui.removedBookmark;
+    ui.removedBookmark = null;
+    if (b) {
+      const back = await restoreBookmark(b).catch((e) => { announce(describeError(e), { error: true }); return null; });
+      if (back) announce('Bookmark kept again');
+    }
+    await load();
+    render();
+  },
   async requestAccess() {
     // permissions.request must run in the click handler itself (user gesture).
     const origin = (() => { try { const u = new URL(ui.page.url); return `${u.protocol}//${u.hostname}/*`; } catch { return null; } })();
@@ -386,6 +458,18 @@ export const act = {
     // Once the page has arrived, focus goes to its step's main button (steps.js).
     ui.focusMain = 'page';
     return browser.tabs.update(ui.page.id, { url }).then(() => true, (e) => { announce(describeError(e), { error: true }); return false; });
+  },
+  // Open a reference (where a procedure's step is written) in a new tab beside this one, so the page the caseworker
+  // is working on stays where it is. The site rules are asked as for openUrl().
+  openReference: (url) => {
+    const v = allowed(data.access, url, 'navigate');
+    if (!v.ok) {
+      announce('Power Loader doesn’t open this address: the site rules block it. You can copy it and open it yourself.', { error: true });
+      return act.blocked('navigate', v.rule).then(() => false);
+    }
+    return browser.tabs.query({ active: true, windowId: ui.windowId })
+      .then(([tab]) => browser.tabs.create({ url, windowId: ui.windowId, ...(Number.isInteger(tab?.index) ? { index: tab.index + 1 } : {}) }))
+      .then(() => true, (e) => { announce(describeError(e), { error: true }); return false; });
   },
   describeForm: () => describeForm(ui.page.id),
   extractWithAI: () => extractWithAI(ctx()),
@@ -519,6 +603,8 @@ function render() {
     welcome);
   // An action's focus that the steps didn't take (no case, another tab): forgotten, not used later.
   if (ui.focusMain === true) ui.focusMain = false;
+  // Graphs open in a tab of their own follow what they show.
+  syncShown(ctx);
   // The values the open step's page gives, outlined on the page: asked for only when that changes.
   void syncValues(ctx(), modeOf(data.settings) === 'casework' ? valuesWanted(ctx()) : null);
 }
@@ -561,7 +647,7 @@ async function init() {
   browser.storage.onChanged.addListener((changes, area) => { if (area === 'session' && changes.pendingRegion?.newValue) void startPendingRegion(ctx()); });
   browser.storage.onChanged.addListener(async (changes, area) => {
     if (area !== 'local') return;
-    if (!['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'settings', 'cases', 'processLog', 'procedures', 'procedureSystems', 'assistantNotes'].some((k) => k in changes)) return;
+    if (!['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'flowIds', 'settings', 'cases', 'processLog', 'procedures', 'procedureSystems', 'assistantNotes', 'bookmarks'].some((k) => k in changes) && !Object.keys(changes).some((k) => k.startsWith(FLOW_KEY))) return;
     // The case ended here or elsewhere (a context never receives its own CASE_ENDED message).
     if ('case' in changes && changes.case.oldValue && !changes.case.newValue) resetCaseViews();
     // A case opened here or elsewhere: the assistant does nothing while one runs.

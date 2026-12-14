@@ -5,14 +5,14 @@
 import '../extract.js';
 import '../locators.js';
 import { complete } from './client.js';
-import { previewBeforeSend, restore, restoreText, forget } from './boundary.js';
+import { previewBeforeSend, restore, restoreText, forget, redactedIn, redactedKinds, redactedNames } from './boundary.js';
 import { assertSafeData, review, validate } from './checks.js';
 import { cleanHtml, formForPrompt, parseSnapshot } from './snapshot.js';
 import { display, TYPES, validateValue } from '../fields.js';
 import { PERIOD_CATS } from '../timeline.js';
-import { SCHEMA as SCHEMA_2, suggestPatterns } from '../drafts.js';
+import { SCHEMA as SCHEMA_2, SCHEMA_3, suggestPatterns } from '../drafts.js';
 import { WHEN_IS, whenErrors } from '../journey.js';
-import { GUIDANCE_CHARS, KINDS, procedureFromAnswer } from '../procedures.js';
+import { GUIDANCE_CHARS } from '../procedures.js';
 
 const E = globalThis.PowerLoaderExtract;
 export const PURPOSES = {
@@ -26,12 +26,9 @@ export const PURPOSES = {
   calc: { title: '✦ Ask about these amounts', activity: 'Calculator question' },
   tlFind: { title: '✦ Find periods in the notes', activity: 'Timeline: find periods' },
   tlExplain: { title: '✦ Explain the timeline', activity: 'Timeline: explain' },
-  procedure: { title: '✦ Draft the flow’s steps from your description', activity: 'Flow: steps from a description' },
 };
-const PROMPTS = { extract: 'extract-values', read: 'extract-values', readImage: 'read-image', flowSteps: 'flow-steps', form: 'map-form', profile: 'profile', flowForm: 'flow-form', calc: 'ask-amounts', tlFind: 'find-periods', tlExplain: 'explain-timeline', procedure: 'procedure-from-description' };
+const PROMPTS = { extract: 'extract-values', read: 'extract-values', readImage: 'read-image', flowSteps: 'flow-steps', form: 'map-form', profile: 'profile', flowForm: 'flow-form', calc: 'ask-amounts', tlFind: 'find-periods', tlExplain: 'explain-timeline' };
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
-// The most of a description the ✦ procedure request sends.
-export const DESCRIPTION_CHARS = 5000;
 const money = (n) => display({ type: 'money' }, n);
 // Case notes as numbered lines, with the date each was written, for the calculator and the timeline.
 const notesParts = (notes) => (notes?.length ? [{ id: 'notes', label: 'Case notes', kind: 'text', text: notes.map((n, i) => `[${i + 1}] ${n.date || 'undated'}: ${n.text}`).join('\n') }] : []);
@@ -69,6 +66,8 @@ const pageShapeFull = (url) => { try { return /\{/.test(url) ? url.split('?')[0]
 // (fields people fill in themselves are left out for pages, but a form can have boxes for them).
 const wanted = (lib, input, manual = false) => (input.keys?.length ? input.keys.filter((k) => lib.fields[k]) : Object.keys(lib.fields).filter((k) => manual || !lib.fields[k].manual));
 // The author's guidance for a flow goes as a part of its own, so it is scanned and previewed like the page.
+// A template request holds the page as it is now and at most this many other views of it (lib/ai/tasks.js profile).
+export const MAX_VIEWS = 3;
 const guidancePart = (input) => (String(input.guidance || '').trim() ? [{ id: 'guidance', label: 'Flow guidance', kind: 'text', text: String(input.guidance).trim().slice(0, 5000) }] : []);
 const guidanceLine = (sent) => (sent.guidance ? `Guidance from the flow's author:\n${sent.guidance}\n\n` : '');
 // A page drafted from a procedure: the procedure's steps for it and the values to find, with their keys
@@ -156,21 +155,6 @@ export function buildRequest(purpose, input, { lib, system, maxHtmlChars = 12000
       ],
     };
   }
-  if (purpose === 'procedure') {
-    // The flow's name and the person's description of the work, scanned and previewed. Nothing from a page.
-    const kinds = Object.entries(KINDS).filter(([k]) => k !== 'other').map(([, k]) => `- ${k.prompt}`).join('\n');
-    return {
-      purpose, title: PURPOSES.procedure.title,
-      parts: [
-        { id: 'name', label: 'The flow’s name', kind: 'text', text: String(input.name || '').trim().slice(0, 80) },
-        { id: 'description', label: 'Your description of the work', kind: 'text', text: String(input.description || '').trim().slice(0, DESCRIPTION_CHARS) },
-      ],
-      compose: (sent) => [
-        { role: 'system', content: system },
-        { role: 'user', content: `Flow name: ${sent.name}\n\nThe author's description:\n${sent.description}\n\nKinds of step:\n${kinds}\n- other: a step you could not place` },
-      ],
-    };
-  }
   if (purpose === 'form') {
     return {
       purpose, title: PURPOSES.form.title,
@@ -182,7 +166,7 @@ export function buildRequest(purpose, input, { lib, system, maxHtmlChars = 12000
     };
   }
   if (purpose === 'flowForm') {
-    const known = Object.entries(lib.fields).map(([key, f]) => ({ key, label: f.label, type: f.type || 'text' }));
+    const known = Object.entries(lib.fields).map(([key, f]) => ({ key, label: f.label, type: f.type || 'text', ...(typeof f.each === 'string' ? { oneForEach: f.each } : {}) }));
     return {
       purpose, title: PURPOSES.flowForm.title,
       parts: [...procedurePart(input), ...guidancePart(input), meta, { id: 'form', label: 'Form boxes: labels and options, not what’s typed in', kind: 'text', text: JSON.stringify(formForPrompt(input.form), null, 1) }],
@@ -194,18 +178,37 @@ export function buildRequest(purpose, input, { lib, system, maxHtmlChars = 12000
   }
   if (purpose === 'profile') {
     const doc = parseSnapshot(input.html, input.document);
-    const cleaned = cleanHtml(doc, maxHtmlChars);
+    // A long page is shortened keeping what has a label of the values asked for (snapshot.js shortenRuns()).
+    const keep = { keep: wanted(lib, input).map((k) => lib.fields[k].label) };
+    const cleaned = cleanHtml(doc, maxHtmlChars, keep);
+    // The same page as the person let it be seen before, with another of its tabs or parts open: each as it was
+    // then (seen: what the look showed them), reduced the same way, so a template can read values across views.
+    const views = (Array.isArray(input.views) ? input.views : []).filter((v) => typeof v?.html === 'string').slice(0, MAX_VIEWS)
+      .map((v, i) => ({ id: `view${i + 1}`, label: `The same page, another view you let in (${Number.isFinite(v.at) ? `at ${new Date(v.at).toTimeString().slice(0, 5)}` : i + 1})`, kind: 'html', text: cleanHtml(parseSnapshot(v.html, input.document), maxHtmlChars, keep).html }));
     return {
       purpose, title: PURPOSES.profile.title, doc,
-      parts: [...procedurePart(input), ...guidancePart(input), meta, { id: 'html', label: 'Reduced page HTML (shown as it will be sent)', kind: 'html', text: cleaned.html }],
+      parts: [...procedurePart(input), ...guidancePart(input), meta, { id: 'html', label: 'Reduced page HTML (shown as it will be sent)', kind: 'html', text: cleaned.html }, ...views],
       truncated: cleaned.truncated,
       compose: (sent) => [
         { role: 'system', content: system },
-        { role: 'user', content: `${procedureLine(sent)}${guidanceLine(sent)}${targetsLine(input)}Case fields:\n${JSON.stringify(fieldList(lib, wanted(lib, input)))}\n\n${sent.meta}\n${cleaned.truncated ? 'The HTML was cut short.\n' : ''}\nHTML:\n${sent.html}` },
+        { role: 'user', content: `${procedureLine(sent)}${guidanceLine(sent)}${targetsLine(input)}Case fields:\n${JSON.stringify(fieldList(lib, wanted(lib, input)))}\n\n${sent.meta}\n${cleaned.truncated ? 'The HTML was cut short.\n' : ''}\nHTML:\n${sent.html}${views.map((v, i) => `\n\nThe same page with another of its tabs or parts open (view ${i + 1}):\n${sent[v.id]}`).join('')}` },
       ],
     };
   }
   throw new Error('Unknown AI action');
+}
+
+// How the AI says a box takes its value (lib/fill.js ruleValue()), as the reply gives it: a part or a rounding rule
+// by name, or a map of a field's choices to the box's words. Whether it fits the field is checked by the flow
+// (lib/flows.js applyFormAnswer()); a map's words never hold a placeholder.
+function answerRule(f) {
+  if (globalThis.PowerLoaderExtract.FILL_PARTS.includes(f.part)) return { part: f.part };
+  if (globalThis.PowerLoaderExtract.ROUNDS.includes(f.round)) return { round: f.round };
+  if (f.map && typeof f.map === 'object' && !Array.isArray(f.map)) {
+    const map = Object.entries(f.map).filter(([k, v]) => typeof v === 'string' && k.trim() && v.trim() && !/redacted:/i.test(k + v)).slice(0, 40).map(([k, v]) => [k.trim().slice(0, 200), v.trim().slice(0, 200)]);
+    if (map.length) return { map: Object.fromEntries(map) };
+  }
+  return {};
 }
 
 // A condition the AI proposed, as a flow keeps it, or null: one condition on its own, more as a list of at most
@@ -282,12 +285,6 @@ export function parseAnswer(purpose, payload, text, { lib, request, input }) {
     }
     return { steps, notes: typeof reply.notes === 'string' ? free(reply.notes.slice(0, 500)).text : '' };
   }
-  if (purpose === 'procedure') {
-    // Checked as an imported file is: an answer with errors is never used. A placeholder becomes the kind of
-    // value it hid, never the value (procedureFromAnswer()).
-    const { doc, errors, warnings } = procedureFromAnswer(reply, { name: input.name });
-    return { doc, errors, warnings, notes: typeof reply.notes === 'string' ? reply.notes.slice(0, 500) : '' };
-  }
   if (purpose === 'extract' || purpose === 'read' || purpose === 'readImage') {
     const values = reply.values && typeof reply.values === 'object' ? reply.values : {};
     const { values: restored, problems } = restore(payload, values, request.schema);
@@ -319,23 +316,30 @@ export function parseAnswer(purpose, payload, text, { lib, request, input }) {
       const box = typeof f?.box === 'string' ? f.box : '';
       const label = typeof f?.label === 'string' ? f.label.trim().slice(0, 80) : '';
       if (!boxes.has(box) || !label || placeholder.test(box + label + (f.key || ''))) { dropped.push(box || '?'); continue; }
-      fields.push({ box, label, key: typeof f.key === 'string' ? f.key : '', type: TYPES.includes(f.type) ? f.type : 'text', required: f.required !== false, typed: !!f.typed });
+      fields.push({ box, label, key: typeof f.key === 'string' ? f.key : '', type: TYPES.includes(f.type) ? f.type : 'text', required: f.required !== false, typed: !!f.typed, ...answerRule(f) });
     }
-    return { name: free(String(reply.name || '').slice(0, 60)).text, fields, dropped, notes: typeof reply.notes === 'string' ? reply.notes.slice(0, 500) : '' };
+    // The heading that tells this page of a form from its others at the same address: words of the form, never a
+    // placeholder.
+    const formPage = typeof reply.formPage === 'string' && reply.formPage.trim() && !placeholder.test(reply.formPage) ? reply.formPage.trim().slice(0, 80) : '';
+    return { name: free(String(reply.name || '').slice(0, 60)).text, fields, dropped, ...(formPage ? { formPage } : {}), notes: typeof reply.notes === 'string' ? reply.notes.slice(0, 500) : '' };
   }
   if (purpose === 'profile') {
     const fields = {};
     const dropped = [];
     for (const [key, spec] of Object.entries(reply.fields || {})) {
+      // A value in parts ({ $parts, $join, $filter }: pounds and pence apart) is read by /3; any other is a locator.
+      const parts = spec && typeof spec === 'object' && !Array.isArray(spec) && Array.isArray(spec.$parts);
+      const schema = parts ? SCHEMA_3 : SCHEMA_2;
       // A locator that doesn't read (lib/locators.js) is left out alone: the others are still used.
-      const reads = typeof spec === 'string' && !E.validateProfile({ schema: SCHEMA_2, name: 'x', match: ['https://example.invalid/*'], fields: { [key]: spec } }).length;
+      const reads = (typeof spec === 'string' || parts) && !E.validateProfile({ schema, name: 'x', match: ['https://example.invalid/*'], fields: { [key]: spec } }).length;
       // Nor is one that finds things by a generated name (a hashed class, a counter id): it breaks when the site
       // is next updated. The page it was given has none, so one here was made up or copied from the wrong place.
-      const made = reads && globalThis.PowerLoaderLocators.generatedIn(spec).length > 0;
-      if (lib.fields[key] && (!input.keys?.length || input.keys.includes(key)) && reads && !made && !placeholder.test(spec)) fields[key] = spec;
+      const texts = parts ? [...spec.$parts, spec.$join || '', spec.$filter || ''] : [spec];
+      const made = reads && (parts ? spec.$parts : [spec]).some((t) => globalThis.PowerLoaderLocators.generatedIn(t).length > 0);
+      if (lib.fields[key] && (!input.keys?.length || input.keys.includes(key)) && reads && !made && !texts.some((t) => placeholder.test(t))) fields[key] = spec;
       else dropped.push(key);
     }
-    const profile = validate({ schema: SCHEMA_2, name: String(reply.name || input.title || 'Suggested profile').slice(0, 60), match: ['https://example.invalid/*'], fields });
+    const profile = validate({ schema: E.v3Uses({ fields }).length ? SCHEMA_3 : SCHEMA_2, name: String(reply.name || input.title || 'Suggested profile').slice(0, 60), match: ['https://example.invalid/*'], fields });
     const out = E.extract(request.doc, profile, { baseUrl: input.url });
     return { name: profile.name, fields, dropped, sample: out.data, problems: review(out.data, out.diagnostics), notes: typeof reply.notes === 'string' ? reply.notes.slice(0, 500) : '' };
   }
@@ -363,6 +367,6 @@ export async function runTask(purpose, input, { lib, context, config, signal, co
         await new Promise((r) => setTimeout(r, attempt * 400));
       }
     }
-    return { payload, ...parseAnswer(purpose, payload, text, { lib, request, input }) };
+    return { payload, redacted: redactedIn(payload), redactedNames: redactedNames(payload), redactedKinds: redactedKinds(payload), ...parseAnswer(purpose, payload, text, { lib, request, input }) };
   } finally { forget(payload); }
 }

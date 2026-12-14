@@ -1,0 +1,156 @@
+{
+  "schema": "powerloader-procedure/1",
+  "id": "evidence-loops",
+  "name": "Evidence check with loops",
+  "summary": "Ask for evidence until it is complete, at the top level and inside a branch",
+  "systems": [
+    {
+      "id": "cm",
+      "name": "Case Manager"
+    },
+    {
+      "id": "docs",
+      "name": "Documents"
+    }
+  ],
+  "values": [
+    {
+      "id": "clientName",
+      "name": "Client's name"
+    },
+    {
+      "id": "evidenceDate",
+      "name": "Date of the evidence",
+      "type": "date"
+    },
+    {
+      "id": "income",
+      "name": "Weekly income",
+      "type": "money"
+    },
+    {
+      "id": "reason",
+      "name": "Reason",
+      "type": "longtext"
+    }
+  ],
+  "steps": [
+    {
+      "id": "e1",
+      "kind": "visit",
+      "system": "cm",
+      "text": "Open the case"
+    },
+    {
+      "id": "e2",
+      "kind": "read",
+      "system": "cm",
+      "text": "Note the client's name",
+      "reads": [
+        "clientName"
+      ]
+    },
+    {
+      "id": "e3",
+      "kind": "visit",
+      "system": "docs",
+      "text": "Open the evidence the client sent"
+    },
+    {
+      "id": "e4",
+      "kind": "read",
+      "system": "docs",
+      "text": "Note the date of the evidence and the weekly income",
+      "reads": [
+        "evidenceDate",
+        "income"
+      ]
+    },
+    {
+      "id": "e5",
+      "kind": "decide",
+      "text": "Is the evidence complete?",
+      "answers": [
+        {
+          "answer": "Yes"
+        },
+        {
+          "answer": "No",
+          "steps": [
+            {
+              "id": "e6",
+              "kind": "email",
+              "text": "Ask the client for the missing evidence",
+              "email": {
+                "to": "the client",
+                "subject": "Your evidence",
+                "body": "Please send the rest of your evidence."
+              }
+            },
+            {
+              "id": "e7",
+              "kind": "other",
+              "text": "Wait for their reply"
+            }
+          ],
+          "back": "e3"
+        }
+      ]
+    },
+    {
+      "id": "e8",
+      "kind": "decide",
+      "text": "Is the income under the limit?",
+      "answers": [
+        {
+          "answer": "Yes",
+          "steps": [
+            {
+              "id": "e9",
+              "kind": "note",
+              "text": "Write why help is needed",
+              "notes": "reason"
+            },
+            {
+              "id": "e10",
+              "kind": "decide",
+              "text": "Does a team leader agree?",
+              "answers": [
+                {
+                  "answer": "Yes",
+                  "steps": [
+                    {
+                      "id": "e11",
+                      "kind": "fill",
+                      "system": "cm",
+                      "text": "Fill in the award form",
+                      "fills": [
+                        "clientName",
+                        "income",
+                        "reason"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "answer": "No",
+                  "back": "e9"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "answer": "No",
+          "steps": [
+            {
+              "id": "e12",
+              "kind": "other",
+              "text": "Close the case"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

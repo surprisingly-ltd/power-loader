@@ -4,8 +4,8 @@
 //   pnpm build:ext --policy <file.json>     an organisation build: dist/power-loader-<version>-<slug>.zip
 // An organisation build checks the policy file (tools/policy.mjs), copies extension/ to a staging folder, writes
 // the file there as policy.json, and rewrites the staged manifest: the add-on's own id and update address, and,
-// when build.hosts is set, host_permissions (granted at install), no optional host permissions, and connect-src
-// in the extension pages' CSP. extension/ is never changed. See docs/organisation-builds.md.
+// when build.hosts is set, host_permissions (granted at install), no optional host permissions, and a CSP for the
+// extension pages that sends nowhere else (connect-src, default-src 'none', font-src, form-action, base-uri). extension/ is never changed. See docs/organisation-builds.md.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -64,8 +64,12 @@ export function organisationManifest(manifest, doc) {
       m.commands = { ...(m.commands || {}), 'select-region': { suggested_key: { default: 'Alt+Shift+R' }, description: 'Select a region of the page to read' } };
     }
     if (!hosts.includes('<all_urls>')) {
-      const csp = m.content_security_policy.extension_pages.split(';').map((d) => d.trim()).filter((d) => d && !d.startsWith('connect-src'));
-      csp.push(`connect-src 'self' ${connectSources(hosts).join(' ')}`);
+      // connect-src limits fetch, XHR, WebSockets and beacons to the hosts. The rest closes the other ways an
+      // extension page can send to an address: anything not named (default-src), fonts, form posts and <base>.
+      const ours = ['default-src', 'connect-src', 'font-src', 'form-action', 'base-uri'];
+      const csp = m.content_security_policy.extension_pages.split(';').map((d) => d.trim()).filter((d) => d && !ours.includes(d.split(/\s+/)[0]));
+      csp.unshift("default-src 'none'");
+      csp.push(`connect-src 'self' ${connectSources(hosts).join(' ')}`, "font-src 'self'", "form-action 'none'", "base-uri 'none'");
       m.content_security_policy.extension_pages = csp.join('; ');
     }
   }

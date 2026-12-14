@@ -107,7 +107,7 @@ The decision step states what it needs, and shows which step provides each thing
 
 - **Add a decision** to the flow, like any step. The author writes the question.
 - **Choose what it shows.** The flow's fields are listed by the page that provides them. The author drags them into *The request* or into evidence groups, names the groups, and ticks the ones the decision **needs**.
-- **Checks** are built from a short list of comparisons between two values or a value and a number (*is more than*, *is before*, *is the same as*, *is present*), with the sentence to show. No formulas typed.
+- **Checks** are built from a short list of comparisons between two values or a value and a number (*is more than*, *is before*, *is the same as*, *is present*), with the sentence to show. No formulas typed. (Procedures and flows now have such comparisons as decisions worked out from the case's values, with the reason shown: [worked-out-logic.md](worked-out-logic.md).)
 - **Answers:** their words, whether a reason is required, and what each leads to (A, B or C above). For B, the page and its notes; for C, the sections.
 - **The preview is the page**, filled from a sample case, beside the editor. A decision is a designed thing; the author has to see it.
 - **Test:** the flow's test walks each answer and confirms the right steps follow.

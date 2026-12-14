@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { DESCRIBED, KINDS, LIMITS, PROCEDURES, SCHEMA, describedId, procedureFromAnswer, procedureMatches, byGroup, bySource, draftFromProcedure, groupOf, isGroupId, MAX_GROUP_NAME, flattenSteps, kindOf, readProcedure, searchText, startLabel, tabName, validateProcedure } from '../../extension/lib/procedures.js';
+import { DESCRIBED, KINDS, LIMITS, PROCEDURES, SCHEMA, SCHEMA_2, describedId, procedureFromAnswer, procedureMatches, byGroup, bySource, draftFromProcedure, groupOf, isGroupId, MAX_GROUP_NAME, flattenSteps, kindOf, readProcedure, searchText, startLabel, tabName, validateProcedure } from '../../extension/lib/procedures.js';
 import { procedureLink } from '../../extension/lib/flows.js';
 import { TYPES } from '../../extension/lib/fields.js';
 
@@ -17,13 +17,18 @@ const validFiles = readdirSync(new URL('valid/', dir)).sort();
 const invalidFiles = readdirSync(new URL('invalid/', dir)).filter((f) => f !== 'expected.json').sort();
 const expected = JSON.parse(text('invalid', 'expected.json'));
 const schema = JSON.parse(readFileSync(new URL('powerloader-procedure-1.schema.json', dir), 'utf8'));
+const schema2 = JSON.parse(readFileSync(new URL('powerloader-procedure-2.schema.json', dir), 'utf8'));
+// The JSON Schema for a file's own version.
+const schemaOf = (doc) => (doc?.schema === SCHEMA_2 ? schema2 : schema);
 
 // ------------------------------------------------------------------ the kinds
 
-test('KINDS holds the eight kinds, each with its words, its own keys and their checks, its drafting rule and its line for the assistant', () => {
-  assert.deepEqual(Object.keys(KINDS), ['visit', 'read', 'note', 'check', 'decide', 'fill', 'email', 'other']);
+test('KINDS holds the nine kinds, each with its words, its own keys and their checks, its drafting rule and its line for the assistant', () => {
+  assert.deepEqual(Object.keys(KINDS), ['visit', 'read', 'note', 'check', 'decide', 'fill', 'email', 'other', 'wait']);
   const keys = Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, Object.keys(v.keys)]));
-  assert.deepEqual(keys, { visit: ['system'], read: ['system', 'reads'], note: ['notes'], check: ['check'], decide: ['answers'], fill: ['system', 'fills'], email: ['email'], other: [] });
+  assert.deepEqual(keys, { visit: ['system'], read: ['system', 'reads'], note: ['notes'], check: ['check'], decide: ['answers'], fill: ['system', 'fills'], email: ['email'], other: [], wait: ['days'] });
+  // Procedure 2 added the wait: a version 1 file doesn't know it.
+  assert.deepEqual(Object.keys(KINDS).filter((k) => KINDS[k].since), ['wait']);
   for (const [kind, k] of Object.entries(KINDS)) {
     assert.ok(typeof k.label === 'string' && k.label, kind);
     assert.ok(Object.values(k.keys).every((fn) => typeof fn === 'function'), kind);
@@ -34,11 +39,30 @@ test('KINDS holds the eight kinds, each with its words, its own keys and their c
 
 test('a kind this version doesn’t know is treated as other, keeping its kind', () => {
   assert.equal(kindOf({ kind: 'read' }), 'read');
-  assert.equal(kindOf({ kind: 'wait' }), 'other');
+  assert.equal(kindOf({ kind: 'pause' }), 'other');
   assert.equal(kindOf({ kind: 'toString' }), 'other', 'only the table’s own kinds');
   const doc = fixture('unknown-kind.json');
   assert.equal(validateProcedure(doc).errors.length, 0);
   assert.equal(doc.steps[1].kind, 'wait', 'kept as it was');
+  // A version 1 file is read as before: a wait is a kind version 1 doesn't have, so other.
+  assert.equal(kindOf(doc.steps[1]), 'other');
+  assert.equal(kindOf(flattenSteps(structuredClone(doc))[1].step), 'other');
+  // Given the procedure, any copy of its step reads by its schema, whether or not its steps were walked first.
+  const copy = JSON.parse(JSON.stringify(doc));
+  assert.equal(kindOf(copy.steps[1], copy), 'other');
+  assert.equal(kindOf(copy.steps[1], { ...copy, schema: 'powerloader-procedure/2' }), 'wait');
+});
+
+test('the checker says which version a file needs: version 2 for what only it holds, version 1 when nothing needs 2', () => {
+  const base = { schema: 'powerloader-procedure/1', id: 'p', name: 'P', steps: [{ id: 's1', kind: 'other', text: 'Do it', url: 'https://intranet.example.org/p#s1' }] };
+  assert.deepEqual(validateProcedure(base).warnings, ['Version 1 can’t hold a step’s url: make the schema "powerloader-procedure/2" (read by Power Loader after 1.5.1)']);
+  assert.deepEqual(validateProcedure({ ...base, schema: 'powerloader-procedure/2' }).warnings, []);
+  const plain = { ...base, schema: 'powerloader-procedure/2', steps: [{ id: 's1', kind: 'other', text: 'Do it' }] };
+  assert.deepEqual(validateProcedure(plain).warnings, ['Nothing in this procedure needs version 2: write it as "powerloader-procedure/1", which Power Loader 1.5.1 reads too']);
+  // A date a month doesn't have is refused, as the flow refuses it.
+  const dated = { ...plain, values: [{ id: 'd', name: 'Date', type: 'date' }], steps: [{ id: 's1', kind: 'read', text: 'Note the date', reads: ['d'] }, { id: 's2', kind: 'decide', text: 'Before?', answers: [{ answer: 'Yes', when: { value: 'd', before: '2026-02-30' } }, { answer: 'No' }] }] };
+  assert.ok(validateProcedure(dated).errors.length, 'the 30th of February');
+  assert.deepEqual(validateProcedure({ ...dated, steps: [dated.steps[0], { ...dated.steps[1], answers: [{ answer: 'Yes', when: { value: 'd', before: '2026-02-28' } }, { answer: 'No' }] }] }).errors, []);
 });
 
 // ------------------------------------------------------------------ validation, on every fixture
@@ -49,6 +73,8 @@ const VALID_WARNINGS = {
   'demo-field-clash.json': [],
   'every-kind.json': [],
   'grouped.json': [],
+  'lists.json': [],
+  'loops.json': [],
   'nested-10-deep.json': [],
   'no-fill.json': ['Value landlordContact isn\'t used by any step'],
   // Kept for the redaction tests: a procedure must not have personal data, so each is a warning.
@@ -59,6 +85,7 @@ const VALID_WARNINGS = {
     'Step 5 is a decision whose answers all have no steps',
     'Step 6 is a fill step that fills no values',
   ],
+  'step-urls.json': [],
   'twelve-answers.json': [],
   'unknown-kind.json': [
     'The procedure\'s source has a key this version doesn\'t use, "owner": it is ignored',
@@ -71,7 +98,12 @@ const VALID_WARNINGS = {
     'Step s4\'s check has a key this version doesn\'t use, "strict": it is ignored',
     'Step s5\'s email has a key this version doesn\'t use, "bcc": it is ignored',
     'Step s6, answer 1, has a key this version doesn\'t use, "confidence": it is ignored',
+    'Version 1 can’t hold a wait: make the schema "powerloader-procedure/2" (read by Power Loader after 1.5.1)',
   ],
+  // Version 1 reads as before: a version 2 key is a key it doesn't use, and the value only a derive used is unused.
+  'when-in-version-1.json': ['s3', 's4', 's4', 's6', 's7', 's12'].map((st, i, all) => `Step ${st}, answer ${all.slice(0, i).includes(st) ? 2 : 1}, has a key this version doesn't use, "when": it is ignored`)
+    .concat('Value monthlyCharge isn\'t used by any step', 'Version 1 can’t hold an answer’s when: make the schema "powerloader-procedure/2" (read by Power Loader after 1.5.1)'),
+  'worked-out.json': [],
 };
 
 test('every valid fixture has no errors and exactly its warnings', () => {
@@ -115,7 +147,7 @@ test('the at-limits fixture is exactly at every limit, so one more of anything i
 });
 
 test('the limits are the plan’s', () => {
-  assert.deepEqual(LIMITS, { steps: 200, depth: 10, answers: [2, 12], text: 2000, name: 80, values: 200, uses: 20, intro: 20000, systems: 20, bytes: 100_000 });
+  assert.deepEqual(LIMITS, { url: 2000, steps: 1000, depth: 10, answers: [2, 40], text: 5000, name: 120, values: 500, uses: 100, intro: 20000, systems: 50, bytes: 500_000 });
   assert.equal(SCHEMA, 'powerloader-procedure/1');
 });
 
@@ -127,7 +159,7 @@ test('a file that isn’t JSON is an error, and isn’t parsed further', () => {
 });
 
 test('a file over the size limit in bytes but not in UTF-16 units is refused too', () => {
-  const doc = { schema: SCHEMA, id: 'euros', name: 'Euros', intro: '€'.repeat(40_000), steps: [{ id: 'a', kind: 'other', text: 'Pay' }] };
+  const doc = { schema: SCHEMA, id: 'euros', name: 'Euros', intro: '€'.repeat(200_000), steps: [{ id: 'a', kind: 'other', text: 'Pay' }] };
   const raw = JSON.stringify(doc);
   assert.ok(raw.length <= LIMITS.bytes && Buffer.byteLength(raw) > LIMITS.bytes);
   assert.deepEqual(readProcedure(raw).errors, [`The file is over ${LIMITS.bytes} bytes`]);
@@ -300,6 +332,21 @@ const SCHEMA_CANT = {
   'check-above-on-text-value.json': 'below and above need a value of type money or number',
   'too-many-steps.json': '200 steps counting nested ones',
   'file-too-big.json': 'the file’s size, which isn’t part of the JSON',
+  'back-unknown-step.json': 'an answer goes back to one of the procedure’s steps',
+  'back-later-step.json': 'an answer goes back to a step before its decision',
+  'back-other-branch.json': 'an answer goes back to a step on its own path',
+  'back-to-decision.json': 'an answer doesn’t go back to a decision',
+  'when-overlap.json': 'answers on a range that don’t overlap',
+  'when-gap.json': 'answers on a range that cover every value',
+  'when-two-otherwise.json': 'at most one answer without a when',
+  'when-wrong-type.json': 'a comparison that fits its value’s type',
+  'when-not-read-before.json': 'a value decided on is read before the decision',
+  'derive-cycle.json': 'no value worked out from itself',
+  'derive-read.json': 'no step reads a worked-out value',
+  'derive-wrong-type.json': 'an age from a date',
+  'each-count-not-list.json': 'a count of a value with each',
+  'each-decided.json': 'no decision on a value with each',
+  'each-in-subject.json': 'a value with each only in an email’s body',
 };
 
 test('the schema uses only keywords the evaluator here knows', () => {
@@ -313,12 +360,20 @@ test('the schema uses only keywords the evaluator here knows', () => {
     }
   };
   walk(schema, '#');
+  walk(schema2, '#');
 });
 
 test('the schema and validateProcedure() agree: the same schema id, types, kinds and limits', () => {
   assert.equal(schema.properties.schema.const, SCHEMA);
+  assert.equal(schema2.properties.schema.const, SCHEMA_2);
+  assert.deepEqual(schema2.properties.values.items.properties.type.enum, TYPES);
+  // Version 2 is version 1 with what it adds: a value's derive, an answer's when, the wait.
+  assert.deepEqual(schema2.$defs.step.allOf[0].if.properties.kind.enum, [...schema.$defs.step.allOf[0].if.properties.kind.enum, 'wait']);
+  assert.ok(schema2.properties.values.items.properties.derive && !schema.properties.values.items.properties.derive);
+  assert.ok(schema2.$defs.step.allOf.at(-1).then.properties.answers.items.properties.when && !schema.$defs.step.allOf.at(-1).then.properties.answers.items.properties.when);
+  assert.equal(schema2.$defs.step.allOf.find((x) => x.if.properties.kind.const === 'wait').then.properties.days.maximum, 365);
   assert.deepEqual(schema.properties.values.items.properties.type.enum, TYPES);
-  const known = schema.$defs.step.allOf[0].if.properties.kind.enum;
+  const known = schema2.$defs.step.allOf[0].if.properties.kind.enum;
   assert.deepEqual([...known, 'decide'].sort(), Object.keys(KINDS).sort(), 'the kinds that may not have answers are every kind but decide');
   assert.equal(schema.properties.systems.maxItems, LIMITS.systems);
   assert.equal(schema.properties.values.maxItems, LIMITS.values);
@@ -326,20 +381,21 @@ test('the schema and validateProcedure() agree: the same schema id, types, kinds
   assert.equal(schema.$defs.name.maxLength, LIMITS.name);
   assert.equal(schema.$defs.valueIds.maxItems, LIMITS.uses);
   assert.equal(schema.$defs.step.properties.text.maxLength, LIMITS.text);
+  assert.equal(schema.$defs.step.properties.url.maxLength, LIMITS.url);
   const answers = schema.$defs.step.allOf.at(-1).then.properties.answers;
   assert.deepEqual([answers.minItems, answers.maxItems], LIMITS.answers);
   assert.ok(schema.$defs[`step${LIMITS.depth}`] && !schema.$defs[`step${LIMITS.depth + 1}`], 'one definition a depth, the last not a decision');
 });
 
 test('the schema accepts every valid fixture', () => {
-  for (const f of validFiles) assert.ok(conforms(schema, fixture(f)), f);
+  for (const f of validFiles) assert.ok(conforms(schemaOf(fixture(f)), fixture(f)), f);
 });
 
 test('the schema refuses every invalid fixture a schema can express, and accepts only those it can’t', () => {
   assert.ok(Object.keys(SCHEMA_CANT).every((f) => invalidFiles.includes(f)), 'the list names real fixtures');
   for (const f of invalidFiles) {
     const doc = JSON.parse(text('invalid', f));
-    assert.equal(conforms(schema, doc), f in SCHEMA_CANT, `${f}: ${f in SCHEMA_CANT ? `the schema can't express ${SCHEMA_CANT[f]}, so must accept it` : 'the schema must refuse it'}`);
+    assert.equal(conforms(schemaOf(doc), doc), f in SCHEMA_CANT, `${f}: ${f in SCHEMA_CANT ? `the schema can't express ${SCHEMA_CANT[f]}, so must accept it` : 'the schema must refuse it'}`);
   }
 });
 

@@ -6,9 +6,10 @@
 import { config, test, assert, equal, until, query, click, button, go, state } from './harness.js';
 import { loadAssist, stopAssist } from '../../lib/assist-client.js';
 import { DEFAULT_ASSIST_MODEL } from '../../lib/model-fetch.js';
+import { readFlows } from '../../lib/core.js';
 
 const inPage = async (tab, func, args = []) => (await browser.scripting.executeScript({ target: { tabId: tab.id }, func, args }))[0].result;
-const flowNamed = async (name) => ((await state()).flows || []).find((f) => f.name === name);
+const flowNamed = async (name) => (await readFlows()).find((f) => f.name === name);
 
 export async function build() {
   await test('Profile assistant worker loads under the real CSP and reports why it can’t run', async () => {

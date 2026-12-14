@@ -1,0 +1,79 @@
+{
+ "procedure": "arrears-chase",
+ "about": "A procedure that goes back (docs/plans/procedure-loops.md): the flow is made from Arrears chase, then grounded from the Case tab one case at a time. Case A pays after one reminder more: it goes back once, and grounds the pages every round uses. Case B is sent three reminders: it goes back twice, and at the third grounds the rent support review. Then A and B are run again with no AI, going back as the Case tab offers, clipping the rent account again each round.",
+ "facts": [
+  "You work in the Housing Support Team at Northshire Council and chase rent arrears for Harbour Homes tenants: a reminder every 14 days until they pay or agree a plan, and after three reminders a rent support review.",
+  "Case Manager's case page has a Case summary with the Case reference (HSG/2026/…), a Client section with Client ID, First name, Last name, Date of birth, NI number, Email, Address (the postcode is the last part of the Address line), Landlord and Landlord reference (HH-…), and links to the Rent account (Harbour Homes), and a Forms section with Start a rent support review.",
+  "The Harbour Homes tenancy page shows Monthly rent, Tenancy start, Tenancy type, and a closed Rent account balance section holding the arrears.",
+  "The reminder email goes to the client's Email on the case.",
+  "The Rent support review form has boxes for the client's details from the case, the tenancy and the arrears from the rent account, and Your recommendation, written by you.",
+  "When the assistant asks which way your case goes at a decision, answer from your case's answers below, in the procedure's words. A step that goes back has nothing to open: say so if asked.",
+  "When the assistant asks you to open a page for a step your case doesn't take, skip it.",
+  "When the assistant asks you to fix one of the flow's checks yourself, say you will do it in the flow builder after it has finished."
+ ],
+ "cases": [
+  {
+   "as": "A",
+   "no": 1035,
+   "do": "ground",
+   "answers": {
+    "c7": [
+     "No",
+     "Yes"
+    ],
+    "c9": [
+     "No"
+    ]
+   },
+   "story": "The first reminder went unanswered; after the second the client agreed a payment plan.",
+   "pages": [
+    {
+     "url": "cm/case-1035.html",
+     "about": "Case Manager: your case, HSG/2026/1035"
+    },
+    {
+     "url": "harbour/tenancy-HH-43414.html",
+     "about": "Harbour Homes: the case's tenancy, with its Rent account balance section opened",
+     "then": [
+      "Rent account balance"
+     ]
+    }
+   ]
+  },
+  {
+   "as": "B",
+   "no": 1011,
+   "do": "ground",
+   "answers": {
+    "c7": [
+     "No",
+     "No",
+     "No"
+    ],
+    "c9": [
+     "No",
+     "No",
+     "Yes"
+    ]
+   },
+   "story": "Three reminders, no payment and no plan: a rent support review.",
+   "pages": [
+    {
+     "url": "cm/case-1011.html",
+     "about": "Case Manager: your case, HSG/2026/1011"
+    },
+    {
+     "url": "harbour/tenancy-HH-38442.html",
+     "about": "Harbour Homes: the case's tenancy, with its Rent account balance section opened",
+     "then": [
+      "Rent account balance"
+     ]
+    },
+    {
+     "url": "rent-review.html?case=1011",
+     "about": "Case Manager: the Rent support review form for case 1011 (Start a rent support review)"
+    }
+   ]
+  }
+ ]
+}

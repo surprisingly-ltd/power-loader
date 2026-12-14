@@ -1,0 +1,153 @@
+{
+  "about": "The flow draftFromProcedure() must give for valid/step-urls.json with no inputs. flow.procedure.doc, the copy of the procedure, is left out here and checked by the test. Drafting never copies a step's url: the flow works it out from its copy of the procedure (pageSources()).",
+  "input": {},
+  "flow": {
+    "schema": "powerloader-flow/1",
+    "id": "f-rent-check",
+    "name": "Rent check",
+    "guidance": "",
+    "created": "",
+    "updated": "",
+    "fields": {
+      "monthlyRent": {
+        "label": "Monthly rent",
+        "type": "money",
+        "procedure": "monthlyRent",
+        "drafted": true
+      },
+      "doesTheTenantRentFromHarbourHomes": {
+        "label": "Does the tenant rent from Harbour Homes?",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "manual": true,
+        "procedure": "s4",
+        "drafted": true
+      }
+    },
+    "pages": [
+      {
+        "id": "p-s1",
+        "role": "guide",
+        "name": "Open the case in Case Manager",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Open the case in Case Manager",
+          "links": []
+        },
+        "procedure": [
+          "s1"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-s2",
+        "role": "input",
+        "name": "Read the monthly rent",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "Read the monthly rent\nAnswer “Does the tenant rent from Harbour Homes?”",
+          "links": []
+        },
+        "procedure": [
+          "s2"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-s5",
+        "role": "output",
+        "name": "Record the rent on the review form",
+        "url": "",
+        "required": [
+          "monthlyRent"
+        ],
+        "draft": null,
+        "step": {
+          "text": "Record the rent on the review form",
+          "links": [],
+          "when": {
+            "field": "doesTheTenantRentFromHarbourHomes",
+            "is": "equals",
+            "value": "Yes"
+          }
+        },
+        "procedure": [
+          "s5"
+        ],
+        "drafted": true,
+        "form": {
+          "rules": [
+            {
+              "field": "monthlyRent",
+              "below": 1500,
+              "procedure": "s3"
+            }
+          ]
+        }
+      },
+      {
+        "id": "p-s6",
+        "role": "guide",
+        "name": "Tell the tenant to contact their landlord",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Tell the tenant to contact their landlord",
+          "links": [],
+          "when": {
+            "field": "doesTheTenantRentFromHarbourHomes",
+            "is": "equals",
+            "value": "No"
+          }
+        },
+        "procedure": [
+          "s6"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-s7",
+        "role": "guide",
+        "name": "Finish: a step with no address of its own",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Finish: a step with no address of its own",
+          "links": []
+        },
+        "procedure": [
+          "s7"
+        ],
+        "drafted": true
+      }
+    ],
+    "journey": [
+      "p-s1",
+      "p-s2",
+      "p-s5",
+      "p-s6",
+      "p-s7"
+    ],
+    "timelines": [],
+    "procedure": {
+      "id": "rent-check",
+      "version": "",
+      "name": "Rent check",
+      "from": "library",
+      "notNeeded": []
+    }
+  },
+  "notes": []
+}

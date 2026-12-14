@@ -33,7 +33,8 @@ key is listed, with its default, on [How it works](https://powerloader.surprisin
   Surprisingly's id. Both are required.
 - **`build.hosts`** is optional: the sites the build may ever touch, as match patterns. Firefox grants them when
   the extension is installed, so it never asks site by site, and nothing outside them can be granted. The
-  extension's own pages can't connect outside them either (`connect-src`). Leave it out and the build works as
+  extension's own pages can't send anything outside them either: requests (`connect-src`), fonts, form posts and
+  anything else (`default-src 'none'`). Leave it out and the build works as
   the public one does: any site, each granted only when the caseworker allows it.
 - **`policy`** has the same keys as managed storage (Firefox `policies.json`), so what you already have there
   can be pasted in. A key set here is locked.
@@ -56,6 +57,27 @@ key is listed, with its default, on [How it works](https://powerloader.surprisin
   them either way. Patterns in `allowed.gateway.baseUrl` are checked against the real address of each request,
   query included (the Anthropic SDK sends `…/v1/messages?beta=true`), so write them for the whole `/v1` folder,
   such as `https://ai.example.gov.uk/v1/*`, rather than for one endpoint.
+- **`policy.gateway.models`** lists the models caseworkers may use, instead of one address and model. Settings then
+  shows only a choice of model, by name, and a box for the caseworker's own key: the address, model identifier and
+  api stay out of sight, and can't be changed. Each entry is `{ "name", "model", "api", "baseUrl" }` (`baseUrl`
+  defaults to `gateway.baseUrl`; an optional `maxTokens` caps an answer). Each model is called its own way for
+  everything, the ✦ requests too, so `api` may be `openai-completions`, `anthropic-messages` (`baseUrl` ending in
+  `/v1`) or `bedrock-invoke`: Claude behind a Bedrock InvokeModel API, such as a gateway that exposes it at
+  `/bedrock`. Power Loader then posts the Anthropic Messages format to `{baseUrl}/model/{model}/invoke` (the
+  assistant to `…/invoke-with-response-stream`), with the model identifier as one path segment
+  (`bedrock%2Fclaude-sonnet`), `anthropic_version` in the body and the key as `Authorization: Bearer`, so the
+  assistant has tool calling. One key serves every model on the same gateway (same origin). `allowed` and
+  `build.hosts` are checked against each model's real addresses. With a list, `gateway.model` and `gateway.api` are
+  unused. An entry the extension can't use is left out; a list with none usable offers nothing.
+
+  ```json
+  "gateway": {
+    "models": [
+      { "name": "Claude Sonnet", "model": "bedrock/claude-sonnet", "api": "bedrock-invoke", "baseUrl": "https://ai.example.gov.uk/bedrock" },
+      { "name": "Fast", "model": "openai/fast", "api": "openai-completions", "baseUrl": "https://ai.example.gov.uk/v1" }
+    ]
+  }
+  ```
 - **`policy.gateway.assistant: false`** turns the assistant off (any value but `true` does). Procedures
   still draft flows by rule. On, it is hidden once **Test connection** in Settings finds the gateway has no
   tool calling for the chosen api; a connection never tested is offered, and the assistant checks before its
@@ -76,6 +98,12 @@ These behaviours are on in every build, the public one too:
   set a maximum the caseworker may choose at or below (`workstation.clearCaseMaxHours`; never is then refused).
   Most organisations will want no more than 9 hours, and many will want less. The case says what applies while it's open, the sidebar warns shortly before (an hour, or a
   sixth of a short time), and the next start shows what was deleted and why.
+- At a step that waits (check again in 14 days), the case is deleted and a bookmark kept on the computer: the flow,
+  the case reference, the step and the date to check again, the steps done and how many rows each list had (numbers),
+  no value of the case (`workstation.waitBookmarks`, default on).
+  The start screen lists them, due ones first; a bookmark is deleted when it is resumed or removed, by Delete
+  everything, and 30 days after its date. `false` switches them off: a wait then keeps the case open, subject to the
+  two settings above, and any bookmark kept is deleted.
 
 ### Tools
 
@@ -97,7 +125,7 @@ privacy model (`privacyModel.use`).
 
 ## Start from a sample
 
-`policies/samples/` has six, each with a `.md` saying what it does and leaves open:
+`policies/samples/` has seven, each with a `.md` saying what it does and leaves open:
 
 | File | What it does |
 |---|---|
@@ -105,6 +133,7 @@ privacy model (`privacyModel.use`).
 | `fetch-one-domain.json` | Background requests only to `example.gov.uk`, never a POST. |
 | `fixed-endpoints.json` | AI endpoint and model, library and model files fixed; `build.hosts` set. |
 | `endpoints-by-pattern.json` | The same, allowed by pattern: one build for several teams. |
+| `model-list.json` | A list of models to choose from by name, one behind a Bedrock InvokeModel API. |
 | `no-remote-ai.json` | No remote AI. |
 | `locked-down.json` | All of these, with a site allow list for every action. |
 
@@ -136,7 +165,8 @@ pnpm bundle:source --policy my-policy.json      # dist/power-loader-<version>-<s
 
 The build checks the file first, then builds from a copy of `extension/` with your file as `policy.json` and the
 manifest rewritten: your id and update address, and, with `build.hosts`, `host_permissions`, no optional host
-permissions and `connect-src`. `extension/` itself is never changed. The source archive holds your file as
+permissions and a CSP for the extension's pages that sends only to those hosts (`default-src 'none'`, `connect-src`
+from the hosts, `font-src 'self'`, `form-action 'none'`, `base-uri 'none'`). `extension/` itself is never changed. The source archive holds your file as
 `organisation-policy.json` and rebuilds to the same package with `pnpm build:ext --policy organisation-policy.json`.
 
 Then sign the package with Mozilla as an unlisted add-on under your own id, and host it with your own
@@ -146,7 +176,10 @@ Then sign the package with Mozilla as an unlisted add-on under your own id, and 
 
 - The site rules are checked by Power Loader's own code. They guard against mistaken and poisoned flows.
 - `build.hosts` is enforced by Firefox: the extension can't be granted a host outside it, and its pages can't
-  connect outside it.
+  send a request, a font or a form post outside it.
+- The CSP doesn't cover navigation: Firefox lets an extension send a tab to any address, with data in it. Power
+  Loader's own code opens only addresses the site rules allow, but code that isn't Power Loader's (a compromised
+  dependency) would not ask. Only the browser (`WebsiteFilter` in policies.json) or the network can stop that.
 - Fetch steps run in the page's own tab and only fetch from that page's site, so `connect-src` doesn't cover
   them. The site rules and the host permission do.
 - A signed package can't be edited without breaking its signature. Someone allowed to install other add-ons
@@ -166,7 +199,8 @@ Then sign the package with Mozilla as an unlisted add-on under your own id, and 
 
 Checked in Firefox 140.17 ESR and 153.8 ESR, with the `locked-down` sample installed as a normal add-on
 (`pnpm test:firefox:org`): hosts granted at install with no prompt, nothing else grantable, `connect-src` on the
-background, pages and workers, Transformers.js, tesseract.js and pdf.js under it, managed storage ignored, the
+background, pages and workers, a font and a form post from an extension page to a host outside never sent, every
+extension page drawn under the build's CSP with nothing it needs refused, Transformers.js, tesseract.js and pdf.js under it, managed storage ignored, the
 library synced at install and at start and read with the browser's cookies, a case open at close gone at the next
 start, a case left without use past its time deleted at once, capture absent and refused with `tools.capture: false`,
 and, on a second build with capture on, the page's right-click menu clicked as a person would (through Marionette),

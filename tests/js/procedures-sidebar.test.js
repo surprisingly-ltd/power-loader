@@ -14,6 +14,7 @@ import { registerStorageWriter } from '../../extension/lib/storage.js';
 import { LIMITS, flattenSteps } from '../../extension/lib/procedures.js';
 import { exportFlow, importFlow } from '../../extension/lib/flows.js';
 import { newPageDraft, togglePick } from '../../extension/lib/drafts.js';
+import { flowsOf, storeFlows } from './helpers/stored-flows.js';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 const RSR = JSON.parse(read('demo/library/procedures/northshire-handbook/rent-support-review.json'));
@@ -58,9 +59,11 @@ globalThis.browser = {
   downloads: { download: async ({ url, filename }) => { saved.push({ filename, text: await blobs.get(url).text() }); return saved.length; }, onChanged: events() },
   tabs: {
     query: async () => [page], get: async () => page, onUpdated: events(), onActivated: tabsActivated, update: async (id, { url }) => { page = { ...page, url }; },
+    create: async (opts) => { created.push(opts); return { id: 99, ...opts }; },
     sendMessage: async (id, msg) => (msg.type === 'powerloader:ping' ? true : msg.type === 'powerloader:applies' ? msg.profiles.map(() => false) : null),
   },
 };
+const created = [];
 globalThis.fetch = async (url) => new Response(read(`extension/${url}`));
 globalThis.Worker = class { postMessage() {} terminate() {} };
 registerStorageWriter();
@@ -82,16 +85,16 @@ const choose = async (files) => {
   Object.defineProperty(input, 'files', { value: files, configurable: true });
   input.dispatchEvent(new window.Event('change', { bubbles: true }));
 };
-const flowOf = () => local.flows.find((f) => f.procedure?.id === 'rent-support-review');
+const flowOf = () => flowsOf(local).find((f) => f.procedure?.id === 'rent-support-review');
 const stepCount = flattenSteps(RSR).length;
 
 test('the Procedures tab lists the library’s procedures, says which were skipped and which are already a flow', async () => {
   (await until(() => tabNamed('Northshire Handbook'), 'Build tabs')).click();
   assert.deepEqual(all('[role=tab]').map((t) => t.textContent), ['Flows', 'Templates', 'Northshire Handbook']);
   await until(() => byKey('proc-library'), 'the library’s procedures');
-  assert.deepEqual(all('[data-key="proc-library"] .fcard').map((r) => r.dataset.key), ['proc-library-arrears-recovery', 'proc-library-change-of-circumstances', 'proc-library-rent-support-review']);
+  assert.deepEqual(all('[data-key="proc-library"] .fcard').map((r) => r.dataset.key), ['proc-library-arrears-chase', 'proc-library-arrears-recovery', 'proc-library-change-of-circumstances', 'proc-library-council-tax-support', 'proc-library-hardship-fund', 'proc-library-housing-costs-check', 'proc-library-rent-support-review', 'proc-library-tenancy-records-check', 'proc-library-tenancy-support-award', 'proc-library-tenancy-sustainment']);
   assert.match(text('proc-library-rent-support-review'), new RegExp(`version 2026-12-09 · ${stepCount} steps`));
-  assert.match(doc.querySelector('main').textContent, /Northshire Handbook · 3Rent arrears recovery/);
+  assert.match(doc.querySelector('main').textContent, /Northshire Handbook · 10Arrears chase/);
   // Named after the one source the library's procedures come from, with nothing imported.
   assert.equal(text('proc-title'), 'Northshire Handbook');
   assert.match(doc.querySelector('main').textContent, /Start with a procedure from Northshire Handbook\./);
@@ -154,14 +157,14 @@ test('import: several files, one bad and one too big; each says why, and the bad
   assert.match(lines[0], /^Imported .* \(\d+ warnings?: open it to read/);
   assert.match(lines[1], /^wrong\.json isn't kept: /);
   assert.match(lines[2], /^Imported <img src=x onerror="globalThis\.pwned=1">Claim review version 4$/);
-  assert.match(lines[3], /^huge\.json isn't kept: The file is over 100000 bytes$/);
+  assert.match(lines[3], /^huge\.json isn't kept: The file is over 500000 bytes$/);
   assert.match(text('error-notice'), /wrong\.json isn't kept/, 'a file that isn’t kept is an error, which stays on screen');
   assert.deepEqual(local.procedures.map((b) => b.id), ['evidence-wait', 'claim-review']);
   await until(() => byKey('proc-here'), 'listed on this computer');
   // With imported ones too, the tab is Procedures, and the library's are under their source's name.
   assert.deepEqual(all('[role=tab]').map((t) => t.textContent), ['Flows', 'Templates', 'Procedures']);
   assert.equal(text('proc-title'), 'Procedures');
-  assert.match(text('proc-group-northshire-handbook'), /^Northshire Handbook · 3Rent arrears recovery/);
+  assert.match(text('proc-group-northshire-handbook'), /^Northshire Handbook · 10Arrears chase/);
   assert.match(text('proc-file-claim-review'), /<img src=x onerror/);
   assert.equal(doc.querySelector('#app img, #app b b'), null, 'no element made from a procedure’s text');
   assert.equal(globalThis.pwned, undefined);
@@ -205,6 +208,17 @@ test('a procedure reads as its numbered steps, kinds and branches, values and wa
   assert.match(byKey('proc-s-s3').textContent, /If “Yes”.*4\. Other Deal with it.*If “No”Nothing more: carry on\./s);
   assert.match(byKey('proc-s-s45').textContent, /Monthly rent is less than 885/);
   assert.match(byKey('proc-s-s41').textContent, /To: income\.team@example\.org/);
+  // Each step's own page in the handbook, opened in a new tab beside this one: the page in use stays.
+  const B = 'http://localhost:8787/demo/';
+  const source = byKey('proc-step-source-s3');
+  assert.equal(source.textContent, 'Open in the procedure');
+  assert.equal(source.title, `${B}handbook/rent-support-review/s3.html`);
+  assert.equal(all('[data-key^="proc-step-source-"]').length, stepCount, 'every step of the demo’s has one');
+  const was = page.url;
+  source.click();
+  await until(() => created.length === 1, 'the new tab');
+  assert.deepEqual(created[0], { url: `${B}handbook/rent-support-review/s3.html`, windowId: 1 });
+  assert.equal(page.url, was, 'the page in use stays where it is');
   assert.equal(all('[data-key="proc-values"] li').length, RSR.values.length);
   assert.match(text('proc-source'), /http:\/\/localhost:8787\/demo\/intranet\/rent-support-review\.html, updated 2026-12-09/);
   assert.equal(byKey('proc-warnings'), null, 'no warnings');
@@ -249,8 +263,8 @@ test('Make a flow from this procedure drafts it by rule, keeps its notes, and op
   // A second flow from it gets an id of its own (then goes, so the rest is about the first).
   byKey('proc-open-library-rent-support-review').click();
   (await until(() => byKey('proc-make-by-rule'), 'the procedure')).click();
-  await until(() => local.flows.some((f) => f.id === 'f-rent-support-review-2'), 'a second flow');
-  await browser.storage.local.set({ flows: local.flows.filter((f) => f.id !== 'f-rent-support-review-2') });
+  await until(() => flowsOf(local).some((f) => f.id === 'f-rent-support-review-2'), 'a second flow');
+  await storeFlows(browser.storage.local, flowsOf(local).filter((f) => f.id !== 'f-rent-support-review-2'));
   tabNamed('Procedures').click();
   await until(() => byKey('proc-already-rent-support-review'), 'the list');
 });
@@ -529,7 +543,7 @@ test('a flow from a file keeps no copy: the panel says so, and the library’s c
   await until(() => byKey('proc-missing-only').getAttribute('aria-pressed') === 'true', 'only those not in the flow');
   const fromFile = importFlow(exportFlow(flowOf()));
   fromFile.name = 'From a file';
-  await browser.storage.local.set({ flows: [...local.flows, fromFile] });
+  await storeFlows(browser.storage.local, [...flowsOf(local), fromFile]);
   byKey('fl-back-list').click();
   await until(() => byKey(`fl-open-${fromFile.id}`), 'the list');
   assert.match(text(`fl-procedure-${fromFile.id}`), /From the procedure Rent support review/);
@@ -538,7 +552,7 @@ test('a flow from a file keeps no copy: the panel says so, and the library’s c
   assert.match(text('proc-newer'), /Your library has version 2026-12-09 of this procedure; this flow keeps no copy of it/);
   assert.equal(byKey('proc-changes'), null, 'nothing to compare');
   byKey('proc-use-version').click();
-  await until(() => local.flows.find((f) => f.id === fromFile.id).procedure.doc, 'the copy kept');
+  await until(() => flowsOf(local).find((f) => f.id === fromFile.id).procedure.doc, 'the copy kept');
   await until(() => byKey('proc-steps-title'), 'its steps');
   assert.equal(byKey('proc-missing-only').getAttribute('aria-pressed'), 'false', 'another flow: every step listed');
   byKey('fl-back-list').click();
@@ -563,7 +577,7 @@ test('the backup has the imported procedures and where their systems are', async
   const backup = JSON.parse(saved.at(-1).text);
   assert.deepEqual(backup.procedures.map((b) => b.id), ['claim-review', 'rough']);
   assert.deepEqual(backup.procedureSystems, local.procedureSystems);
-  assert.equal(backup.flows.length, local.flows.length);
+  assert.equal(backup.flows.length, flowsOf(local).length);
   assert.match(doc.querySelector('main').textContent, /Backups hold settings, starred flows, your flows, the procedures you imported and where their systems are/);
 });
 
@@ -576,15 +590,22 @@ function librarySet(commit, moves, sources) {
 const RSR_PATH = 'procedures/northshire-handbook/rent-support-review.json';
 const COC_PATH = 'procedures/northshire-handbook/change-of-circumstances.json';
 const ARR_PATH = 'procedures/northshire-handbook/arrears-recovery.json';
+const CHASE_PATH = 'procedures/northshire-handbook/arrears-chase.json';
+const TRC_PATH = 'procedures/northshire-handbook/tenancy-records-check.json';
+const CTS_PATH = 'procedures/northshire-handbook/council-tax-support.json';
+const HCC_PATH = 'procedures/northshire-handbook/housing-costs-check.json';
+const HF_PATH = 'procedures/northshire-handbook/hardship-fund.json';
+const TS_PATH = 'procedures/northshire-handbook/tenancy-sustainment.json';
+const FUND_PATH = 'procedures/northshire-handbook/tenancy-support-award.json';
 
 test('a flat library: one From your library list, and the tab is Procedures', async () => {
   const was = structuredClone(local.library);
-  const flat = librarySet('f1a7000', { [RSR_PATH]: 'procedures/rent-support-review.json', [COC_PATH]: 'procedures/change-of-circumstances.json', [ARR_PATH]: 'procedures/arrears-recovery.json' }, undefined);
+  const flat = librarySet('f1a7000', { [RSR_PATH]: 'procedures/rent-support-review.json', [COC_PATH]: 'procedures/change-of-circumstances.json', [ARR_PATH]: 'procedures/arrears-recovery.json', [CHASE_PATH]: 'procedures/arrears-chase.json', [TRC_PATH]: 'procedures/tenancy-records-check.json', [CTS_PATH]: 'procedures/council-tax-support.json', [HCC_PATH]: 'procedures/housing-costs-check.json', [HF_PATH]: 'procedures/hardship-fund.json', [TS_PATH]: 'procedures/tenancy-sustainment.json', [FUND_PATH]: 'procedures/tenancy-support-award.json' }, undefined);
   const imported = local.procedures;
   await browser.storage.local.set({ library: { current: flat.commit, sets: { [flat.commit]: flat } }, procedures: [] });
   (await until(() => tabNamed('Procedures'), 'the tab with no source')).click();
-  await until(() => byKey('proc-library') && /From your library · 3/.test(doc.querySelector('main').textContent), 'one list');
-  assert.deepEqual(all('[data-key="proc-library"] > .fcard').map((r) => r.dataset.key), ['proc-library-arrears-recovery', 'proc-library-change-of-circumstances', 'proc-library-rent-support-review']);
+  await until(() => byKey('proc-library') && /From your library · 10/.test(doc.querySelector('main').textContent), 'one list');
+  assert.deepEqual(all('[data-key="proc-library"] > .fcard').map((r) => r.dataset.key), ['proc-library-arrears-chase', 'proc-library-arrears-recovery', 'proc-library-change-of-circumstances', 'proc-library-council-tax-support', 'proc-library-hardship-fund', 'proc-library-housing-costs-check', 'proc-library-rent-support-review', 'proc-library-tenancy-records-check', 'proc-library-tenancy-support-award', 'proc-library-tenancy-sustainment']);
   assert.equal(byKey('proc-ungrouped'), null);
   assert.equal(text('proc-title'), 'Procedures');
   assert.match(doc.querySelector('main').textContent, /Start with a procedure\./);
@@ -599,7 +620,7 @@ test('a mixed library: a named source’s group, then those with no source under
   await browser.storage.local.set({ library: { current: mixed.commit, sets: { [mixed.commit]: mixed } }, procedures: [] });
   (await until(() => tabNamed('Procedures'), 'Procedures: some have no source')).click();
   await until(() => byKey('proc-ungrouped') && byKey('proc-group-northshire-handbook'), 'two groups');
-  assert.match(text('proc-group-northshire-handbook'), /^Northshire Handbook · 2.*Rent support review/);
+  assert.match(text('proc-group-northshire-handbook'), /^Northshire Handbook · 9.*Rent support review/);
   assert.match(text('proc-ungrouped'), /^Procedures · 1.*Change of circumstances/);
   assert.ok(byKey('proc-group-northshire-handbook').compareDocumentPosition(byKey('proc-ungrouped')) & window.Node.DOCUMENT_POSITION_FOLLOWING, 'those with no source last');
   await browser.storage.local.set({ library: was, procedures: imported });
@@ -618,7 +639,7 @@ test('a group of procedures is a row that opens to them, groups first; while sea
   assert.equal(toggle.getAttribute('aria-expanded'), 'false');
   assert.match(toggle.textContent, /Rent1 procedure/);
   // The group first, then Rent arrears recovery and Change of circumstances, which have none, as they are; Rent support review is in the group, shut.
-  assert.deepEqual(all('[data-key="proc-library"] .fcard').map((r) => r.dataset.key), ['proc-grp-lib-northshire-handbook-rent-toggle', 'proc-library-arrears-recovery', 'proc-library-change-of-circumstances']);
+  assert.deepEqual(all('[data-key="proc-library"] .fcard').map((r) => r.dataset.key), ['proc-grp-lib-northshire-handbook-rent-toggle', 'proc-library-arrears-chase', 'proc-library-arrears-recovery', 'proc-library-change-of-circumstances', 'proc-library-council-tax-support', 'proc-library-hardship-fund', 'proc-library-housing-costs-check', 'proc-library-tenancy-records-check', 'proc-library-tenancy-support-award', 'proc-library-tenancy-sustainment']);
   toggle.click();
   await until(() => byKey('proc-library-rent-support-review'), 'opened');
   assert.equal(byKey('proc-grp-lib-northshire-handbook-rent-toggle').getAttribute('aria-expanded'), 'true');
@@ -653,7 +674,7 @@ test('a flow from a deep procedure, partly grounded: its routes, and pages not v
   tabNamed('Northshire Handbook')?.click();
   (await until(() => byKey('proc-open-library-arrears-recovery'), 'the procedure')).click();
   (await until(() => byKey('proc-make-by-rule'), 'Make it by rule')).click();
-  const ofArrears = () => local.flows.find((f) => f.procedure?.id === 'arrears-recovery');
+  const ofArrears = () => flowsOf(local).find((f) => f.procedure?.id === 'arrears-recovery');
   await until(() => ofArrears() && byKey('fl-routes'), 'the flow, with its routes');
   // Nothing grounded: every route not visited yet, and no problem for any page not made.
   assert.equal(doc.querySelector('[data-key="fl-routes"] > summary').textContent, 'Routes: 0 of 9 grounded');
@@ -683,11 +704,13 @@ test('a flow from a deep procedure, partly grounded: its routes, and pages not v
   assert.match(text('fl-route-4'), /✓ Grounded \d+ [A-Z][a-z]+$/);
   assert.match(text('fl-route-3'), /Not visited yet$/, 'no Universal Credit: its form not made yet');
   const pill = () => doc.querySelector('[data-key="fl-not-visited"]').parentElement.querySelector('.sec-title .pill');
-  // The procedure reads two values nothing uses: real warnings, still said.
-  assert.equal(pill().textContent, '2 warnings');
-  assert.deepEqual(all('.notice.warn').map((n) => n.textContent.split(/(?<=it)\b/)[0]).filter((t) => /gathered, but no form uses it/.test(t)).length, 2);
-  await updateFlow(flow.id, (f) => { f.fields.clientId.manual = true; f.fields.employmentStatus.manual = true; });
+  // The procedure reads a value nothing uses: a real warning, still said. The employment status works out whether
+  // the client is in work (r23), so it is used.
+  assert.equal(pill().textContent, '1 warning');
+  assert.deepEqual(all('.notice.warn').map((n) => n.textContent.split(/(?<=it)\b/)[0]).filter((t) => /gathered, but no form or email uses it/.test(t)).length, 1);
+  assert.ok(!all('.notice.warn').some((n) => /^Employment status is gathered/.test(n.textContent)));
+  await updateFlow(flow.id, (f) => { f.fields.clientId.manual = true; });
   await until(() => pill().textContent === '✓ Ready for 6 of 9 routes', 'ready for the routes grounded');
   assert.equal(pill().className, 'pill', 'neither green nor a warning: three routes are still to ground');
-  await browser.storage.local.set({ flows: local.flows.filter((f) => f.procedure?.id !== 'arrears-recovery') });
+  await storeFlows(browser.storage.local, flowsOf(local).filter((f) => f.procedure?.id !== 'arrears-recovery'));
 });

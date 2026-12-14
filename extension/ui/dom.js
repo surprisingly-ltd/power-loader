@@ -2,7 +2,7 @@
 // the element itself) and rerender() draws a region from those descriptions with Preact, which changes only
 // what differs: elements that stay the same are kept, so focus, selection, scroll, a spinner's turn, a text
 // selection and an open <details> survive a re-render.
-import { h as createElement, render, Fragment, createRef } from '../vendor/preact/preact.mjs';
+import { h as createElement, render, Component, Fragment, createRef } from '../vendor/preact/preact.mjs';
 import { Button, Paragraph } from './components.js';
 
 export { createRef, Fragment };
@@ -21,6 +21,19 @@ export function h(tag, attrs, ...children) {
   if (props.key === undefined && props['data-key'] != null) props.key = props['data-key'];
   return createElement(tag, props, ...children);
 }
+
+class Memo extends Component {
+  shouldComponentUpdate(next) { return next.deps !== this.props.deps; }
+  render({ draw }) { return draw(); }
+}
+
+/**
+ * memo(deps, draw): what draw() returns, drawn again only when deps isn't the same value (===) as the last time,
+ * so a big part of a page that a redraw seldom changes isn't described and compared again each time. The
+ * handlers in it are the ones from when it was last drawn: they mustn't rely on anything deps doesn't cover.
+ */
+// key: drawn anew (its controls too) when it changes, as after a save that failed.
+export const memo = (deps, draw, key = undefined) => createElement(Memo, { deps, draw, key });
 
 // Typing that hasn't been saved yet, by input key. Inputs created with draftInput() read and write it,
 // so re-rendering a region never loses what someone is typing.

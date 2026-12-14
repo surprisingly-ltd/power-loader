@@ -114,3 +114,15 @@ test('paths counted on the graph: each page, question and edge by the cases that
   assert.equal(edge(qNino, 's5'), 2, 'Otherwise: the cases with no NI number');
   assert.equal(edge('s5', 'end'), 3);
 });
+
+test('a flow’s graph has its steps in the caseworker’s order, as Steps as text does, with fetched pages in their step', async () => {
+  const { journeyOf, moveStep } = await import('../../extension/lib/flows.js');
+  const flow = readJson('demo/library/flows/rent-support-review.flow.json');
+  const pages = (f) => flowGraph(flowItems(f), f.fields).nodes.filter((x) => x.type === 'page').map((x) => x.id);
+  assert.deepEqual(pages(flow), journeyOf(flow).map((p) => p.id));
+  assert.ok(flow.pages.some((p) => p.parent) && !pages(flow).some((id) => flow.pages.find((p) => p.id === id).parent), 'no fetched page as a step');
+  // A step moved in the Flow builder moves on the graph.
+  const first = pages(flow)[0];
+  moveStep(flow, first, 1);
+  assert.equal(pages(flow)[1], first);
+});

@@ -14,7 +14,8 @@ const port = Number(process.env.PORT || 8787);
 // checks out. Nothing on disk changes.
 const TEXT = /\.(?:json|md|txt|html|js|css)$/;
 export const movePort = (text, to) => (to === 8787 ? text : text.replace(/\b(localhost|127\.0\.0\.1):8787\b/g, `$1:${to}`));
-async function movedManifest(manifest, to) {
+/** library.json as served on another port: its addresses moved, and each file's hash that of the file as served. */
+export async function movedManifest(manifest, to) {
   const m = JSON.parse(movePort(manifest.toString('utf8'), to));
   for (const f of m.files) {
     const bytes = await fs.readFile(path.join(root, 'library', f.path)).catch(() => null);
@@ -28,6 +29,9 @@ export async function serveDemo(req, res, { to = 8787 } = {}) {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname === '/demo') { res.writeHead(302, { Location: '/demo/' }); res.end(); return; }
   if (!url.pathname.startsWith('/demo/')) { res.writeHead(404); res.end(); return; }
+  // An encoded slash in a path is refused, as most web servers do by default (Apache's AllowEncodedSlashes Off):
+  // a link that put HSG/2026/1042 in one path part as HSG%2F2026%2F1042 doesn't open the case's folder.
+  if (/%2f/i.test(url.pathname)) { res.writeHead(404); res.end('Not found'); return; }
   try {
     const relative = decodeURIComponent(url.pathname.slice('/demo/'.length));
     let file = path.resolve(root, relative || 'index.html');

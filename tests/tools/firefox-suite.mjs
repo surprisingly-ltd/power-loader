@@ -73,7 +73,7 @@ async function serve(req, res) {
         const step = answerFor(modes.gatewayScript || [], (modes.scriptAt = (modes.scriptAt || 0) + 1));
         if (!step) { res.writeHead(500).end('no more answers'); return; }
         if (step.json) { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(step.json)); return; }
-        res.setHeader('Content-Type', 'text/event-stream'); res.end(answerBody(apiOf(url.href), step, modes.scriptAt)); return;
+        { const api = apiOf(url.href); res.setHeader('Content-Type', api === 'bedrock-invoke' ? 'application/vnd.amazon.eventstream' : 'text/event-stream'); res.end(answerBody(api, step, modes.scriptAt)); return; }
       }
       default: res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: modes.gatewayReply || 'OK' } }] })); return;
     }

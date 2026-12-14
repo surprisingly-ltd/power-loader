@@ -36,7 +36,7 @@
 <h3 id="no-ai">Power Loader with no AI</h3>
 <ul>
 <li><b>Remote AI is off until it is set up.</b> No ✦ action is offered until Settings has an endpoint address and the caseworker has ticked the acknowledgement (<code>aiReady()</code> in <code>lib/ai/settings.js</code>). Until then nothing is sent to any AI.</li>
-<li><b>Flows can be built entirely by hand.</b> The author chooses <b>Make it by hand</b>, clicks each box on the form and each value on the page, writes the steps, and tests each page.</li>
+<li><b>Flows can be built entirely manually.</b> The author chooses <b>Make it manually</b>, clicks each box on the form and each value on the page, writes the steps, and tests each page.</li>
 <li><b>A case needs no AI.</b> Clipping, auto-clip, the identity check, conflicts, the fill plan, fetch steps, notes, the site rules, the calculator and the timeline all work without it. The reader reads PDFs on this computer, and pictures and scans with OCR (Tesseract, packaged in the extension).</li>
 <li><b>The two on-device models can be switched off too.</b> The privacy model with policy <code>privacyModel.use: false</code>, and the profile assistant, which suggests fields when a profile is made without remote AI, with <code>assistModel.enabled: false</code>. With both off and no remote AI, Power Loader downloads no model. The only model it runs is the packaged OCR, when a caseworker reads a picture or a scanned PDF.</li>
 </ul>

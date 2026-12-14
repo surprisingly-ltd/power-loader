@@ -9,6 +9,7 @@ import '../../extension/lib/locators.js';
 import { registerStorageWriter } from '../../extension/lib/storage.js';
 import { demoLibrary } from './helpers/library.js';
 import { DEMO_FLOWS, makeDemoFlow } from '../../tools/build-demo-flows.mjs';
+import { flowsOf, storeFlows } from './helpers/stored-flows.js';
 
 const lib = demoLibrary();
 const B = 'http://localhost:8787/demo/';
@@ -78,7 +79,7 @@ const go = async (file) => {
   tabsActivated.listeners.forEach((fn) => fn({ windowId: 1, tabId: 1 }));
   await tick(); await tick();
 };
-const flow = local.flows[0];
+const flow = flowsOf(local)[0];
 const stepId = (name) => flow.pages.find((p) => p.name === name).id;
 // The open step's main buttons: there is exactly one, or none where the step is done on the page.
 const mains = () => [...doc.querySelectorAll('[data-key="step-body"] .primary')];
@@ -419,7 +420,8 @@ test('a step needed only for one answer: If needed until the risk level is set, 
   const hsr = makeDemoFlow(lib, DEMO_FLOWS.find((f) => f.name === 'Housing support referral'));
   const tell = hsr.pages.find((p) => p.name === 'Tell the safeguarding lead');
   assert.deepEqual(tell.step.when, { field: 'riskLevel', is: 'equals', value: 'High' });
-  await browser.storage.local.set({ case: null, flows: [...local.flows, hsr] });
+  await browser.storage.local.set({ case: null });
+  await storeFlows(browser.storage.local, [...flowsOf(local), hsr]);
   (await until(() => byKey(`start-flow-${hsr.id}`), 'start screen')).click();
   await until(() => local.case && local.case.library?.flow?.name === 'Housing support referral', 'a case of the referral');
   await go('client-1042.html');

@@ -52,7 +52,7 @@ function load(id, source) {
   const promise = (async () => {
     const gpu = await checkWebGPU();
     Object.assign(env, transformersPaths(source));
-    env.fetch = verifyingFetch(source);
+    env.fetch = verifyingFetch(source, globalThis.fetch, { onRetry: (r) => postMessage({ id, type: 'progress', phase: 'retry', attempt: r.attempt, of: r.of }) });
     await dropOtherCache(source);
     const files = {};
     let posted = 0;
@@ -90,18 +90,22 @@ function load(id, source) {
   return promise;
 }
 
-async function scan(id, text) {
+// A text, cut into parts here: { spans }. Or parts already cut (lib/privacy-client.js, which keeps what each part
+// held): { parts: [spans within each part] }.
+async function scan(id, text, parts = null) {
   if (!classifier) throw failure('not-loaded', 'The model isn’t loaded');
-  const chunks = chunkText(text);
-  const spans = [];
+  const chunks = Array.isArray(parts) ? parts.map((t) => ({ text: String(t), offset: 0 })) : chunkText(text);
+  const found = chunks.map(() => []);
   const started = performance.now();
   for (let i = 0; i < chunks.length; i++) {
     if (cancelled.delete(id)) throw Object.assign(new Error('Cancelled'), { name: 'AbortError' });
     postMessage({ id, type: 'progress', phase: 'scan', done: i, total: chunks.length });
+    if (!chunks[i].text.trim()) continue;
     const groups = await classifier(chunks[i].text, { aggregation_strategy: 'simple' });
-    spans.push(...locate(chunks[i].text, groups, chunks[i].offset));
+    found[i] = locate(chunks[i].text, groups, chunks[i].offset);
   }
-  return { spans, chunks: chunks.length, ms: Math.round(performance.now() - started) };
+  const ms = Math.round(performance.now() - started);
+  return Array.isArray(parts) ? { parts: found, chunks: chunks.length, ms } : { spans: found.flat(), chunks: chunks.length, ms };
 }
 
 self.onmessage = async (ev) => {
@@ -112,7 +116,7 @@ self.onmessage = async (ev) => {
   try {
     let result;
     if (msg.type === 'load') result = await load(msg.id, msg.source);
-    else if (msg.type === 'scan') result = await scan(msg.id, msg.text);
+    else if (msg.type === 'scan') result = await scan(msg.id, msg.text, msg.parts);
     else if (msg.type === 'clearCache') { await caches.delete(CACHE); classifier = null; loaded = null; result = true; }
     postMessage({ id: msg.id, type: 'done', result });
   } catch (e) {

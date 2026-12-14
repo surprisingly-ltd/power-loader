@@ -485,7 +485,7 @@ test('a list of conditions: every one must hold; one that doesn’t makes the st
   assert.equal(stepNeeded(c, lib, { ...step, when: five }), true);
 });
 
-test('whenErrors: the shapes of a condition and of a list, an equals value that isn’t an option, a field without options', async () => {
+test('whenErrors: the shapes of a condition and of a list, an equals value that isn’t an option, a field without options (any text)', async () => {
   const { whenErrors, validateSteps: check } = await import('../../extension/lib/journey.js');
   const { lib, tell } = valueLib();
   const f = lib.fields;
@@ -499,10 +499,12 @@ test('whenErrors: the shapes of a condition and of a list, an equals value that 
   bad({ field: 'risk', is: 'equals', value: 'high' }, /isn’t one of risk’s options/);
   bad({ field: 'risk', is: 'equals' }, /"when": null isn’t one of risk’s options/);
   bad({ field: 'risk', is: 'equals', value: 3 }, /isn’t one of risk’s options/);
-  bad({ field: 'tenancyRef', is: 'equals', value: 'HH-1' }, /"when" compares tenancyRef, which has no options to choose from/);
+  // A field without options (flow 2): any text it can have, compared as norm() compares.
+  ok({ field: 'tenancyRef', is: 'equals', value: 'HH-1' });
+  bad({ field: 'tenancyRef', is: 'equals', value: 3 }, /"when" compares tenancyRef with 3: the value must be text/);
   bad({ field: 'ref', is: 'equals', value: 'CM-1' }, /"when" compares ref, which has no options/);
   bad({ field: 'nope', is: 'equals', value: 'High' }, /"when" uses nope, which isn’t a field/);
-  bad({ field: 'risk', is: 'is', value: 'High' }, /"when" must be \{ field, is: "missing" \| "present" \} or \{ field, is: "equals", value \}/);
+  bad({ field: 'risk', is: 'is', value: 'High' }, /"when" must be \{ field, is: "missing" \| "present" \}, \{ field, is: "equals", value \}, a comparison/);
   bad({ field: 'risk', is: 'present', value: 'High' }, /"when" must be/);
   bad({ field: 'risk', is: 'equals', value: 'High', extra: 1 }, /"when" must be/);
   bad({ field: 5, is: 'missing' }, /"when" must be/);

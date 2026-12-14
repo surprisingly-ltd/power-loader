@@ -152,3 +152,94 @@ test('the route eval’s harness, against a scripted model: a decision asked and
   assert.deepEqual([r.lockedChanged, r.otherRouteChanged], [[], []]);
   assert.match(r.refused.join('\n'), /p-r2` is made and tested for an earlier route, so it is locked/);
 });
+
+test('a flow with no procedure: its first conversation writes every route’s steps and grounds the route the person’s case takes, asked at each decision with no case open', async () => {
+  const { newFlow } = await import('../../extension/lib/flows.js');
+  const flow = newFlow({ name: 'Arrears help' });
+  const steps = {
+    summary: 'Help with rent arrears',
+    systems: [{ id: 'cm', name: 'Case Manager' }],
+    values: [{ id: 'arrears', name: 'Arrears', type: 'money' }, { id: 'ucRef', name: 'Claim reference', type: 'text' }, { id: 'dhpRef', name: 'DHP reference', type: 'text' }],
+    steps: [
+      { id: 's1', kind: 'read', text: 'Read the arrears on the case.', system: 'cm', reads: ['arrears'] },
+      { id: 's2', kind: 'decide', text: 'Does the client get Universal Credit?', answers: [
+        { answer: 'Yes', steps: [{ id: 's3', kind: 'read', text: 'Read the claim reference on the award.', system: 'cm', reads: ['ucRef'] }] },
+        { answer: 'No', steps: [{ id: 's4', kind: 'read', text: 'Read the DHP reference.', system: 'cm', reads: ['dhpRef'] }] },
+      ] },
+    ],
+  };
+  let host = null;
+  const now = () => host.flowNow;
+  const decision = () => Object.keys(now().fields).find((x) => now().fields[x].procedure === 's2');
+  const pageFor = (step) => now().pages.find((p) => p.procedure?.includes(step)).id;
+  const gw = scriptedGateway([
+    { calls: [call('write_steps', steps)] },
+    () => ({ calls: [call('ask_user', { question: 'Does the client get Universal Credit?', decision: decision() })] }),
+    () => ({ calls: [call('open_page', { page: pageFor('s4'), request: 'Open the DHP.' })] }),
+    { calls: [call('read_file', { file_path: '/flow/flow.md' })] },
+    { text: 'Where is Case Manager?' },
+  ]);
+  host = makeHost({ gateway: gw.fetch, flow, systems: { cm: CM }, answers: [{ chosen: ['Yes'] }] });
+  const caseValues = [];
+  host.setCaseValue = async (k, v) => { caseValues.push([k, v]); };
+  assert.equal((await createSession({ bundle, host, flowId: flow.id, systemPrompt: PROMPT }).start()).ok, true);
+  assert.match(JSON.stringify(gw.requests[0].body), /ground them with me along the route a case of mine takes: the others are grounded later/);
+  assert.match(JSON.stringify(gw.requests[0].body.tools), /decision/, 'ask_user can ask a decision from the first turn: the tools stay pinned');
+  // The decision: kept on the route (no case is open to put it in); the other route's page refused, and marked.
+  assert.deepEqual(host.asked.at(-1).options, ['Yes', 'No']);
+  assert.match(told(gw, 2), new RegExp(`The case answers “Yes” for \`${decision()}\`\\. Pages on this route not locked now: [^"]*\`${pageFor('s3')}\``));
+  assert.match(told(gw, 3), new RegExp(`\`${pageFor('s4')}\` is on another route`));
+  assert.match(told(gw, 4), new RegExp(`${pageFor('s4')} [^\\\\]* · another route, not grounded`));
+  assert.deepEqual(caseValues, []);
+});
+
+test('a decision’s key the person redacted at the start (a field key read as a name) is asked as its placeholder, and the answer comes back as it', async () => {
+  const flow = arrears();
+  const [k5, k8, k12, k17] = ['r5', 'r8', 'r12', 'r17'].map((s) => fieldOf(flow, s));
+  let ph = null;
+  // The model has the key only as the placeholder the start gave it, and asks with that.
+  const script = [
+    (body) => { ph = JSON.stringify(body).match(new RegExp(`<redacted:[a-z_]+\\|ref:[a-z0-9]+\\.\\d+[^<>]{0,80}>`))?.[0]; return { calls: [call('ask_user', { question: 'Does the client get Universal Credit?', decision: ph })] }; },
+    { text: 'Done for now.' },
+  ];
+  const gw = scriptedGateway(script);
+  const host = makeHost({ api: 'openai-completions', gateway: gw.fetch, flow, systems: { cm: CM }, answers: [{ chosen: ['No'] }], decide: (r) => (r.purpose === 'assistant-start' ? { redact: [k17] } : 'accept') });
+  host.caseOpenNow = 'case-1';
+  host.caseOpen = async () => host.caseOpenNow;
+  host.setCaseValue = async () => {};
+  const route = { caseId: 'case-1', answers: [[k5, 'Yes'], [k8, 'Yes'], [k12, 'Yes']].map(([field, value]) => ({ field, value })) };
+  const session = createSession({ bundle, host, flowId: flow.id, systemPrompt: PROMPT, route });
+  const r = await session.start();
+  assert.equal(r.ok, true, r.error);
+  assert.ok(ph, 'the key went as a placeholder');
+  assert.equal(gw.requests.length, 2, 'the request after the answer was sent');
+  assert.deepEqual(host.asked[0].options, flow.fields[k17].options);
+  const said = told(gw, 1);
+  assert.ok(said.includes('The case answers “No” for'), said);
+  assert.ok(!said.includes(k17), 'the key stays the placeholder');
+});
+
+for (const [what, redacted] of [['a name', 'Harbour Homes'], ['a short value', 'UC']]) {
+  test(`a decision given as the placeholder of ${what} the person redacted, not a decision’s key: refused naming the placeholder, never what it stands for`, async () => {
+    const flow = arrears();
+    const [k5, k8, k12] = ['r5', 'r8', 'r12'].map((s) => fieldOf(flow, s));
+    let ph = null;
+    const script = [
+      (body) => { ph = JSON.stringify(body).match(/<redacted:[a-z_]+\|ref:[a-z0-9]+\.\d+[^<>]{0,80}>/)?.[0]; return { calls: [call('ask_user', { question: 'Which?', decision: ph })] }; },
+      { text: 'Done.' },
+    ];
+    const gw = scriptedGateway(script);
+    const host = makeHost({ api: 'openai-completions', gateway: gw.fetch, flow, systems: { cm: CM }, answers: [{ chosen: ['No'] }], decide: (r) => (r.purpose === 'assistant-start' ? { redact: [redacted] } : 'accept') });
+    host.caseOpenNow = 'case-1';
+    host.caseOpen = async () => host.caseOpenNow;
+    host.setCaseValue = async () => {};
+    const route = { caseId: 'case-1', answers: [[k5, 'Yes'], [k8, 'Yes'], [k12, 'Yes']].map(([field, value]) => ({ field, value })) };
+    const r = await createSession({ bundle, host, flowId: flow.id, systemPrompt: PROMPT, route }).start();
+    assert.equal(r.ok, true, r.error);
+    assert.ok(ph, 'the value went as a placeholder');
+    assert.equal(host.asked.length, 0, 'nothing asked');
+    const said = told(gw, 1);
+    assert.ok(said.includes(`\`${ph}\` isn’t a decision’s field`), said);
+    assert.ok(!said.includes(redacted), 'what the placeholder stands for isn’t said');
+  });
+}

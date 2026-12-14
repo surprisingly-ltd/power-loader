@@ -1,7 +1,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
-import { loadModel, scanText, cancelScans, stopWorker, resumeModel, clearModelCache, model } from '../../extension/lib/privacy-client.js';
+import { loadModel, scanText, cancelScans, forgetScans, stopWorker, resumeModel, clearModelCache, model, onScanProgress, scanProgress, scanWords } from '../../extension/lib/privacy-client.js';
 
 const workers = [];
 const local = {};
@@ -18,7 +18,11 @@ globalThis.Worker = class {
     // A running inference kernel may complete after cancellation was requested.
     if (message.type === 'load') queueMicrotask(() => this.onmessage?.({ data: { id: message.id, type: 'done', result: { device: 'webgpu', ms: 1 } } }));
     if (message.type === 'clearCache') queueMicrotask(() => this.onmessage?.({ data: { id: message.id, type: 'done', result: {} } }));
-    if (message.type === 'scan') setTimeout(() => this.onmessage?.({ data: { id: message.id, type: 'done', result: { spans: [] } } }), 15);
+    // A long text is checked in parts, each said as it starts.
+    if (message.type === 'scan' && message.parts[0].startsWith('long')) for (let i = 0; i < 3; i++) setTimeout(() => this.onmessage?.({ data: { id: message.id, type: 'progress', phase: 'scan', done: i, total: 3 } }), 2 + i);
+    // Each part's "Maria Kowalska", as the model finds a name, within its part.
+    const names = (t) => [...t.matchAll(/Maria Kowalska/g)].map((m) => ({ start: m.index, end: m.index + 14, label: 'private_person', score: 0.9, text: m[0] }));
+    if (message.type === 'scan') setTimeout(() => this.onmessage?.({ data: { id: message.id, type: 'done', result: { parts: message.parts.map(names) } } }), 15);
   }
   terminate() { this.terminated = true; }
 };
@@ -92,4 +96,70 @@ test('a model that has been ready is loaded again as the next sidebar opens, unt
   stopWorker(); workers.length = 0;
   await resumeModel(SOURCE);
   assert.equal(workers.length, 0, 'not loaded again');
+});
+
+test('a long scan says how far it has got, 100% at the end, then nothing; the longest of two at once', async () => {
+  const seen = [];
+  const stop = onScanProgress((p) => seen.push(p));
+  await scanText('long synthetic text');
+  assert.deepEqual(seen, [{ done: 0, total: 3 }, { done: 1, total: 3 }, { done: 2, total: 3 }, { done: 3, total: 3 }]);
+  await new Promise((resolve) => setTimeout(resolve, 900));
+  stop();
+  assert.equal(seen.at(-1), null, 'gone a moment after');
+  assert.equal(scanProgress(), null);
+  assert.equal(scanWords(), null);
+  assert.equal(scanWords({ done: 2, total: 3 }), null, 'a short scan is just working');
+  assert.equal(scanWords({ done: 0, total: 206 }), 'Checking for personal details… 0%');
+  assert.equal(scanWords({ done: 103, total: 206 }), 'Checking for personal details… 50%');
+  assert.equal(scanWords({ done: 205, total: 206 }), 'Checking for personal details… 90%');
+  assert.equal(scanWords({ done: 206, total: 206 }), 'Checking for personal details… 100%');
+  // Two at once: the longer one's progress, not the two added up.
+  const both = [];
+  const stop2 = onScanProgress((p) => both.push(p && p.total));
+  await Promise.all([scanText('long synthetic text, again'), scanText('short synthetic text')]);
+  stop2();
+  assert.ok(both.filter(Boolean).every((t) => t === 3));
+});
+
+test('only what the model hasn’t checked goes to it: a text read again isn’t, a longer one sends only its new parts (E7-11)', async () => {
+  const scans = () => workers[0].messages.filter((m) => m.type === 'scan');
+  const part = (n) => `${`Part ${n}: Maria Kowalska rang about the rent. `.repeat(40).slice(0, 1990)}\n`;
+  const page = part(1) + part(2);
+  const first = await scanText(page);
+  assert.equal(scans().length, 1);
+  assert.equal(scans()[0].parts.length, 2);
+  assert.ok(first.length > 2 && first.every((sp) => page.slice(sp.start, sp.end) === 'Maria Kowalska'), 'spans where they are in the whole text');
+  assert.deepEqual(await scanText(page), first, 'read again: the same, and nothing sent');
+  assert.equal(scans().length, 1);
+  // The page again with a part added before it: only the new part is checked.
+  const longer = part(3) + page;
+  const again = await scanText(longer);
+  assert.equal(scans().length, 2);
+  assert.deepEqual(scans()[1].parts, [part(3)]);
+  assert.ok(again.every((sp) => longer.slice(sp.start, sp.end) === 'Maria Kowalska'));
+  assert.equal(again.length, first.length * 3 / 2);
+  // The same part twice in one text goes once.
+  await scanText(part(4) + part(4));
+  assert.deepEqual(scans()[2].parts, [part(4)]);
+  // Forgotten: when the conversation ends, the case ends or the model is loaded again.
+  forgetScans();
+  await scanText(page);
+  assert.equal(scans().length, 4);
+  cancelScans();
+  await scanText(page);
+  assert.equal(scans().length, 5);
+  await loadModel({ baseUrl: 'https://model.invalid/', revision: 'other' });
+  await scanText(page);
+  assert.equal(scans().length, 6);
+  // A scan that ends after the conversation has: what it found isn't kept for the next (L9).
+  const n = scans().length;
+  const late = scanText(part(7));
+  forgetScans();
+  assert.ok((await late).length > 0, 'its caller still gets its answer');
+  await scanText(part(7));
+  assert.equal(scans().length, n + 2, 'checked again');
+  // A text of more parts than are kept loses none of its spans.
+  const huge = Array.from({ length: 1100 }, (_, i) => part(`x${i}`)).join('');
+  assert.equal((await scanText(huge)).length, (await scanText(huge)).length);
+  assert.equal((await scanText(huge)).filter((sp) => huge.slice(sp.start, sp.end) === 'Maria Kowalska').length, first.length / 2 * 1100);
 });

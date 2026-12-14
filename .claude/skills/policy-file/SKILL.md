@@ -17,18 +17,22 @@ Ask, in plain words, what the organisation wants to **fix**, **constrain** or **
   (`gateway.assistant: false`), or how it calls the gateway fixed (`gateway.api`: `openai-completions`, or
   `anthropic-messages` at the same `/v1` address; `allowed.gateway.baseUrl` is checked against each request's real
   address, query included, so write it for the whole folder, such as `https://ai.example.gov.uk/v1/*`);
+- or a list of models to choose from by name (`gateway.models`, sample `model-list`): each with its own `model`,
+  `api` and `baseUrl`, all hidden from caseworkers, who enter only their own key. `api` `bedrock-invoke` is Claude
+  behind a gateway's Bedrock InvokeModel API (such as `https://ai.example.gov.uk/bedrock`): the assistant gets tool
+  calling there in the Anthropic Messages format. Ask for each model's identifier as the gateway takes it;
 - the forms library: one address, or any repo under one GitLab group (allowed by pattern); read with the
   caseworker's own sign-in;
 - where the on-device models come from (their own mirror, if huggingface.co is blocked or `build.hosts` is set);
 - which sites Power Loader may touch at all (`build.hosts`, granted at install, enforced by Firefox), and which it
   works on (site rules, checked by Power Loader);
 - background requests (fetch steps): no POSTs, or only to their own domain;
-- where an email step opens: the caseworker's email app (`mailto:`, the default), or their web email's compose
-  page (`email.composeUrl`, an https address with `{to}`, `{cc}`, `{subject}` or `{body}` where each goes, such
-  as `https://mail.example.gov.uk/mail/deeplink/compose?to={to}&subject={subject}&body={body}`; set, it is locked);
 - whether caseworkers may keep a case when Firefox closes, and after how long without use an open case is
   deleted (`workstation.clearCaseAfterHours`, fixed, or a maximum with `workstation.clearCaseMaxHours`). Say, as
   guidance, not a rule: most organisations will want no more than 9 hours, and many will want less;
+- whether a case set aside at a wait keeps a bookmark on the computer (`workstation.waitBookmarks`, default on: the
+  flow, the case reference, the step and the date only, deleted 30 days after its date); `false` keeps the waiting
+  case open instead, under the two settings above;
 - which tools are on (`tools.capture`, `tools.reader`, `tools.calculator`, `tools.timeline`, `tools.notes`; set, a
   switch is locked). The remote AI, background reading, the assistant and the privacy model have their own keys
   already: don't add another. No switch turns off Build.
@@ -97,8 +101,10 @@ addresses aren't reachable here. Say so. They sign the package with Mozilla as a
 Always tell them, in these words or close to them:
 
 - The site rules are checked by Power Loader's own code. They guard against mistaken and poisoned flows.
-- `build.hosts` is enforced by Firefox: nothing outside it can be granted, and the extension's pages can't connect
-  outside it.
+- `build.hosts` is enforced by Firefox: nothing outside it can be granted, and the extension's pages can't send a
+  request, a font or a form post outside it (`connect-src`, `default-src 'none'`, `font-src`, `form-action`).
+- The CSP doesn't cover navigation: Firefox lets an extension send a tab anywhere. Only `WebsiteFilter` in
+  policies.json or the network stops a compromised dependency doing that.
 - Fetch steps run in the page's own tab and only fetch from that page's site, so `connect-src` doesn't cover them;
   the site rules and the host permission do.
 - A signed package can't be edited, but someone allowed to install other add-ons could install the public build.

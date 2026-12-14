@@ -51,6 +51,9 @@ export function metricsOf(report, session, run = {}) {
     models: { provider: report.provider, assistant: report.ai, caseworker: run.caseworker },
     commit: run.commit,
     prompt: run.prompt,
+    // Each template request the assistant made: its page, whether its test passed or leaked, and what it redacted in
+    // the page as counts by kind (lib/ai/boundary.js redactedKinds()), never a text.
+    templates: (session?.templates || []).map((t) => ({ page: t.page, ok: !!t.ok, leaks: !!t.leaks, ...(t.redacted ? { redacted: t.redacted } : {}) })),
     sessionMissing: !session,
   };
 }

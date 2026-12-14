@@ -1,5 +1,5 @@
 // Web apps (web email above all): generated names, plain-line emails, lists drawn in part, opaque addresses,
-// late content, editable boxes and opening an email in web email. The same on the demo's web email client in a
+// late content and editable boxes. The same on the demo's web email client in a
 // real Firefox: tests/tools/webmail-playwright.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,8 +8,7 @@ import '../../extension/lib/extract.js';
 import '../../extension/lib/locators.js';
 import { addField, bindPage, fragileKeys, newFlow, validateFlow } from '../../extension/lib/flows.js';
 import { suggestPatterns } from '../../extension/lib/drafts.js';
-import { composeError, composeLink, emailApp, emailFor } from '../../extension/lib/journey.js';
-import { resolvePolicy } from '../../extension/lib/policy.js';
+import { emailFor } from '../../extension/lib/journey.js';
 import { agentOnDom } from './helpers/agent.js';
 
 const L = globalThis.PowerLoaderLocators;
@@ -156,20 +155,3 @@ test('reading waits while the page says it is busy, and reads what has arrived s
   assert.equal(out.data.subject, 'Rent statement HH-47689');
 });
 
-test('an email step opens in web email when there is a compose address: from policy (locked) or Settings', () => {
-  const e = emailFor({ to: '{referrerEmail}', cc: 'team@example.org', subject: 'Your referral for {name}', body: 'Thank you.\nWe will call you.' }, { referrerEmail: 'karen.martin@example.org', name: 'Dean Thompson' });
-  const template = 'https://mail.example/mail/deeplink/compose?to={to}&cc={cc}&subject={subject}&body={body}';
-  assert.equal(composeLink(template, e), 'https://mail.example/mail/deeplink/compose?to=karen.martin%40example.org&cc=team%40example.org&subject=Your%20referral%20for%20Dean%20Thompson&body=Thank%20you.%0AWe%20will%20call%20you.');
-  assert.equal(composeLink(template, { ...e, mailto: null }), null, 'an email that can’t be opened has no link either');
-  assert.equal(composeError(template), null);
-  assert.match(composeError('mail.example/compose?to={to}'), /full address/);
-  assert.match(composeError('javascript:alert(1)//{to}'), /web address/);
-  assert.match(composeError('https://mail.example/compose?to={recipient}'), /\{recipient\} isn’t a part of an email/);
-  assert.match(composeError('https://mail.example/compose'), /\{to\} or \{subject\}/);
-  const unset = resolvePolicy({}, {});
-  assert.deepEqual(emailApp(unset, {}), { composeUrl: null, locked: false });
-  assert.deepEqual(emailApp(unset, { emailCompose: template }), { composeUrl: template, locked: false });
-  assert.deepEqual(emailApp(unset, { emailCompose: 'not an address' }), { composeUrl: null, locked: false });
-  const org = resolvePolicy({ name: 'Org', policy: { email: { composeUrl: template } } }, {});
-  assert.deepEqual(emailApp(org, { emailCompose: 'https://other.example/?to={to}' }), { composeUrl: template, locked: true });
-});

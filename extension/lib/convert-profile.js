@@ -30,7 +30,7 @@ function convertLocator(loc, root, { all = false } = {}) {
   if (p.css) chain += `.locator(${lit(p.css)})${all ? '' : '.first()'}`;
   const terminal = p.attr ? `.getAttribute(${lit(p.attr)})` : '';
   const parsed = globalThis.PowerLoaderLocators.parse(chain + terminal);
-  if (parsed.error) throw new Unconvertible(`"${loc}" can’t be written as a /2 locator as it is (${parsed.error.message}): rewrite it by hand, for example with filter({ has })`);
+  if (parsed.error) throw new Unconvertible(`"${loc}" can’t be written as a /2 locator as it is (${parsed.error.message}): rewrite it manually, for example with filter({ has })`);
   return { chain, terminal };
 }
 
@@ -116,7 +116,7 @@ function convertFillFields(fields, root, path, report) {
 export function convertProfile(profile) {
   const report = [];
   if (!isObj(profile)) return { profile, report: [{ path: '(root)', problem: 'not a template', was: profile }] };
-  if (profile.schema === SCHEMA_2) return { profile, report };
+  if (profile.schema === SCHEMA_2 || profile.schema === 'powerloader-profile/3') return { profile, report };
   const kind = profile.kind || 'extract';
   if (kind !== 'extract' && kind !== 'fill') return { profile, report };
   const out = { ...profile, schema: SCHEMA_2 };

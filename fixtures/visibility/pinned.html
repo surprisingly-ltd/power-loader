@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Pinned</title></head>
+<!-- White text on a dark box pinned to the window (fixed or sticky): the box is under it wherever the page is
+     scrolled, so the text is seen, below the fold too; and on a huge placed box, far from its corner. -->
+<body style="margin:0">
+<div style="position:fixed;inset:0;background:#123;z-index:-1"></div>
+<p style="color:#fff">SEEN_FIXED_TOP</p>
+<div style="height:3000px"></div>
+<p style="color:#fff">SEEN_FIXED_BELOW_FOLD</p>
+<div style="position:relative">
+ <div style="position:absolute;top:0;left:0;width:3000px;height:12000px;background:#234;z-index:-1"></div>
+ <div style="height:9000px"></div>
+ <p style="color:#fff;margin-left:2500px">SEEN_HUGE_PAINTER_FAR</p>
+</div>
+<div style="position:sticky;top:0;height:100vh;background:#123;z-index:-1;margin-bottom:-100vh"></div>
+<p style="color:#fff">SEEN_ON_STICKY</p>
+</body></html>

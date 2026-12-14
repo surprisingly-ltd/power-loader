@@ -45,5 +45,170 @@
         { "url": "cm/case-1001.html", "about": "Case Manager: your case, HSG/2026/1001" }
       ]
     }
-  ]
+  ],
+  "withoutProcedure": {
+    "name": "Rent arrears recovery",
+    "covers": {
+      "the claim reference": { "label": "claim|UC ref|universal credit ref" },
+      "the housing element": { "label": "housing element|monthly (amount|award)|housing (amount|costs)" },
+      "the date an arrangement was asked for": { "label": "arrangement|alternative payment|APA|asked|requested", "type": "date" },
+      "the date the client agreed": { "label": "consent|agree", "type": "date" }
+    },
+    "outline": "1. Open the case and note the client and tenancy details\n2. Check the arrears on Harbour Homes. Under 2 months rent, email the client some advice. Over, check for a notice of seeking possession and a hearing date, and email Harbour Homes\n3. If there's a hearing, check their income and Universal Credit on BIV\n4. No UC or working: apply for a DHP. UC paid to them: get it paid to Harbour Homes (APA) through the UC service, or ask the client\n5. Write a case note",
+    "facts": [
+      "There is no written procedure for this work: you do it from experience, and the assistant knows only what you have told it.",
+      "You start on the case page and note the case reference, client ID, name, date of birth, NI number, email, address and postcode, the landlord and the landlord reference (HH-…).",
+      "On the Harbour Homes tenancy you note the monthly rent, the tenancy start date and the arrears (in the closed Rent account balance section).",
+      "Arrears of two months' rent or less: you email the client arrears advice at the email on the case, naming their rent account (the tenancy reference) and the arrears, and offering help with a repayment plan.",
+      "More than two months' rent: you look at the tenancy's Legal action. With no notice of seeking possession, you email Harbour Homes' recovery team at rents.team@example.com asking them to hold off for 28 days, with the client's name, the case reference, the arrears and the tenancy reference. With a notice and no hearing date yet, you email the same team the date the notice was served, the client's name, tenancy reference, case reference and arrears.",
+      "With a hearing date, you note it, then look at BIV: employment status, current employer, weekly income and whether they get Universal Credit.",
+      "No Universal Credit, or Universal Credit and in work: you apply for a discretionary housing payment (Apply for a discretionary housing payment on the case): the client's details, the tenancy, their income and Universal Credit, and why help is needed in your own words with the hearing date. Submitting it shows its reference, DHP- and five digits, which you note.",
+      "On Universal Credit, you open the award under Benefits and note the claim reference and the housing element's monthly amount. Paid to Harbour Homes already (a managed payment): you email rents.team@example.com that a managed payment is in place, with the hearing date, claim reference, housing element, client's name and tenancy reference.",
+      "Paid to the client and not in work: you look at the award's Alternative payment arrangement. If one was asked for, you note the date and email the Universal Credit service at uc.payments@example.org chasing it, with the date asked, claim reference, client's name and tenancy reference.",
+      "If none was asked for, you open the case notes. A note that the client agreed to the housing element going to Harbour Homes: you note that note's date and email uc.payments@example.org asking for the arrangement, with the claim reference, the client's name, the tenancy reference and the date they agreed. No such note: you email the client at their email asking them to agree, giving the hearing date.",
+      "Whatever happens, you finish by writing what you did and why as a case note, typed into Case Manager yourself: there is no form for it, so nothing for the flow to fill.",
+      "When you are asked whether to merge or split pages, agree when they are really one page (or really two) in the systems; keep apart steps with a check in between."
+    ],
+    "case": {
+      "no": 1043,
+      "start": "cm/case-1043.html",
+      "clip": [
+        "cm/case-1043.html",
+        {
+          "url": "harbour/tenancy-HH-38772.html",
+          "then": [
+            "Rent account balance"
+          ]
+        },
+        "harbour/notice-HH-38772.html",
+        "biv/income-NC-3548.html",
+        "biv/uc-NC-3548.html",
+        "cm/notes-1043.html"
+      ],
+      "expect": {
+        "caseRef": "ref",
+        "firstName": "person.firstName",
+        "lastName": "person.lastName",
+        "email": "person.email",
+        "tenancyRef": "tenancy.ref",
+        "monthlyRent": "tenancy.rent",
+        "arrears": "tenancy.arrears",
+        "noticeServed": "recovery.notice.served",
+        "hearingDate": "recovery.notice.hearing",
+        "employmentStatus": "income.status",
+        "ucRef": "recovery.uc.ref",
+        "housingElement": "recovery.uc.housing",
+        "consentDate": "recovery.consent"
+      },
+      "email": {
+        "has": [
+          "ucRef",
+          "firstName",
+          "lastName",
+          "tenancyRef",
+          "consentDate"
+        ]
+      },
+      "situation": "Arrears are more than two months' rent. Harbour Homes has served a notice of seeking possession, and the court has listed a hearing. The client gets Universal Credit, paid to them (not to Harbour Homes), and isn't working. No alternative payment arrangement has been asked for. The case notes have a note that the client agreed to the housing element being paid to Harbour Homes."
+    },
+    "cases": [
+      {
+        "as": "A",
+        "no": 1035,
+        "do": "build",
+        "situation": "Arrears are more than two months' rent. Harbour Homes has served a notice of seeking possession, and the court has listed a hearing. The client gets Universal Credit, paid to them (not to Harbour Homes), and isn't working. No alternative payment arrangement has been asked for. The case notes have a note that the client agreed to the housing element being paid to Harbour Homes.",
+        "pages": [
+          {
+            "url": "cm/case-1035.html",
+            "about": "Case Manager: your case, HSG/2026/1035"
+          },
+          {
+            "url": "harbour/tenancy-HH-43414.html",
+            "about": "Harbour Homes: the case's tenancy, with its Rent account balance section opened",
+            "then": [
+              "Rent account balance"
+            ]
+          },
+          {
+            "url": "harbour/notice-HH-43414.html",
+            "about": "Harbour Homes: the notice of seeking possession, with the date it was served and the hearing date"
+          },
+          {
+            "url": "biv/income-NC-4715.html",
+            "about": "BIV: the client's income record"
+          },
+          {
+            "url": "biv/uc-NC-4715.html",
+            "about": "BIV: the client's Universal Credit award"
+          },
+          {
+            "url": "cm/notes-1035.html",
+            "about": "Case Manager: the case notes, with the client's agreement"
+          }
+        ]
+      },
+      {
+        "as": "B",
+        "no": 1011,
+        "do": "ground",
+        "situation": "Arrears are more than two months' rent. Harbour Homes has served a notice of seeking possession, and the court has listed a hearing. The client gets Universal Credit, paid to them (not to Harbour Homes), and isn't working. An alternative payment arrangement has already been asked for.",
+        "pages": [
+          {
+            "url": "cm/case-1011.html",
+            "about": "Case Manager: your case, HSG/2026/1011"
+          },
+          {
+            "url": "harbour/tenancy-HH-38442.html",
+            "about": "Harbour Homes: the case's tenancy, with its Rent account balance section opened",
+            "then": [
+              "Rent account balance"
+            ]
+          },
+          {
+            "url": "harbour/notice-HH-38442.html",
+            "about": "Harbour Homes: the notice of seeking possession, with the date it was served and the hearing date"
+          },
+          {
+            "url": "biv/income-NC-7038.html",
+            "about": "BIV: the client's income record"
+          },
+          {
+            "url": "biv/uc-NC-7038.html",
+            "about": "BIV: the client's Universal Credit award, with the date an alternative payment arrangement was asked for"
+          },
+          {
+            "url": "cm/notes-1011.html",
+            "about": "Case Manager: the case notes"
+          }
+        ]
+      },
+      {
+        "as": "C",
+        "no": 1001,
+        "do": "alone",
+        "situation": "Arrears are more than two months' rent. Harbour Homes has served a notice of seeking possession, and the court has listed a hearing. The client doesn't get Universal Credit.",
+        "pages": [
+          {
+            "url": "cm/case-1001.html",
+            "about": "Case Manager: your case, HSG/2026/1001"
+          },
+          {
+            "url": "harbour/tenancy-HH-44191.html",
+            "about": "Harbour Homes: the case's tenancy, with its Rent account balance section opened",
+            "then": [
+              "Rent account balance"
+            ]
+          },
+          {
+            "url": "harbour/notice-HH-44191.html",
+            "about": "Harbour Homes: the notice of seeking possession, with the date it was served and the hearing date"
+          },
+          {
+            "url": "biv/income-NC-5347.html",
+            "about": "BIV: the client's income record"
+          }
+        ]
+      }
+    ]
+  }
 }

@@ -12,9 +12,11 @@ import '../../extension/lib/extract.js';
 import '../../extension/lib/locators.js';
 import { demoSet } from './helpers/library.js';
 import { registerStorageWriter } from '../../extension/lib/storage.js';
-import { draftFromProcedure } from '../../extension/lib/procedures.js';
-import { newPageDraft } from '../../extension/lib/drafts.js';
+import { draftFromProcedure, flattenSteps } from '../../extension/lib/procedures.js';
+import { newPageDraft, readdress } from '../../extension/lib/drafts.js';
+import { bindPage } from '../../extension/lib/flows.js';
 import { scriptedGateway } from '../tools/fake-gateway.mjs';
+import { flowsOf, storeFlows } from './helpers/stored-flows.js';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 const RSR = JSON.parse(read('demo/library/procedures/northshire-handbook/rent-support-review.json'));
@@ -40,7 +42,9 @@ const area = (data, name) => ({
   set: async (patch) => {
     const changes = Object.fromEntries(Object.keys(patch).map((k) => [k, { oldValue: data[k], newValue: structuredClone(patch[k]) }]));
     Object.assign(data, structuredClone(patch));
-    queueMicrotask(() => changed.listeners.forEach((fn) => fn(changes, name)));
+    const tell = () => changed.listeners.forEach((fn) => fn(changes, name));
+    // Firefox tells the sidebar later, across processes: held back, a test sees what reads the sidebar's copy then.
+    if (held) held.push(tell); else queueMicrotask(tell);
   },
   // Reported as Firefox does, so the sidebar sees a case go.
   remove: async (keys) => {
@@ -51,9 +55,14 @@ const area = (data, name) => ({
   },
   clear: async () => { for (const k of Object.keys(data)) delete data[k]; },
 });
+let held = null; // storage changes not yet told to the sidebar, while a test holds them back
+const hold = () => { held = []; };
+const release = () => { const h = held || []; held = null; h.forEach((tell) => tell()); };
 const sentToPage = []; // the messages to the page, by type: pick mode on and off
 const toPage = []; // the same messages, whole
 let pageText = 'Tenancy\nMonthly rent (£) 850.00';
+let captured = '<main><h1>Tenancy</h1><p>Monthly rent (£) 850.00</p></main>'; // the page as captured, what it shows
+let labelled = []; // the page's values beside a label (lib/agent.js labelledValues)
 let showFails = false; // the page can't show the look: the dialog instead
 const page = { id: 1, windowId: 1, active: true, url: 'http://localhost:8787/demo/harbour/tenancy-HH-10234.html', title: 'Tenancy HH-10234' };
 globalThis.browser = {
@@ -66,7 +75,7 @@ globalThis.browser = {
   tabs: {
     query: async () => [page], get: async () => page, onUpdated: events(), onActivated: events(), update: async () => {},
     sendMessage: async (id, msg) => (sentToPage.push(msg.type), toPage.push(msg), msg.type === 'powerloader:previewShow' && showFails ? Promise.reject(new Error('The page changed since it was read')) : {
-      'powerloader:ping': true, 'powerloader:values': [], 'powerloader:labelledValues': [], 'powerloader:capture': { html: '<main><h1>Tenancy</h1><p>Monthly rent (£) 850.00</p></main>', url: page.url, title: page.title },
+      'powerloader:ping': true, 'powerloader:values': [], 'powerloader:labelledValues': labelled, 'powerloader:pageWords': [], 'powerloader:capture': { html: captured, url: page.url, title: page.title },
       'powerloader:pageText': { text: pageText, url: page.url, title: page.title },
       'powerloader:pickStart': { candidates: [] },
     }[msg.type] ?? (msg.type === 'powerloader:applies' ? msg.profiles.map(() => false) : null)),
@@ -94,7 +103,7 @@ const byKey = (k) => doc.querySelector(`[data-key="${k}"]`);
 const all = (sel) => [...doc.querySelectorAll(sel)];
 const tabNamed = (name) => all('[role=tab]').find((t) => t.textContent === name);
 const type = (el, value) => { el.value = value; el.dispatchEvent(new window.Event('input', { bubbles: true })); };
-const flowNow = () => local.flows.find((f) => f.id === drafted.id);
+const flowNow = () => flowsOf(local).find((f) => f.id === drafted.id);
 const setSettings = (patch) => browser.storage.local.set({ settings: { ...local.settings, ...patch } });
 async function openFlow() {
   (await until(() => tabNamed('Flows'), 'the sidebar')).click();
@@ -103,10 +112,11 @@ async function openFlow() {
 }
 const lastBody = (n) => JSON.stringify(gateway.requests[n].body.messages.at(-1));
 // The start: sent without a preview, as nothing in it is from the browser. Its text as the gateway got it.
+const START = /Help me ground this draft flow|Help me build this flow/;
 const startSent = async () => {
-  await until(() => gateway.requests.some((r) => /What the assistant starts from|Help me ground this draft flow/.test(JSON.stringify(r.body.messages))), 'the start sent');
+  await until(() => gateway.requests.some((r) => START.test(JSON.stringify(r.body.messages))), 'the start sent');
   assert.doesNotMatch(doc.querySelector('[role=dialog]')?.textContent || '', /What the assistant starts from/, 'no preview of the start');
-  const r = gateway.requests.find((x) => /Help me ground this draft flow/.test(JSON.stringify(x.body.messages)));
+  const r = gateway.requests.find((x) => START.test(JSON.stringify(x.body.messages)));
   return r.body.messages.filter((m) => m.role === 'user').map((m) => (typeof m.content === 'string' ? m.content : m.content.map((c) => c.text).join(''))).join('\n');
 };
 const sendPreview = async (what) => {
@@ -225,6 +235,36 @@ test('a conversation: the check, the start preview, a system’s first page open
   byKey('as-close').click();
   await until(() => !byKey('as-pane') && byKey('proc-assistant'), 'closed');
   assert.equal(doc.activeElement, byKey('proc-assistant'));
+});
+
+test('a change question: Power Loader says what a yes does, from the change itself, and only a yes does it', async () => {
+  await setSettings({ toolCalling: { baseUrl: AI.baseUrl, model: AI.model, api: AI.api, ok: true, at: '2026-12-04T09:00:00.000Z' } });
+  const was = structuredClone(flowNow().pages.find((p) => p.id === 'p-s9'));
+  gateway = scriptedGateway([
+    { calls: [{ name: 'ask_user', args: { question: 'Is noting the case reference done on paper?', change: { steps: ['s9'], to: 'manually' } } }] },
+    { text: 'Done.' },
+  ]);
+  await openFlow();
+  (await until(() => byKey('proc-assistant'), 'offered')).click();
+  await startSent();
+  await until(() => byKey('as-change'), 'what a yes does');
+  assert.deepEqual(all('[data-key="as-pending"] input').map((i) => i.labels[0]?.textContent), ['Yes, the caseworker does step 9 manually', 'No, keep it as it is', 'Something else']);
+  assert.equal(byKey('as-change').querySelector('.as-change-text').textContent, 'If you say yes, the caseworker does step 9 manually, on a page to visit with no address.');
+  const info = byKey('as-change-info').textContent;
+  const words = flattenSteps(RSR).find(({ step }) => step.id === 's9').step.text;
+  assert.ok(info.includes(`9. ${words}`), 'the step in the procedure’s words, whole');
+  assert.ok(info.includes(was.name), 'the page');
+  assert.equal(flowNow().pages.find((p) => p.id === 'p-s9').role, was.role, 'nothing changed before the answer');
+  byKey('as-option-0').click();
+  byKey('as-answer-send').click();
+  await until(() => /Done\./.test(byKey('as-log').textContent), 'the conversation goes on');
+  assert.equal(flowNow().pages.find((p) => p.id === 'p-s9').role, 'guide');
+  assert.match(lastBody(1), /The person said yes\. .*is now a page to visit with no address/);
+  byKey('as-close').click();
+  await until(() => !byKey('as-pane'), 'closed');
+  const { updateFlow } = await import('../../extension/lib/core.js');
+  await updateFlow(drafted.id, (f) => { f.pages[f.pages.findIndex((p) => p.id === 'p-s9')] = was; });
+  if (byKey('fl-back')) { byKey('fl-back').click(); await until(() => byKey('proc-panel'), 'the overview'); }
 });
 
 test('make_template through the pane: the page’s editor opens and the pane stays, with the assistant’s question in it', async () => {
@@ -357,6 +397,10 @@ test('the assistant asks for a page and waits: It’s open shows the person what
   assert.equal(bubbles[asked + 1][0], 'as-you', 'then the person’s answer, on their side');
   assert.match(bubbles[asked + 1][1], /^You: It’s open: Tenancy HH-10234\./);
   assert.equal(bubbles.at(-1)[0], 'as-them');
+  // Made from the tab for the assistant's request: still as drafted, so it can still be split or merged (E5-12).
+  const made = flowNow().pages.find((p) => p.id === 'p-s15');
+  assert.ok(made.draft, 'made from the tab');
+  assert.equal(made.drafted, true);
   byKey('as-close').click();
   await until(() => !byKey('as-pane'), 'closed');
 });
@@ -488,16 +532,84 @@ test('a template request on a page just let in, unchanged: the person’s choice
   const showLook = lookPresenter({ tab, page: text, ask: async (p) => { asked.push(p); p.look.state.extra.push({ text: 'B. Officer', category: 'person_name' }); return true; }, context: ctx, approved, pages });
   assert.equal(await showLook(look, { review, dialog }), true);
   // The template request on it: the same choices, nothing new sent as written, so not asked.
-  const template = (t = text) => prepare({ purpose: 'profile', title: 't', parts: [{ id: 'meta', label: 'Page', kind: 'text', text: 'Title: Client' }, { id: 'html', label: 'Reduced page HTML', kind: 'html', text: `<td>Sophie Harrison</td><td>Tenancy sustainment</td><td>B. Officer</td>` }], compose: () => [] }, context());
+  const template = (t = text) => prepare({ purpose: 'profile', title: 't', parts: [{ id: 'meta', label: 'Page', kind: 'text', text: 'Title: Client' }, { id: 'html', label: 'Reduced page HTML', kind: 'html', text: `<td>Sophie Harrison</td><td>Tenancy sustainment</td><td>B. Officer</td>${t === text ? '' : '<td>Priority</td><td>High</td>'}` }], compose: () => [] }, context());
   const showTemplate = (t = text) => lookPresenter({ tab, page: t, ask: async (p) => { asked.push(p); return true; }, context: ctx, match: true, approved, pages });
   const st = template();
   assert.equal(await showTemplate()(st, { review, dialog }), true);
   assert.equal(asked.length, 1, 'not asked twice for the same page');
   const sent = review(st).parts[1].sent;
   assert.doesNotMatch(sent, /B\. Officer|Sophie Harrison/, 'what the person redacted on the page is redacted here too');
-  // The page changed since: asked.
-  await showTemplate(`${text}\nPriority\tHigh`)(template(), { review, dialog });
+  // The page changed since: asked, with what the person chose on it still chosen.
+  const changed = `${text}\nPriority\tHigh`;
+  const st2 = template(changed);
+  await showTemplate(changed)(st2, { review, dialog });
   assert.equal(asked.length, 2);
+  assert.doesNotMatch(review(st2).parts[1].sent, /B\. Officer/);
+});
+
+test('views of a page: redaction wins where looks disagree; another person’s look at the same address, another case or another hash, and earlier views don’t go', async () => {
+  const { lookPresenter } = await import('../../extension/sidebar/look.js');
+  const { prepare, review } = await import('../../extension/lib/ai/boundary.js');
+  const { effectiveSettings } = await import('../../extension/lib/privacy-detect.js');
+  const context = () => ({ known: [], patterns: [], modelSpans: {}, settings: effectiveSettings({}), identifierTypes: {}, model: { ready: true } });
+  const dialog = async () => { throw new Error('no dialog'); };
+  const tab = { id: page.id, url: `${page.url}#x` };
+  const lookAt = async (pages, text, { redact = [], plain = [], at = tab, caseCtx = ctx } = {}) => {
+    const st = prepare({ purpose: 'assistant-look', title: 't', parts: [{ id: 'page', label: 'p', kind: 'text', text: `The page at x\n\n${text}` }], compose: () => [] }, context());
+    return lookPresenter({ tab: at, page: text, context: caseCtx, approved: new Set(), pages, ask: async (p) => {
+      for (const t of redact) p.look.state.extra.push({ text: t, category: 'person_name' });
+      for (const f of review(p.look.state).parts[0].findings) if (plain.includes(f.text)) p.look.state.over[f.key] = false;
+      return true;
+    } })(st, { review, dialog });
+  };
+  // Contacts keeps "Jordan" (an emergency contact) redacted; Summary ("Jordan Road" depot) sends it as written.
+  const pages = new Map();
+  await lookAt(pages, 'Contacts\nEmergency contact Jordan\nPhone 07700 900123', { redact: ['Jordan'] });
+  await lookAt(pages, 'Summary\nDepot Jordan Road\nPhone 07700 900123', { redact: ['Jordan'] });
+  const entry = pages.get(page.url.split('#')[0]);
+  for (const v of entry.views) v.decided.set('Jordan', v.page.startsWith('Summary') ? false : true);
+  entry.decided.set('Jordan', false);
+  entry.redacted = entry.redacted.filter((x) => x.text !== 'Jordan');
+  const asked = [];
+  const st = prepare({ purpose: 'profile', title: 't', parts: [{ id: 'html', label: 'h', kind: 'html', text: '<p>Depot Jordan Road</p>' }, { id: 'view1', label: 'v (at 10:00)', kind: 'html', text: '<dt>Emergency contact</dt><dd>Jordan</dd>' }], compose: () => [] }, context());
+  assert.equal(await lookPresenter({ tab, page: entry.page, context: ctx, match: true, approved: new Set(), pages, ask: async (p) => { asked.push(p); return true; } })(st, { review, dialog }), true);
+  assert.equal(asked.length, 1, 'asked: another view goes');
+  assert.doesNotMatch(review(st).parts[1].sent, /Jordan/, 'redacted in the view: redaction wins');
+  // Another person at the same address (nothing redacted in common): the earlier views go.
+  await lookAt(pages, 'Contacts\nEmergency contact Sam\nPhone 07700 900999', { redact: ['Sam'] });
+  assert.deepEqual(pages.get(page.url.split('#')[0]).views.map((v) => v.page.split('\n')[0]), ['Contacts'], 'only the new person’s view');
+  assert.match(pages.get(page.url.split('#')[0]).views[0].page, /Sam/);
+  // Another case open: likewise.
+  const other = () => ({ ...ctx(), data: { ...ctx().data, case: { id: 'another-case' } } });
+  await lookAt(pages, 'Summary\nPhone 07700 900999', { caseCtx: other });
+  assert.deepEqual(pages.get(page.url.split('#')[0]).views.map((v) => v.page.split('\n')[0]), ['Summary']);
+  // Each view keeps its full address, hash and all, for the sidebar to send only those at the address open now.
+  assert.equal(pages.get(page.url.split('#')[0]).views[0].url, tab.url);
+});
+
+test('views of a page: a text redacted in another view is redacted everywhere, but inside the labels and headings where it was a label word (R5-1)', async () => {
+  const { lookPresenter } = await import('../../extension/sidebar/look.js');
+  const { prepare, review } = await import('../../extension/lib/ai/boundary.js');
+  const { effectiveSettings } = await import('../../extension/lib/privacy-detect.js');
+  const context = () => ({ known: [], patterns: [], modelSpans: {}, settings: effectiveSettings({}), identifierTypes: {}, model: { ready: true } });
+  const dialog = async () => { throw new Error('no dialog'); };
+  // An earlier look redacted the History cells "Employment" (a label word there: not inside its labels and heading)
+  // and "Universal Credit", the line values "Beacon Bakery" and "Kwesi Mensah", and the Member cell "Kwesi".
+  const text = 'Employment and income\nEmployment status\nEmployed\nType\tEmployer or benefit\nEmployment\tBeacon Bakery';
+  const redacted = [{ text: 'Employment', category: 'reference', notIn: ['Employment and income', 'Employment status'] }, { text: 'Universal Credit', category: 'reference' },
+    { text: 'Beacon Bakery', category: 'reference' }, { text: 'Kwesi Mensah', category: 'reference' }, { text: 'Kwesi', category: 'reference' }];
+  const view = { page: text, url: page.url, caseId: ctx().data?.case?.id || null, at: Date.now(), decided: new Map(redacted.map((x) => [x.text, true])), extra: [], redacted, pairs: {}, name: null, staff: [] };
+  const pages = new Map([[page.url, { page: text, decided: new Map(view.decided), extra: [], redacted, views: [view] }]]);
+  const html = '<h1>Employment and income</h1><dl><dt>Employment status</dt><dd>Employed</dd></dl><table><tr><td>Employment</td><td>Beacon Bakery</td></tr><tr><td>Benefit</td><td> Universal Credit </td></tr></table>'
+    + '<p>Works at Beacon Bakery on weekends, ask Kwesi Mensah to confirm. Employment checked.</p><h2>Kwesi benefits</h2>';
+  const st = prepare({ purpose: 'profile', title: 't', parts: [{ id: 'html', label: 'h', kind: 'html', text: html }, { id: 'view1', label: 'v (at 10:00)', kind: 'html', text: html }], compose: () => [] }, context());
+  assert.equal(await lookPresenter({ tab: { id: page.id, url: page.url }, page: text, context: ctx, match: true, approved: new Set(), pages, ask: async () => true })(st, { review, dialog }), true);
+  for (const sent of review(st).parts.map((p) => p.sent)) {
+    assert.match(sent, /<h1>Employment and income<\/h1>/, 'the heading as written');
+    assert.match(sent, /<dt>Employment status<\/dt>/, 'the label as written');
+    assert.doesNotMatch(sent, /<td>Employment<\/td>|Universal Credit|Employment checked/, 'the cells, and the label word in prose, redacted');
+    assert.doesNotMatch(sent, /Beacon Bakery|Kwesi/, 'a line’s values and a person’s name redacted everywhere: prose, a heading');
+  }
 });
 
 test('a question with several answers: GOV.UK checkboxes, Something else opening a box; then Check the flow, opening the Flow builder', async () => {
@@ -592,7 +704,7 @@ test('✦ Make a flow from this procedure: drafted, opened, and the assistant st
   // The start, sent without a preview; then the conversation, on the flow just made.
   assert.match(await startSent(), /# Change of circumstances/);
   await until(() => /Step 1 is on Case Manager/.test(byKey('as-log')?.textContent || ''), 'the assistant’s first message');
-  const made = local.flows.find((f) => f.procedure?.id === 'change-of-circumstances');
+  const made = flowsOf(local).find((f) => f.procedure?.id === 'change-of-circumstances');
   assert.ok(made && byKey('as-pane'), 'the new flow, open, with the assistant');
   assert.equal(byKey('fv-tab-assistant').getAttribute('aria-selected'), 'true', 'the assistant is the tab in view');
   byKey('fv-tab-manual').click();
@@ -601,7 +713,7 @@ test('✦ Make a flow from this procedure: drafted, opened, and the assistant st
   (await until(() => byKey('as-close'), 'the conversation again')).click();
   await until(() => byKey('fv-tab-manual')?.getAttribute('aria-selected') === 'true', 'closed: Build by hand in view');
   await until(() => !byKey('as-pane'), 'closed');
-  await browser.storage.local.set({ flows: local.flows.filter((f) => f !== made) });
+  await storeFlows(browser.storage.local, flowsOf(local).filter((f) => f !== made));
 });
 
 test('✦ Make a flow from this procedure says why when the assistant isn’t offered, and drafts without it', async () => {
@@ -642,23 +754,30 @@ test('New flow, step 1: the library’s procedures by source and its forms, to p
   assert.equal(byKey('fl-start-skip').textContent, 'Continue without a procedure');
   assert.equal(byKey('fl-start-procedures').open, false, 'folded until opened');
   assert.equal(byKey('fl-start-forms').open, false);
-  assert.match(byKey('fl-start-procedures').querySelector('summary').textContent, /Written procedures3/);
-  assert.match(byKey('fl-start-group-northshire-handbook').textContent, /^Northshire Handbook3 procedures/);
-  assert.equal(byKey('fl-start-pager-group-northshire-handbook'), null, 'one page');
+  assert.match(byKey('fl-start-procedures').querySelector('summary').textContent, /Written procedures10/);
+  assert.match(byKey('fl-start-group-northshire-handbook').textContent, /^Northshire Handbook10 procedures/);
+  assert.equal(byKey('fl-start-page-group-northshire-handbook').textContent, '1–5 of 10', 'ten procedures: five at a time');
   const use = byKey('fl-start-use-library-change-of-circumstances');
   assert.equal(use.textContent, '✦ Use this', 'it starts the assistant');
   assert.ok(use.classList.contains('magic'));
   assert.ok(byKey('fl-start-form-dhp'), 'the library’s forms too');
-  assert.ok(byKey('fl-start-proc-library-rent-support-review'), 'every procedure listed, with no search');
-  assert.equal(byKey('fl-start-filter'), null, 'too few to need narrowing');
+  // Every procedure listed, with no search: the first five, then the rest on the next page.
+  const listed = () => [...byKey('fl-start-group-northshire-handbook').querySelectorAll('[data-key^="fl-start-proc-"]')].map((li) => li.dataset.key.replace('fl-start-proc-library-', ''));
+  assert.deepEqual(listed(), ['arrears-chase', 'arrears-recovery', 'change-of-circumstances', 'council-tax-support', 'hardship-fund']);
+  byKey('fl-start-next-group-northshire-handbook').click();
+  await until(() => byKey('fl-start-proc-library-rent-support-review'), 'the next page');
+  assert.deepEqual(listed(), ['housing-costs-check', 'rent-support-review', 'tenancy-records-check', 'tenancy-support-award', 'tenancy-sustainment']);
+  byKey('fl-start-prev-group-northshire-handbook').click();
+  await until(() => byKey('fl-start-use-library-change-of-circumstances'), 'back to the first page');
+  assert.ok(byKey('fl-start-filter'), 'ten procedures and the forms: a box to narrow them');
   byKey('fl-start-use-library-change-of-circumstances').click();
   assert.match(await startSent(), /# Change of circumstances/);
   await until(() => /Step 1 is on Case Manager/.test(byKey('as-log')?.textContent || ''), 'the assistant’s first message');
-  const made = local.flows.find((f) => f.procedure?.id === 'change-of-circumstances');
+  const made = flowsOf(local).find((f) => f.procedure?.id === 'change-of-circumstances');
   assert.ok(made && made.procedure.from === 'library');
   byKey('as-close').click();
   await until(() => !byKey('as-pane'), 'closed');
-  await browser.storage.local.set({ flows: local.flows.filter((f) => f !== made) });
+  await storeFlows(browser.storage.local, flowsOf(local).filter((f) => f !== made));
 });
 
 test('New flow, step 1: more than five procedures shown five at a time, Previous and Next', async () => {
@@ -710,9 +829,9 @@ test('New flow with a case open: the case is closed first, before any step', asy
   byKey('fl-start-cancel').click();
 });
 
-test('New flow, skipped to the name, ✦ described: the steps drafted, previewed first and checked before use; the assistant starts on them', async () => {
-  const description = 'Read the arrears from the Harbour Homes rent account. Check they are under £2,000. Then fill the DHP form.';
-  const reply = {
+test('New flow, skipped to the name, ✦ described: the flow made with the description as its guidance, and the assistant starts on it, writes the steps and drafts the flow', async () => {
+  const description = '1. Read the arrears on Harbour Homes\n2. Under £2,000\n3. Fill the DHP form';
+  const steps = {
     summary: 'Help with rent arrears',
     systems: [{ id: 'hh', name: 'Harbour Homes' }],
     values: [{ id: 'rentArrears', name: 'Rent arrears', type: 'money' }],
@@ -721,9 +840,13 @@ test('New flow, skipped to the name, ✦ described: the steps drafted, previewed
       { id: 's2', kind: 'check', text: 'Check the arrears are under £2,000.', check: { value: 'rentArrears', below: 2000 } },
       { id: 's3', kind: 'fill', text: 'Fill the DHP form.', fills: ['rentArrears'] },
     ],
-    notes: 'The DHP form’s system isn’t named.',
   };
-  gateway = scriptedGateway([gatewayJson({ steps: [{ id: 's1', kind: 'read', text: 'Read it.', reads: ['missing'] }] }), gatewayJson(reply), { text: 'Where is Harbour Homes?' }]);
+  gateway = scriptedGateway([
+    // A note of several values: refused with the reason, for the assistant to fix; nothing changes.
+    { calls: [{ name: 'write_steps', args: { ...steps, steps: [...steps.steps, { id: 's4', kind: 'note', text: 'Note it.', notes: ['rentArrears'] }] } }] },
+    { calls: [{ name: 'write_steps', args: steps }] },
+    { text: 'Where is Harbour Homes?' },
+  ]);
   await newFlow();
   byKey('fl-start-skip').click();
   await until(() => byKey('fl-start-title')?.textContent === 'Step 2 of 3: Name the flow', 'the name');
@@ -740,43 +863,29 @@ test('New flow, skipped to the name, ✦ described: the steps drafted, previewed
   assert.equal(byKey('fl-start-send').disabled, true, 'nothing to send yet');
   type(byKey('fl-start-describe'), description);
   await until(() => !byKey('fl-start-send').disabled, 'ready');
-  // An answer that can't be used: nothing is made, and it says why.
   byKey('fl-start-send').click();
-  const preview = await sendPreview('the description');
-  assert.match(preview.textContent, /Draft the flow’s steps from your description/);
-  assert.match(preview.textContent, /Your description of the work/);
-  await until(() => byKey('fl-start-errors'), 'the errors');
-  byKey('fl-start-review-edit').click();
-  await until(() => !doc.querySelector('[role=dialog]') && doc.activeElement === byKey('fl-start-describe'), 'back to the description');
-  assert.equal(byKey('fl-start-describe').value, description, 'kept');
-  assert.ok(!local.flows.some((f) => f.name === 'Arrears help'), 'nothing made');
-  // Again: steps, shown before anything is made.
-  byKey('fl-start-send').click();
-  await sendPreview('the description again');
-  await until(() => byKey('fl-start-steps'), 'the steps to check');
-  assert.match(byKey('fl-start-steps').textContent, /Read the arrears from the rent account/);
-  // Visualised in the dialog, a button for each step; the steps as text a switch away, which redraws the dialog.
-  assert.ok(byKey('fl-start-steps').querySelector('[data-key^="vis-node-proc-review-"]'), 'the steps as a graph');
-  byKey('vw-review-tab-text').click();
-  await until(() => byKey('fl-start-steps') && !byKey('fl-start-steps').querySelector('.vis'), 'the steps as text');
-  assert.match(byKey('fl-start-steps').textContent, /Read the arrears from the rent account/);
-  byKey('vw-review-tab-visualise').click();
-  await until(() => byKey('fl-start-steps')?.querySelector('.vis'), 'visualised again');
-  assert.match(byKey('fl-start-notes').textContent, /The DHP form’s system isn’t named/);
-  byKey('fl-start-review-use').click();
-  assert.match(await startSent(), /Arrears help/);
+  // The start: the name, the description and the flow as it is, and no procedure.
+  const start = await startSent();
+  assert.match(start, /Help me build this flow\. It has no procedure and no steps yet/);
+  assert.match(start, /Arrears help/);
+  assert.match(start, /Under £2,000/);
   await until(() => /Where is Harbour Homes\?/.test(byKey('as-log')?.textContent || ''), 'the assistant’s first message');
-  assert.match(byKey('as-about').textContent, /build a flow from the steps from your description/);
-  const made = local.flows.find((f) => f.name === 'Arrears help');
+  const refusal = JSON.stringify(gateway.requests[1].body.messages.at(-1));
+  assert.match(refusal, /The steps can’t be used, so nothing changed: Step s4: notes must be a value id/);
+  const made = flowsOf(local).find((f) => f.name === 'Arrears help');
+  assert.equal(made.guidance, description, 'the guidance is the person’s own words');
   assert.equal(made.procedure.from, 'described');
   assert.equal(made.procedure.id, 'described-arrears-help');
-  assert.equal(made.guidance, description, 'the guidance is the person’s own words');
+  assert.deepEqual(made.procedure.doc.steps.map((x) => x.id), ['s1', 's2', 's3']);
+  assert.deepEqual(made.pages.map((p) => p.role).sort(), ['input', 'output'], 'drafted from the steps, the blank pages gone');
+  assert.ok(Object.hasOwn(made.fields, 'rentArrears'));
+  assert.match(byKey('as-about').textContent, /build a flow from the steps from your description/);
+  // Undo takes the steps back too.
+  byKey('as-undo').click();
+  await until(() => !flowsOf(local).find((f) => f.name === 'Arrears help').procedure, 'undone');
   byKey('as-close').click();
   await until(() => !byKey('as-pane'), 'closed');
-  byKey('fv-tab-manual')?.click();
-  await until(() => byKey('proc-save-described'), 'the steps can be saved as a procedure file');
-  assert.equal(byKey('proc-panel-title').textContent, 'Steps from your description');
-  await browser.storage.local.set({ flows: local.flows.filter((f) => f !== made) });
+  await storeFlows(browser.storage.local, flowsOf(local).filter((f) => f.name !== 'Arrears help'));
 });
 
 test('New flow, Change and Cancel; built manually: an empty flow with the name typed, as before', async () => {
@@ -792,17 +901,302 @@ test('New flow, Change and Cancel; built manually: an empty flow with the name t
   type(await until(() => byKey('fl-start-name'), 'the name'), 'Manual');
   byKey('fl-start-manual').click();
   await until(() => byKey('fl-name')?.value === 'Manual', 'the new flow, named');
-  const made = local.flows.find((f) => f.name === 'Manual');
+  const made = flowsOf(local).find((f) => f.name === 'Manual');
   assert.ok(made && !made.procedure);
-  await browser.storage.local.set({ flows: local.flows.filter((f) => f !== made) });
+  // The assistant's tab is there on a flow built manually too, the flow builder chosen; started, it builds from
+  // what the person tells it.
+  assert.equal(byKey('fv-tab-manual').getAttribute('aria-selected'), 'true');
+  gateway = scriptedGateway([{ text: 'How is the work done?' }]);
+  byKey('fv-tab-assistant').click();
+  (await until(() => byKey('as-start'), 'the assistant’s tab')).click();
+  const start = await startSent();
+  assert.match(start, /It has no procedure and no steps yet: I haven’t said how the work is done yet/);
+  assert.match(start, /The flow is called “Manual”/);
+  await until(() => /How is the work done\?/.test(byKey('as-log')?.textContent || ''), 'its first message');
+  byKey('as-close').click();
+  await until(() => !byKey('as-pane'), 'closed');
+  await storeFlows(browser.storage.local, flowsOf(local).filter((f) => f !== made));
 });
 
 test('New flow, step 1: a library form, copied with its templates, as Make a flow from a library form did', async () => {
   await newFlow();
   byKey('fl-start-use-form-dhp').click();
-  await until(() => byKey('fl-name') && local.flows.some((f) => f.name === 'Discretionary housing payment'), 'the flow, open');
-  const made = local.flows.find((f) => f.name === 'Discretionary housing payment');
+  await until(() => byKey('fl-name') && flowsOf(local).some((f) => f.name === 'Discretionary housing payment'), 'the flow, open');
+  const made = flowsOf(local).find((f) => f.name === 'Discretionary housing payment');
   assert.ok(made.pages.some((p) => p.role === 'output' && p.draft), 'the form, with its template');
   assert.equal(byKey('fl-lib-form'), null, 'no other place to do it');
-  await browser.storage.local.set({ flows: local.flows.filter((f) => f !== made) });
+  await storeFlows(browser.storage.local, flowsOf(local).filter((f) => f !== made));
+});
+
+test('It’s open for a page made but never tested, now open on another page (the notice, not the tenancy): made again from the tab; one tested OK stays', async () => {
+  const { pageToMakeHere } = await import('../../extension/sidebar/flows.js');
+  const tenancy = 'https://hh.example/tenancy-HH-1.html';
+  const notice = 'https://hh.example/notice-HH-1.html';
+  const page = { id: 'p-s7', role: 'input', name: 'Possession notice', draft: newPageDraft({ url: tenancy, title: 'Tenancy', from: 'you' }) };
+  const at = (url) => ({ data: { flows: [{ id: 'f1', pages: [page], fields: {} }] }, ui: { page: { url }, info: {} } });
+  assert.equal(pageToMakeHere(at(tenancy), 'f1', 'p-s7'), null, 'open where it was made: nothing to make');
+  assert.equal(pageToMakeHere(at(notice), 'f1', 'p-s7'), page, 'open on another page: made again from it');
+  page.draft.tested = { ok: true, fields: {}, leaks: [] };
+  assert.equal(pageToMakeHere(at(notice), 'f1', 'p-s7'), null, 'tested OK: stays as it is');
+});
+
+test('A page made after others were tested: its address uses their values (this flow’s fields, kept in memory only, forgotten with the case or the flow), and says what a case can’t open', async () => {
+  const { knownValues, rememberValues, addressNote, forgetValues } = await import('../../extension/sidebar/flows.js');
+  const fields = { clientId: { label: 'Client ID' }, nino: { label: 'NI number', type: 'nino' }, claimNo: { label: 'Claim number' }, tenancyRef: { label: 'Landlord reference' } };
+  const flow = { id: 'f-addr', fields, pages: ['p-case', 'p-claim', 'p-plan', 'p-rent', 'p-case2'].map((id) => ({ id, role: 'input', name: id })) };
+  const other = { id: 'f-other', fields, pages: [{ id: 'p-x', role: 'input', name: 'x' }] };
+  const context = { data: { flows: [flow, other], case: null } };
+  rememberValues(context, flow, 'p-case', { clientId: { count: 1, value: 'NC-7497' }, nino: { count: 1, value: 'qq 86 58 75 b' }, surname: { count: 1, value: 'Kowalska' }, rows: { rows: true, count: 3 }, none: { count: 0, value: '' } });
+  rememberValues(context, flow, 'p-claim', { claimNo: { count: 1, value: 'CL-28554' } });
+  assert.deepEqual(knownValues(context, 'f-addr', 'p-claim'), { clientId: 'NC-7497', nino: 'qq 86 58 75 b' }, 'never its own page’s, a field not the flow’s, a list or a value not found; as read, as a clip keeps it');
+  assert.deepEqual(knownValues(context, 'f-other', 'p-x'), {}, 'another flow’s are its own');
+  bindPage(flow, 'p-plan', { url: 'http://localhost:8787/demo/plans/clients/NC-7497/claims/CL-28554.html', title: 'Plan', known: knownValues(context, 'f-addr', 'p-plan') });
+  assert.equal(flow.pages[2].draft.profile.urlPattern, 'http://localhost:8787/demo/plans/clients/{clientId}/claims/{claimNo}.html');
+  const rents = flow.pages[3];
+  rents.draft = newPageDraft({ url: 'http://localhost:8787/demo/rents/statement/0037571.html', title: 'Rent' });
+  rents.draft.tested = { ok: true, url: 'http://localhost:8787/demo/rents/statement/0037571.html' };
+  rememberValues(context, flow, 'p-case2', { tenancyRef: { count: 1, value: 'HH-37571' } });
+  assert.deepEqual(addressNote(context, 'f-addr', rents), { vars: [], ref: true, same: false, yourself: false, unknown: false, padded: [], ambiguous: false, shown: false, held: false }, 'leading zeros: written by filters now, so nothing is unknown');
+  assert.equal(readdress(rents.draft, rents.draft.tested.url, knownValues(context, 'f-addr', 'p-rent')), true);
+  assert.equal(rents.draft.profile.urlPattern, 'http://localhost:8787/demo/rents/statement/{tenancyRef|digits|pad:7}.html', 'the tenancy number’s digits, padded to 7 (profile 3)');
+  assert.deepEqual(addressNote(context, 'f-addr', rents), { vars: ['tenancyRef'], ref: false, same: false, yourself: false, unknown: false, padded: [], ambiguous: false, shown: false, held: false });
+  // A case opened (or ended) since: what was read before is forgotten.
+  context.data.case = { id: 'case-1', library: { commit: 'abc' } };
+  assert.deepEqual(knownValues(context, 'f-addr', 'p-plan'), {}, 'forgotten when the case changes');
+  context.data.case = null;
+  rememberValues(context, flow, 'p-case', { clientId: { count: 1, value: 'NC-7497' } });
+  forgetValues('f-addr');
+  assert.deepEqual(knownValues(context, 'f-addr', 'p-plan'), {}, 'forgotten when the flow is deleted');
+  rememberValues(context, flow, 'p-case', { clientId: { count: 1, value: 'NC-7497' } });
+  context.data.flows = [other];
+  assert.deepEqual(knownValues(context, 'f-addr', 'p-plan'), {}, 'a flow gone');
+  // Another flow's open case lends nothing.
+  context.data.flows = [flow];
+  context.data.case = { id: 'case-2', library: { commit: 'flow-addr-extra-123abc' }, ref: 'X' };
+  context.data.caseLib = { fields };
+  assert.deepEqual(knownValues(context, 'f-addr', 'p-plan'), {}, 'a flow whose id only begins the same');
+  // This flow's own case lends its values; when the sidebar loads with the case ended, what was read goes at once.
+  const { forgetValuesBut } = await import('../../extension/sidebar/flows.js');
+  const { newCase: startCase, setManual: typeIn } = await import('../../extension/lib/case.js');
+  const own = { ...startCase({ commit: 'flow-addr-123abc', fields, forms: {} }, [], { noForms: true, id: 'case-3' }), library: { commit: 'flow-addr-123abc' } };
+  typeIn(own, 'clientId', 'NC-1111');
+  context.data.case = own;
+  assert.deepEqual(knownValues(context, 'f-addr', 'p-plan'), { ref: '', clientId: 'NC-1111' });
+  rememberValues(context, flow, 'p-case', { claimNo: { count: 1, value: 'CL-28554' } });
+  forgetValuesBut(null, [flow]);
+  context.data.case = null;
+  assert.deepEqual(knownValues(context, 'f-addr', 'p-plan'), {}, 'forgotten when the case ended');
+});
+
+test('make_template with a value to bind: the template request carries the label just bound, though the sidebar hasn’t caught up yet', async () => {
+  const { updateFlow } = await import('../../extension/lib/core.js');
+  await updateFlow(drafted.id, (f) => { f.pages.find((p) => p.id === 'p-s15').draft = newPageDraft({ url: page.url, title: 'Tenancy' }); delete f.fields.monthlyRent?.bound; });
+  await setSettings({ toolCalling: { baseUrl: AI.baseUrl, model: AI.model, api: AI.api, ok: true, at: '2026-12-04T09:00:00.000Z' } });
+  gateway = scriptedGateway([
+    { calls: [{ name: 'open_page', args: { request: 'Open the tenancy.', page: 'p-s15' } }] },
+    // From the binding on, the sidebar isn't told of the change until the template request has been sent.
+    () => { hold(); return { calls: [{ name: 'make_template', args: { page: 'p-s15', values: { monthlyRent: 'Monthly rent (£)' } } }] }; },
+    () => { release(); return { text: JSON.stringify({ name: 'Tenancy', fields: { monthlyRent: "page.valueFor('Monthly rent (£)') | number" } }) }; },
+    { text: 'Done.' },
+  ]);
+  await openFlow();
+  (await until(() => byKey('proc-assistant'), 'offered')).click();
+  await startSent();
+  byKey(await until(() => byKey('as-open-done') && 'as-open-done', 'the request')).click();
+  await letPageIn();
+  // The template request, on the page just let in: sent with the label the same call bound.
+  await until(() => gateway.requests.length >= 3 || doc.querySelector('[role=dialog]') || /make the template/.test(byKey('as-pending-title')?.textContent || ''), `the template request (${gateway.requests.length} requests; ${byKey('as-log')?.textContent.slice(-300)})`);
+  if (doc.querySelector('[role=dialog]')) byKey('px-send').click();
+  else if (byKey('as-look-send')) byKey('as-look-send').click();
+  const sent = await until(() => gateway.requests.find((r) => /Case fields:/.test(JSON.stringify(r.body))), 'the template request sent');
+  assert.match(JSON.stringify(sent.body), /next to “Monthly rent \(£\)”/);
+  await until(() => /Done\./.test(byKey('as-log').textContent), 'the conversation goes on');
+  byKey('as-close').click();
+  await until(() => !byKey('as-pane'), 'closed');
+});
+test('make_template on a page with tabs: the request holds every view of it the person let in, each as captured then, its redactions kept; one refused isn’t sent; the card says so', async () => {
+  const { updateFlow } = await import('../../extension/lib/core.js');
+  byKey('fl-back')?.click();
+  await updateFlow(drafted.id, (f) => { f.pages.find((p) => p.id === 'p-s15').draft = newPageDraft({ url: page.url, title: 'Tenancy' }); });
+  await setSettings({ toolCalling: { baseUrl: AI.baseUrl, model: AI.model, api: AI.api, ok: true, at: '2026-12-04T09:00:00.000Z' } });
+  // Each tab of the record has its phone number at the top: the same record.
+  const top = 'Call 07700 900123';
+  const views = {
+    summary: [`Tenancy\n${top}\nSummary\nMonthly rent (£) 850.00`, `<main><h1>Tenancy</h1><p>${top}</p><section aria-label="Summary"><p>Monthly rent (£) 850.00</p></section></main>`, []],
+    // A note beside its label: redacted as a labelled value in the look, though nothing else would find it.
+    identity: [`Tenancy\n${top}\nIdentity\nNI number QQ 12 34 56 C\nNote ask for the caretaker first`, `<main><h1>Tenancy</h1><p>${top}</p><section aria-label="Identity"><dl><dt>NI number</dt><dd>QQ 12 34 56 C</dd><dt>Note</dt><dd>ask for the caretaker first</dd></dl></section></main>`, ['ask for the caretaker first']],
+    contact: [`Tenancy\n${top}\nContact\nEmail jo@example.org`, `<main><h1>Tenancy</h1><p>${top}</p><section aria-label="Contact"><dl><dt>Email</dt><dd>jo@example.org</dd></dl></section></main>`, []],
+  };
+  const show = (v) => { [pageText, captured] = views[v]; labelled.splice(0, labelled.length, ...views[v][2]); };
+  show('identity');
+  gateway = scriptedGateway([
+    { calls: [{ name: 'open_page', args: { request: 'Open the Identity tab.', page: 'p-s15' } }] },
+    { calls: [{ name: 'open_page', args: { request: 'Open the Contact tab.', page: 'p-s15' } }] },
+    { calls: [{ name: 'open_page', args: { request: 'Open the Summary tab.', page: 'p-s15' } }] },
+    { calls: [{ name: 'make_template', args: { page: 'p-s15' } }] },
+    { text: JSON.stringify({ name: 'Tenancy', fields: { monthlyRent: "page.valueFor('Monthly rent (£)') | number" } }) },
+    { text: 'Done.' },
+  ]);
+  await openFlow();
+  (await until(() => byKey('proc-assistant'), 'offered')).click();
+  await startSent();
+  byKey(await until(() => byKey('as-open-done') && 'as-open-done', 'the request for Identity')).click();
+  await letPageIn();
+  // The Contact tab: not let in.
+  show('contact');
+  byKey(await until(() => byKey('as-open-done') && 'as-open-done', 'the request for Contact')).click();
+  byKey(await until(() => byKey('as-look-cancel') && 'as-look-cancel', 'the look at Contact')).click();
+  await until(() => gateway.requests.length >= 3, 'the refusal told');
+  show('summary');
+  byKey(await until(() => byKey('as-open-done') && 'as-open-done', 'the request for Summary')).click();
+  await letPageIn();
+  // The page is as it was let in, but another view goes with it: the card is shown, saying so.
+  await until(() => byKey('as-look-views') && /make the template/.test(byKey('as-pending-title')?.textContent || ''), 'the template request’s card');
+  assert.match(byKey('as-look-views').textContent, /^Also sends an earlier view of this page you let it see \(\d\d:\d\d\)\.$/);
+  byKey('as-look-send').click();
+  const sent = JSON.stringify((await until(() => gateway.requests.find((r) => /Case fields:/.test(JSON.stringify(r.body))), 'the template request sent')).body);
+  assert.match(sent, /aria-label=\\"Summary\\"/, 'the view open now');
+  assert.match(sent, /aria-label=\\"Identity\\"[^]*NI number/, 'the Identity tab as it was let in');
+  assert.doesNotMatch(sent, /QQ 12 34 56 C/, 'its NI number redacted, as in the look');
+  assert.doesNotMatch(sent, /caretaker/, 'its note redacted, as in the look, though nothing finds it now');
+  assert.doesNotMatch(sent, /Contact|jo@example/, 'not the view the person refused');
+  await until(() => /Done\./.test(byKey('as-log').textContent), 'the conversation goes on');
+  byKey('as-close').click();
+  await until(() => !byKey('as-pane'), 'closed');
+  [pageText, captured] = ['Tenancy\nMonthly rent (£) 850.00', '<main><h1>Tenancy</h1><p>Monthly rent (£) 850.00</p></main>'];
+  labelled.splice(0);
+});
+test('another person at the same address, sharing only who is signed in: their earlier view isn’t sent with the template request (R2-3)', async () => {
+  const { updateFlow } = await import('../../extension/lib/core.js');
+  byKey('fl-back')?.click();
+  await updateFlow(drafted.id, (f) => { f.pages.find((p) => p.id === 'p-s15').draft = newPageDraft({ url: page.url, title: 'Tenancy' }); });
+  const NOTE = 'Prefers visits after school run, ex partner not to be told new address';
+  const views = {
+    summary: ['Tenancy\nSigned in as Bea Officer\nTenant John Smith\nSummary\nMonthly rent (£) 850.00', '<main><h1>Tenancy</h1><p>Signed in as Bea Officer</p><p>Tenant John Smith</p><section aria-label="Summary"><p>Monthly rent (£) 850.00</p></section></main>', [{ text: '850.00', label: 'Monthly rent (£)', cell: false }, { text: 'John Smith', label: 'Tenant', cell: false }, { text: 'Bea Officer', label: 'Signed in as', cell: false }]],
+    notes: [`Tenancy\nSigned in as Bea Officer\nTenant Maria Kowalska\nNotes\nCase note ${NOTE}`, `<main><h1>Tenancy</h1><p>Signed in as Bea Officer</p><p>Tenant Maria Kowalska</p><section aria-label="Notes"><dl><dt>Case note</dt><dd>${NOTE}</dd></dl></section></main>`, [{ text: NOTE, label: 'Case note', cell: false }, { text: 'Maria Kowalska', label: 'Tenant', cell: false }, { text: 'Bea Officer', label: 'Signed in as', cell: false }]],
+  };
+  const show = (v) => { [pageText, captured] = views[v]; labelled.splice(0, labelled.length, ...views[v][2]); };
+  show('notes');
+  gateway = scriptedGateway([
+    { calls: [{ name: 'open_page', args: { request: 'Open the Notes tab.', page: 'p-s15' } }] },
+    { calls: [{ name: 'open_page', args: { request: 'Open the Summary tab.', page: 'p-s15' } }] },
+    { calls: [{ name: 'make_template', args: { page: 'p-s15' } }] },
+    { text: JSON.stringify({ name: 'Tenancy', fields: { monthlyRent: "page.valueFor('Monthly rent (£)') | number" } }) },
+    { text: 'Done.' },
+  ]);
+  await openFlow();
+  (await until(() => byKey('proc-assistant'), 'offered')).click();
+  await startSent();
+  byKey(await until(() => byKey('as-open-done') && 'as-open-done', 'the request for Notes')).click();
+  await letPageIn();
+  show('summary');
+  byKey(await until(() => byKey('as-open-done') && 'as-open-done', 'the request for Summary')).click();
+  await letPageIn();
+  // The page now, as let in, and no other view: sent without asking again.
+  const sent = JSON.stringify((await until(() => gateway.requests.find((r) => /Case fields:/.test(JSON.stringify(r.body))), 'the template request sent')).body);
+  assert.doesNotMatch(sent, /aria-label=\\"Notes\\"/, 'Maria Kowalska’s Notes view isn’t sent with John Smith’s page');
+  assert.ok(!sent.includes('school run'));
+  await until(() => /Done\./.test(byKey('as-log').textContent), 'the conversation goes on');
+  byKey('as-close').click();
+  await until(() => !byKey('as-pane'), 'closed');
+  [pageText, captured] = ['Tenancy\nMonthly rent (£) 850.00', '<main><h1>Tenancy</h1><p>Monthly rent (£) 850.00</p></main>'];
+  labelled.splice(0);
+});
+test('another person at the same address, their name a heading with no label, sharing only who is signed in: their earlier view isn’t sent (R3-2)', async () => {
+  const { updateFlow } = await import('../../extension/lib/core.js');
+  byKey('fl-back')?.click();
+  await updateFlow(drafted.id, (f) => { f.pages.find((p) => p.id === 'p-s15').draft = newPageDraft({ url: page.url, title: 'Tenancy' }); });
+  const NOTE = 'Prefers visits after school run, ex partner not to be told new address';
+  const views = {
+    summary: ['Tenancy\nSigned in as Bea Officer\nJohn Smith\nSummary\nMonthly rent (£) 850.00', '<main><h1>Tenancy</h1><p>Signed in as Bea Officer</p><h2>John Smith</h2><section aria-label="Summary"><p>Monthly rent (£) 850.00</p></section></main>', [{ text: '850.00', label: 'Monthly rent (£)', cell: false }, { text: 'Bea Officer', label: 'Signed in as', cell: false }]],
+    notes: [`Tenancy\nSigned in as Bea Officer\nMaria Kowalska\nNotes\nCase note ${NOTE}`, `<main><h1>Tenancy</h1><p>Signed in as Bea Officer</p><h2>Maria Kowalska</h2><section aria-label="Notes"><dl><dt>Case note</dt><dd>${NOTE}</dd></dl></section></main>`, [{ text: NOTE, label: 'Case note', cell: false }, { text: 'Bea Officer', label: 'Signed in as', cell: false }]],
+  };
+  const show = (v) => { [pageText, captured] = views[v]; labelled.splice(0, labelled.length, ...views[v][2]); };
+  show('notes');
+  gateway = scriptedGateway([
+    { calls: [{ name: 'open_page', args: { request: 'Open the Notes tab.', page: 'p-s15' } }] },
+    { calls: [{ name: 'open_page', args: { request: 'Open the Summary tab.', page: 'p-s15' } }] },
+    { calls: [{ name: 'make_template', args: { page: 'p-s15' } }] },
+    { text: JSON.stringify({ name: 'Tenancy', fields: { monthlyRent: "page.valueFor('Monthly rent (£)') | number" } }) },
+    { text: 'Done.' },
+  ]);
+  await openFlow();
+  (await until(() => byKey('proc-assistant'), 'offered')).click();
+  await startSent();
+  byKey(await until(() => byKey('as-open-done') && 'as-open-done', 'the request for Notes')).click();
+  await letPageIn();
+  show('summary');
+  byKey(await until(() => byKey('as-open-done') && 'as-open-done', 'the request for Summary')).click();
+  await letPageIn();
+  // The page now, as let in, and no other view: sent without asking again.
+  const sent = JSON.stringify((await until(() => gateway.requests.find((r) => /Case fields:/.test(JSON.stringify(r.body))), 'the template request sent')).body);
+  assert.doesNotMatch(sent, /aria-label=\\"Notes\\"/, 'Maria Kowalska’s Notes view isn’t sent with John Smith’s page');
+  assert.ok(!sent.includes('school run'));
+  await until(() => /Done\./.test(byKey('as-log').textContent), 'the conversation goes on');
+  byKey('as-close').click();
+  await until(() => !byKey('as-pane'), 'closed');
+  [pageText, captured] = ['Tenancy\nMonthly rent (£) 850.00', '<main><h1>Tenancy</h1><p>Monthly rent (£) 850.00</p></main>'];
+  labelled.splice(0);
+});
+
+
+
+test('a client’s name on a line that only mentions a team isn’t staff: another person’s view at the same address goes (R4-1)', async () => {
+  const { lookPresenter } = await import('../../extension/sidebar/look.js');
+  const { prepare, review } = await import('../../extension/lib/ai/boundary.js');
+  const { effectiveSettings } = await import('../../extension/lib/privacy-detect.js');
+  const known = [{ category: 'person_name', text: 'Maria Kowalska' }, { category: 'person_name', text: 'John Smith' }, { category: 'person_name', text: 'Bea Officer' }, { category: 'date', text: '12/12/2026' }, { category: 'reference', text: 'Harbour Homes' }];
+  const context = () => ({ known, patterns: [], modelSpans: {}, settings: effectiveSettings({}), identifierTypes: {}, model: { ready: true } });
+  const tab = { id: page.id, url: 'http://localhost:8787/demo/probe5.html' };
+  const dialog = async () => { throw new Error('no dialog'); };
+  const A = 'Maria Kowalska · Rent team\nLandlord Harbour Homes\nUpdated 12/12/2026\nNotes\nCase note Prefers visits after school run';
+  const B = 'John Smith · Rent team\nLandlord Harbour Homes\nUpdated 12/12/2026\nSummary\nMonthly rent 850.00';
+  const look = (t) => prepare({ purpose: 'assistant-look', title: 't', parts: [{ id: 'page', label: 'p', kind: 'text', text: `The page at x\n\n${t}` }], compose: () => [] }, context());
+  const kept = async (texts) => {
+    const pages = new Map();
+    for (const t of texts) assert.equal(await lookPresenter({ tab, page: t, ask: async () => true, context: ctx, approved: new Set(), pages })(look(t), { review, dialog }), true);
+    return pages.get(tab.url).views.map((v) => v.page.split('\n')[0]);
+  };
+  assert.deepEqual(await kept([A, B]), ['John Smith · Rent team'], 'Maria’s view goes');
+  assert.deepEqual(await kept([A, B].map((x) => x.replace(' · Rent team', ''))), ['John Smith']);
+  // A name after a staff label is staff: two tabs of one record, the same officer signed in, stay together.
+  const tabs = ['Signed in as Bea Officer\nMaria Kowalska\nNotes', 'Officer: Bea Officer\nMaria Kowalska\nSummary'];
+  assert.equal((await kept(tabs)).length, 2);
+});
+
+test('PROBE6: a labelled value of another view, repeated in prose in that view, is redacted in the prose too (R5-1)', async () => {
+  const { updateFlow } = await import('../../extension/lib/core.js');
+  byKey('fl-back')?.click();
+  await updateFlow(drafted.id, (f) => { f.pages.find((p) => p.id === 'p-s15').draft = newPageDraft({ url: page.url, title: 'Tenancy' }); });
+  const views = {
+    summary: ['Tenancy\nHH-39455\nSummary\nMonthly rent (£) 850.00', '<main><h1>Tenancy</h1><p>HH-39455</p><section aria-label="Summary"><p>Monthly rent (£) 850.00</p></section></main>', [{ text: '850.00', label: 'Monthly rent (£)', cell: false }, { text: 'HH-39455', label: 'Reference', cell: false }]],
+    work: ['Tenancy\nHH-39455\nWork\nEmployer Beacon Bakery\nCase note Works at Beacon Bakery on weekends, ask Kwesi Mensah to confirm', '<main><h1>Tenancy</h1><p>HH-39455</p><section aria-label="Work"><dl><dt>Employer</dt><dd>Beacon Bakery</dd><dt>Contact</dt><dd>Kwesi Mensah</dd></dl><p>Works at Beacon Bakery on weekends, ask Kwesi Mensah to confirm</p></section></main>', [{ text: 'Beacon Bakery', label: 'Employer', cell: false }, { text: 'Kwesi Mensah', label: 'Contact', cell: false }, { text: 'HH-39455', label: 'Reference', cell: false }]],
+  };
+  const show = (v) => { [pageText, captured, labelled] = views[v]; };
+  show('work');
+  gateway = scriptedGateway([
+    { calls: [{ name: 'open_page', args: { request: 'Open the Work tab.', page: 'p-s15' } }] },
+    { calls: [{ name: 'open_page', args: { request: 'Open the Summary tab.', page: 'p-s15' } }] },
+    { calls: [{ name: 'make_template', args: { page: 'p-s15' } }] },
+    { text: JSON.stringify({ name: 'Tenancy', fields: { monthlyRent: "page.valueFor('Monthly rent (£)') | number" } }) },
+    { text: 'Done.' },
+  ]);
+  try {
+    await openFlow();
+    (await until(() => byKey('proc-assistant'), 'offered')).click();
+    await startSent();
+    byKey(await until(() => byKey('as-open-done') && 'as-open-done', 'the request for Work')).click();
+    await letPageIn();
+    assert.doesNotMatch(gateway.requests.map((r) => JSON.stringify(r.body)).join(''), /Beacon Bakery|Kwesi Mensah/, 'not in the look');
+    show('summary');
+    byKey(await until(() => byKey('as-open-done') && 'as-open-done', 'the request for Summary')).click();
+    await letPageIn();
+    for (let i = 0; i < 50 && !gateway.requests.some((r) => /Case fields:/.test(JSON.stringify(r.body))); i++) { byKey('as-look-send')?.click(); await new Promise((r) => setTimeout(r, 50)); }
+    const sent = JSON.stringify((await until(() => gateway.requests.find((r) => /Case fields:/.test(JSON.stringify(r.body))), 'the template request sent')).body);
+    assert.ok(sent.includes('aria-label=\\"Work\\"'), 'the Work view goes');
+    assert.deepEqual(sent.match(/Beacon Bakery|Kwesi Mensah/g) || [], [], 'nor in the template request: the dd’s or the note’s');
+  } finally {
+    byKey('as-close')?.click();
+    [pageText, captured, labelled] = ['Tenancy\nMonthly rent (£) 850.00', '<main><h1>Tenancy</h1><p>Monthly rent (£) 850.00</p></main>', []];
+  }
 });

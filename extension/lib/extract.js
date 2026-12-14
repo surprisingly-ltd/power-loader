@@ -53,9 +53,10 @@
   }
 
   // budget: null, or { left: n } — throws TooLong once more than n non-space chars are seen
-  function rawText(node, budget, pre) {
+  // kids: the nodes a node shows (lib/locators.js, a web component's shadow root); its children otherwise.
+  function rawText(node, budget, pre, kids) {
     let out = '';
-    for (const child of node.childNodes) {
+    for (const child of kids ? kids(node) : node.childNodes) {
       if (child.nodeType === 3) {
         if (budget) {
           budget.left -= nonWs(child.data);
@@ -63,24 +64,24 @@
         }
         out += textData(child.data, pre);
       } else if (child.nodeType === 1) {
-        out += elementText(child, budget, pre);
+        out += elementText(child, budget, pre, kids);
       }
     }
     return out;
   }
 
-  function elementText(el, budget, pre) {
+  function elementText(el, budget, pre, kids) {
     const tag = el.localName;
     if (SKIP_TAGS.has(tag)) return '';
     if (tag === 'br') return '\n';
-    const inner = rawText(el, budget, pre || PRE_TAGS.has(tag));
+    const inner = rawText(el, budget, pre || PRE_TAGS.has(tag), kids);
     if (BLOCK_TAGS.has(tag)) return '\n' + inner + '\n';
     if (CELL_TAGS.has(tag)) return inner + ' ';
     return inner;
   }
 
-  function getText(node) {
-    return cleanText(rawText(node, null, node.nodeType === 1 && PRE_TAGS.has(node.localName)));
+  function getText(node, kids) {
+    return cleanText(rawText(node, null, node.nodeType === 1 && PRE_TAGS.has(node.localName), kids));
   }
 
   function boundedText(node, limit) {
@@ -100,7 +101,7 @@
     return (el.getAttribute('type') || 'text').toLowerCase();
   }
 
-  function elementValue(el) {
+  function elementValue(el, kids) {
     const tag = el.localName;
     if (tag === 'input') {
       const type = inputType(el);
@@ -112,7 +113,7 @@
       const opt = el.selectedIndex >= 0 ? el.options[el.selectedIndex] : null;
       return opt ? getText(opt) : '';
     }
-    return getText(el);
+    return getText(el, kids);
   }
 
   function attrValue(el, name) {
@@ -398,11 +399,18 @@
     },
     lines: (v) => v.split('\n').map((s) => s.trim()).filter(Boolean),
     split: (v, arg) => v.split(arg || ',').map((s) => s.trim()).filter(Boolean),
-    bool: (v) => {
+    // bool:first (a yes/no field that reads its first word, as the case reads it: lib/fields.js yesNoFirst): "Yes,
+    // since 14 Jul 2026" is yes and "No, but applied" no; one that says until, ended, expired or stopped, or anything
+    // else, is kept as the page says it, for the caseworker to fix.
+    bool: (v, arg) => {
       const k = v.trim().toLowerCase();
       if (TRUE_WORDS.has(k)) return true;
       if (FALSE_WORDS.has(k)) return false;
-      return null;
+      if (arg !== 'first') return null;
+      if (/\b(until|ended|expired|stopped)\b/i.test(k)) return v;
+      if (/^yes,\s/.test(k)) return true;
+      if (/^no,\s/.test(k)) return false;
+      return v;
     },
     abs: (v, arg, ctx) => {
       if (!ctx.baseUrl) return v;
@@ -893,8 +901,12 @@
   // an expression. Same output shape (objects, lists, fixed lists, $scope, @ keys, =literal); a list item's own
   // element is `row`, and `page` is the page or the $scope around it.
 
+  // /3 is /2 and some keys more (lib/schemas.js FORMATS[3]): read by the same rules, the keys allowed only in it.
   const SCHEMA_2 = 'powerloader-profile/2';
-  const isV2 = (p) => !!p && (p === SCHEMA_2 || p.schema === SCHEMA_2);
+  const SCHEMA_3 = 'powerloader-profile/3';
+  const LOCATOR_SCHEMAS = [SCHEMA_2, SCHEMA_3];
+  const isV2 = (p) => !!p && (LOCATOR_SCHEMAS.includes(p) || LOCATOR_SCHEMAS.includes(p.schema));
+  const isV3 = (p) => !!p && (p === SCHEMA_3 || p.schema === SCHEMA_3);
   function Lc() {
     const L = root.PowerLoaderLocators;
     if (!L) throw new ExtractError('This template needs lib/locators.js, which isn’t loaded');
@@ -903,7 +915,10 @@
 
   function evalExpr2(expr, roots, path, ctx) {
     if (typeof expr === 'string' && expr.startsWith('=')) return expr.slice(1);
-    const r = Lc().evaluate(expr, roots.page, { page: roots.page, row: roots.row, baseUrl: ctx.baseUrl, ctx: ctx.lctx });
+    // A value on its own (not a list's row) may be found inside a web component or an allowed frame when the page
+    // itself has nothing (lib/locators.js): said in ctx.from, by its path.
+    const r = Lc().evaluate(expr, roots.page, { page: roots.page, row: roots.row, baseUrl: ctx.baseUrl, ctx: ctx.lctx, deep: !roots.row && !ctx.light.includes(path) });
+    if (r.from && ctx.from) ctx.from[path] = r.from;
     if (r.error) {
       diag(ctx, 'error', path, r.error);
       return null;
@@ -964,7 +979,38 @@
     return out;
   }
 
+  // A value the page writes in parts (/3): pounds and pence in two elements, say. { $parts: [locator, …], $join:
+  // "text between them" (none by default), $filter: "| filters" for the whole }. Each part is one value, read as
+  // a field is; a part that finds nothing leaves the whole value empty, never half of it.
+  function evalParts(spec, roots, path, ctx) {
+    const parts = [];
+    for (const [i, expr] of spec.$parts.entries()) {
+      const v = evalExpr2(expr, roots, `${path}.$parts[${i}]`, ctx);
+      if (v == null || v === '') {
+        diag(ctx, 'warning', path, `Part ${i + 1} of the value reads nothing, so the value is left empty`);
+        return null;
+      }
+      parts.push(String(v));
+    }
+    let value = parts.join(typeof spec.$join === 'string' ? spec.$join : '');
+    const fctx = { baseUrl: ctx.baseUrl, diagnostics: ctx.diagnostics };
+    try {
+      for (const f of splitPipes(`x${typeof spec.$filter === 'string' && spec.$filter.trim() ? ` | ${spec.$filter.replace(/^\s*\|/, '')}` : ''}`).slice(1)) {
+        if (!f) continue;
+        const { name, arg } = parseFilter(f);
+        value = applyFilter(value, name, arg, fctx);
+      }
+    } catch (e) {
+      if (!(e instanceof ExtractError)) throw e;
+      diag(ctx, 'error', path, e.message);
+      return null;
+    }
+    return value;
+  }
+  const isParts = (spec, ctx) => ctx.v3 && isObj(spec) && Array.isArray(spec.$parts);
+
   function evalObject2(spec, roots, path, ctx) {
+    if (isParts(spec, ctx)) return evalParts(spec, roots, path, ctx);
     let page = roots.page;
     if (typeof spec.$scope === 'string') {
       const found = Lc().all(spec.$scope, roots.page, { page: roots.page, row: roots.row, ctx: ctx.lctx });
@@ -1006,7 +1052,7 @@
 
   function ctx2(profile, opts) {
     const vars = varsFor(profile, opts);
-    return { baseUrl: (opts && opts.baseUrl) || null, diagnostics: [], vars, lctx: Lc().context({ vars }) };
+    return { baseUrl: (opts && opts.baseUrl) || null, diagnostics: [], vars, lctx: Lc().context({ vars }), from: {}, light: Array.isArray(opts && opts.light) ? opts.light : [], v3: isV3(profile) || isV3(opts && opts.schema) };
   }
 
   /**
@@ -1027,7 +1073,7 @@
     }
     const fields = Object.prototype.hasOwnProperty.call(profile, 'fields') ? profile.fields : profile;
     const data = evalSpec2(fields, { page: doc, row: null }, '', ctx);
-    return { data, diagnostics: ctx.diagnostics, ...(checks ? { checks } : {}) };
+    return { data, diagnostics: ctx.diagnostics, ...(checks ? { checks } : {}), ...(Object.keys(ctx.from).length ? { from: ctx.from } : {}) };
   }
 
   function probe2(doc, spec, opts) {
@@ -1042,12 +1088,28 @@
         const size = announcedSize(found.hits);
         return { rows: true, count: found.hits.length, ...(error ? { error: error.message } : {}), ...(size ? { partial: size } : {}), sample: items.slice(0, 5).flatMap((it) => (it && typeof it === 'object' ? Object.entries(it).filter(([k]) => !k.startsWith('@')).map(([, v]) => v) : [it])).filter((v) => v != null && typeof v !== 'object') };
       }
+      if (isParts(spec, ctx)) {
+        // A value in parts: found when every part is found once, read as extract() reads it.
+        let count = 1;
+        for (const expr of spec.$parts) {
+          const found = L.all(expr, doc, { ctx: ctx.lctx, deep: !(opts && opts.light === true) });
+          if (found.error) return { count: 0, error: found.error };
+          if (found.hits.length !== 1) { count = found.hits.length; break; }
+        }
+        const value = count === 1 ? evalParts(spec, { page: doc, row: null }, 'probe', ctx) : null;
+        const error = ctx.diagnostics.find((d) => d.level === 'error');
+        return error ? { count, error: error.message } : { count, value };
+      }
       if (typeof spec !== 'string') return { count: 0, error: 'Expected a locator' };
       if (spec.startsWith('=')) return { count: 1, value: spec.slice(1) };
-      const found = L.all(spec, doc, { ctx: ctx.lctx });
+      const deep = !(opts && opts.light === true);
+      const found = L.all(spec, doc, { ctx: ctx.lctx, deep });
       if (found.error) return { count: 0, error: found.error };
-      const r = L.evaluate(spec, doc, { baseUrl: ctx.baseUrl, ctx: ctx.lctx });
-      return r.error ? { count: found.hits.length, error: r.error } : { count: found.hits.length, value: r.value };
+      const r = L.evaluate(spec, doc, { baseUrl: ctx.baseUrl, ctx: ctx.lctx, deep });
+      const from = r.from ? { from: r.from } : {};
+      // A number read across elements with nothing between them (pounds and pence apart): said, as it reads wrong.
+      const split = r.split ? { split: true } : {};
+      return r.error ? { count: found.hits.length, error: r.error, ...from } : { count: found.hits.length, value: r.value, ...from, ...split };
     } catch (e) {
       if (!(e instanceof ExtractError)) throw e;
       return { count: 0, error: e.message };
@@ -1085,7 +1147,10 @@
       else profile.expect.forEach((c, i) => L.validateCheck(c, `expect[${i}]`, errors, warnings));
     }
     if (!profile.fields || typeof profile.fields !== 'object' || Array.isArray(profile.fields)) errors.push('"fields" must be an object');
-    else validateSpec2(profile.fields, 'fields', errors, warnings, false);
+    else {
+      checkingV3 = isV3(profile);
+      try { validateSpec2(profile.fields, 'fields', errors, warnings, false); } finally { checkingV3 = false; }
+    }
     return errors;
   }
 
@@ -1095,10 +1160,28 @@
     return ast;
   }
 
+  // Set while a /3 template is checked: its fields may be read from parts ($parts).
+  let checkingV3 = false;
+  function validateParts(spec, path, errors, warnings, row) {
+    const L = Lc();
+    const parts = spec.$parts;
+    if (!Array.isArray(parts) || parts.length < 2 || parts.length > 4 || parts.some((p) => typeof p !== 'string' || p.startsWith('='))) errors.push(`${path}.$parts: must be a list of 2 to 4 locators`);
+    else parts.forEach((p, i) => L.validateExpr(p, `${path}.$parts[${i}]`, errors, warnings, { row }));
+    if (spec.$join !== undefined && (typeof spec.$join !== 'string' || spec.$join.length > 5)) errors.push(`${path}.$join: must be the text between the parts, up to 5 characters`);
+    if (spec.$filter !== undefined) {
+      if (typeof spec.$filter !== 'string') errors.push(`${path}.$filter: must be filters, such as "number"`);
+      else L.validateExpr(`page.locator('x') | ${spec.$filter.replace(/^\s*\|/, '')}`, `${path}.$filter`, errors, warnings, { row: false });
+    }
+    for (const k of Object.keys(spec)) if (!['$parts', '$join', '$filter'].includes(k)) errors.push(`${path}.${k}: a value from parts has only $parts, $join and $filter`);
+  }
+
   function validateSpec2(spec, path, errors, warnings, row) {
     const L = Lc();
-    if (typeof spec === 'string') L.validateExpr(spec, path, errors, warnings, { row });
-    else if (Array.isArray(spec) && spec.length && spec[0] && typeof spec[0] === 'object' && !Array.isArray(spec[0])) {
+    if (isObj(spec) && spec.$parts !== undefined && checkingV3) return validateParts(spec, path, errors, warnings, row);
+    if (typeof spec === 'string') {
+      L.validateExpr(spec, path, errors, warnings, { row });
+      if (!checkingV3 && usesBoolFirst(spec)) errors.push(`${path}: "bool:first" needs a powerloader-profile/3 template`);
+    } else if (Array.isArray(spec) && spec.length && spec[0] && typeof spec[0] === 'object' && !Array.isArray(spec[0])) {
       spec.forEach((item, i) => validateSpec2(item, `${path}[${i}]`, errors, warnings, row));
     } else if (Array.isArray(spec)) {
       if (spec.length < 1 || spec.length > 2 || typeof spec[0] !== 'string') errors.push(`${path}: list spec must be [locator] or [locator, itemSpec]`);
@@ -1125,13 +1208,35 @@
     return Object.entries(fields || {});
   }
 
-  function validateFillFields2(fields, path, errors, warnings, row) {
+  // v3: the template is /3, whose items may also say how their value goes in (FILL_RULES) and their page (pages: how
+  // many pages the template names, 0 for none).
+  function validateFillFields2(fields, path, errors, warnings, row, v3 = false, pages = 0) {
     if (!Array.isArray(fields)) return errors.push(`${path} must be a list of { target, value }`);
     const seen = new Set();
     fields.forEach((f, i) => {
       const at = `${path}[${i}]`;
       if (!isObj(f)) return errors.push(`${at} must be { target, value }`);
-      for (const k of Object.keys(f)) if (k !== 'target' && k !== 'value') errors.push(`${at}: "${k}" isn’t part of a fill field`);
+      for (const k of Object.keys(f)) {
+        if (k === 'target' || k === 'value') continue;
+        if ([...FILL_RULES, 'page'].includes(k) && !v3) errors.push(`${at}: "${k}" needs a powerloader-profile/3 template`);
+        else if (![...FILL_RULES, 'page'].includes(k)) errors.push(`${at}: "${k}" isn’t part of a fill field`);
+      }
+      if (v3) {
+        const rules = FILL_RULES.filter((k) => f[k] !== undefined);
+        // A list's rows are filled from the case's list (lib/fill.js), each box by its rule as any other.
+        if (rules.length > 1) errors.push(`${at}: one of ${rules.join(', ')}, not ${rules.length}`);
+        if (f.part !== undefined && !FILL_PARTS.includes(f.part)) errors.push(`${at}.part must be one of ${FILL_PARTS.join(', ')}`);
+        if (f.round !== undefined && !ROUNDS.includes(f.round)) errors.push(`${at}.round must be one of ${ROUNDS.join(', ')}`);
+        if (f.map !== undefined) {
+          const entries = isObj(f.map) ? Object.entries(f.map) : [];
+          if (!entries.length || entries.length > 40 || entries.some(([k, v]) => !k.trim() || typeof v !== 'string' || !v.trim() || v.length > 200 || k.length > 200)) errors.push(`${at}.map must be { "case value": "box value" }: 1 to 40 of them, each words`);
+        }
+        if (f.page !== undefined) {
+          if (row) errors.push(`${at}.page: a list’s row is on the page of its list`);
+          else if (!pages) errors.push(`${at}.page needs the template’s "pages"`);
+          else if (!Number.isInteger(f.page) || f.page < 1 || f.page > pages) errors.push(`${at}.page must be a page of "pages", 1 to ${pages}`);
+        }
+      }
       if (typeof f.target !== 'string') errors.push(`${at}.target must be a locator`);
       else {
         validateChainOnly(f.target, `${at}.target`, errors, warnings, row);
@@ -1146,8 +1251,25 @@
     return null;
   }
 
+  // A form of more than one page at one address (/3): each page named by a locator that finds something only it
+  // shows (its step's heading, say), so a test and a fill know which page is open.
+  function validatePages(pages, errors, warnings) {
+    if (!Array.isArray(pages) || pages.length < 1 || pages.length > 10 || pages.some((p) => typeof p !== 'string')) {
+      errors.push('"pages" must be a list of 1 to 10 locators, one that finds what each page of the form shows');
+      return 0;
+    }
+    pages.forEach((p, i) => validateChainOnly(p, `pages[${i}]`, errors, warnings, false));
+    return pages.length;
+  }
+
   function validateFillProfile2(profile, warnings) {
     const errors = [];
+    const v3 = isV3(profile);
+    let pages = 0;
+    if (profile.pages !== undefined) {
+      if (!v3) errors.push('"pages" needs a powerloader-profile/3 template');
+      else pages = validatePages(profile.pages, errors, warnings);
+    }
     if (typeof profile.name !== 'string' || !profile.name.trim()) errors.push('"name" must be a non-empty string');
     const match = profile.match;
     if (!(typeof match === 'string' || (Array.isArray(match) && match.every((m) => typeof m === 'string')))) errors.push('"match" must be a URL pattern or a list of URL patterns');
@@ -1156,7 +1278,7 @@
       if (!Array.isArray(profile.expect)) errors.push('"expect" must be a list of checks');
       else profile.expect.forEach((c, i) => Lc().validateCheck(c, `expect[${i}]`, errors, warnings));
     }
-    if (profile.fields !== undefined) validateFillFields2(profile.fields, 'fields', errors, warnings, false);
+    if (profile.fields !== undefined) validateFillFields2(profile.fields, 'fields', errors, warnings, false, v3, pages);
     if (profile.lists !== undefined) {
       if (!Array.isArray(profile.lists)) errors.push('"lists" must be a list');
       else profile.lists.forEach((l, i) => {
@@ -1165,12 +1287,50 @@
         if (typeof l.rows !== 'string') errors.push(`lists[${i}].rows must be a locator`);
         else validateChainOnly(l.rows, `lists[${i}].rows`, errors, warnings, false);
         if (l.add != null && typeof l.add !== 'string') errors.push(`lists[${i}].add must be a locator`);
-        validateFillFields2(l.fields, `lists[${i}].fields`, errors, warnings, true);
+        validateFillFields2(l.fields, `lists[${i}].fields`, errors, warnings, true, v3, pages);
         return null;
       });
     }
     if (profile.fields === undefined && profile.lists === undefined) errors.push('a fill profile needs "fields" and/or "lists"');
     return errors;
+  }
+
+  // ---------------------------------------------------------------- /3: what only it has
+
+  // How a fill item's value goes into its box, said by the template (/3): which part of the value, a rounding
+  // rule, or a translation of the case's values into the box's words; and the page of the form the box is on.
+  const FILL_RULES = ['part', 'round', 'map'];
+  const FILL_PARTS = ['first', 'last', 'day', 'month', 'year', 'pounds', 'pence'];
+  const ROUNDS = ['down', 'nearest', 'up'];
+
+  /**
+   * What a template uses that /2 doesn't have (lib/schemas.js FORMATS[3]), by name: [] when /2 holds it all, so
+   * it is written as /2 (lib/drafts.js settleSchema()).
+   */
+  const linkUsesV3 = (pattern) => typeof pattern === 'string' && /\{(\*|[A-Za-z_][A-Za-z0-9_]*\|)/.test(pattern);
+  // A yes/no read by its first word (| bool:first): /3, as a /2 reader would read it as plain bool.
+  const usesBoolFirst = (expr) => typeof expr === 'string' && /\|\s*bool\s*:\s*first\s*(\||$)/.test(expr);
+  function v3Uses(profile) {
+    const out = new Set();
+    if (!isObj(profile)) return [];
+    const items = (fields) => (Array.isArray(fields) ? fields.filter(isObj) : []);
+    if (profile.kind === 'fill') {
+      for (const f of [...items(profile.fields), ...(Array.isArray(profile.lists) ? profile.lists.flatMap((l) => items(l && l.fields)) : [])]) {
+        for (const k of [...FILL_RULES, 'page']) if (f[k] !== undefined) out.add(k);
+      }
+      if (profile.pages !== undefined) out.add('pages');
+    } else {
+      const scan = (v) => {
+        if (Array.isArray(v)) v.forEach(scan);
+        else if (isObj(v)) {
+          if (v.$parts !== undefined) out.add('$parts');
+          Object.entries(v).forEach(([k, x]) => { if (!k.startsWith('@')) scan(x); });
+        } else if (usesBoolFirst(v)) out.add('bool:first');
+      };
+      scan(profile.fields);
+    }
+    if (linkUsesV3(profile.urlPattern)) out.add('urlPattern');
+    return [...out];
   }
 
   // ---------------------------------------------------------------- public API
@@ -1220,10 +1380,13 @@
     const errors = [];
     if (!profile || typeof profile !== 'object' || Array.isArray(profile)) return ['Profile must be a JSON object'];
     // One with no schema is /1. A version this one doesn't know is refused, never read as another (lib/schemas.js).
-    if (profile.schema != null && profile.schema !== 'powerloader-profile/1' && profile.schema !== SCHEMA_2) {
+    if (profile.schema != null && profile.schema !== 'powerloader-profile/1' && !LOCATOR_SCHEMAS.includes(profile.schema)) {
       return [`The template is in ${String(profile.schema).slice(0, 60)}, which this version of Power Loader can’t read. Update Power Loader.`];
     }
     const warnings = (opts && opts.warnings) || null;
+    // A link that writes a value another way ({key|filter}) or leaves a part to the person ({*}) is /3: a version
+    // that reads only /2 would open the pattern as it is written.
+    if (profile.schema === SCHEMA_2 && linkUsesV3(profile.urlPattern)) return ['urlPattern: {key|filter} and {*} need a powerloader-profile/3 template'];
     if (profile.kind === 'fill') return isV2(profile) ? validateFillProfile2(profile, warnings) : validateFillProfile(profile);
     if (profile.kind === 'map') return validateMapProfile(profile);
     if (profile.kind === 'casetype') return validateCaseType(profile);
@@ -1321,7 +1484,7 @@
     if (isV2(opts && (opts.schema || opts.profile))) {
       try {
         const L = Lc();
-        return L.all(selector, doc, {}).hits.map((h) => (h instanceof L.TextHit ? h.el : h)).filter((n) => n && n.nodeType === 1);
+        return L.all(selector, doc, { deep: !!(opts && opts.deep) }).hits.map((h) => (h instanceof L.TextHit ? h.el : h)).filter((n) => n && n.nodeType === 1);
       } catch (e) {
         return [];
       }
@@ -1358,7 +1521,12 @@
     parseDate,
     FILTER_NAMES: Object.keys(FILTERS),
     SCHEMA_2,
+    SCHEMA_3,
     isV2,
+    isV3,
+    v3Uses,
+    FILL_PARTS,
+    ROUNDS,
     checksPage,
     caseKeys,
     fillEntries,

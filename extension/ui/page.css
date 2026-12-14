@@ -137,3 +137,8 @@ ol.checks > li.card.check { border-left-color: var(--amber); }
 .fv-val.used, .fv-val.matched, .fv-val.new { border-left-color: var(--ok); }
 .fv-val .pill { align-self: flex-start; }
 .pill.cf { background: var(--conflict-soft); color: var(--conflict); font-weight: 700; }
+
+/* A graph in a tab of its own (visualise/visualise.html): as wide as the window, and nearly as tall. */
+.page.big-graph { max-width: none; }
+.big-graph h1 { font-size: 32px; line-height: 1.1; margin: 0; }
+.big-graph .vis-canvas { height: calc(100vh - 200px); min-height: 420px; }

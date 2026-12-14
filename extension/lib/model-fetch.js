@@ -108,8 +108,123 @@ export function normalizeModelUrl(value) {
   return url.href.replace(/\/?$/, '/');
 }
 
+// Mirrors on organisation networks stall or drop part-way through a file, and a stalled body never ends by
+// itself. So each request gives up on a server that sends no answer within connectMs, or no bytes for stallMs,
+// and tries again after a growing pause; a file that stops part-way resumes from where it stopped (Range), and
+// is still checked against its hash as a whole. attempts counts tries in a row that got no bytes: a slow
+// download that keeps moving is never given up on.
+export const DOWNLOAD = Object.freeze({ attempts: 5, connectMs: 30_000, stallMs: 60_000, backoffMs: 1_000, maxBackoffMs: 30_000 });
+const RETRY_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
+const pause = (o, n, res) => {
+  // Retry-After in seconds (or a date) is honoured up to the longest pause.
+  const after = res?.headers?.get('retry-after');
+  const asked = after == null ? NaN : /^\d+$/.test(after) ? Number(after) * 1000 : Date.parse(after) - Date.now();
+  const ms = Number.isFinite(asked) && asked >= 0 ? asked : o.backoffMs * 2 ** (n - 1);
+  return new Promise((r) => setTimeout(r, Math.min(ms, o.maxBackoffMs)));
+};
+const mb = (n) => `${Math.round(n / 1e6)} MB`;
+
+/**
+ * One request with a time limit on its answer: { res, abort }. Retries a request that fails, times out or gets
+ * a busy or server-error status; anything else (a refusal, a missing file) is returned as it came.
+ */
+async function answer(href, init, base, o, { onRetry, what, check }) {
+  const outer = init?.signal;
+  for (let n = 1; ; n++) {
+    const ctl = new AbortController();
+    const stop = () => ctl.abort(outer.reason);
+    outer?.addEventListener('abort', stop, { once: true });
+    const abort = () => { outer?.removeEventListener('abort', stop); ctl.abort(); };
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, o.connectMs);
+    let res, why;
+    try { res = await base(href, { ...init, signal: ctl.signal }); }
+    catch (e) {
+      if (outer?.aborted) throw e;
+      why = timedOut ? `The model server didn’t answer within ${o.connectMs / 1000} s` : 'Couldn’t reach the model server';
+    } finally { clearTimeout(timer); }
+    if (res) {
+      check(res);
+      if (!RETRY_STATUS.has(res.status)) return { res, abort };
+      why = `The model server was busy or failed (HTTP ${res.status})`;
+      res.body?.cancel?.().catch(() => {});
+    }
+    abort();
+    if (n >= o.attempts) throw failure('unreachable', `${why}, ${n} times in a row, for ${what}`);
+    onRetry?.({ attempt: n + 1, of: o.attempts, file: what, why });
+    await pause(o, n, res);
+  }
+}
+
+/**
+ * The body of a 200 answer as a stream that doesn't stall or end short: when no bytes come for stallMs, the
+ * connection drops, or it ends before Content-Length, the file is asked for again from the byte it reached.
+ */
+function steadyBody(first, href, init, base, o, ctx) {
+  let { res, abort } = first;
+  let reader = res.body.getReader();
+  const total = Number(res.headers.get('content-length')) || null;
+  // If-Range: if the file changed since the first answer, the server sends all of it and the download stops,
+  // rather than joining two versions. Without a validator a full answer just skips the bytes already passed on.
+  const validator = res.headers.get('etag') || res.headers.get('last-modified');
+  let received = 0, skip = 0, fails = 0;
+  const read = () => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`no bytes for ${o.stallMs / 1000} s`)), o.stallMs);
+    reader.read().then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+  const resume = async () => {
+    const headers = new Headers(init?.headers);
+    headers.set('Range', `bytes=${received}-`);
+    if (validator) headers.set('If-Range', validator);
+    ({ res, abort } = await answer(href, { ...init, headers }, base, o, ctx));
+    if (res.status === 206) {
+      const start = Number(/^bytes (\d+)-/.exec(res.headers.get('content-range') || '')?.[1]);
+      if (start !== received) throw failure('unreachable', `The model server resumed ${ctx.what} at the wrong place`);
+      skip = 0;
+    } else if (res.status === 200 && !validator) skip = received;
+    else if (res.status === 200) throw failure('unreachable', `${ctx.what} changed on the model server during the download`);
+    else throw failure('unreachable', `The model server didn’t resume ${ctx.what} (HTTP ${res.status})`);
+    if (!res.body) throw failure('unreachable', `The model server sent nothing when ${ctx.what} resumed`);
+    reader = res.body.getReader();
+  };
+  return new ReadableStream({
+    async pull(controller) {
+      for (;;) {
+        let r, why;
+        try { r = await read(); } catch (e) {
+          if (init?.signal?.aborted) throw e;
+          why = e?.message?.startsWith('no bytes') ? `nothing came for ${o.stallMs / 1000} s` : 'the connection dropped';
+        }
+        if (r?.done && total && received < total) why = 'the connection closed early';
+        if (r && !why) {
+          if (r.done) { abort(); controller.close(); return; }
+          let chunk = r.value;
+          if (skip) { const s = Math.min(skip, chunk.length); skip -= s; chunk = chunk.subarray(s); }
+          if (!chunk.length) continue;
+          fails = 0;
+          received += chunk.length;
+          controller.enqueue(chunk);
+          return;
+        }
+        reader.cancel().catch(() => {});
+        abort();
+        fails++;
+        const where = total ? `${mb(received)} of ${mb(total)}` : mb(received);
+        if (fails >= o.attempts) throw failure('unreachable', `The download of ${ctx.what} stopped at ${where} and didn’t resume after ${fails} tries: ${why}`);
+        ctx.onRetry?.({ attempt: fails + 1, of: o.attempts, file: ctx.what, why: `${why} at ${where}` });
+        await pause(o, fails);
+        await resume();
+      }
+    },
+    cancel(reason) { abort(); return reader.cancel(reason).catch(() => {}); },
+  });
+}
+
 // Every request goes through here: only the model server, and each file checked against its expected hash.
-export function verifyingFetch(source, base = globalThis.fetch) {
+// options: DOWNLOAD's limits, and onRetry({ attempt, of, file, why }) to say a file is being tried again.
+export function verifyingFetch(source, base = globalThis.fetch, options = {}) {
+  const { onRetry, ...limits } = options;
+  const o = { ...DOWNLOAD, ...limits };
   const folder = source.layout === 'folder';
   const prefix = filesRoot(source);
   const root = folder ? prefix : `${source.baseUrl}${source.modelId}/resolve/`;
@@ -122,15 +237,21 @@ export function verifyingFetch(source, base = globalThis.fetch) {
     if (!folder && href.startsWith(root) && !href.startsWith(prefix)) href = prefix + href.slice(root.length).replace(/^[^/]*\//, '');
     if (!href.startsWith(allowed)) throw failure('blocked', `Blocked a request outside the model server: ${new URL(href).host}`);
     if (source.allowed && !matchesAny(source.allowed, href)) throw failure('blocked', NOT_ALLOWED);
-    let res;
-    try { res = await base(href, init); } catch { throw failure('unreachable', 'Couldn’t reach the model server'); }
-    // Hugging Face redirects to a CDN: where the file actually came from must be allowed too.
-    if (source.allowed && res.url && res.url !== href && !matchesAny(source.allowed, res.url)) throw failure('blocked', `${NOT_ALLOWED}: it redirected to ${new URL(res.url).host}`);
-    if (res.status === 401 || res.status === 403) throw failure('denied', `The model server refused access (HTTP ${res.status})`);
-    if (!res.ok || !res.body) return res;
     const path = href.startsWith(prefix) ? href.slice(prefix.length).split('?')[0] : null;
+    const check = (res) => {
+      // Hugging Face redirects to a CDN: where the file actually came from must be allowed too.
+      if (source.allowed && res.url && res.url !== href && !matchesAny(source.allowed, res.url)) throw failure('blocked', `${NOT_ALLOWED}: it redirected to ${new URL(res.url).host}`);
+      if (res.status === 401 || res.status === 403) throw failure('denied', `The model server refused access (HTTP ${res.status})`);
+    };
+    const ctx = { onRetry, what: path || new URL(href).pathname.split('/').pop(), check };
+    const first = await answer(href, init, base, o, ctx);
+    let { res } = first;
+    if (!res.ok || !res.body) { first.abort(); return res; }
     const expected = path && source.hashes ? source.hashes[path] : null;
-    if (source.hashes && path && !expected) throw failure('hash', `No expected hash for ${path}, so it was refused`);
+    if (source.hashes && path && !expected) { res.body.cancel().catch(() => {}); first.abort(); throw failure('hash', `No expected hash for ${path}, so it was refused`); }
+    // Transformers.js's own Range requests (a one-byte probe for a file's size) pass as they came.
+    const ranged = new Headers(init?.headers).has('Range');
+    if (res.status === 200 && !ranged) res = new Response(steadyBody(first, href, init, base, o, ctx), { status: res.status, statusText: res.statusText, headers: res.headers });
     if (!expected) return res;
     const hash = new Sha256();
     const checked = res.body.pipeThrough(new TransformStream({

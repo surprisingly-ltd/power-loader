@@ -349,3 +349,102 @@ test('locate finds model entities in reading order, and chunkText covers the tex
   const found = detect(text, { modelSpans: locate(text, groups) });
   assert.deepEqual(found.filter((f) => f.by === 'model').map((f) => f.category), ['person_name', 'date_of_birth', 'phone', 'person_name']);
 });
+
+// A model server that misbehaves on cue: each call takes the next step from the script. 'stall' sends the first
+// `at` bytes then nothing; 'drop' sends them then errors; 'short' ends there cleanly; 'hang' never answers;
+// a number answers with that status; 'ok' sends the file (honouring Range unless ignoreRange).
+function flakyServer(file, script, { etag = '"v1"', ignoreRange = false } = {}) {
+  const calls = [];
+  const fetch = async (url, init = {}) => {
+    const headers = new Headers(init.headers);
+    const range = headers.get('Range');
+    calls.push({ url, range, ifRange: headers.get('If-Range') });
+    const step = script.shift() ?? 'ok';
+    if (step === 'hang') return new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))));
+    if (typeof step === 'number') return new Response('busy', { status: step });
+    const start = range && !ignoreRange ? Number(/bytes=(\d+)-/.exec(range)[1]) : 0;
+    const bytes = file.subarray(start);
+    const h = { 'content-length': String(bytes.length), ...(etag ? { etag } : {}) };
+    const status = start ? 206 : 200;
+    if (start) h['content-range'] = `bytes ${start}-${file.length - 1}/${file.length}`;
+    const cut = typeof step === 'object' ? step.at : bytes.length;
+    const body = new ReadableStream({
+      start(c) {
+        if (cut) c.enqueue(bytes.subarray(0, cut));
+        if (step === 'ok' || step.kind === 'short') c.close();
+        // 'stall': nothing more, ever.
+      },
+      // 'drop': the connection fails once the bytes sent so far have been read.
+      pull(c) { if (step.kind === 'drop') c.error(new TypeError('NetworkError')); },
+    });
+    return new Response(body, { status, headers: h });
+  };
+  return { fetch, calls };
+}
+
+test('a download that stalls, drops or ends early resumes where it stopped and still passes its hash', async () => {
+  const file = new Uint8Array(4000).map((_, i) => (i * 7) % 251);
+  const good = createHash('sha256').update(file).digest('hex');
+  const source = { baseUrl: 'https://models.example/hf/', modelId: 'openai/privacy-filter', revision: 'abc', hashes: { 'onnx/model_q4.onnx_data': good } };
+  const url = 'https://models.example/hf/openai/privacy-filter/resolve/abc/onnx/model_q4.onnx_data';
+  const fast = { connectMs: 40, stallMs: 40, backoffMs: 1 };
+  const bytes = async (res) => new Uint8Array(await res.arrayBuffer());
+
+  const s = flakyServer(file, [{ kind: 'stall', at: 1000 }, { kind: 'drop', at: 1500 }, { kind: 'short', at: 500 }, 'ok']);
+  const retries = [];
+  const got = await bytes(await verifyingFetch(source, s.fetch, { ...fast, onRetry: (r) => retries.push(r) })(url));
+  assert.deepEqual(got, file);
+  assert.deepEqual(s.calls.map((c) => c.range), [null, 'bytes=1000-', 'bytes=2500-', 'bytes=3000-']);
+  assert.ok(s.calls.slice(1).every((c) => c.ifRange === '"v1"'), 'a resume asks only for the same version of the file');
+  assert.deepEqual(retries.map((r) => [r.attempt, r.file]), [[2, 'onnx/model_q4.onnx_data'], [2, 'onnx/model_q4.onnx_data'], [2, 'onnx/model_q4.onnx_data']], 'each resume that gets bytes starts the count again');
+
+  // A server that ignores Range sends the file from the start: the bytes already passed on are skipped.
+  const plain = flakyServer(file, [{ kind: 'drop', at: 1234 }, 'ok'], { etag: null, ignoreRange: true });
+  assert.deepEqual(await bytes(await verifyingFetch(source, plain.fetch, fast)(url)), file);
+
+  // With a validator, a full answer to a resume means the file changed: it stops rather than join two versions.
+  const changed = flakyServer(file, [{ kind: 'drop', at: 1234 }, 'ok'], { ignoreRange: true });
+  await assert.rejects((await verifyingFetch(source, changed.fetch, fast)(url)).arrayBuffer(), (e) => e.reason === 'unreachable' && /changed/.test(e.message));
+
+  // A download that never moves again gives up after its tries, saying where it stopped.
+  const dead = flakyServer(file, [{ kind: 'stall', at: 2000 }, 'hang', 'hang', 'hang', 'hang', 'hang', 'hang']);
+  await assert.rejects((await verifyingFetch(source, dead.fetch, { ...fast, attempts: 3 })(url)).arrayBuffer(), (e) => e.reason === 'unreachable' && /didn’t answer within 0.04 s, 3 times in a row, for onnx\/model_q4.onnx_data/.test(e.message));
+  const stuck = flakyServer(file, [{ kind: 'stall', at: 2000 }, { kind: 'stall', at: 0 }, { kind: 'stall', at: 0 }]);
+  await assert.rejects((await verifyingFetch(source, stuck.fetch, { ...fast, attempts: 3 })(url)).arrayBuffer(), (e) => e.reason === 'unreachable' && /stopped at 0 MB of 0 MB and didn’t resume after 3 tries: nothing came/.test(e.message));
+});
+
+test('a model server that doesn’t answer or is busy is tried again; refusals and missing files are not', async () => {
+  const body = new TextEncoder().encode('{"model":"config"}');
+  const good = createHash('sha256').update(body).digest('hex');
+  const source = { baseUrl: 'https://models.example/hf/', modelId: 'openai/privacy-filter', revision: 'abc', hashes: { 'config.json': good } };
+  const url = 'https://models.example/hf/openai/privacy-filter/resolve/abc/config.json';
+  const fast = { connectMs: 40, stallMs: 40, backoffMs: 1 };
+
+  const busy = flakyServer(body, ['hang', 503, 429, 'ok']);
+  assert.equal(await (await verifyingFetch(source, busy.fetch, fast)(url)).text(), '{"model":"config"}');
+  assert.equal(busy.calls.length, 4);
+
+  const down = flakyServer(body, ['hang', 'hang', 'hang']);
+  await assert.rejects(verifyingFetch(source, down.fetch, { ...fast, attempts: 3 })(url), (e) => e.reason === 'unreachable' && /didn’t answer within/.test(e.message) && /3 times/.test(e.message));
+  assert.equal(down.calls.length, 3);
+
+  const refused = flakyServer(body, [403, 'ok']);
+  await assert.rejects(verifyingFetch(source, refused.fetch, fast)(url), (e) => e.reason === 'denied');
+  const missing = flakyServer(body, [404, 'ok']);
+  assert.equal((await verifyingFetch(source, missing.fetch, fast)(url)).status, 404);
+  assert.deepEqual([refused.calls.length, missing.calls.length], [1, 1]);
+
+  // Transformers.js's one-byte probe keeps its own Range and is answered as it came.
+  const probe = flakyServer(body, ['ok']);
+  const res = await verifyingFetch(source, probe.fetch, fast)(url, { headers: { Range: 'bytes=0-0' } });
+  assert.equal(probe.calls[0].range, 'bytes=0-0');
+  res.body.cancel();
+
+  // Cancelled by the caller: not tried again.
+  const ctl = new AbortController();
+  const slow = flakyServer(body, ['hang', 'ok']);
+  const p = verifyingFetch(source, slow.fetch, fast)(url, { signal: ctl.signal });
+  ctl.abort();
+  await assert.rejects(p, (e) => e.name === 'AbortError');
+  assert.equal(slow.calls.length, 1);
+});

@@ -1,5 +1,5 @@
 // The sidebar's handle on the profile assistant worker (assist/worker.js), and the matching run that uses it.
-// State: off | not-loaded | downloading { loaded, total } | starting | testing | ready { ms, at } | failed { reason, message }
+// State: off | not-loaded | downloading { loaded, total, retry? } | starting | testing | ready { ms, at } | failed { reason, message }
 // The model is optional: every caller has the rules' answer already, and the model only refines it.
 import { buildItemPrompt, forModel, mergeModel, readItemAnswer } from './assist.js';
 
@@ -57,6 +57,7 @@ export function loadAssist(source) {
   const { enabled, locked, ...pin } = source; // eslint-disable-line no-unused-vars
   loadingPromise = call({ type: 'load', source: pin }, (p) => {
     if (p.phase === 'download') set({ state: 'downloading', loaded: p.loaded, total: p.total });
+    else if (p.phase === 'retry') set({ state: 'downloading', loaded: assist.loaded || 0, total: assist.total || 0, retry: { attempt: p.attempt, of: p.of } });
     else if (p.phase === 'test') set({ state: 'testing' });
   }).then((r) => { set({ state: 'ready', ...r }); return assist; }, (e) => { set({ state: 'failed', reason: e.reason || 'load', message: e.message }); return assist; })
     .finally(() => { loadingPromise = null; });
@@ -81,7 +82,7 @@ export function stopAssist() {
 
 export function describeAssist(a = assist) {
   if (a.state === 'ready') return 'On-device model ready';
-  if (a.state === 'downloading') return `Downloading the on-device model: ${Math.round((a.loaded || 0) / 1e6)} of ${Math.round((a.total || 0) / 1e6)} MB`;
+  if (a.state === 'downloading') return `Downloading the on-device model: ${Math.round((a.loaded || 0) / 1e6)} of ${Math.round((a.total || 0) / 1e6)} MB${a.retry ? ` · retrying (${a.retry.attempt} of ${a.retry.of})` : ''}`;
   if (a.state === 'starting') return 'Starting the on-device model…';
   if (a.state === 'testing') return 'Testing the on-device model…';
   if (a.state === 'failed') return `On-device model unavailable: ${a.message}`;

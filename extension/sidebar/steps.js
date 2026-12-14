@@ -5,10 +5,11 @@
 // (clipping it, filling it) is part of the step. caseview.js is imported by the full case page, so nothing here
 // may import sidebar.js.
 import { announce, errorNotice, h, plural, time } from '../ui/dom.js';
+import { carryOn, carryOnNotice, carryingOn, holdCarryOn } from './carry-on.js';
 import { saveSettings } from '../lib/ai/settings.js';
 import { tallyLine, valueList, valueRows } from './gather-ui.js';
 import { logEvent } from '../lib/activity.js';
-import { CUT_TEXT, MAX_ROUNDS, backRange, isCutStep, caseVars, caseWaiting, conditionsOf, emailFor, fillTemplate, goBack, isBackStep, isWaitStep, markStep, nextStepAction, notNeededWhy, openStep, nextStepAfter, roundOf, roundsFrom, startWait, stepAddress, stepForPage, stepNeeded, sameForEveryCase, stepStatus, onCaseWay, waitOf, wantStep, wayQuestion } from '../lib/journey.js';
+import { CUT_TEXT, MAX_ROUNDS, backRange, isCutStep, caseVars, caseWaiting, conditionsOf, emailFor, fillTemplate, goBack, isBackStep, isWaitStep, markStep, nextStepAction, notNeededWhy, openStep, nextStepAfter, roundOf, roundsFrom, startWait, stepAddress, stepForPage, stepNeeded, sameForEveryCase, stepStatus, onCaseWay, runsByItself, waitOf, wantStep, wayQuestion } from '../lib/journey.js';
 import { allowed } from '../lib/access.js';
 import { fewerOffered, itemOf, itemPlural, itemWords, rowsOf } from '../lib/lists.js';
 import { clipTally, clipValueState, fieldState, fromWords, listsShortAhead, markNotInFlow, notInFlow, rowsAreAll, setManual, settled } from '../lib/case.js';
@@ -157,6 +158,10 @@ export function stepsCard(context) {
   const cur = openStep(c, lib, { url: ui.page?.url, chosen: ui.view.step });
   const auto = openStep(c, lib, { url: ui.page?.url });
   const main = nextAction(context);
+  // A graph flow on a grounded stretch carries on by itself (sidebar/carry-on.js): only from the step the case is
+  // at, not one the caseworker opened to look at, and only in Casework.
+  const carries = !!main?.run && carryingOn(data) && (!cur || !auto || cur.step.id === auto.step.id) && runsByItself(c, lib, main);
+  const soon = carries ? carryOn(c.id, main) === 'soon' : (holdCarryOn(), false);
   const addressOf = (s) => { const tpl = stepAddress(lib, s); return tpl ? fillTemplate(tpl, vars) : { url: null, missing: [] }; };
   const open = (url) => { ui.view.step = null; act.openUrl(url); };
   const { body, showsPage } = cur ? stepBody(context, { cur, steps, status, vars, addressOf, main, open }) : { body: null, showsPage: false };
@@ -208,6 +213,7 @@ export function stepsCard(context) {
     h('div', { class: 'steps-head' },
       h('h3', {}, c.library?.flow?.name || 'Steps'),
       h('span', { class: 'muted', 'data-key': 'steps-count' }, `${done} of ${steps.length} steps done${skipped ? ` · ${skipped} not needed` : ''}${roundOf(c) > 1 ? ` · round ${roundOf(c)}` : ''}`)),
+    carryOnNotice(context, main, { soon }),
     // A case waiting: when to check again, at the top, while it stays open.
     caseWaiting(c, lib) ? Paragraph({ class: 'notice', 'data-key': 'steps-waiting', role: 'status' }, h('b', {}, `Check again on ${display({ type: 'date' }, caseWaiting(c, lib).until)}. `), 'This case is waiting.') : null,
     // Resumed from a bookmark of a flow that has changed since: said plainly, with the steps done it no longer has.

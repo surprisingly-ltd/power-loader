@@ -233,11 +233,27 @@ beside the flows they ground; a maintainer adds the files up. `lib/counts.js`, t
 - **Visualise**: a graph flow in Build offers *Visit counts*: this computer's, or a file loaded (one caseworker's or
   a merged total), drawn on the flow's graph: each page's count, and each edge as thick as its share.
 
-## Auto-advance (step 5c), graph flows only
+## Auto-advance (step 5c, built), graph flows only
 
-On a step of a graph flow that Power Loader can do without the caseworker deciding anything, it goes on to the next
-step by itself; it stops where a person is needed: a decision, a step by hand, a form to submit, a stop, a wait. Tree
-flows are unchanged.
+Asked for 2026-12-14: an operator works through a route of a large process, filling in where it isn't grounded, and
+where it is, Power Loader carries on without asking; it asks again where a person is needed. Tree flows are
+unchanged.
+
+- **What runs by itself** (`runsByItself()` in `lib/journey.js`): the open step's main action when it is *Next*
+  onto a grounded step, or *Go to* a grounded page Power Loader then reads (a page to clip, a fetch step's page) or
+  a step already done. A grounded page to clip is clipped on arrival (`clipsByItself()`), as auto-clip would, so the
+  step is done and *Next* follows.
+- **What never does**: a step not grounded yet (by hand), an unanswered decision (the step asks it), a form to fill
+  (the caseworker approves and submits), an instruction done on the page, an email, a wait, going back, a stop, a
+  fetch's own button, and finishing. The case stops there and the step asks as it does today.
+- **Seen and stoppable**: the step shows "Grounded: *Next: …* by itself…" with *Stop* for 1.2 s (`CARRY_ON_MS`)
+  before it runs. Only from the step the case is at (not one opened to look at), only on the Case tab in Casework.
+  *Stop* stops it for that case, with *Carry on by itself again*.
+- **No loops**: the same action twice in a case means nothing moved on; it stops for that case and says so.
+- **A setting**: Settings → Auto-clip → *In a flow made from a graph procedure, carry on by itself through steps
+  already grounded*, on unless turned off (`settings.autoAdvance`).
+- `sidebar/carry-on.js`; tested in `tests/js/graph-carry-on.test.js`. Not yet watched in a real sidebar on a
+  grounded graph (step 7's drive does that).
 
 ## The assistant
 
@@ -282,7 +298,7 @@ Each is a commit with its tests; `tools/ci-local.sh` at the end of each.
    stretch and the context it is given are sized with both in mind.
 5b. **Visit counts** (built; *Visit counts*): the setting, counting as each case finishes, the export with its
    preview, the policy key and build flag, `tools/merge-counts.mjs`, and counts drawn on the flow in Visualise.
-5c. **Auto-advance** in graph flows (*Auto-advance*).
+5c. **Auto-advance** in graph flows (built; *Auto-advance*).
 7. **A drive** against a synthetic procedure of a large process's shape: load, run three cases by different routes
    through two joins and back, ground part way, stop, Visualise.
 

@@ -18,6 +18,7 @@ import { allowedFor } from '../lib/policy.js';
 import { OTHER_SWITCHES, TOOLS, TOOL_NAMES, setTool, toolState } from '../lib/tools.js';
 import { Button, Info, Paragraph, Section, Tag } from '../ui/components.js';
 import { countsSettings } from './counts-ui.js';
+import { carryOnSetting } from './carry-on.js';
 import { countsAvailable, countsOn } from '../lib/counts.js';
 
 function download(name, obj) {
@@ -151,7 +152,11 @@ function autoClipCard(context) {
         type: 'checkbox', 'data-key': 'auto-clip', checked: on,
         onchange: async (e) => { await saveSettings({ autoClip: e.target.checked }); announce(e.target.checked ? 'Auto-clip is on' : 'Auto-clip is off'); act.refresh(); },
       }), h('span', {}, 'Clip recognised pages as soon as they open')),
-      Info({ label: 'About auto-clip' }, 'Only while a case is active. A page about a different person still warns you first.')));
+      Info({ label: 'About auto-clip' }, 'Only while a case is active. A page about a different person still warns you first.')),
+    // Graph flows: carrying on by itself through grounded steps (sidebar/carry-on.js).
+    h('div', { class: 'with-info' },
+      carryOnSetting(context),
+      Info({ label: 'About carrying on by itself' }, 'Only in a flow made from a graph procedure, and only through steps already grounded: Power Loader goes to their pages, clips them and moves on, with a moment to press Stop. It stops wherever a person is needed: a question to answer, a step not grounded yet, a form to fill, an email, a wait, going back, and finishing.')));
 }
 
 // One list of every tool and its switch. Those with a switch elsewhere say where it is, and aren't switched twice.

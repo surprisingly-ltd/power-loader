@@ -932,6 +932,35 @@ export function nextStepAction(c, lib, { url = null, info = {}, chosen = null, b
   return null;
 }
 
+// ------------------------------------------------------------------ carrying on by itself (graph flows only)
+
+/** What Power Loader does by itself in a graph flow (docs/plans/graph-procedures.md, "Auto-advance"). */
+export const AUTO_KINDS = ['next', 'go'];
+
+/**
+ * May the open step's main action (nextStepAction()) run by itself, with no one pressing it? Only in a graph flow,
+ * only Next and Go to, and only onto a step that is grounded: one not visited yet (by hand) is the caseworker's, as
+ * are a decision, a form to fill, an email, a wait, going back, a stop and finishing, which are never run by
+ * themselves. Tree flows are unchanged: false.
+ */
+export function runsByItself(c, lib, a) {
+  if (!a || !AUTO_KINDS.includes(a.kind) || !isGraphSteps(lib)) return false;
+  const byId = new Map((lib.steps || []).map((s) => [s.id, s]));
+  const to = byId.get(a.kind === 'next' ? a.nextId : a.stepId);
+  if (!to || to.notVisited === true || isCutStep(to) || isWaitStep(to) || isBackStep(to)) return false;
+  // Go to: only a page Power Loader then reads by itself, or one whose step is already done.
+  if (a.kind === 'go' && !['input', 'fetch'].includes(to.role) && stepStatus(c, to, lib) !== 'done') return false;
+  return true;
+}
+
+/**
+ * Is the step one whose page Power Loader clips by itself on arrival, in a graph flow, when it carries on by itself:
+ * a page to read that is grounded. (Auto-clip, a setting of its own, clips any recognised page, in any flow.)
+ */
+export function clipsByItself(lib, s) {
+  return !!s && isGraphSteps(lib) && s.role === 'input' && s.notVisited !== true;
+}
+
 // ------------------------------------------------------------------ going back: rounds (docs/plans/procedure-loops.md)
 
 // ------------------------------------------------------------------ waiting (docs/plans/worked-out-logic.md)

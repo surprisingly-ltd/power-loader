@@ -6,7 +6,8 @@ notes are in [plans/graph-procedures.md](plans/graph-procedures.md); the procedu
 [plans/procedures.md](plans/procedures.md).
 
 **Status:** on the branch `graph-procedures`, not released yet. Everything below is built and tested unless it says
-otherwise.
+otherwise. Notes for whatever generates procedure files, and for testing it against synthetic systems, are in
+[handover/](handover/README.md): one for agents, one for people (technical) and a plain summary.
 
 ## In short
 
@@ -41,10 +42,59 @@ Version 3 of the procedure format is version 2 with two keys:
   step goes on to the one after it, as before.
 - **`end: true`**, on a step: the route ends after it.
 
-Rules: `next` always names a **later** top-level step, so the steps' order is still an order the routes can be
-walked in (going back is still `back`). An answer has `back` or `next`, not both; a step has `next` or `end`, not
-both. A step no route reaches is a warning. A file is written as version 3 only when it uses `next` or `end`.
-Example: `fixtures/procedures/valid/joins.json`.
+```json
+{
+  "schema": "powerloader-procedure/3",
+  "id": "joins-demo",
+  "name": "Joins demo",
+  "values": [{ "id": "amount", "name": "Amount claimed", "type": "money" }],
+  "steps": [
+    { "id": "s1", "kind": "visit", "system": "cms", "text": "Open the case" },
+    { "id": "s2", "kind": "decide", "text": "Is the form signed?", "answers": [
+      { "answer": "Yes", "next": "s5" },
+      { "answer": "No", "steps": [{ "id": "s3", "kind": "email", "text": "Ask for a signed form" }], "next": "s9" }
+    ] },
+    { "id": "s5", "kind": "read", "system": "cms", "text": "Read the amount", "reads": ["amount"] },
+    { "id": "s6", "kind": "decide", "text": "Over the limit?", "answers": [
+      { "answer": "Yes", "when": { "value": "amount", "above": 500 }, "next": "s8" },
+      { "answer": "No", "next": "s8" }
+    ] },
+    { "id": "s8", "kind": "fill", "system": "cms", "text": "Record the decision", "fills": ["amount"] },
+    { "id": "s9", "kind": "other", "text": "Close the case", "end": true }
+  ]
+}
+```
+
+Here s5 and s9 are joins: "Yes" jumps to s5, "No" sends its email and jumps to s9, and both of s6's answers meet at
+s8. The full file, with its systems, is `fixtures/procedures/valid/joins.json`.
+
+The rules, each an error unless it says otherwise:
+
+- `next` is on an answer or a top-level step, and names a **later top-level** step. So the order of the top-level
+  steps is still an order the routes can be walked in, and "the steps before this one" means what it always has: the
+  checks that a value is read before it is used, and drafting, rely on it. Going back is still `back`.
+- `end` is `true` or absent. A step has `next` or `end`, not both; an answer has `back` or `next`, not both.
+- A top-level step with neither goes on to the one after it; the last one ends the route.
+- A step no route reaches is a **warning** ("Step s4 is on no route").
+- The limits are those of version 2: 1000 steps, 500 KB, decisions 2 to 40 answers and nested at most 10 deep. A
+  procedure whose decisions' answers all jump nests only 1 deep.
+- A file is written as version 3 only when it uses `next` or `end`; otherwise it stays version 1 or 2.
+
+`node tools/check-procedures.mjs <files or folders>` checks files as Power Loader reads them.
+`node tools/build-graph-fixture.mjs --shape large|wide|tiny [--seed n]` makes a synthetic graph procedure of a large
+process's shape (about 900 steps and 140 decisions, or 700 and 300), for tests and trials.
+
+### Terms
+
+| Term | Means |
+| --- | --- |
+| join | A step two or more routes go on to |
+| jump | A `next` that isn't to the step straight after |
+| route | A case's answers in the order met, written `s2=Yes>s6=No` |
+| way | The pages a case goes through, worked out from its answers as it goes |
+| path | The steps a finished case went through, in order |
+| stretch | The pages the assistant grounds with one case: from its first page not grounded to the next grounded page, a stop or the end. Worked out by Power Loader; never a file |
+| stop | *Stop here for now*: the flow goes no further than that page yet. Files call it a cut (`flow.procedure.cuts`) |
 
 **Ids must stay the same from one version of a procedure to the next**: the procedure's `id`, and every step's,
 value's and system's id while it is the same thing. A removed id is never reused. Grounding, *What changed* between
@@ -54,9 +104,17 @@ stable*; whatever generates procedure files should follow it.
 ## Libraries and versions
 
 A library holding a graph procedure, or a flow drafted from one, is **library format 4**. Power Loader 1.6.0 reads
-up to format 3 and refuses format 4, so such a library keeps a format 3 copy under `older/3/` until everyone has the
-release with graphs. Flows drafted from graphs are `powerloader-flow/3`, and their compiled steps
-`powerloader-steps/2`; an older Power Loader refuses them on import rather than misreading them.
+up to format 3 and refuses format 4 ("This flow needs a newer Power Loader"), so such a library keeps a complete
+format 3 copy for it until everyone has the release with graphs:
+
+```json
+{ "schema": "powerloader-library/1", "format": 4, "older": { "3": "older/3/" }, "files": [ … ] }
+```
+
+A graph procedure can't be written in format 3, so `older/3/` holds the procedures the older release uses, such as
+the same process as linked tree procedures. The other way to try graphs is a separate branch of the library, used
+only by machines with a build of this branch. Flows drafted from graphs are `powerloader-flow/3`, and their compiled
+steps `powerloader-steps/2`; an older Power Loader refuses them on import rather than misreading them.
 
 ## Flows drafted from a graph
 
@@ -122,6 +180,8 @@ the Case tab. Settings → Auto-clip has the switch, on unless turned off.
   double border).
 - Each case's path is kept in the order walked, with its route (each decision's answer in the order met) and where
   it stopped. *Cases that used it* draws the edges they took by width.
+- The path stays with the case's kept log on the caseworker's computer. The activity log's download (JSON or CSV)
+  holds the log's events, not the path; the visit counts file (below) is how what cases did leaves the computer.
 
 ## Visit counts
 
@@ -133,9 +193,19 @@ New, for graph flows only, and **off unless a caseworker turns it on** in Settin
 - **Saving**: one file for every procedure, with a random name, shown whole before it is saved. Anything counted
   fewer than 5 times is left out. Once saved, those counts are taken off the computer, so the next file has only the
   cases after it. Saving once a month keeps more than saving once a week.
-- **Adding up**: `node tools/merge-counts.mjs total.json new.json --out total.json` adds files to a total, refuses
-  one already added, and reports the most walked routes, the steps most often done by hand, and each system's
-  share. Visualise can draw this computer's counts, or a total, on the flow.
+- **Adding up**: `node tools/merge-counts.mjs total.json new.json [--procedure procedure.json] --out total.json`
+  adds files to a total, refuses one already added, and reports the most walked routes, the steps most often done by
+  hand, and each system's share (from the procedure file, when given). Visualise can draw this computer's counts, or
+  a total, on the flow.
+- **The file** (`powerloader-counts/1`, `power-loader-counts-<uuid>.json`) is keyed by the procedure's `id` and its
+  step ids, so it maps straight back to whatever generated the procedure:
+
+  ```json
+  { "schema": "powerloader-counts/1", "ids": ["<uuid>"], "minimum": 5,
+    "procedures": { "joins-demo": { "name": "Joins demo", "months": ["2026-12"], "cases": 12,
+      "steps": { "s2": { "reached": 12, "byHand": 12 }, "s5": { "reached": 7, "auto": 7 } },
+      "edges": { "s2>s5": 7 }, "routes": { "s2=Yes>s6=No": 5 } } } }
+  ```
 - **Switching off**: an organisation's policy (`activityLog.visitCounts: false`), or a build
   (`pnpm build:ext --no-visit-counts`). No policy can turn it on for a caseworker.
 - *Planned*: collecting files through the team's review of flows before they are committed to the library repo,

@@ -12,8 +12,11 @@
 // build, with the capture tool on, checks that capture works from the page's right-click menu (activeTab), with
 // the menu clicked as a person would, through Marionette.
 //   POWERLOADER_FIREFOX=/path/to/esr/firefox node tests/tools/firefox-org-build.mjs
-// The only file written outside a temporary folder is ~/.mozilla/managed-storage/<test id>.json (Firefox reads
-// managed storage for an add-on from there on Linux). It names a test-only add-on id and is deleted afterwards.
+// The only file written outside a temporary folder is the managed storage for a test-only add-on id,
+// <test id>.json where Firefox reads it: ~/.mozilla/managed-storage on Linux, ~/Library/Application Support/Mozilla/
+// ManagedStorage on macOS. It is deleted afterwards, with its folder if the run made it. On macOS the check that
+// captures from the right-click menu is skipped: Firefox's menu there is the system's, which Marionette's clicks don't
+// reach (CI runs it, on Linux).
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,7 +34,13 @@ const ID = 'powerloader-orgtest@example.gov.uk';
 const CAPTURE_ID = 'powerloader-orgcapture@example.gov.uk';
 const firefox = process.env.POWERLOADER_FIREFOX || 'firefox';
 const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'power-loader-org-build-'));
-const managedFile = path.join(os.homedir(), '.mozilla/managed-storage', `${ID}.json`);
+const mac = process.platform === 'darwin';
+const managedDir = path.join(os.homedir(), ...(mac ? ['Library', 'Application Support', 'Mozilla', 'ManagedStorage'] : ['.mozilla', 'managed-storage']));
+const managedFile = path.join(managedDir, `${ID}.json`);
+// The folders above the file that the run makes, deepest first, to take away afterwards if still empty.
+const madeDirs = [];
+// Checks that can't run on this platform, and why.
+const SKIP = mac ? [{ name: /right-click menu/, why: 'skipped on macOS: Firefox’s right-click menu is the system’s, which Marionette’s clicks don’t reach (CI runs it on Linux)' }] : [];
 const requests = [];
 let phase = 'install';
 let done;
@@ -49,6 +58,7 @@ const server = http.createServer((req, res) => void (async () => {
     res.end('OK'); done?.(JSON.parse(body)); return;
   }
   if (url.pathname === '/act/enter') { await pressEnter().catch(() => {}); res.end('ok'); return; }
+  if (url.pathname === '/act/menu' && mac) { res.end('not on macOS'); return; }
   if (url.pathname === '/act/menu') { const out = await rightClickMenu().catch((e) => `error: ${e.message}`); res.end(String(out)); return; }
   if (url.pathname === '/cors') { res.setHeader('Access-Control-Allow-Origin', '*'); res.end('reached'); return; }
   if (url.pathname === '/login') {
@@ -140,7 +150,8 @@ if (!(await browser.storage.session.get(key))[key]) {
   ].map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join('\n'));
   // Managed storage for this add-on, which an organisation build must ignore.
   if (name !== 'locked') return profile;
-  await fs.mkdir(path.dirname(managedFile), { recursive: true });
+  for (let d = managedDir; d !== path.dirname(d); d = path.dirname(d)) { if (await fs.stat(d).then(() => true, () => false)) break; madeDirs.push(d); }
+  await fs.mkdir(managedDir, { recursive: true });
   await fs.writeFile(managedFile, JSON.stringify({ name: ID, description: 'Power Loader organisation build test (deleted after the run)', type: 'storage', data: { gateway: { baseUrl: 'https://managed.example.gov.uk/v1' } } }));
   return profile;
 }
@@ -200,7 +211,11 @@ async function run(name, profile) {
   if (driven) marionette = await connectMarionette();
   try {
     const report = await result;
-    for (const r of report.results) { results.push({ phase: name, ...r }); console.log(`${r.ok ? 'PASS' : 'FAIL'} ${name}: ${r.name}${r.detail ? ` (${r.detail})` : ''}${r.error ? `: ${r.error}` : ''}`); }
+    for (const r of report.results) {
+      const skip = SKIP.find((x) => x.name.test(r.name));
+      if (skip) { results.push({ phase: name, name: r.name, ok: true, skipped: skip.why }); console.log(`SKIP ${name}: ${r.name} (${skip.why})`); continue; }
+      results.push({ phase: name, ...r }); console.log(`${r.ok ? 'PASS' : 'FAIL'} ${name}: ${r.name}${r.detail ? ` (${r.detail})` : ''}${r.error ? `: ${r.error}` : ''}`);
+    }
   } finally {
     // A clean quit isn't needed: clear on close treats any start as a new session.
     try { process.kill(-child.pid, 'SIGTERM'); } catch { /* gone */ }
@@ -218,7 +233,8 @@ try {
   await run('restart', profile);
   await run('capture', await stage(capturePolicy, 'capture'));
   const failed = results.filter((r) => !r.ok);
-  console.log(`${results.length - failed.length}/${results.length} organisation build checks passed.`);
+  const skipped = results.filter((r) => r.skipped).length;
+  console.log(`${results.length - failed.length - skipped}/${results.length} organisation build checks passed${skipped ? `, ${skipped} skipped on this platform` : ''}.`);
   await fs.mkdir(path.join(root, 'dist/test-results'), { recursive: true });
   await fs.writeFile(path.join(root, 'dist/test-results/firefox-org-build.json'), `${JSON.stringify({ firefox, results }, null, 2)}\n`);
   if (failed.length) process.exitCode = 1;
@@ -229,6 +245,7 @@ try {
   server.closeAllConnections();
   server.close();
   await fs.rm(managedFile, { force: true });
+  for (const d of madeDirs) await fs.rmdir(d).catch(() => {});
   if (process.exitCode || process.env.POWERLOADER_KEEP_TEST_PROFILE === '1') console.error(`Test artifacts retained: ${temp}`);
   else await fs.rm(temp, { recursive: true, force: true });
 }

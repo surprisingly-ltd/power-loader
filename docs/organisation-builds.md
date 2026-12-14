@@ -57,6 +57,27 @@ key is listed, with its default, on [How it works](https://powerloader.surprisin
   them either way. Patterns in `allowed.gateway.baseUrl` are checked against the real address of each request,
   query included (the Anthropic SDK sends `…/v1/messages?beta=true`), so write them for the whole `/v1` folder,
   such as `https://ai.example.gov.uk/v1/*`, rather than for one endpoint.
+- **`policy.gateway.models`** lists the models caseworkers may use, instead of one address and model. Settings then
+  shows only a choice of model, by name, and a box for the caseworker's own key: the address, model identifier and
+  api stay out of sight, and can't be changed. Each entry is `{ "name", "model", "api", "baseUrl" }` (`baseUrl`
+  defaults to `gateway.baseUrl`; an optional `maxTokens` caps an answer). Each model is called its own way for
+  everything, the ✦ requests too, so `api` may be `openai-completions`, `anthropic-messages` (`baseUrl` ending in
+  `/v1`) or `bedrock-invoke`: Claude behind a Bedrock InvokeModel API, such as a gateway that exposes it at
+  `/bedrock`. Power Loader then posts the Anthropic Messages format to `{baseUrl}/model/{model}/invoke` (the
+  assistant to `…/invoke-with-response-stream`), with the model identifier as one path segment
+  (`bedrock%2Fclaude-sonnet`), `anthropic_version` in the body and the key as `Authorization: Bearer`, so the
+  assistant has tool calling. One key serves every model on the same gateway (same origin). `allowed` and
+  `build.hosts` are checked against each model's real addresses. With a list, `gateway.model` and `gateway.api` are
+  unused. An entry the extension can't use is left out; a list with none usable offers nothing.
+
+  ```json
+  "gateway": {
+    "models": [
+      { "name": "Claude Sonnet", "model": "bedrock/claude-sonnet", "api": "bedrock-invoke", "baseUrl": "https://ai.example.gov.uk/bedrock" },
+      { "name": "Fast", "model": "openai/fast", "api": "openai-completions", "baseUrl": "https://ai.example.gov.uk/v1" }
+    ]
+  }
+  ```
 - **`policy.gateway.assistant: false`** turns the assistant off (any value but `true` does). Procedures
   still draft flows by rule. On, it is hidden once **Test connection** in Settings finds the gateway has no
   tool calling for the chosen api; a connection never tested is offered, and the assistant checks before its
@@ -104,7 +125,7 @@ privacy model (`privacyModel.use`).
 
 ## Start from a sample
 
-`policies/samples/` has six, each with a `.md` saying what it does and leaves open:
+`policies/samples/` has seven, each with a `.md` saying what it does and leaves open:
 
 | File | What it does |
 |---|---|
@@ -112,6 +133,7 @@ privacy model (`privacyModel.use`).
 | `fetch-one-domain.json` | Background requests only to `example.gov.uk`, never a POST. |
 | `fixed-endpoints.json` | AI endpoint and model, library and model files fixed; `build.hosts` set. |
 | `endpoints-by-pattern.json` | The same, allowed by pattern: one build for several teams. |
+| `model-list.json` | A list of models to choose from by name, one behind a Bedrock InvokeModel API. |
 | `no-remote-ai.json` | No remote AI. |
 | `locked-down.json` | All of these, with a site allow list for every action. |
 

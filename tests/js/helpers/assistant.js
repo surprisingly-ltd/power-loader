@@ -7,6 +7,7 @@ import { approve, prepare } from '../../../extension/lib/ai/boundary.js';
 import { effectiveSettings } from '../../../extension/lib/privacy-detect.js';
 import { assistantFetch } from '../../../extension/lib/ai/assistant-fetch.js';
 import { apiEndpoint, assistantBase } from '../../../extension/lib/ai/settings.js';
+import { bedrockFetch } from '../../../extension/lib/ai/bedrock.js';
 import { draftFromProcedure } from '../../../extension/lib/procedures.js';
 import { noteProblem } from '../../../extension/lib/assistant/notes.js';
 
@@ -27,7 +28,8 @@ export const draftOf = (doc = RSR, systems = { cm: 'http://localhost:8787/demo/c
  */
 export function makeHost({ flow = draftOf(), api = 'openai-completions', gateway, policy = { values: {}, locked: new Set() }, decide = () => 'accept', tab = null, answers = [], template = null, toolCalling = { ok: true }, notes = {}, library = null, systems = { cm: 'http://localhost:8787/demo/cm/' }, limits = {} } = {}) {
   let current = structuredClone(flow);
-  const baseUrl = 'https://ai.example.test/v1';
+  // A model behind a Bedrock InvokeModel API is at the gateway's /bedrock, as lib/ai/settings.js assistantConfig() calls it.
+  const baseUrl = api === 'bedrock-invoke' ? 'https://ai.example.test/bedrock' : 'https://ai.example.test/v1';
   const host = {
     previews: [], events: [], asked: [], saved: [], notesData: { ...notes }, policyNow: policy, toolCallingNow: toolCalling, templatesMade: [],
     // The on-device model: ready unless a test says not; without it, each note is shown to the person (confirmed).
@@ -40,8 +42,10 @@ export function makeHost({ flow = draftOf(), api = 'openai-completions', gateway
     async config() {
       if (host.policyNow.values?.gateway?.assistant === false) throw new Error('Your organisation has turned off the assistant');
       const ai = { baseUrl, model: 'test-model', api, auth: 'bearer', requestTimeoutMs: 5000, ...(limits.context ? { assistantContextTokens: limits.context } : {}), ...(limits.page ? { assistantPageTokens: limits.page } : {}) };
-      const endpoint = apiEndpoint(baseUrl, api);
-      return { ...ai, apiKey: 'gateway-key', endpoint, apiBase: assistantBase(ai), fetch: assistantFetch(endpoint, host.policyNow, gateway) };
+      const endpoint = apiEndpoint(baseUrl, api, ai.model);
+      const send = assistantFetch(endpoint, host.policyNow, gateway);
+      const bedrock = api === 'bedrock-invoke';
+      return { ...ai, apiKey: 'gateway-key', endpoint, apiBase: assistantBase(ai), send, agentApi: bedrock ? 'anthropic-messages' : api, fetch: bedrock ? bedrockFetch({ ...ai, apiKey: 'gateway-key' }, send) : send };
     },
     async policy() { return host.policyNow; },
     async toolCalling() { return host.toolCallingNow; },

@@ -1,17 +1,52 @@
 // A scripted fake AI gateway for the assistant's tests: no real model. Each request takes the next answer
 // from a script, streamed as the api the request was made for sends it: chat completions (…/chat/completions) or
-// the Anthropic Messages API (…/v1/messages). An answer is { text } or { calls: [{ name, args }] } (one or more
+// the Anthropic Messages API (…/v1/messages), or a Bedrock InvokeModel API (…/model/{id}/invoke-with-response-stream:
+// the Messages API's events in AWS event stream frames, as a gateway fronting Bedrock sends them). An answer is { text } or { calls: [{ name, args }] } (one or more
 // tool calls, with text before them if text is given too), or { json } for a plain JSON answer (the tool-calling
 // check), or a function of the request's body that returns one. An answer's usage: { input, output, cached? } tokens, reported
 // as the api reports it in its stream.
 // Used by tests/js/assistant*.test.js through scriptedGateway() and by the Firefox suite's server through
 // answerFor().
 
+// ------------------------------------------------------------------ AWS event stream frames, as Bedrock sends them
+
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+const crc32 = (bytes) => { let c = 0xFFFFFFFF; for (const b of bytes) c = CRC_TABLE[(c ^ b) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+
+/** One event stream message: string headers and a JSON payload. */
+export function eventFrame(headers, payload) {
+  const enc = new TextEncoder();
+  const head = Buffer.concat(Object.entries(headers).map(([k, v]) => {
+    const name = enc.encode(k);
+    const value = enc.encode(v);
+    const len = Buffer.alloc(2);
+    len.writeUInt16BE(value.length);
+    return Buffer.concat([Buffer.from([name.length]), name, Buffer.from([7]), len, value]);
+  }));
+  const body = enc.encode(JSON.stringify(payload));
+  const total = 16 + head.length + body.length;
+  const prelude = Buffer.alloc(8);
+  prelude.writeUInt32BE(total);
+  prelude.writeUInt32BE(head.length, 4);
+  const preludeCrc = Buffer.alloc(4);
+  preludeCrc.writeUInt32BE(crc32(prelude));
+  const msg = Buffer.concat([prelude, preludeCrc, head, body]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(msg));
+  return Buffer.concat([msg, crc]);
+}
+/** A Messages API event as InvokeModelWithResponseStream wraps it: a chunk whose bytes are the event's JSON. */
+export const chunkFrame = (event) => eventFrame({ ':event-type': 'chunk', ':content-type': 'application/json', ':message-type': 'event' }, { bytes: Buffer.from(JSON.stringify(event)).toString('base64') });
+
 const sse = (events) => events.map((e) => `${e.event ? `event: ${e.event}\n` : ''}data: ${typeof e.data === 'string' ? e.data : JSON.stringify(e.data)}\n\n`).join('');
 
 /** The body of one streamed answer, for an api. */
 export function answerBody(api, step, n) {
   const calls = step.calls || [];
+  if (api === 'bedrock-invoke') {
+    const events = answerBody('anthropic-messages', step, n).split('\n').filter((l) => l.startsWith('data: ')).map((l) => JSON.parse(l.slice(6)));
+    return Buffer.concat(events.map(chunkFrame));
+  }
   if (api === 'anthropic-messages') {
     const blocks = [...(step.text ? [{ text: step.text }] : []), ...calls];
     const events = [{ event: 'message_start', data: { type: 'message_start', message: { id: `msg_${n}`, type: 'message', role: 'assistant', content: [], model: 'test-model', stop_reason: null, stop_sequence: null, usage: { input_tokens: (step.usage?.input ?? 1) - (step.usage?.cached || 0), output_tokens: 0, ...(step.usage?.cached ? { cache_read_input_tokens: step.usage.cached } : {}) } } } }];
@@ -36,7 +71,11 @@ export function answerBody(api, step, n) {
 }
 
 /** Which api a request was made for, by its address. */
-export const apiOf = (url) => (/\/v1\/messages(\?|$)/.test(new URL(url).pathname + new URL(url).search) ? 'anthropic-messages' : 'openai-completions');
+export const apiOf = (url) => {
+  const u = new URL(url);
+  if (/\/model\/[^/]+\/invoke-with-response-stream$/.test(u.pathname)) return 'bedrock-invoke';
+  return /\/v1\/messages(\?|$)/.test(u.pathname + u.search) ? 'anthropic-messages' : 'openai-completions';
+};
 
 /** The answer for the nth request (from 1) and its body, or null when the script has run out. */
 export function answerFor(script, n, body) {
@@ -59,7 +98,8 @@ export function scriptedGateway(script) {
     const step = answerFor(script, requests.length, body);
     if (!step) return new Response('no more answers', { status: 500 });
     if (step.json) return new Response(JSON.stringify(step.json), { headers: { 'content-type': 'application/json' } });
-    return new Response(answerBody(apiOf(url), step, requests.length), { headers: { 'content-type': 'text/event-stream' } });
+    const api = apiOf(url);
+    return new Response(answerBody(api, step, requests.length), { headers: { 'content-type': api === 'bedrock-invoke' ? 'application/vnd.amazon.eventstream' : 'text/event-stream' } });
   };
   return { fetch, requests };
 }

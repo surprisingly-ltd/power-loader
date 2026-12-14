@@ -110,7 +110,8 @@ const synthetic = (text) => approve(prepare({ purpose: 'test', parts: [{ id: 't'
 export async function ensureToolCalling(host, config) {
   const kept = await host.toolCalling();
   if (kept) return kept;
-  const result = await checkToolCalling(synthetic('Call the report tool with the word OK.'), config, { fetchFn: config.fetch });
+  // config.send: the checked fetch the check's own requests go through (config.fetch may speak for aquarium's SDK).
+  const result = await checkToolCalling(synthetic('Call the report tool with the word OK.'), config, { fetchFn: config.send || config.fetch });
   await host.saveToolCalling(result, config);
   return result;
 }
@@ -1100,7 +1101,8 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     limits = { context: Number(config.assistantContextTokens) || 200000, page: Number(config.assistantPageTokens) || 8000 };
     resetAgent();
     configureAgent({
-      model: config.model, api: config.api, apiBase: config.apiBase, apiKey: config.apiKey || undefined, fetch: meteredFetch(config.fetch, measured),
+      model: config.model, api: config.agentApi || config.api, apiBase: config.apiBase, apiKey: config.apiKey || undefined, fetch: meteredFetch(config.fetch, measured),
+      ...(config.maxTokens ? { maxTokens: config.maxTokens } : {}),
       builtinTools: BUILTINS, systemPrompt, tools: tools(), mounts, upperBackend: upper,
       beforeRequest, beforeToolCall, afterToolCall, aroundToolCall,
     });

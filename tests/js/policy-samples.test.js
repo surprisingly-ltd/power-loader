@@ -11,8 +11,8 @@ const dir = new URL('../../policies/samples/', import.meta.url);
 const names = fs.readdirSync(dir).filter((f) => f.endsWith('.json') && !f.endsWith('.expect.json')).map((f) => f.slice(0, -5)).sort();
 const read = (f) => JSON.parse(fs.readFileSync(new URL(f, dir), 'utf8'));
 
-test('the six samples are there', () => {
-  assert.deepEqual(names, ['endpoints-by-pattern', 'fetch-one-domain', 'fixed-endpoints', 'locked-down', 'no-post', 'no-remote-ai']);
+test('the seven samples are there', () => {
+  assert.deepEqual(names, ['endpoints-by-pattern', 'fetch-one-domain', 'fixed-endpoints', 'locked-down', 'model-list', 'no-post', 'no-remote-ai']);
 });
 
 for (const name of names) {

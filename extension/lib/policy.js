@@ -29,7 +29,11 @@ export const POLICY_DEFAULTS = Object.freeze({
   // 'openai-completions' or 'anthropic-messages' (lib/ai/settings.js AI_APIS); null leaves it to the caseworker. The
   // ✦ requests always use chat completions. assistant false turns the assistant off; the rest of
   // procedures works.
-  gateway: Object.freeze({ baseUrl: null, model: null, api: null, enabled: true, assistant: true }),
+  // models: instead of an address and model, the organisation's list, each { name, model, api, baseUrl?, maxTokens? }
+  // (lib/ai/settings.js orgModels): the caseworker chooses one by name, and enters only their key. Each is called
+  // its own way for everything, ✦ requests too; api may also be 'bedrock-invoke' (Claude behind a Bedrock
+  // InvokeModel API). baseUrl defaults to gateway.baseUrl. With a list, gateway.model and gateway.api are unused.
+  gateway: Object.freeze({ baseUrl: null, model: null, api: null, enabled: true, assistant: true, models: null }),
   privacyModel: Object.freeze({
     // filesUrl: the folder that holds the model's files (config.json, onnx/…), on any web server. baseUrl: a server
     // in Hugging Face's layout ({model}/resolve/{revision}/). Both null: Hugging Face, or the caseworker's own

@@ -37,29 +37,13 @@ CodeQL, gitleaks, osv-scanner and zizmor. It runs only the jobs your changes can
 It downloads the runners' Linux x86_64 builds of its tools, so on a Mac run `tools/ci-local-mac.sh` instead, with
 the same arguments. It puts the macOS builds of the same versions of gitleaks, osv-scanner, actionlint, CodeQL and
 Firefox (ESR and release) in `tools/ci-local.sh`'s cache, each checked against its publisher's checksums, and then
-runs `tools/ci-local.sh` itself: the same jobs, recorded the same way, so the pre-push hook works as on Linux. To set
-a Mac up once:
+runs `tools/ci-local.sh` itself: the same jobs, recorded the same way, so the pre-push hook works as on Linux. The
+jobs run on macOS rather than on the runners' Ubuntu; GitHub's CI runs them there.
 
-```sh
-brew install bash zstd                 # bash 4 or newer for the script and the hook; zstd to unpack CodeQL
-nvm install <the node-version in .github/actions/setup/action.yml>    # and npm install -g pnpm@<packageManager's>
-tools/ci-local-mac.sh --setup          # fetches the Mac builds of the tools
-```
-
-The jobs then run on macOS rather than on the runners' Ubuntu; GitHub's CI runs them there. For a closer match,
-`tools/ci-local-container.sh` runs `tools/ci-local.sh` in an Ubuntu 24.04 x86_64 container with the Node, pnpm and
-Playwright versions CI pins. On Apple silicon the container's x86_64 is emulated, which is slow: timing tests and the
-Firefox suites can time out, and some tools crash, under QEMU. It needs Podman:
-
-```sh
-brew install podman
-podman machine init --memory 16384     # a new Podman machine with 16 GiB (CodeQL and Firefox need 8 or more)
-podman machine start
-tools/ci-local-container.sh --setup    # builds the image
-```
-
-A Podman machine on a Mac is shared by every project that uses it, and stopping it to change its memory
-(`podman machine stop && podman machine set --memory 16384 && podman machine start`) stops their containers too.
+To set a Mac up once, run `tools/ci-local-mac-setup.sh`. It asks before it installs anything: bash 4 or newer, zstd,
+gh and uv (with Homebrew when you have it; without, it offers to install Homebrew or shows how to install each
+another way), CI's exact Node and pnpm (with nvm), a GitHub login for gh and the pre-push hook, and then it fetches
+the Mac builds of the pinned tools.
 
 ## Rules that keep it safe
 

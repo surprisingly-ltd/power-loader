@@ -11,9 +11,8 @@
 # every job here, records the ones that pass, and the pre-push hook finds them, as on Linux. When Mozilla releases a
 # new Firefox, run this again before the hook does (tools/ci-local.sh would fetch the new one's Linux build).
 #
-# The jobs run on macOS, not on the runners' Ubuntu: GitHub's CI still runs them there. For a closer match (slower:
-# x86_64 is emulated) run tools/ci-local-container.sh. Needs bash 4 or newer, zstd and CI's Node and pnpm:
-#   brew install bash zstd     and Node from .github/actions/setup/action.yml (nvm install <version>)
+# The jobs run on macOS, not on the runners' Ubuntu: GitHub's CI still runs them there. Needs bash 4 or newer, zstd,
+# gh, uv and CI's Node and pnpm: tools/ci-local-mac-setup.sh installs them.
 set -euo pipefail
 repo=$(git rev-parse --show-toplevel)
 cd "$repo"
@@ -24,9 +23,9 @@ die() { echo "ci-local-mac: $*" >&2; exit 2; }
 
 [ "$(uname -s)" = Darwin ] || die "this is for a Mac; elsewhere run tools/ci-local.sh"
 case $(uname -m) in arm64) arch=arm64 ;; x86_64) arch=amd64 ;; *) die "unknown Mac: $(uname -m)" ;; esac
-command -v zstd >/dev/null || die "zstd is needed to unpack CodeQL (brew install zstd)"
+command -v zstd >/dev/null || die "zstd is needed to unpack CodeQL: run tools/ci-local-mac-setup.sh"
 hostbash=$(bash -c 'echo ${BASH_VERSINFO[0]}')
-[ "$hostbash" -ge 4 ] || die "tools/ci-local.sh needs bash 4 or newer, and the bash on your PATH is $hostbash.x (brew install bash)"
+[ "$hostbash" -ge 4 ] || die "tools/ci-local.sh needs bash 4 or newer, and the bash on your PATH is $hostbash.x: run tools/ci-local-mac-setup.sh"
 
 # The versions tools/ci-local.sh pins.
 pin() { sed -n "s/^$1=\([^ ]*\).*/\1/p" tools/ci-local.sh | head -1; }

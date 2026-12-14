@@ -12,7 +12,7 @@ Every plan here starts with a status line in the same form. Reviewed 2026-11-26.
 
 ## In progress
 
-- [Graph procedures: steps reached from several places, written once](graph-procedures.md). Agreed 2026-12-14 and being built on one branch: step 1, procedure 3 (`next` and `end`) and library format 4, is built.
+- [Graph procedures: steps reached from several places, written once](graph-procedures.md). Agreed 2026-12-14 and being built on one branch: steps 1 to 5, 5b (visit counts) and 5c (carrying on by itself) are built. What changes from tree mode, for colleagues: [../graph-procedures.md](../graph-procedures.md).
 - [Going back to an earlier step: procedures and flows with loops](procedure-loops.md). Agreed 2026-12-11 and built on one branch: an answer's `back`, a flow's step that goes back (drafted, or added by hand), a case's rounds, Visualise's edges back, the demo's *Arrears chase* and its drive.
 - [Visualise: a procedure, a flow and its grounding as a graph](visualise.md). Agreed 2026-12-11 and built on one branch: the Visualise tab in Build and on the Case tab, a procedure's steps, the paths cases took (no values), and the fix for visits counted as grounded by their system's address.
 - [Grounding a procedure one route at a time, a case at a time](per-case-grounding.md). Agreed 2026-12-11, step 1 of 5 built (routes, and pages not visited yet); the demo's *Rent arrears recovery* procedure (8 decisions deep, 9 routes) is built for it (#37).

@@ -1,7 +1,8 @@
 # Graph procedures: steps reached from several places, written once
 
 **Status: In progress.** Agreed 2026-12-14 and being built on the branch `graph-procedures`, in the order under
-*Order of work*. Steps 1 to 4 (the format, drafting, running a case, grounding and stopping) are built. Written 2026-12-14.
+*Order of work*. Steps 1 to 5, 5b and 5c are built; 6 and 7 are to do. Written 2026-12-14. What changes from tree mode, for
+colleagues: [../graph-procedures.md](../graph-procedures.md).
 
 Builds on `procedures.md` (the procedure format, drafting by rule), `procedure-loops.md` (going back),
 `per-case-grounding.md` (routes, grounded one case at a time), `worked-out-logic.md` (decisions from values, waits

@@ -39,3 +39,36 @@ added if the review list is where people look first.
 - Check: `pnpm check:procedures` checks the format only, so it passes an email with no words. Drafting the
   procedure into a flow (the Procedures tab) shows the editor's *email needs a subject or some text* error on any
   email page still without them.
+
+## Added 2026-12-14: visit counts
+
+- **For:** whatever generates procedure files, and the organisation's review of what Power Loader records.
+- **Asks:** keep step ids stable between versions of a procedure, give each step its system, and review the
+  counting rules below before anyone turns counting on.
+
+Power Loader is gaining visit counts (`docs/plans/graph-procedures.md`, *Visit counts*): a caseworker may opt in to
+a file of how often each step of a procedure is reached, and done with Power Loader or by hand, which they export
+beside the flows they ground. A maintainer adds the files up to see the most walked routes, steps and systems.
+
+### What the generating side should do
+
+- **Keep step ids stable** from one version of a procedure to the next: the counts are kept by procedure step id
+  (page ids change on every import), so files from different caseworkers, and from before and after a new version,
+  add up only where the same step keeps the same id. A step that is new gets a new id; a step that is gone isn't
+  reused.
+- **Give each step its `system`** where it has one: the totals per system are worked out from it when files are
+  merged, not recorded.
+- **Keep decisions' answers short and fixed**: routes are counted by the answers' own words, and a renamed answer
+  starts a new route.
+
+### What the organisation should review
+
+These are built in, and the organisation can switch counting off entirely (policy `activityLog.visitCounts: false`,
+or a build flag), so nothing is counted until it has agreed:
+
+- off until the caseworker opts in, with what it is for and what it never holds said where they choose;
+- the whole file shown to them before each export;
+- no values, case references, addresses, times or typed text; months only (`2026-12`);
+- routes and edges taken fewer than 5 times left out of exports and merges;
+- files sent by people: who sent one is known, so merge them as they arrive and keep only the totals, as counts per
+  person are workload data (a DPIA and staff-side agreement are likely to be needed).

@@ -17,6 +17,8 @@ import { allowedNote, policyBody, refuseOutside } from './org-policy.js';
 import { allowedFor } from '../lib/policy.js';
 import { OTHER_SWITCHES, TOOLS, TOOL_NAMES, setTool, toolState } from '../lib/tools.js';
 import { Button, Info, Paragraph, Section, Tag } from '../ui/components.js';
+import { countsSettings } from './counts-ui.js';
+import { countsAvailable, countsOn } from '../lib/counts.js';
 
 function download(name, obj) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' }));
@@ -318,6 +320,7 @@ export function renderSettings(context) {
     autoClipCard(context),
     toolsCard(context),
     logCard(context),
+    countsAvailable(context.data.policy) ? section(context, 'visit-counts', 'Visit counts', Tag({}, countsOn(context.data.settings, context.data.policy) ? 'Counting' : 'Off'), countsSettings(context)) : null,
     dataCard(context),
     supportCard(context),
     legacyCard(context),

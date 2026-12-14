@@ -54,7 +54,9 @@ export const POLICY_DEFAULTS = Object.freeze({
   redaction: Object.freeze({
     maxThreshold: null, lockedGroups: [], allowSendAsWritten: true, format: null, blockImages: false,
   }),
-  activityLog: Object.freeze({ retentionDays: 90, coarseTimestamps: false, notes: true }),
+  // visitCounts false switches visit counts off (lib/counts.js): not offered, nothing counted. Otherwise each
+  // caseworker may choose to count; the organisation can't turn it on for them.
+  activityLog: Object.freeze({ retentionDays: 90, coarseTimestamps: false, notes: true, visitCounts: true }),
   // clearCaseOnClose: the open case is deleted when Firefox closes. clearCaseAfterHours: it is deleted after this
   // many hours without use (in half hours, lowest 0.5; 0: never). Both on by default in every build; the
   // caseworker can change them in Settings unless the organisation sets them, which locks them.

@@ -11,7 +11,8 @@ const WIPE = 'powerloader:storage-wipe';
 // change to one flow writes only that flow. flows: the single key all flows were kept under before 1.6, moved to
 // those keys at the background's start and by the first change to the flows after it (core.js migrateFlows()).
 export const KEYS = ['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'flowIds', 'processLog', 'settings',
-  'cases', 'activeCaseId', 'profiles', 'profileSettings', 'procedures', 'procedureSystems', 'assistantNotes', 'bookmarks'];
+  'cases', 'activeCaseId', 'profiles', 'profileSettings', 'procedures', 'procedureSystems', 'assistantNotes', 'bookmarks',
+  'visitCounts'];
 export const FLOW_KEY = 'flow:';
 export const flowKey = (id) => `${FLOW_KEY}${id}`;
 const allowed = (k) => KEYS.includes(k) || (k.startsWith(FLOW_KEY) && k.length > FLOW_KEY.length);

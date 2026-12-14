@@ -181,32 +181,43 @@ renders pause. Kept as it is; if it shows, the tab's graph can be kept until the
 An organisation can read the same paths back from exported activity logs to see which parts of its process have
 been walked.
 
-## Visit counts (step 5b)
+## Visit counts (step 5b, built)
 
 Asked for 2026-12-14: which parts of a large process are walked most, and how often by hand rather than by Power
-Loader, without sending anything anywhere (no telemetry, no OTEL). Each caseworker may keep a file of counts and
-export it beside the flows they ground; a maintainer adds the files up.
+Loader, without sending anything anywhere (no telemetry, no OTEL). Each caseworker may keep counts and export them
+beside the flows they ground; a maintainer adds the files up. `lib/counts.js`, tested in `tests/js/graph-counts.test.js`.
 
-- **Opt-in, off by default.** A setting, *Count the steps I take*, with a plain explanation: what it is for (which
-  steps and routes are used most, done by hand or by Power Loader), and what it never holds (no values, no case
-  reference, no addresses, no times, nothing typed). Before each export the caseworker sees the whole file.
-- **What it holds**, for each flow (by its procedure, not its pages: page ids are new on each import, procedure step
-  ids are the same in every copy): for each procedure step, how many cases reached it, and how it went (`auto`: done
-  with Power Loader; `byHand`; `notNeeded`: off the case's way or not needed; `notDone`; `stopped`: the flow stops
-  there for now); for each edge between two steps, how many cases took it; for each route (the decisions' answers
-  in the order met, answer words only, any other answer as `other`), how many cases took it. Counts only, added up
-  as each case ends, so they outlive the activity log's retention and never hold a case.
-- **Dated by the month only**: the months the counts cover, `2026-12`, never a day or a time.
-- **Small counts**: a route or edge counted fewer than 5 times is left out of the export as its own entry (its
-  cases still count in the steps' totals), so a rare branch can't point at one case. The minimum is a constant,
-  checked by the export and again by the merge.
-- **Switched off by the organisation**: the policy's `activityLog.visitCounts: false`, and a build flag for any
-  build, public or organisation's. Off, the setting isn't shown and nothing is counted. Whether these rules are
-  enough (the minimum, the month dates, opt-in) is for the organisation's own review before anyone turns it on.
-- **Merging**: `tools/merge-counts.mjs` adds up any number of files for one procedure and reports the most walked
-  routes, steps and systems (each step's system is the procedure's). Visualise can open a merged file and draw it
-  on the procedure's graph.
-- **Format**: `powerloader-counts/1`, with its own list of what may be in it.
+- **Opt-in, off by default.** Settings → *Visit counts*: *Count the steps I take, to help improve the process*, with
+  what it is for and what it never holds (no values, case references, addresses, times or anything typed, nor which
+  case did what). Each export is shown whole before it is saved (`sidebar/counts-ui.js`).
+- **Counted as each case finishes** (`lib/teardown.js`), in the same write that keeps its path. Only a finished case:
+  one set aside at a wait is counted when it is finished after its Resume; one closed, left or discarded isn't.
+  Only a graph flow made from a procedure: tree flows are unchanged and never counted.
+- **By the procedure's step ids, not page ids**, which are new on each import. They come from the case's flow on this
+  computer (`countingOf()`): each page's procedure steps, which the flow file already carries, then the decision the
+  page asks (its field's procedure step). The library files a case runs from never carry them, as before.
+- **What it holds**, for each procedure: its name, the months, the number of cases; for each procedure step, how
+  many cases reached it and how it went (`auto`: done with Power Loader; `byHand`; `notNeeded`; `notDone`;
+  `stopped`: the flow stops there for now); for each pair of steps walked one after the other, how many cases did;
+  for each route (each decision met and its answer, in order), how many cases took it. Counts only, kept as
+  `visitCounts` in local storage (deleted by *Delete all data*), so they outlive the activity log's retention and
+  never hold a case. Each list has a ceiling (`COUNT_LIMITS`).
+- **Dated by the month only**: `2026-12`, never a day or a time.
+- **Small counts**: a step, edge or route counted fewer than 5 times (`MIN_COUNT`) is left out of an export, and of
+  a merge's total again, so a rare branch can't point at one case.
+- **Switched off by the organisation or the build.** The policy's `activityLog.visitCounts: false`; and
+  `pnpm build:ext --no-visit-counts`, which writes `visitCounts: false` into a staged copy of `extension/features.json`
+  for the public build or an organisation's (`extension/` is never changed). Off, Settings doesn't offer it, nothing
+  is counted, and Visualise doesn't offer counts. No policy can turn it on for a caseworker. Whether these rules (the
+  minimum, month dates, opt-in) are enough is for the organisation's own review before anyone turns it on.
+- **Exporting**: from Settings → *Visit counts*, per procedure, or a graph flow's *More* menu → *Save its visit
+  counts*. `powerloader-counts/1`: `{ procedure: { id, name }, months, cases, minimum, steps, edges, routes }`.
+- **Merging**: `node tools/merge-counts.mjs a.json b.json … [--procedure procedure.json] [--out total.json]` adds up
+  one procedure's files and reports the most walked routes, the steps reached most, those done by hand most, and,
+  given the procedure, each system's share (each step's `system`). Keep the total, not the files: who sent a file is
+  known, and counts per person are workload data.
+- **Visualise**: a graph flow in Build offers *Visit counts*: this computer's, or a file loaded (one caseworker's or
+  a merged total), drawn on the flow's graph: each page's count, and each edge as thick as its share.
 
 ## Auto-advance (step 5c), graph flows only
 
@@ -255,8 +266,8 @@ Each is a commit with its tests; `tools/ci-local.sh` at the end of each.
    organisation's list of models may set each model's `maxTokens` (the longest answer asked for), and the assistant
    is called the way its model is (chat completions, Messages or Bedrock InvokeModel); its prompts are unchanged. The
    stretch and the context it is given are sized with both in mind.
-5b. **Visit counts** (*Visit counts*): the setting, counting as each case ends, the export with its preview, the
-   policy key and build flag, `tools/merge-counts.mjs`, and a merged file drawn in Visualise.
+5b. **Visit counts** (built; *Visit counts*): the setting, counting as each case finishes, the export with its
+   preview, the policy key and build flag, `tools/merge-counts.mjs`, and counts drawn on the flow in Visualise.
 5c. **Auto-advance** in graph flows (*Auto-advance*).
 7. **A drive** against a synthetic procedure of a large process's shape: load, run three cases by different routes
    through two joins and back, ground part way, stop, Visualise.

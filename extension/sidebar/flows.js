@@ -52,6 +52,8 @@ import { sourceLinks } from './sources.js';
 import { pressNewFlow, startView } from './start-flow.js';
 import { Refusal } from '../lib/assistant/tools.js';
 import { decisionFieldsOf } from '../lib/assistant/flowfiles.js';
+import { countsOn } from '../lib/counts.js';
+import { exportCountsDialog } from './counts-ui.js';
 import { Button, Paragraph } from '../ui/components.js';
 
 const E = globalThis.PowerLoaderExtract;
@@ -1047,6 +1049,8 @@ function flowFoot(context, flow, issues) {
     Button({ size: 's', 'data-key': 'fl-done', onclick: async () => { await openAt(null); announce('Flow saved on this computer'); act.refresh(); } }, 'Done'),
     h('span', { class: 'grow' }),
     moreMenu('fl-more', 'More for this flow', [
+      // Its procedure's visit counts (lib/counts.js), beside the flow: for a caseworker who counts and has some.
+      ...(countsOn(context.data.settings, context.data.policy) && context.data.visitCounts?.procedures?.[flow.procedure?.id] ? [{ key: 'fl-export-counts', icon: 'download', text: 'Save its visit counts', hint: 'How often its procedure’s steps were reached on this computer, and how: counts only. You see the whole file first.', run: () => exportCountsDialog(context.data.visitCounts, flow.procedure.id) }] : []),
       { key: 'fl-export-pw', icon: 'download', text: 'Download as a Playwright test', hint: 'For a developer to run outside Power Loader. It never submits, and holds no case data.', run: () => exportPlaywrightNow(flow, issues) },
       { key: 'fl-delete', icon: 'trash', text: 'Delete flow', danger: true, run: remove },
     ]));

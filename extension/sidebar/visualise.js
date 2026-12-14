@@ -8,12 +8,14 @@ import { tabList } from '../ui/tabs.js';
 import { graphView } from '../ui/visualise.js';
 import { saveSettings } from '../lib/ai/settings.js';
 import { flowGraph, flowItems, pathCounts, pathOf, pathOfFlow, procedureGraph, stepItems } from '../lib/visualise.js';
-import { ROLES, pageGrounded, routesOfFlow } from '../lib/flows.js';
+import { ROLES, isGraphFlow, pageGrounded, routesOfFlow } from '../lib/flows.js';
+import { countsAvailable, countsFileErrors, countsOnGraph } from '../lib/counts.js';
 import { flattenSteps, isStepUrl, pageSources } from '../lib/procedures.js';
 import { sourceButton, sourceLinks } from './sources.js';
 
 // What is chosen on each graph, the route shown on a flow and which cases' paths: by flow id.
-export const visUi = { selected: {}, route: {}, cases: {} };
+// counts: which visit counts are drawn on a graph flow ('', 'here' or 'file'); countsFile: a file loaded, by flow id.
+export const visUi = { selected: {}, route: {}, cases: {}, counts: {}, countsFile: {} };
 
 // ------------------------------------------------------------------ a graph in a tab of its own, kept up to date
 
@@ -87,6 +89,26 @@ function pathsLook(graph, paths, { many = false } = {}) {
   return { nodes, edges };
 }
 
+// Visit counts on a graph flow (lib/counts.js countsOnGraph()): each page's count, and edges as thick as their share.
+function countsLook(graph, flow, doc) {
+  const { nodes: n, edges: e } = countsOnGraph(graph, flow, doc);
+  const most = Math.max(1, ...Object.values(e));
+  const nodes = {};
+  const edges = {};
+  for (const x of graph.nodes) if (x.type === 'page') nodes[x.id] = n[x.id] ? { note: `${n[x.id].reached} reached${n[x.id].byHand ? `, ${n[x.id].byHand} by hand` : ''}` } : { away: true };
+  for (const x of graph.edges) edges[x.id] = e[x.id] ? { route: true, width: 1.5 + (5 * e[x.id]) / most, note: String(e[x.id]) } : { away: true };
+  return { nodes, edges };
+}
+
+// The visit counts a graph flow can show: this computer's for its procedure, and a file loaded (tools/merge-counts.mjs).
+function countsFor(context, flow) {
+  if (!isGraphFlow(flow) || typeof flow.procedure?.id !== 'string' || !countsAvailable(context.data.policy)) return null;
+  const here = context.data.visitCounts?.procedures?.[flow.procedure.id] || null;
+  const file = visUi.countsFile[flow.id] || null;
+  const which = visUi.counts[flow.id] || '';
+  return { here, file, which, doc: which === 'here' ? here : which === 'file' ? file : null };
+}
+
 const merge = (a, b) => {
   const out = { nodes: { ...a.nodes }, edges: { ...a.edges } };
   for (const [k, v] of Object.entries(b.nodes || {})) out.nodes[k] = { ...(out.nodes[k] || {}), ...v };
@@ -121,6 +143,8 @@ export function flowShown(context, flow, issues, { status = true } = {}) {
   const which = visUi.cases[flow.id] || '';
   const shown = which === 'all' ? kept : kept.filter((l) => l.case_id === which);
   if (shown.length) look = merge(look, pathsLook(graph, shown.map((l) => l.path), { many: which === 'all' }));
+  const counts = countsFor(context, flow);
+  if (counts?.doc) look = merge(look, countsLook(graph, flow, counts.doc));
   return {
     graph, look, label: `${flow.name || 'The flow'} as a graph`, title: flow.name || 'Untitled flow',
     describe: (x) => (status && x.type === 'page' ? STATE_WORDS[states[x.id]] || '' : ''),
@@ -128,7 +152,7 @@ export function flowShown(context, flow, issues, { status = true } = {}) {
     // What the colours mean: those the flow shows.
     legend: !status ? [] : [['grounded', proc ? 'Grounded' : 'Made'], ['notVisited', 'Not visited yet'], ['todo', 'Not made yet'], ['warn', 'Has a warning'], ['problem', 'Needs fixing']]
       .filter(([st]) => Object.values(states).includes(st)).map(([st, words]) => [`s-${st}`, words]),
-    states, routes, route, kept, which,
+    states, routes, route, kept, which, counts,
   };
 }
 
@@ -139,7 +163,7 @@ export function flowShown(context, flow, issues, { status = true } = {}) {
 export function flowVisual(context, flow, issues, { openPage, status = true }) {
   const { act } = context;
   const shown = flowShown(context, flow, issues, { status });
-  const { graph, states, routes, route, kept, which } = shown;
+  const { graph, states, routes, route, kept, which, counts } = shown;
   const proc = !!routes;
   const selected = graph.nodes.some((x) => x.id === visUi.selected[flow.id]) ? visUi.selected[flow.id] : null;
   const select = (id) => { visUi.selected[flow.id] = id; act.render(); };
@@ -155,8 +179,37 @@ export function flowVisual(context, flow, issues, { openPage, status = true }) {
         h('option', { value: '' }, 'Don’t show cases'),
         h('option', { value: 'all' }, `All ${plural(kept.length, 'case')}`),
         [...kept].reverse().map((l) => h('option', { value: l.case_id }, `${day(l.ended)} · ${l.outcome}${l.path.grounding ? ' · grounded a route' : ''}${l.path.steps.some((s) => s.how === 'byHand') ? ' · manually' : ''}`)))) : null,
+    counts ? countsChoice(context, flow, counts) : null,
     graphView({ key: `flow-${flow.id}`, ...shown, selected, onSelect: select, onOpen: () => openShown(status ? { kind: 'flow', id: flow.id } : { kind: 'libflow', id: flow.id }, shown) }),
     selected ? flowNodeCard(context, flow, graph, selected, status ? states : {}, { openPage }) : Paragraph({ muted: true }, 'Choose a step to see it whole.'));
+}
+
+// Visit counts to draw: none, this computer's, or a file of counts (one caseworker's, or added up). A file is read
+// here and kept only while the sidebar is open.
+function countsChoice(context, flow, counts) {
+  const { act } = context;
+  const load = (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    f.text().then((t) => {
+      const doc = JSON.parse(t);
+      const errors = countsFileErrors(doc);
+      if (errors.length) throw new Error(errors[0]);
+      if (doc.procedure.id !== flow.procedure.id) throw new Error(`those counts are for procedure ${doc.procedure.id}, not this flow’s`);
+      visUi.countsFile[flow.id] = doc;
+      visUi.counts[flow.id] = 'file';
+      announce(`Showing ${plural(doc.cases, 'case')} of visit counts`);
+      act.render();
+    }).catch((err) => announce(`Couldn’t read that file: ${err.message}`));
+  };
+  return h('div', { class: 'stack', style: 'gap:4px', 'data-key': 'vis-counts' },
+    h('label', { class: 'field' }, 'Visit counts',
+      h('select', { 'data-key': 'vis-counts-which', value: counts.which, onchange: (e) => { visUi.counts[flow.id] = e.target.value; act.render(); } },
+        h('option', { value: '' }, 'Don’t show counts'),
+        counts.here ? h('option', { value: 'here' }, `This computer: ${plural(counts.here.cases, 'case')}`) : null,
+        counts.file ? h('option', { value: 'file' }, `The file loaded: ${plural(counts.file.cases, 'case')}${counts.file.files ? ` from ${plural(counts.file.files, 'file')}` : ''}`) : null)),
+    h('label', { class: 'field' }, 'Load a counts file',
+      h('input', { type: 'file', accept: '.json,application/json', 'data-key': 'vis-counts-file', onchange: load })));
 }
 
 function flowNodeCard(context, flow, graph, id, states, { openPage }) {

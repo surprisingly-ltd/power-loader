@@ -72,3 +72,25 @@ or a build flag), so nothing is counted until it has agreed:
 - routes and edges taken fewer than 5 times left out of exports and merges;
 - files sent by people: who sent one is known, so merge them as they arrive and keep only the totals, as counts per
   person are workload data (a DPIA and staff-side agreement are likely to be needed).
+
+## Added 2026-12-14: visit counts built
+
+- **For:** whatever generates procedure files, and whoever adds up the counts.
+- **Asks:** keep each procedure's `id` the same across its versions, as well as its step ids.
+
+Visit counts are now on the `graph-procedures` branch (`docs/plans/graph-procedures.md`, *Visit counts*). What that
+means for the generating side and the organisation, beyond the section above:
+
+- **Counts are filed by procedure `id`**, then by step id. A procedure whose `id` changes between versions starts
+  counting again from nothing, and files from before and after it don't add up.
+- **A route is each decision's step id and its answer**, in the order met (`s2=No>s6=Yes`). A decision keeps its
+  id, and its answers keep their words, for routes to add up across versions.
+- **Only graph procedures are counted**, and only cases that finish: not one closed, discarded or left, and one
+  set aside at a wait only once it finishes after its Resume.
+- **The minimum also applies to steps**: a step reached fewer than 5 times is left out of an export, as routes and
+  edges are, and again of a merged total.
+- **Switching it off at build time**: `pnpm build:ext --no-visit-counts`, with or without `--policy`. Settings then
+  doesn't offer it and nothing is counted, whatever the policy says.
+- **Adding files up**: `node tools/merge-counts.mjs a.json b.json … --procedure procedure.json --out total.json`
+  reports the most walked routes, the steps done by hand most, and each system's share; a graph flow in Build can
+  load the total in Visualise and draw it on the flow.

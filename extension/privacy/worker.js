@@ -52,7 +52,7 @@ function load(id, source) {
   const promise = (async () => {
     const gpu = await checkWebGPU();
     Object.assign(env, transformersPaths(source));
-    env.fetch = verifyingFetch(source);
+    env.fetch = verifyingFetch(source, globalThis.fetch, { onRetry: (r) => postMessage({ id, type: 'progress', phase: 'retry', attempt: r.attempt, of: r.of }) });
     await dropOtherCache(source);
     const files = {};
     let posted = 0;

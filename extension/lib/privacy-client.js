@@ -1,7 +1,7 @@
 // The page's handle on the privacy model worker. One worker per page: closing the sidebar ends it, and
 // the next load reads the files back from the extension's cache (a warm reload). Once the model has been ready,
 // each sidebar loads it again as it opens (resumeModel), until the person removes the download.
-// State: not-loaded | downloading { loaded, total } | starting | testing | ready { ms, at, device } | failed { reason, message }
+// State: not-loaded | downloading { loaded, total, retry? } | starting | testing | ready { ms, at, device } | failed { reason, message }
 /* global browser */
 import { recordFailure } from './diagnostics.js';
 import { chunkText } from './pii.js';
@@ -85,6 +85,8 @@ export async function loadModel(source) {
     const r = await call({ type: 'load', source }, {
       onProgress: (p) => {
         if (p.phase === 'download') set({ state: 'downloading', loaded: p.loaded, total: p.total });
+        // A dropped or stalled download is being tried again: shown until bytes come again.
+        else if (p.phase === 'retry') set({ state: 'downloading', loaded: model.loaded || 0, total: model.total || 0, retry: { attempt: p.attempt, of: p.of } });
         else if (p.phase === 'test') set({ state: 'testing' });
       },
     });
@@ -223,7 +225,7 @@ export function stopWorker() {
 
 export function describeModel(m = model) {
   if (m.state === 'ready') return `Ready · ${m.device === 'webgpu' ? 'WebGPU' : m.device} · test scan ${(m.ms / 1000).toFixed(1)} s at ${new Date(m.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
-  if (m.state === 'downloading') return `Downloading ${Math.round((m.loaded || 0) / 1e6)} of ${Math.round((m.total || 0) / 1e6)} MB`;
+  if (m.state === 'downloading') return `Downloading ${Math.round((m.loaded || 0) / 1e6)} of ${Math.round((m.total || 0) / 1e6)} MB${m.retry ? ` · retrying (${m.retry.attempt} of ${m.retry.of})` : ''}`;
   if (m.state === 'starting') return 'Starting on WebGPU…';
   if (m.state === 'testing') return 'Running the test scan…';
   if (m.state === 'failed') {

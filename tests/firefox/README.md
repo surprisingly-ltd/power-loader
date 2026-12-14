@@ -54,7 +54,7 @@ origins and a test bootstrap; no production file or installed Firefox profile is
 - Two real browser restarts with injected durable teardown checkpoints, before archival and after
   archival. The original background recovers deletion exactly once. The first restart also interrupts
   a real library-file download and verifies the previous commit survives.
-- Packaged Transformers import, model hash/unknown-file rejection, unavailable mirrors and actionable
+- Packaged Transformers import, model hash/unknown-file rejection, an unavailable mirror retried then refused, and actionable
   worker failure when WebGPU or model files are unavailable.
 
 The encrypted PDF contains only synthetic text and the password `test-password`. The suite builds it

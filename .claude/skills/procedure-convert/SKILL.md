@@ -1,6 +1,6 @@
 ---
 name: procedure-convert
-description: Convert written procedures (an organisation's step-by-step instructions, exported from an intranet of procedures or any other source as HTML, Markdown, plain text or a folder of them) into Power Loader procedure files (powerloader-procedure/1 or /2 JSON), with a conversion report for the maintainer to review before publishing them in a forms library. Use when someone wants to turn written procedures into Power Loader procedure files, re-convert a procedure that changed, check a converted procedure, or improve this conversion. Not for making or editing flows, and not run inside the extension.
+description: Convert written procedures (an organisation's step-by-step instructions, exported from an intranet of procedures or any other source as HTML, Markdown, plain text or a folder of them) into Power Loader procedure files (powerloader-procedure/1, /2 or /3 JSON), with a conversion report for the maintainer to review before publishing them in a forms library. Use when someone wants to turn written procedures into Power Loader procedure files, re-convert a procedure that changed, check a converted procedure, or improve this conversion. Not for making or editing flows, and not run inside the extension.
 ---
 
 # Converting written procedures into procedure files
@@ -90,6 +90,25 @@ older releases under `older/` (`docs/plans/worked-out-logic.md`). Version 2 adds
   `{ "max": id }` (for money, a number or a date). A decision compares one of those, never the value with `each`;
   an email may name it only in its body, where its line is written once for each row.
 
+### Version 3: a graph
+
+Version 3 (library format 4; not yet released, `docs/plans/graph-procedures.md`) is version 2 and two keys, for a
+procedure whose routes meet again: the steps after the place where they meet are written once, not copied into each
+answer.
+
+- `next` on an answer or a top-level step: the id of a **later top-level** step the route goes on to (after the
+  answer's own steps, if it has any). Without it a step goes on to the one after it, and an answer as its decision
+  does. Never backwards (that is `back`), never into another answer's steps, and an answer has `back` or `next`,
+  not both.
+- `end: true` on a step: the route ends after it ("then close the case: nothing more to do"). A step has `next`
+  or `end`, not both.
+
+Use them only when the procedure's routes really meet again or end early: "if signed, skip to step 9", "both go on
+to the payment check", "then stop: the case is closed". A procedure that is a tree stays version 1 or 2. Put each
+step that several routes reach at the top level, after every step that goes on to it, so the order stays one the
+routes can be walked in. A step nothing reaches is a warning: check it isn't a lost branch. Keep ids stable, as
+always (`docs/plans/procedures.md`, *Ids are stable*): counts and grounding of graph flows are filed by them.
+
 A word like "note" or "write down" in a procedure doesn't make a `note` step: copying a value off the screen is
 `read`; `note` is for what the caseworker writes themselves or decides (their reasons, an answer from the client).
 
@@ -139,9 +158,10 @@ Do these in order, for each procedure.
    the next step at the outer level. A decision's answer that sends the caseworker back ("No: send another
    reminder and go back to step 3", "if it is incomplete, ask again and repeat from step 4") ends with `back`, the
    id of the step to go back to: one before the decision, at the decision's level or one it is nested in, and not
-   a decision itself (go back to the step before the question). Anything else that jumps (back with no decision to
-   say when, into another answer's steps, or forward past steps) is written as `other`, with the procedure's words,
-   for the person to decide. A loop for each of several ("note each person in the household; is there anyone else?")
+   a decision itself (go back to the step before the question). Forward past steps to a later step at the top level
+   ("skip to step 9", "carry on at the payment check") is `next`, and stopping early is `end` (version 3, above).
+   Anything else that jumps (back with no decision to say when, or into another answer's steps) is written as
+   `other`, with the procedure's words, for the person to decide. A loop for each of several ("note each person in the household; is there anyone else?")
    is a round and a `decide` going back to its start, and the values read in the round have `each` (step 7); one
    with no question to end it ("repeat for each payslip") is `other`, with its words. Decisions nest at
    most 10 deep. A decision the procedure settles from a value ("if the arrears are over £500", "if the client is 66

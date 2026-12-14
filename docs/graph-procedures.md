@@ -85,8 +85,11 @@ release with graphs. Flows drafted from graphs are `powerloader-flow/3`, and the
   a graph would multiply as the copies did. The Flow builder counts pages grounded, and Visualise has no route to
   choose for a graph.
 - The assistant's view of which pages are on the case's way follows the case's answers through the graph.
-- *Not built yet*: the assistant grounding a **stretch** (from the case's page to the next grounded page or stop)
-  with the right context for a large process. That is step 6 of the plan.
+- **The assistant sees a stretch, not the whole flow.** Grounding a graph with a case, it sees the pages on the
+  case's way from the first not grounded up to the next grounded page, a stop or the end (at most 60), the decision
+  where the way stops with where each answer goes, and only those pages' procedure steps, fields and checks. For a
+  process of about 900 steps that is a few thousand characters instead of about 250,000. Answering the decision
+  moves the stretch on. It can't change pages outside the stretch. Tree flows are shown whole, as before.
 
 ## Stopping part way
 
@@ -142,8 +145,6 @@ The rules (opt-in, months only, a minimum of 5) are for the organisation's own r
 
 ## Not built yet
 
-- The assistant grounding a stretch of a large graph (plan step 6), and the conversion skill writing `next` and
-  `end`.
 - The procedures tab showing a graph's jumps ("→ s9", "Ends here"), and the Flow builder showing them on each page or
   changing them by hand. Visualise shows them now.
 - A drive through a large synthetic graph in a real Firefox (plan step 7). Carrying on by itself and the visit

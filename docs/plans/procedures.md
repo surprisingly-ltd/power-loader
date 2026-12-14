@@ -219,7 +219,12 @@ folder's. `indexLibrary()` gives each library procedure its `group` (`{ id, name
   procedure carries on with the next step at the outer level. An answer may have no steps ("No: carry on"). A
   yes/no question is a decision with the answers `Yes` and `No`. An answer may end by going back (`back`: a step's
   id) to an earlier step on its own path, not a decision, to do the steps from there again ("repeat from step
-  3"): see [procedure-loops.md](procedure-loops.md). There is no other goto.
+  3"): see [procedure-loops.md](procedure-loops.md). In version 3, a procedure may also be a **graph**: an answer
+  or a top-level step may go on to a later top-level step (`next`: its id), and a step may end the route
+  (`end: true`), so a step reached from several places is written once
+  ([graph-procedures.md](graph-procedures.md); for colleagues, [../graph-procedures.md](../graph-procedures.md)).
+  `next` only ever goes forward, and only to a top-level step; an answer has `back` or `next`, not both; a step
+  `next` or `end`, not both. There is no other goto.
 - **Systems are names.** `system` is the id of one of the procedure's `systems`: `{ id, name, hint? }`, `name`
   as the procedure names it ("the VAT system"), `hint` any words the procedure gives on reaching it ("open it
   from the desktop shortcut"). Where it is on this computer is given by the person, when the assistant asks

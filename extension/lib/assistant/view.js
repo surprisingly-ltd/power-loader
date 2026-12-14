@@ -61,7 +61,9 @@ function newestOnly(flat, i, answer, doc) {
  * source: the name of the library's source it comes from (indexLibrary()), if it has one. group: its group, named
  * by the library (groupOf()), if it has one, with others: the library's other procedures in it, [{ id, name }].
  */
-export function procedureText(doc, { source = '', group = groupOf(doc), others = [] } = {}) {
+// only: a Set of step ids, to give only those steps (a graph's stretch), numbered as in the whole procedure, and only
+// the values they use.
+export function procedureText(doc, { source = '', group = groupOf(doc), others = [], only = null } = {}) {
   const names = new Map((doc.values || []).map((v) => [v.id, v.name]));
   const systems = new Map((doc.systems || []).map((s) => [s.id, s]));
   const val = (id) => `${names.get(id) ?? id} (${id})`;
@@ -79,7 +81,9 @@ export function procedureText(doc, { source = '', group = groupOf(doc), others =
   }
   lines.push('## Steps', '');
   const flat = flattenSteps(doc);
+  if (only) lines.push(`Only the steps of the stretch being grounded: ${only.size} of ${flat.length}, numbered as in the whole procedure. A page's file under /flow/pages/ gives the words of the steps on it.`, '');
   flat.forEach(({ step, path }, i) => {
+    if (only && !only.has(step.id)) return;
     const pad = '  '.repeat(path.length);
     const under = path.length ? ` [only when ${path.map((p) => `${p.step} is ${quote(p.answer)}`).join(' and ')}]` : '';
     const kind = kindOf(step);
@@ -103,8 +107,12 @@ export function procedureText(doc, { source = '', group = groupOf(doc), others =
       const how = ['below', 'above', 'equals'].find((k) => k in step.check);
       parts.push(`${pad}   checks ${val(step.check.value)}${how ? ` is ${how} ${JSON.stringify(step.check[how])}` : ''}`);
     }
+    // A graph (version 3): where the route goes on to, and where it ends.
+    if (typeof step.next === 'string') parts.push(`${pad}   then goes on to ${step.next}`);
+    if (step.end === true) parts.push(`${pad}   the route ends after it`);
     if (kind === 'decide') {
       parts.push(`${pad}   answers: ${step.answers.map((a) => quote(a.answer)).join(', ')}`);
+      for (const a of step.answers) if (typeof a?.next === 'string') parts.push(`${pad}   ${quote(a.answer)} then goes on to ${a.next}`);
       // Worked out from values read before it: what makes each answer, the one without a when the otherwise.
       if (step.answers.some((a) => a?.when !== undefined)) {
         for (const a of step.answers) parts.push(`${pad}   ${quote(a.answer)} ${a?.when === undefined ? 'otherwise' : `when ${whenWords(a.when, val)}`} (worked out; the caseworker can change it)`);
@@ -121,14 +129,16 @@ export function procedureText(doc, { source = '', group = groupOf(doc), others =
     }
     lines.push(...parts);
   });
-  if ((doc.values || []).length) {
+  const used = only ? new Set(flat.filter(({ step }) => only.has(step.id)).flatMap(({ step }) => [...(step.reads || []), ...(step.fills || []), ...(typeof step.notes === 'string' ? [step.notes] : [])])) : null;
+  const values = (doc.values || []).filter((v) => !used || used.has(v.id));
+  if (values.length) {
     lines.push('', '## Values', '');
-    for (const v of doc.values) lines.push(`- ${v.id}: ${v.name}${v.type ? ` (${v.type})` : ''}${typeof v.each === 'string' ? `, one for each ${itemWords(v.each)} (a list: a row each)` : ''}${v.derive !== undefined ? `, worked out: ${deriveWords(v.derive, val)}` : ''}${v.note ? `. ${v.note}` : ''}`);
+    for (const v of values) lines.push(`- ${v.id}: ${v.name}${v.type ? ` (${v.type})` : ''}${typeof v.each === 'string' ? `, one for each ${itemWords(v.each)} (a list: a row each)` : ''}${v.derive !== undefined ? `, worked out: ${deriveWords(v.derive, val)}` : ''}${v.note ? `. ${v.note}` : ''}`);
   }
   // What the checks say about how the procedure is written (steps out of order, one value under two names, work away
   // from the computer…): the procedure's own words, never a value of a case. Only those: the other checks' warnings
   // (a value no step uses…) are the flow builder's to show.
-  const warnings = messWarnings(doc);
+  const warnings = only ? [] : messWarnings(doc);
   if (warnings.length) lines.push('', '## Warnings', '', 'What the checks on the procedure say. Ask the person about each before you ground the steps it names.', '', ...warnings.map((w) => `- ${w}`));
   return `${lines.join('\n')}\n`;
 }
@@ -194,9 +204,15 @@ export const LEVEL_WORD = { error: 'problem', warn: 'warning', todo: 'not visite
  * The flow's checks as the flow builder lists them (validateFlow()): each with its level, its code and where it is,
  * so the assistant can fix what its tools can and tell the person how to fix the rest.
  */
-export function checksView(flow) {
+// pages: only the checks on these pages, and those on no page (a graph's stretch, flowfiles.js graphScope()).
+export function checksView(flow, { pages = null } = {}) {
   let issues;
   try { issues = validateFlow(flow); } catch { return ['The checks can’t be worked out now: the flow builder lists them.']; }
+  if (pages) {
+    const all = issues.length;
+    issues = issues.filter((i) => !i.pageId || pages.has(i.pageId));
+    if (!issues.length) return [all ? 'No problems and no warnings on these pages. Other pages have some: the flow builder lists them.' : 'No problems and no warnings.'];
+  }
   if (!issues.length) return ['No problems and no warnings: every page is made and tested, and every value a form needs is gathered.'];
   return issues.slice(0, 40).map((i) => {
     const where = [i.pageId ? `page ${i.pageId}` : '', i.key ? `field ${i.key}` : ''].filter(Boolean).join(', ');

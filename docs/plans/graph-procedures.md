@@ -1,7 +1,7 @@
 # Graph procedures: steps reached from several places, written once
 
 **Status: In progress.** Agreed 2026-12-14 and being built on the branch `graph-procedures`, in the order under
-*Order of work*. Steps 1 to 5, 5b and 5c are built; 6 and 7 are to do. Written 2026-12-14. What changes from tree mode, for
+*Order of work*. Steps 1 to 6, 5b and 5c are built; 7 is to do. Written 2026-12-14. What changes from tree mode, for
 colleagues: [../graph-procedures.md](../graph-procedures.md).
 
 Builds on `procedures.md` (the procedure format, drafting by rule), `procedure-loops.md` (going back),
@@ -256,11 +256,31 @@ unchanged.
 - `sidebar/carry-on.js`; tested in `tests/js/graph-carry-on.test.js`. Not yet watched in a real sidebar on a
   grounded graph (step 7's drive does that).
 
-## The assistant
+## The assistant (step 6, built)
 
-A whole process can be up to 90k tokens. On a graph flow the assistant gets the procedure's name and intro, the
-case's path so far, and the **stretch** it is grounding: the steps from here to the next grounded page or stop, with
-each decision's answers and where they go. It makes and tests pages for that stretch only, as route grounding does.
+A whole process can be up to 90k tokens. On a graph flow being grounded with a case, the assistant sees the
+**stretch** (`graphScope()` in `lib/assistant/flowfiles.js`), not the whole flow:
+
+- **The stretch**: the pages on the case's way (its answers so far) from the first not grounded, up to the next
+  grounded page, a stop or the end; at most 60 (`STRETCH_MAX`), with how many more follow. Grounded pages before it
+  are counted, not shown.
+- **Where the way stops**: the decision the case hasn't answered, and the page each answer goes on to (any other
+  answer: the page's own way). The person answers it (`ask_user` with `decision`) and the stretch goes on from there;
+  the reply names the new stretch, not every page the way could still reach.
+- **Its files**: `/flow/flow.md` is the stretch's index (its pages, the decision, its fields, the checks on its
+  pages); `/flow/pages/` and `/flow/fields/` hold only the stretch's pages, the decision's answers' pages and their
+  fields. Each page's file gives its procedure steps' words, so the stretch can grow without the whole procedure, and
+  every line still goes through the preview as before.
+- **The procedure at the start**: its name, summary and systems, and only the stretch's steps (numbered as in the
+  whole) with the values they use (`procedureText(doc, { only })`). `procedureText()` now says where a version 3
+  step or answer goes on to and where the route ends.
+- **Refused**: a write to a page outside the stretch, or one that splits steps off such a page.
+
+Measured on the large synthetic procedure: the index went from about 249,000 characters (about 62,000 tokens) to
+about 3,000; every file the assistant can read from about 615,000 to about 6,400; the procedure at the start from
+155,000 to under 2,000. Building the files takes about 150 ms, most of it the flow's checks. A tree, or a graph not
+being grounded with a case, is shown whole as before. The prompts are unchanged, so the gateway's `maxTokens` (#60)
+needs no change for this. Tests: `tests/js/graph-assistant.test.js`.
 
 ## The Flow builder and the procedures tab
 
@@ -293,7 +313,7 @@ Each is a commit with its tests; `tools/ci-local.sh` at the end of each.
 5. **The walked record and Visualise** (built; tests `graph-visualise`): the path's `route` and `cut`, `next` edges drawn solid, counts per edge.
    Timed on the large synthetic procedure: Visualise in a tab of its own (#61) works each open graph out again after
    every render of the sidebar and sends it through session storage when it has changed.
-6. **The assistant's stretch**, the conversion skill and `procedures.md` on `next` and `end`. Since #60 an
+6. **The assistant's stretch** (built; *The assistant*), the conversion skill and `procedures.md` on `next` and `end`. Since #60 an
    organisation's list of models may set each model's `maxTokens` (the longest answer asked for), and the assistant
    is called the way its model is (chat completions, Messages or Bedrock InvokeModel); its prompts are unchanged. The
    stretch and the context it is given are sized with both in mind.

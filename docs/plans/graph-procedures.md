@@ -149,13 +149,22 @@ Each is a commit with its tests; `tools/ci-local.sh` at the end of each.
    fixtures (`valid/joins.json`, `valid/joins-and-back.json`, `valid/tree-as-graph.json`, and under `invalid/` the
    `next-*` and `end-not-true` files).
 2. **Drafting**: `draftFromProcedure()` for graphs: one page per step, targets start pages, `go`, `next`, `end`, and
-   no decision conditions. `drafts/joins.json` reviewed.
+   no decision conditions. `drafts/joins.json` reviewed. `moveStep()` (`lib/flows.js`) keeps a graph flow's order one
+   the routes can be walked in: it refuses to move a page that is a target above a page that goes on to it, and a
+   page that goes on below its target.
 3. **Running a case**: `c.path`, `nextStepAfter()`, `stepNeeded()` for graph flows, *Not on this case's way*, rounds
    with `next`, and bookmarks keeping the path.
 4. **Grounding per page and stopping**: `flowRoutes()` and `markGrounded()` for graph flows, the stretch, *Stop here
-   for now* on the Case tab.
+   for now* on the Case tab. The assistant's files use the routes too (`decisionFieldsOf()` in
+   `lib/assistant/flowfiles.js` calls `routesOf()`, and `assistant/session.js` calls it for grounding): they change
+   here with the rest of grounding, not in step 6.
 5. **The walked record and Visualise**: the path's `route` and `cut`, `next` edges drawn solid, counts per edge.
-6. **The assistant's stretch**, the conversion skill and `procedures.md` on `next` and `end`.
+   Timed on the large synthetic procedure: Visualise in a tab of its own (#61) works each open graph out again after
+   every render of the sidebar and sends it through session storage when it has changed.
+6. **The assistant's stretch**, the conversion skill and `procedures.md` on `next` and `end`. Since #60 an
+   organisation's list of models may set each model's `maxTokens` (the longest answer asked for), and the assistant
+   is called the way its model is (chat completions, Messages or Bedrock InvokeModel); its prompts are unchanged. The
+   stretch and the context it is given are sized with both in mind.
 7. **A drive** against a synthetic procedure of a large process's shape: load, run three cases by different routes
    through two joins and back, ground part way, stop, Visualise.
 

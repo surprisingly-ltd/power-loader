@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { DESCRIBED, KINDS, LIMITS, PROCEDURES, SCHEMA, SCHEMA_2, describedId, procedureFromAnswer, procedureMatches, byGroup, bySource, draftFromProcedure, groupOf, isGroupId, MAX_GROUP_NAME, flattenSteps, kindOf, readProcedure, searchText, startLabel, tabName, validateProcedure } from '../../extension/lib/procedures.js';
+import { DESCRIBED, KINDS, LIMITS, PROCEDURES, SCHEMA, SCHEMA_2, SCHEMA_3, procedureSchemaFor, unreachedSteps, describedId, procedureFromAnswer, procedureMatches, byGroup, bySource, draftFromProcedure, groupOf, isGroupId, MAX_GROUP_NAME, flattenSteps, kindOf, readProcedure, searchText, startLabel, tabName, validateProcedure } from '../../extension/lib/procedures.js';
 import { procedureLink } from '../../extension/lib/flows.js';
 import { TYPES } from '../../extension/lib/fields.js';
 
@@ -18,8 +18,9 @@ const invalidFiles = readdirSync(new URL('invalid/', dir)).filter((f) => f !== '
 const expected = JSON.parse(text('invalid', 'expected.json'));
 const schema = JSON.parse(readFileSync(new URL('powerloader-procedure-1.schema.json', dir), 'utf8'));
 const schema2 = JSON.parse(readFileSync(new URL('powerloader-procedure-2.schema.json', dir), 'utf8'));
+const schema3 = JSON.parse(readFileSync(new URL('powerloader-procedure-3.schema.json', dir), 'utf8'));
 // The JSON Schema for a file's own version.
-const schemaOf = (doc) => (doc?.schema === SCHEMA_2 ? schema2 : schema);
+const schemaOf = (doc) => (doc?.schema === SCHEMA_3 ? schema3 : doc?.schema === SCHEMA_2 ? schema2 : schema);
 
 // ------------------------------------------------------------------ the kinds
 
@@ -73,6 +74,9 @@ const VALID_WARNINGS = {
   'demo-field-clash.json': [],
   'every-kind.json': [],
   'grouped.json': [],
+  'joins-and-back.json': [],
+  // Version 3: a step both of s2's answers jump past is kept, and is on no route.
+  'joins.json': ['Step s4 is on no route: no step or answer goes on to it'],
   'lists.json': [],
   'loops.json': [],
   'nested-10-deep.json': [],
@@ -86,6 +90,8 @@ const VALID_WARNINGS = {
     'Step 6 is a fill step that fills no values',
   ],
   'step-urls.json': [],
+  // A tree whose answers carry on to the step after the decision needs nothing version 3 adds.
+  'tree-as-graph.json': [],
   'twelve-answers.json': [],
   'unknown-kind.json': [
     'The procedure\'s source has a key this version doesn\'t use, "owner": it is ignored',
@@ -347,6 +353,10 @@ const SCHEMA_CANT = {
   'each-count-not-list.json': 'a count of a value with each',
   'each-decided.json': 'no decision on a value with each',
   'each-in-subject.json': 'a value with each only in an email’s body',
+  // Version 3: where next goes is a reference to another step, which a schema can't follow.
+  'next-earlier-step.json': 'next names a step later in the list',
+  'next-nested-step.json': 'next names a top-level step',
+  'next-unknown-step.json': 'next names one of the procedure’s steps',
 };
 
 test('the schema uses only keywords the evaluator here knows', () => {
@@ -361,6 +371,7 @@ test('the schema uses only keywords the evaluator here knows', () => {
   };
   walk(schema, '#');
   walk(schema2, '#');
+  walk(schema3, '#');
 });
 
 test('the schema and validateProcedure() agree: the same schema id, types, kinds and limits', () => {
@@ -385,6 +396,106 @@ test('the schema and validateProcedure() agree: the same schema id, types, kinds
   const answers = schema.$defs.step.allOf.at(-1).then.properties.answers;
   assert.deepEqual([answers.minItems, answers.maxItems], LIMITS.answers);
   assert.ok(schema.$defs[`step${LIMITS.depth}`] && !schema.$defs[`step${LIMITS.depth + 1}`], 'one definition a depth, the last not a decision');
+});
+
+test('the version 3 schema is version 2 with next and end, and nothing else', () => {
+  assert.equal(schema3.properties.schema.const, SCHEMA_3);
+  assert.equal(schema3.$id, schema2.$id.replace('procedure-2', 'procedure-3'));
+  // Take away what version 3 adds, and it is version 2.
+  const less = structuredClone(schema3);
+  delete less.$defs.step.properties.next;
+  delete less.$defs.step.properties.end;
+  less.$defs.step.allOf.pop();
+  const answer = less.$defs.step.allOf.at(-1).then.properties.answers.items;
+  delete answer.properties.next;
+  delete answer.not;
+  for (let n = 1; n <= LIMITS.depth; n++) less.$defs[`step${n}`].allOf.pop();
+  for (const k of ['$id', 'title', 'description']) delete less[k];
+  delete less.properties.schema.const;
+  const two = structuredClone(schema2);
+  for (const k of ['$id', 'title', 'description']) delete two[k];
+  delete two.properties.schema.const;
+  assert.deepEqual(less, two);
+  // A top-level step may go on; one under an answer may not.
+  const step = (extra) => ({ schema: SCHEMA_3, id: 'p', name: 'P', steps: [{ id: 'a', kind: 'other', text: 'A', ...extra }, { id: 'b', kind: 'other', text: 'B' }] });
+  assert.ok(conforms(schema3, step({ next: 'b' })));
+  assert.ok(conforms(schema3, step({ end: true })));
+  assert.ok(!conforms(schema3, step({ end: false })));
+  assert.ok(!conforms(schema3, step({ next: 'b', end: true })));
+});
+
+// ------------------------------------------------------------------ version 3: graphs
+
+const graph = (steps) => ({ schema: SCHEMA_3, id: 'g', name: 'G', steps });
+const other = (id, extra = {}) => ({ id, kind: 'other', text: `Step ${id}`, ...extra });
+const decide = (id, answers) => ({ id, kind: 'decide', text: `Decide ${id}`, answers });
+
+test('a procedure with next or end is version 3; without, as low a version as before', () => {
+  assert.equal(procedureSchemaFor(fixture('joins.json')), SCHEMA_3);
+  assert.equal(procedureSchemaFor(fixture('joins-and-back.json')), SCHEMA_3);
+  assert.equal(procedureSchemaFor(fixture('tree-as-graph.json')), SCHEMA);
+  assert.equal(procedureSchemaFor(fixture('worked-out.json')), SCHEMA_2);
+  assert.equal(procedureSchemaFor(graph([other('a', { end: true })])), SCHEMA_3);
+  assert.equal(procedureSchemaFor(graph([decide('a', [{ answer: 'Yes', next: 'b' }, { answer: 'No' }]), other('b')])), SCHEMA_3);
+});
+
+test('the checker says which version a graph needs, and when it doesn’t need version 3', () => {
+  // Version 3 with nothing of its own: version 1 is enough.
+  assert.deepEqual(validateProcedure({ ...fixture('tree-as-graph.json'), schema: SCHEMA_3 }).warnings, ['Nothing in this procedure needs version 3: write it as "powerloader-procedure/1", which Power Loader 1.5.1 reads too']);
+  // Version 3 with only version 2's: version 2 is enough, and 1.6.0 reads it.
+  assert.deepEqual(validateProcedure({ ...fixture('worked-out.json'), schema: SCHEMA_3 }).warnings, ['Nothing in this procedure needs version 3: write it as "powerloader-procedure/2", which Power Loader 1.6.0 reads too']);
+  // Version 2 with a jump: its next is a key it doesn't use, ignored (so the answer has nothing), and the file needs version 3.
+  const two = { ...graph([decide('a', [{ answer: 'Yes', next: 'c' }, { answer: 'No' }]), other('b'), other('c', { end: true })]), schema: SCHEMA_2 };
+  assert.deepEqual(validateProcedure(two), { errors: [], warnings: [
+    'Step a, answer 1, has a key this version doesn\'t use, "next": it is ignored',
+    'Step a is a decision whose answers all have no steps',
+    'Step c has a key its kind doesn\'t use, "end": it is ignored',
+    'Version 2 can’t hold an answer’s next, a step’s end: make the schema "powerloader-procedure/3" (read by Power Loader after 1.6.0)',
+  ] });
+  // Version 1 with a wait and a jump: both are named.
+  const one = { ...graph([other('a', { next: 'c' }), { id: 'b', kind: 'wait', text: 'Wait', days: 7 }, other('c')]), schema: SCHEMA };
+  assert.equal(validateProcedure(one).warnings.at(-1), 'Version 1 can’t hold a wait, a step’s next: make the schema "powerloader-procedure/3" (read by Power Loader after 1.6.0)');
+});
+
+test('a version 1 or 2 file with next is read as before: next is ignored, and drafts as it did', () => {
+  const tree = fixture('tree-as-graph.json');
+  const jumped = structuredClone(tree);
+  jumped.steps[1].answers[0].next = 't5';
+  jumped.steps[0].end = true;
+  const flow = (doc) => { const { flow: f } = draftFromProcedure(doc, { at: '2026-12-14' }); delete f.procedure.doc; return f; };
+  assert.deepEqual(flow(jumped), flow(tree));
+  assert.deepEqual({ ...jumped.steps[1].answers[0] }, { ...tree.steps[1].answers[0], next: 't5' }, 'the file itself is kept as it was');
+});
+
+test('steps no route reaches: one every answer jumps past, and one after an end in its list', () => {
+  assert.deepEqual(unreachedSteps(fixture('joins.json')), ['s4']);
+  assert.deepEqual(unreachedSteps(fixture('joins-and-back.json')), []);
+  // An end under an answer: the steps after it in that answer are on no route, and the route doesn't go on.
+  const ended = graph([decide('a', [{ answer: 'Yes', steps: [other('a1', { end: true }), other('a2')] }, { answer: 'No', next: 'c' }]), other('b'), other('c')]);
+  assert.deepEqual(unreachedSteps(ended), ['a2', 'b']);
+  assert.deepEqual(validateProcedure(ended).warnings, ['Step a2 is on no route: no step or answer goes on to it', 'Step b is on no route: no step or answer goes on to it']);
+  // Every answer going back: nothing goes on past the decision.
+  const loop = graph([other('a'), decide('b', [{ answer: 'Again', back: 'a' }, { answer: 'Stop', back: 'a' }]), other('c')]);
+  assert.deepEqual(unreachedSteps(loop), ['c']);
+  // A step's own next takes the place of the step after it; a nested answer's next jumps out to the top level.
+  const nested = graph([other('a', { next: 'c' }), other('b'), decide('c', [{ answer: 'Yes', steps: [decide('c1', [{ answer: 'Out', next: 'e' }, { answer: 'On' }])] }, { answer: 'No', next: 'e' }]), other('d', { end: true }), other('e')]);
+  assert.deepEqual(unreachedSteps(nested), ['b']);
+});
+
+test('a graph the size of a whole process checks in well under a second', () => {
+  // 900 top-level steps, a decision every sixth with three answers jumping ahead, so routes meet at many joins.
+  const steps = [];
+  for (let i = 0; i < 900; i++) {
+    const id = `s${i}`;
+    if (i % 6 === 3 && i + 10 < 900) steps.push(decide(id, [{ answer: 'A', next: `s${i + 2}` }, { answer: 'B', next: `s${i + 4}` }, { answer: 'C' }]));
+    else steps.push(other(id));
+  }
+  const doc = graph(steps);
+  const t = performance.now();
+  const r = validateProcedure(doc);
+  const ms = performance.now() - t;
+  assert.deepEqual(r.errors, []);
+  assert.ok(ms < 1000, `took ${Math.round(ms)} ms`);
 });
 
 test('the schema accepts every valid fixture', () => {

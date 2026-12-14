@@ -1,0 +1,66 @@
+{
+  "schema": "powerloader-procedure/1",
+  "id": "tree-as-graph",
+  "name": "A tree with nothing new",
+  "summary": "Answers that each carry on to the step after the decision: a graph that needs nothing version 3 adds",
+  "systems": [
+    {
+      "id": "cm",
+      "name": "Case Manager"
+    }
+  ],
+  "values": [
+    {
+      "id": "income",
+      "name": "Weekly income",
+      "type": "money"
+    }
+  ],
+  "steps": [
+    {
+      "id": "t1",
+      "kind": "read",
+      "system": "cm",
+      "text": "Read the weekly income",
+      "reads": [
+        "income"
+      ]
+    },
+    {
+      "id": "t2",
+      "kind": "decide",
+      "text": "Is there evidence of the income?",
+      "answers": [
+        {
+          "answer": "Yes",
+          "steps": [
+            {
+              "id": "t3",
+              "kind": "other",
+              "text": "Attach the evidence to the case"
+            }
+          ]
+        },
+        {
+          "answer": "No",
+          "steps": [
+            {
+              "id": "t4",
+              "kind": "other",
+              "text": "Note that the evidence is to follow"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "t5",
+      "kind": "fill",
+      "system": "cm",
+      "text": "Record the income",
+      "fills": [
+        "income"
+      ]
+    }
+  ]
+}

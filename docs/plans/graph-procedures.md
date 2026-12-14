@@ -1,0 +1,182 @@
+# Graph procedures: steps reached from several places, written once
+
+**Status: In progress.** Agreed 2026-12-14 and being built on the branch `graph-procedures`, in the order under
+*Order of work*. Step 1 (the format) is built. Written 2026-12-14.
+
+Builds on `procedures.md` (the procedure format, drafting by rule), `procedure-loops.md` (going back),
+`per-case-grounding.md` (routes, grounded one case at a time), `worked-out-logic.md` (decisions from values, waits
+and bookmarks) and `visualise.md` (the graph).
+
+## Why
+
+Some organisations keep their processes as graphs: a step is reached from several places, and answers meet again.
+A procedure is a tree: an answer holds its own steps, so the steps after a place where routes meet (a **join**) are
+copied into every answer that reaches them. For a large process the copies multiply: one with about 900 steps, 140
+decisions and 70 joins unfolds into hundreds of millions of steps. The only way to fit such a process in today's
+format is to cut it into many smaller procedures, and those cuts fall mostly at joins, not at limits.
+
+As graphs, processes of that size fit in one procedure at today's limits (1000 steps, 500 KB).
+
+## The procedure: `powerloader-procedure/3`
+
+Version 3 is version 2, and two keys. A tree is still a valid procedure.
+
+- **`next`** on an answer or on a top-level step: the id of the top-level step the route goes on to after it. On an
+  answer, after the answer's own steps, if it has any. Without `next`, a step goes on to the step after it, as now,
+  and an answer goes on as its decision does.
+- **`end: true`** on a step: the route ends after it. Without it, the last top-level step ends the route, as now.
+
+```json
+{
+  "schema": "powerloader-procedure/3",
+  "id": "joins-demo",
+  "name": "Joins demo",
+  "values": [{ "id": "amount", "name": "Amount claimed", "type": "money" }],
+  "steps": [
+    { "id": "s1", "kind": "visit", "system": "cms", "text": "Open the case" },
+    { "id": "s2", "kind": "decide", "text": "Is the form signed?", "answers": [
+      { "answer": "Yes", "next": "s5" },
+      { "answer": "No", "steps": [
+        { "id": "s3", "kind": "email", "text": "Ask for a signed form", "email": { "to": "the applicant" } }
+      ], "next": "s9" } ] },
+    { "id": "s4", "kind": "other", "text": "Not reached by falling through: s2's answers both jump" },
+    { "id": "s5", "kind": "read", "system": "cms", "text": "Read the amount", "reads": ["amount"] },
+    { "id": "s6", "kind": "decide", "text": "Over the limit?", "answers": [
+      { "answer": "Yes", "when": { "value": "amount", "above": 500 }, "next": "s8" },
+      { "answer": "No", "next": "s8" } ] },
+    { "id": "s8", "kind": "fill", "system": "cms", "text": "Record the decision", "fills": ["amount"] },
+    { "id": "s9", "kind": "other", "text": "Close the case", "end": true }
+  ]
+}
+```
+
+(`fixtures/procedures/valid/joins.json`, with its system.)
+
+### Rules
+
+Errors unless said (`validateProcedure()`; the JSON Schema is
+`fixtures/procedures/powerloader-procedure-3.schema.json`):
+
+- `next` names a **top-level** step **later** in the list. So the top-level order is an order the routes can be
+  walked in, there is no way round except through `back`, and everything that reads "the steps before it" still
+  means what it did (`stepNeeded()`, `messWarnings()`, `flattenSteps()`).
+- `next` is on an answer or a top-level step. A step under an answer doesn't have it: its answer says where the
+  route goes on to.
+- `back` is unchanged (`procedure-loops.md`). An answer has `back` or `next`, not both.
+- `end` is `true`. A step has `next` or `end`, not both. A decision with `end` ends the route for each answer that
+  would otherwise go on.
+- A step no route reaches is a **warning**, "Step s4 is on no route", not an error (`unreachedSteps()`): a
+  top-level step nothing goes on to, or a step after one that ends the route in its own list.
+- Decisions nest at most 10 deep, as now. A graph made from another tool's graph nests at most 1: its answers jump.
+- A file is written at the lowest version that holds it (`procedureSchemaFor()`): version 3 only with a `next` or
+  an `end`. Versions 1 and 2 warn about `next` and `end` as keys they don't use, and ignore them: such a file drafts
+  as it did before.
+
+### Library format 4
+
+Procedure 3 is in library format 4 (`extension/lib/schemas.js`). Power Loader 1.6.0 reads up to format 3 and refuses
+format 4, so a library holding a graph procedure keeps format 3 under `older/3/` for it, as format 3 did for format 2.
+Flow 3 and steps 2 (the flows drafted from a graph, below) join format 4 before it is released.
+
+## Flows: jumps, not conditions
+
+Today drafting gives each page a `when` condition for every decision it is under, and `stepNeeded()` skips a page
+whose conditions don't hold. A page reached by two routes would need "this route or that", and a join with many
+routes behind it many of them. That is the tree again. So, for a flow drafted from a graph:
+
+- **One page per step** (or per run of plain steps), never copied. A step that is a `next` target always **starts**
+  a page: drafting doesn't join it to the plain steps before it.
+- **A decision's page gets its answers' targets**: `go: { "<answer>": "<page id>" }` on the page with the choice
+  field, `end: true` on a page that ends a route, and `next: "<page id>"` on a page with `next`. This is
+  `powerloader-steps/2` and `powerloader-flow/3`.
+- **The case keeps its path** (`c.path`: the ids of the pages it has been to, in order). A page is on the case's way
+  when the path reaches it. `nextStepAfter()` follows the decision's answer, `next`, or the next page in order. A
+  page not on the case's way is shown as *Not on this case's way*, as *Not needed* is now.
+- **Decision fields don't make conditions** in graph flows. `when` stays for conditions on values ("only when the
+  case has no email").
+- **Going back** works as now: a new round opens the pages from the target to here again. The path keeps the rounds.
+- **Bookmarks** keep the case's path (page ids only), so a case resumed after a wait follows it to the same place.
+
+## Grounding: per page, not per route
+
+`routesOf()` lists every route to a leaf. On a graph that is the number of paths, which multiplies again. So for
+graph flows:
+
+- **A page is grounded or not**, wherever a case reaches it from. The flow keeps the date each page was first
+  grounded, `[{ page, on }]`, beside the routes kept for tree flows.
+- **The stretch** is from the page a case is on to the next grounded page (or a stop, or the end) along the case's
+  way. *Ground this stretch with this case* and *Carry on alone* work as they do for routes.
+- **Coverage** is pages grounded out of pages, and the edges cases have walked. Visualise shows both.
+
+## Stopping part way
+
+- **On the Case tab or in the Flow builder**, a page gets *Stop here for now*. The flow keeps
+  `flow.procedure.cuts: [{ page, on }]`; *Remove the stop* takes it away.
+- **A case that reaches a stop** sees "This flow stops here for now. Carry on with the procedure", with the step's
+  `url` (*Open in the procedure*) and *Finish*. The case's path records `cut: "<page id>"`, and its outcome is `cut`.
+- **The assistant** never grounds beyond a stop. Beyond it, pages are *Not visited yet*, as now.
+
+## The walked record
+
+`archiveLog()`'s `path` already keeps the steps and how each went, with no values. For graph flows:
+
+- `steps` are in the order walked, including rounds;
+- `route` is the decisions' answers in the order met (`s2=Yes>s6=No`);
+- `cut`, if the case stopped at one.
+
+Visualise counts the cases on each edge (*Cases that used it*), so the walked parts of the graph show by width.
+An organisation can read the same paths back from exported activity logs to see which parts of its process have
+been walked.
+
+## The assistant
+
+A whole process can be up to 90k tokens. On a graph flow the assistant gets the procedure's name and intro, the
+case's path so far, and the **stretch** it is grounding: the steps from here to the next grounded page or stop, with
+each decision's answers and where they go. It makes and tests pages for that stretch only, as route grounding does.
+
+## The Flow builder and the procedures tab
+
+- **The procedures tab** shows a graph procedure as its list of steps, with "→ s9" on an answer or step that goes on
+  and "Ends here" on an end, and *Open in the procedure* on each step.
+- **The Flow builder** shows jumps and ends on each page, and *Stop here for now*. Changing a jump by hand comes
+  later: *Add a step that goes to…*, beside *Add a step that goes back*.
+
+## Order of work
+
+Each is a commit with its tests; `tools/ci-local.sh` at the end of each.
+
+1. **Format** (built): `next` and `end`, their checks, procedure 3, library format 4, the JSON Schema, and the
+   fixtures (`valid/joins.json`, `valid/joins-and-back.json`, `valid/tree-as-graph.json`, and under `invalid/` the
+   `next-*` and `end-not-true` files).
+2. **Drafting**: `draftFromProcedure()` for graphs: one page per step, targets start pages, `go`, `next`, `end`, and
+   no decision conditions. `drafts/joins.json` reviewed.
+3. **Running a case**: `c.path`, `nextStepAfter()`, `stepNeeded()` for graph flows, *Not on this case's way*, rounds
+   with `next`, and bookmarks keeping the path.
+4. **Grounding per page and stopping**: `flowRoutes()` and `markGrounded()` for graph flows, the stretch, *Stop here
+   for now* on the Case tab.
+5. **The walked record and Visualise**: the path's `route` and `cut`, `next` edges drawn solid, counts per edge.
+6. **The assistant's stretch**, the conversion skill and `procedures.md` on `next` and `end`.
+7. **A drive** against a synthetic procedure of a large process's shape: load, run three cases by different routes
+   through two joins and back, ground part way, stop, Visualise.
+
+1 to 4 are what a graph procedure needs to be used. Without 5 to 7, paths are still kept as today.
+
+## Synthetic procedures of the right shape
+
+`tools/build-graph-fixture.mjs` makes a procedure of a given shape, so the tests and the drive meet real sizes:
+
+- **Large**: about 900 steps, 140 decisions with 2 to 6 answers, 70 joins, a few `back`s, 100 KB of text. It must
+  load, check and draft in well under a second.
+- **Wide**: about 700 steps, 300 decisions, 150 joins.
+- **Tiny**: the example above.
+
+## Questions to settle
+
+- **`end` on a step, or `"next": "end"`?** Decided: `end: true`. A reserved id would clash with a step whose id is
+  `end`.
+- **Per-page grounding beside per-route:** one key with two shapes, or `groundedPages`? Proposed: a key of its own,
+  so code that reads the routes never misreads pages.
+- **A page reached by two routes with different values clipped by then:** its template is the same, but a value it
+  needs may be missing on one route. *A value only some cases have* may be enough; the drive will show.
+- **A part of a process too big to put inline** would still be a procedure of its own that the first one hands over
+  to. Not this plan.

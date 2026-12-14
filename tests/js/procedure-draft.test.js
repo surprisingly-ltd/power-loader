@@ -18,8 +18,10 @@ import { RENT_LIMIT } from '../../tools/build-demo-systems.mjs';
 
 const root = new URL('../../', import.meta.url);
 const readJson = (p) => JSON.parse(readFileSync(new URL(p, root), 'utf8'));
-const validFiles = readdirSync(new URL('fixtures/procedures/valid/', root)).sort();
 const fixture = (f) => readJson(`fixtures/procedures/valid/${f}`);
+// A graph (procedure 3) drafts as a graph from step 2 of docs/plans/graph-procedures.md: until then its draft isn't
+// reviewed, so it is left out here. Step 2 takes this out and adds its drafts/ files.
+const validFiles = readdirSync(new URL('fixtures/procedures/valid/', root)).sort().filter((f) => fixture(f).schema !== 'powerloader-procedure/3');
 const demoFields = readJson('demo/library/fields.json').fields;
 // A drafts/ file's inputs: fields names a library's fields.json, systems are this computer's addresses.
 const inputsOf = (input = {}) => ({ ...(input.fields ? { fields: readJson(input.fields).fields } : {}), ...(input.systems ? { systems: input.systems } : {}) });

@@ -1,0 +1,126 @@
+{
+  "about": "The flow draftFromProcedure() must give for valid/tree-as-graph.json with the inputs below (fields: a library fields.json; systems: this computer’s addresses). flow.procedure.doc, the copy of the procedure, is left out here and checked by the test.",
+  "input": {},
+  "flow": {
+    "schema": "powerloader-flow/1",
+    "id": "f-tree-as-graph",
+    "name": "A tree with nothing new",
+    "guidance": "",
+    "created": "",
+    "updated": "",
+    "fields": {
+      "income": {
+        "label": "Weekly income",
+        "type": "money",
+        "procedure": "income",
+        "drafted": true
+      },
+      "isThereEvidenceOfTheIncome": {
+        "label": "Is there evidence of the income?",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "manual": true,
+        "procedure": "t2",
+        "drafted": true
+      }
+    },
+    "pages": [
+      {
+        "id": "p-t1",
+        "role": "input",
+        "name": "Read the weekly income",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "Read the weekly income\nAnswer “Is there evidence of the income?”",
+          "links": []
+        },
+        "procedure": [
+          "t1"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-t3",
+        "role": "guide",
+        "name": "Attach the evidence to the case",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Attach the evidence to the case",
+          "links": [],
+          "when": {
+            "field": "isThereEvidenceOfTheIncome",
+            "is": "equals",
+            "value": "Yes"
+          }
+        },
+        "procedure": [
+          "t3"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-t4",
+        "role": "guide",
+        "name": "Note that the evidence is to follow",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Note that the evidence is to follow",
+          "links": [],
+          "when": {
+            "field": "isThereEvidenceOfTheIncome",
+            "is": "equals",
+            "value": "No"
+          }
+        },
+        "procedure": [
+          "t4"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-t5",
+        "role": "output",
+        "name": "Record the income",
+        "url": "",
+        "required": [
+          "income"
+        ],
+        "draft": null,
+        "step": {
+          "text": "Record the income",
+          "links": []
+        },
+        "procedure": [
+          "t5"
+        ],
+        "drafted": true
+      }
+    ],
+    "journey": [
+      "p-t1",
+      "p-t3",
+      "p-t4",
+      "p-t5"
+    ],
+    "timelines": [],
+    "procedure": {
+      "id": "tree-as-graph",
+      "version": "",
+      "name": "A tree with nothing new",
+      "from": "library",
+      "notNeeded": []
+    }
+  },
+  "notes": []
+}

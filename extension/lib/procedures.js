@@ -17,7 +17,18 @@ export const SCHEMA = 'powerloader-procedure/1';
  * exactly as before, its version 2 keys and kinds warned about and ignored.
  */
 export const SCHEMA_2 = 'powerloader-procedure/2';
-export const SCHEMAS = [SCHEMA, SCHEMA_2];
+/**
+ * Version 3 (docs/plans/graph-procedures.md): version 2, and a procedure may be a graph. An answer or a top-level
+ * step may say which later top-level step the route goes on to (`next`), and a step may end the route (`end: true`),
+ * so steps reached from several places are written once. A version 1 or 2 file is read exactly as before, its
+ * version 3 keys warned about and ignored.
+ */
+export const SCHEMA_3 = 'powerloader-procedure/3';
+export const SCHEMAS = [SCHEMA, SCHEMA_2, SCHEMA_3];
+/** Does the procedure have what version 2 added (worked-out decisions and values, the wait, lists)? Version 3 does too. */
+export const hasV2 = (doc) => doc?.schema === SCHEMA_2 || doc?.schema === SCHEMA_3;
+/** Is the procedure one that may be a graph (version 3)? */
+export const isGraph = (doc) => doc?.schema === SCHEMA_3;
 
 // Lengths are in characters (code points), as JSON Schema counts them; bytes is the file's size in UTF-8.
 export const LIMITS = {
@@ -92,7 +103,7 @@ const answers = (v, at, c, step, path, jsonPath) => {
   list.forEach((a, i) => {
     const where = `${at}, answer ${i + 1},`;
     if (!isObj(a)) { c.errors.push(`${where} isn't an object`); return; }
-    c.unused(a, ['answer', 'steps', 'back', ...(c.v2 ? ['when'] : [])], where);
+    c.unused(a, ['answer', 'steps', 'back', ...(c.v2 ? ['when'] : []), ...(c.v3 ? ['next'] : [])], where);
     if (c.v2 && 'when' in a) whenOf(a.when, `${where} when`, c);
     if (!isText(a.answer)) c.errors.push(`${where} has no text`);
     else {
@@ -105,7 +116,12 @@ const answers = (v, at, c, step, path, jsonPath) => {
       if (typeof a.back !== 'string' || !ID.test(a.back)) c.errors.push(`${where} goes back to a step that isn't allowed${typeof a.back === 'string' ? `, ${show(a.back)}` : ` (it is ${typeName(a.back)})`}: a step's id`);
       else c.backs.push({ where, target: a.back, decision: step.id, path });
     }
-    if (a.steps === undefined || (Array.isArray(a.steps) && !a.steps.length)) { if (!('back' in a)) empty++; return; }
+    // Going on (version 3, docs/plans/graph-procedures.md): checked once every step's place is known.
+    if (c.v3 && 'next' in a) {
+      if ('back' in a) c.errors.push(`${where} has both back and next: an answer goes back or goes on, not both`);
+      else c.jump(a.next, where);
+    }
+    if (a.steps === undefined || (Array.isArray(a.steps) && !a.steps.length)) { if (!('back' in a) && !(c.v3 && 'next' in a)) empty++; return; }
     if (!Array.isArray(a.steps)) { c.errors.push(`${where} has steps that aren't a list`); return; }
     c.walk(a.steps, [...path, { step: step.id, answer: isText(a.answer) ? a.answer : '' }], `${jsonPath}.answers[${i}].steps`);
   });
@@ -461,7 +477,7 @@ const TOP_KEYS = ['schema', 'id', 'name', 'version', 'summary', 'tags', 'source'
 export const kindOf = (step, doc) => {
   if (!Object.hasOwn(KINDS, step.kind)) return 'other';
   if (!KINDS[step.kind].since) return step.kind;
-  if (isObj(doc) && (doc.schema === SCHEMA || doc.schema === SCHEMA_2)) return doc.schema === SCHEMA ? 'other' : step.kind;
+  if (isObj(doc) && SCHEMAS.includes(doc.schema)) return doc.schema === SCHEMA ? 'other' : step.kind;
   return OLDER.has(step) ? 'other' : step.kind;
 };
 // The steps of a version 1 procedure of a kind version 2 added (a wait): a kind that version doesn't know, so other,
@@ -469,7 +485,7 @@ export const kindOf = (step, doc) => {
 const OLDER = new WeakSet();
 // Only a document that says it is version 1 is read so; one read again as version 2 (the same steps) is a wait again.
 const noteOlder = (doc) => {
-  if (!isObj(doc) || (doc.schema !== SCHEMA && doc.schema !== SCHEMA_2)) return;
+  if (!isObj(doc) || !SCHEMAS.includes(doc.schema)) return;
   const older = doc.schema === SCHEMA;
   const walk = (steps) => (Array.isArray(steps) ? steps : []).forEach((st) => {
     if (!isObj(st)) return;
@@ -478,28 +494,42 @@ const noteOlder = (doc) => {
   walk(doc.steps);
 };
 
+// What only version 3 holds, by step: a step's or an answer's next, a step's end.
+const v3Uses = (steps) => [
+  steps.some((st) => 'next' in st) ? 'a step’s next' : null,
+  steps.some((st) => Array.isArray(st.answers) && st.answers.some((a) => isObj(a) && 'next' in a)) ? 'an answer’s next' : null,
+  steps.some((st) => 'end' in st) ? 'a step’s end' : null,
+].filter(Boolean);
+
 /**
- * The lowest schema that holds what a procedure uses: powerloader-procedure/2 with a step's url, a wait, an answer's
- * when, a value's derive or each; else /1, which Power Loader 1.5 and earlier read.
+ * The lowest schema that holds what a procedure uses: powerloader-procedure/3 with a step's or an answer's next, or a
+ * step's end (a graph); /2 with a step's url, a wait, an answer's when, a value's derive or each; else /1, which
+ * Power Loader 1.5 and earlier read.
  */
 export function procedureSchemaFor(doc) {
   const steps = isObj(doc) && Array.isArray(doc.steps) ? flattenSteps({ steps: doc.steps.filter(isObj) }).map((x) => x.step) : [];
+  if (v3Uses(steps).length) return SCHEMA_3;
   const v2 = steps.some((st) => st.url !== undefined || st.kind === 'wait' || (Array.isArray(st.answers) && st.answers.some((a) => isObj(a) && 'when' in a)))
     || (Array.isArray(doc?.values) && doc.values.some((v) => isObj(v) && ('derive' in v || 'each' in v)));
   return v2 ? SCHEMA_2 : SCHEMA;
 }
 
-// A version 1 procedure as this version reads it: what version 2 added is ignored (each was warned about), a wait
-// is a kind it doesn't know, so other. Drafting reads it so, and a version 1 file drafts as it did before.
+// A procedure as this version reads it: what a later version added is ignored (each was warned about). In version
+// 1, version 2's keys, and a wait is a kind it doesn't know, so other; in versions 1 and 2, version 3's next and end.
+// Drafting reads it so, and a version 1 or 2 file drafts as it did before.
 const asRead = (doc) => {
-  if (doc?.schema !== SCHEMA) return doc;
+  if (!isObj(doc) || isGraph(doc)) return doc;
+  const v1 = doc.schema === SCHEMA;
+  // A version 2 file with nothing of version 3's is read as it is, the same object, as before.
+  if (!v1 && !v3Uses(flattenSteps({ steps: Array.isArray(doc.steps) ? doc.steps.filter(isObj) : [] }).map((x) => x.step)).length) return doc;
   const out = structuredClone(doc);
   const walk = (steps) => (Array.isArray(steps) ? steps : []).forEach((st) => {
     if (!isObj(st)) return;
-    for (const a of Array.isArray(st.answers) ? st.answers : []) if (isObj(a)) { delete a.when; walk(a.steps); }
+    delete st.next; delete st.end;
+    for (const a of Array.isArray(st.answers) ? st.answers : []) if (isObj(a)) { if (v1) delete a.when; delete a.next; walk(a.steps); }
   });
   walk(out.steps);
-  for (const v of Array.isArray(out.values) ? out.values : []) if (isObj(v)) { delete v.derive; delete v.each; }
+  if (v1) for (const v of Array.isArray(out.values) ? out.values : []) if (isObj(v)) { delete v.derive; delete v.each; }
   return out;
 };
 
@@ -533,6 +563,59 @@ function backError({ where, target, decision, path }, places) {
   return '';
 }
 
+// Version 3: an answer or a top-level step may go on to a later top-level step (docs/plans/graph-procedures.md). Only
+// to one later in the list, so the top-level order is an order the routes can be walked in: there is no way round
+// except going back, and "the steps before it" means what it always has.
+function nextError({ where, target, from }, places) {
+  const to = places.get(target);
+  if (!to) return `${where} goes on to ${show(target)}, which isn't one of the procedure's steps`;
+  if (to.path.length) return `${where} goes on to step ${target}, which is under a decision's answer: next can only name a top-level step`;
+  if (to.index <= places.get(from).index) return `${where} goes on to step ${target}, which isn't after it: next can only name a later top-level step (to do steps again, an answer goes back)`;
+  return '';
+}
+
+/**
+ * The steps of a valid version 3 procedure that no route reaches: a top-level step nothing goes on to, and a step
+ * after one that ends the route, in its own list. Walked from the first step: a step goes on to its next, else the
+ * step after it, unless it ends; a decision's answer, after its own steps, to its next, or back (where the route has
+ * been), else on as the decision does. Returns their ids, in reading order.
+ */
+export function unreachedSteps(doc) {
+  const top = doc.steps;
+  const at = new Map(top.map((st, i) => [st.id, i]));
+  const dead = [];
+  // A list of steps walked: the top-level steps it goes on to, and whether the route goes on after it.
+  const run = (list) => {
+    const to = new Set();
+    for (let k = 0; k < list.length; k++) {
+      const st = list[k];
+      let on = st.end !== true;
+      if (on && kindOf(st, doc) === 'decide') {
+        on = false;
+        for (const a of st.answers) {
+          const r = run(Array.isArray(a.steps) ? a.steps : []);
+          r.to.forEach((n) => to.add(n));
+          if (!r.on || 'back' in a) continue;
+          if ('next' in a) to.add(at.get(a.next));
+          else on = true;
+        }
+      }
+      if (!on) { dead.push(...list.slice(k + 1).map((x) => x.id)); return { to, on: false }; }
+    }
+    return { to, on: true };
+  };
+  const reached = new Set([0]);
+  const queue = [0];
+  while (queue.length) {
+    const i = queue.shift();
+    const r = run([top[i]]);
+    const after = r.on ? ('next' in top[i] ? at.get(top[i].next) : i + 1) : null;
+    for (const n of [...r.to, ...(after !== null && after < top.length ? [after] : [])]) if (!reached.has(n)) { reached.add(n); queue.push(n); }
+  }
+  const unreached = new Set([...top.filter((_, i) => !reached.has(i)).map((st) => st.id), ...dead]);
+  return flattenSteps(doc).map((x) => x.step.id).filter((id) => unreached.has(id));
+}
+
 /**
  * Check a parsed procedure. Returns { errors, warnings }, each a list of sentences; a procedure with errors is
  * left out. Kinds this version doesn't know, and keys nothing uses, are warnings, so a newer conversion never
@@ -545,8 +628,9 @@ export function validateProcedure(doc) {
   const unused = (obj, keys, at, who = 'this version') => {
     for (const k of Object.keys(obj)) if (!keys.includes(k)) warnings.push(`${at} has a key ${who} doesn't use, ${show(k)}: it is ignored`);
   };
-  if (!SCHEMAS.includes(doc.schema)) errors.push(`schema must be ${show(SCHEMA)}${doc.schema === undefined || typeof doc.schema !== 'string' || !/^powerloader-procedure\//.test(doc.schema) ? '' : ` or ${show(SCHEMA_2)}`}`);
-  const v2 = doc.schema === SCHEMA_2;
+  if (!SCHEMAS.includes(doc.schema)) errors.push(`schema must be ${show(SCHEMA)}${doc.schema === undefined || typeof doc.schema !== 'string' || !/^powerloader-procedure\//.test(doc.schema) ? '' : `, ${show(SCHEMA_2)} or ${show(SCHEMA_3)}`}`);
+  const v2 = hasV2(doc);
+  const v3 = isGraph(doc);
   noteOlder(doc);
   if (doc.id === undefined) errors.push('The procedure has no id');
   else if (typeof doc.id !== 'string' || !ID.test(doc.id)) errors.push(`The procedure's id ${typeof doc.id === 'string' ? `${show(doc.id)} isn't allowed` : `isn't allowed (it is ${typeName(doc.id)})`}: ${ID_RULE}`);
@@ -623,10 +707,16 @@ export function validateProcedure(doc) {
   const places = new Map();
   let count = 0;
   const c = {
-    errors, warnings, systems, values, unused, backs: [], v2, decisions: [], index: () => places.size - 1,
+    errors, warnings, systems, values, unused, backs: [], v2, v3, decisions: [], index: () => places.size - 1,
+    // Version 3: each next, checked once every step's place is known; from: the top-level step it is on or under.
+    nexts: [], top: null,
     use(id, at, verb) {
       used.add(id);
       if (!values.has(id)) errors.push(`${at} ${verb} ${show(id)}, which isn't one of the procedure's values`);
+    },
+    jump(target, where) {
+      if (typeof target !== 'string' || !ID.test(target)) errors.push(`${where} goes on to a step that isn't allowed${typeof target === 'string' ? `, ${show(target)}` : ` (it is ${typeName(target)})`}: a step's id`);
+      else if (c.top) c.nexts.push({ where, target, from: c.top });
     },
     walk(list, path, jsonPath) {
       list.forEach((step, i) => {
@@ -642,10 +732,19 @@ export function validateProcedure(doc) {
           stepIds.add(step.id);
           at = `Step ${step.id}`;
         }
+        if (!path.length) c.top = typeof step.id === 'string' && places.get(step.id)?.path === path ? step.id : null;
         if (!isText(step.kind)) errors.push(`${at} has no kind`);
         if (!isText(step.text)) errors.push(`${at} has no text`);
         else if (chars(step.text) > LIMITS.text) errors.push(`${at} has text over ${LIMITS.text} characters`);
         if (step.url !== undefined && !isStepUrl(step.url)) errors.push(typeof step.url === 'string' ? `${at}'s url ${show(step.url)} isn't a web address: it must start http:// or https://, have no spaces and be at most ${LIMITS.url} characters` : `${at}'s url must be a web address (it is ${typeName(step.url)})`);
+        // Version 3: a top-level step may go on to a later one, and any step may end the route; not both. Checked
+        // whatever the kind, as where the route goes is the procedure's, not the kind's.
+        if (v3 && 'end' in step && step.end !== true) errors.push(`${at}: end must be true`);
+        if (v3 && 'next' in step) {
+          if (path.length) errors.push(`${at} is under a decision's answer and has next: only a top-level step or an answer can go on to another step`);
+          else if (step.end === true) errors.push(`${at} has both next and end: a step goes on or ends the route, not both`);
+          else c.jump(step.next, at);
+        }
         if (!isText(step.kind)) return;
         if (kindOf(step) === 'other' && step.kind !== 'other') {
           // Kept, and treated as other. Its keys may mean something to a newer version, so none is checked.
@@ -653,7 +752,7 @@ export function validateProcedure(doc) {
           return;
         }
         const own = KINDS[step.kind].keys;
-        const allowed = [...STEP_KEYS, ...Object.keys(own)];
+        const allowed = [...STEP_KEYS, ...(v3 ? ['next', 'end'] : []), ...Object.keys(own)];
         if ('answers' in step && step.kind !== 'decide') {
           errors.push(`${at} has answers, but only a decide step has answers`);
           allowed.push('answers'); // reported once, as the error
@@ -678,6 +777,9 @@ export function validateProcedure(doc) {
     c.walk(doc.steps, [], 'steps');
     if (count > LIMITS.steps) errors.push(`The procedure has ${count} steps counting nested ones: at most ${LIMITS.steps}`);
     for (const b of c.backs) { const e = backError(b, places); if (e) errors.push(e); }
+    for (const n of c.nexts) { const e = nextError(n, places); if (e) errors.push(e); }
+    // A step no route reaches is a warning: it is kept, and is never part of a case.
+    if (v3 && !errors.length) for (const id of unreachedSteps(doc)) warnings.push(`Step ${id} is on no route: no step or answer goes on to it`);
     if (v2 && !errors.length) {
       const flat = flattenSteps(doc);
       for (const dc of c.decisions) errors.push(...decisionErrors(dc, flat, values));
@@ -691,15 +793,19 @@ export function validateProcedure(doc) {
   if (about.length) warnings.push(personalWarning('The procedure’s name, summary, intro, tags, values or systems', about));
   if (!errors.length) warnings.push(...messWarnings(doc));
   // The version a file is written in: the lowest that holds what it uses (procedureSchemaFor()).
-  if (!errors.length && SCHEMAS.includes(doc.schema) && procedureSchemaFor(doc) !== doc.schema) {
-    if (v2) warnings.push(`Nothing in this procedure needs version 2: write it as ${show(SCHEMA)}, which Power Loader 1.5.1 reads too`);
+  const need = !errors.length && SCHEMAS.includes(doc.schema) ? procedureSchemaFor(doc) : doc.schema;
+  if (need !== doc.schema) {
+    const n = (s) => SCHEMAS.indexOf(s) + 1;
+    // The last version of Power Loader that reads only up to each version: 1.5.1 reads version 1, 1.6.0 version 2.
+    const readBy = { [SCHEMA]: '1.5.1', [SCHEMA_2]: '1.6.0' };
+    if (n(doc.schema) > n(need)) warnings.push(`Nothing in this procedure needs version ${n(doc.schema)}: write it as ${show(need)}, which Power Loader ${readBy[need]} reads too`);
     else {
       const steps = flattenSteps({ steps: doc.steps }).map((x) => x.step);
-      const uses = [steps.some((st) => st.url !== undefined) ? 'a step’s url' : null, steps.some((st) => st.kind === 'wait') ? 'a wait' : null,
+      const uses = [...(v2 ? [] : [steps.some((st) => st.url !== undefined) ? 'a step’s url' : null, steps.some((st) => st.kind === 'wait') ? 'a wait' : null,
         steps.some((st) => Array.isArray(st.answers) && st.answers.some((a) => isObj(a) && 'when' in a)) ? 'an answer’s when' : null,
         (doc.values || []).some((v) => isObj(v) && 'derive' in v) ? 'a value’s derive' : null,
-        (doc.values || []).some((v) => isObj(v) && 'each' in v) ? 'a value’s each' : null].filter(Boolean);
-      warnings.push(`Version 1 can’t hold ${uses.join(', ')}: make the schema ${show(SCHEMA_2)} (read by Power Loader after 1.5.1)`);
+        (doc.values || []).some((v) => isObj(v) && 'each' in v) ? 'a value’s each' : null]), ...v3Uses(steps)].filter(Boolean);
+      warnings.push(`Version ${n(doc.schema)} can’t hold ${uses.join(', ')}: make the schema ${show(need)} (read by Power Loader after ${readBy[SCHEMAS[n(need) - 2]]})`);
     }
   }
   return { errors, warnings };
@@ -807,7 +913,7 @@ export function messWarnings(doc) {
     if (later && !laterSaid) {
       laterSaid = true;
       const said = `Step ${step.id} starts work later (“${later.replace(/^(?:then|and)\s+/i, '')}”): a case is worked one at a time, so `;
-      out.push(doc.schema === SCHEMA_2 ? `${said}put a wait step (kind wait, with its days) before it: the case waits, then the steps from here follow` : `${said}the steps from here may be a procedure of their own`);
+      out.push(hasV2(doc) ? `${said}put a wait step (kind wait, with its days) before it: the case waits, then the steps from here follow` : `${said}the steps from here may be a procedure of their own`);
     }
     seen.add(step.id);
   });
@@ -948,7 +1054,7 @@ export function draftFromProcedure(original, { fields: library = {}, systems = {
   const taken = Object.fromEntries([...Object.keys(library), ...values.keys()].map((k) => [k, true]));
   const value = (vid) => {
     if (Object.hasOwn(flow.fields, vid)) return;
-    const { def, clash } = valueField(values.get(vid), uses.get(vid), library, original?.schema === SCHEMA_2);
+    const { def, clash } = valueField(values.get(vid), uses.get(vid), library, hasV2(original));
     if (clash) notes.push({ code: 'clash', value: vid, text: clash });
     flow.fields[vid] = def;
     // A value worked out from others: they are fields too.
@@ -1345,7 +1451,7 @@ export function makeStep(flow, stepId, as, { fields: library = {}, systems = {},
     if (!values.has(vid)) return null;
     if (Object.hasOwn(flow.fields, vid)) flow.fields[vid] = { ...flow.fields[vid], procedure: vid };
     else {
-      const { def, clash } = valueField(values.get(vid), uses.get(vid), library, doc?.schema === SCHEMA_2);
+      const { def, clash } = valueField(values.get(vid), uses.get(vid), library, hasV2(doc));
       if (clash) notes.push({ code: 'clash', value: vid, text: clash });
       flow.fields[vid] = def;
     }
@@ -1380,7 +1486,7 @@ export function makeStep(flow, stepId, as, { fields: library = {}, systems = {},
       return finish({ text: `Step ${i + 1} is now the field ${flow.fields[key].label}`, key });
     }
     if (kind === 'check' && isObj(step.check)) value(step.check.value);
-    const worked = kind === 'decide' && doc.schema === SCHEMA_2 && step.answers.some((a) => 'when' in a);
+    const worked = kind === 'decide' && hasV2(doc) && step.answers.some((a) => 'when' in a);
     if (worked) for (const vid of valuesIn(step.answers.map((a) => a.when).filter(Boolean))) value(vid);
     const def = kind === 'decide' ? { label, type: 'choice', options: step.answers.map((a) => a.answer), ...(worked ? { derive: { choose: [...step.answers.filter((a) => 'when' in a), ...step.answers.filter((a) => !('when' in a))].map((a) => ({ option: a.answer, ...('when' in a ? { when: flowWhen(a.when) } : {}) })) } } : { manual: true }) }
       : kind === 'check' ? { label, type: 'boolean', manual: true } : { label, type: 'longtext', manual: true };
@@ -1395,7 +1501,7 @@ export function makeStep(flow, stepId, as, { fields: library = {}, systems = {},
   const p = blankPage(as, nameFrom(step.text, PAGE_NAME), id, addressFor(as, onSystem(step) ? step.system : null, systems));
   p.procedure = [step.id];
   p.step.text = cutTo(step.text, TEXT);
-  if (as === 'guide' && kind === 'wait' && doc.schema === SCHEMA_2 && Number.isInteger(step.days)) { delete p.match; p.wait = { days: step.days }; }
+  if (as === 'guide' && kind === 'wait' && hasV2(doc) && Number.isInteger(step.days)) { delete p.match; p.wait = { days: step.days }; }
   if (as === 'input' && kind === 'read') for (const vid of step.reads || []) value(vid);
   if (as === 'output' && kind === 'fill') {
     for (const vid of step.fills || []) value(vid);

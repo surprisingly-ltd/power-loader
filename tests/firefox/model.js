@@ -40,8 +40,11 @@ export async function privacyModel() {
     const checked = verifyingFetch(source, async () => new Response('tampered file'));
     await rejects(async () => (await checked(`${source.baseUrl}synthetic/resolve/pinned/config.json`)).text(), /hash|match|AbortError/);
     await rejects(() => checked(`${source.baseUrl}synthetic/resolve/pinned/unknown.json`), /expected hash/);
-    const response = await verifyingFetch(source)(`${source.baseUrl}synthetic/resolve/pinned/config.json`);
-    equal(response.status, 503, 'Mirror outage propagated without accepting model files');
+    // The local mirror always answers 503: tried again, then given up on, never accepted.
+    const retries = [];
+    const outage = verifyingFetch(source, globalThis.fetch, { attempts: 3, backoffMs: 1, onRetry: (r) => retries.push(r.attempt) });
+    await rejects(() => outage(`${source.baseUrl}synthetic/resolve/pinned/config.json`), /HTTP 503\), 3 times in a row, for config\.json/);
+    equal(retries.join(), '2,3', 'Mirror outage retried before it failed');
   });
   await test('Privacy worker reports unavailable hardware or model server failure', async () => {
     const result = await loadModel({ ...DEFAULT_MODEL, baseUrl: `${config.base}/model/` });

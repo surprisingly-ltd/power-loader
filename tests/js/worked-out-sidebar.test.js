@@ -245,7 +245,7 @@ test('the flow builder: Add a step that waits opens it, its days saved; a compar
   byKey('mode-build').click();
   (await until(() => byKey(`fl-open-${hf.id}`), 'the flow')).click();
   await until(() => byKey(`fl-page-${wait.id}`), 'its page in the list');
-  assert.match(byKey(`fl-page-${wait.id}`).closest('.fcard').textContent, /Wait · 14 days, then check again/);
+  assert.match(byKey(`fl-page-${wait.id}`).closest('li').textContent, /Waits 14 days/);
   // The worked-out fields say how.
   assert.equal(text('fl-f-age-derive'), 'Worked out: the age from Date of birth. The caseworker can change it.');
   const before = flow().pages.length;

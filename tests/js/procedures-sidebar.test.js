@@ -705,7 +705,7 @@ test('a flow from a deep procedure, partly grounded: its pages grounded, and pag
   const today = new Date().toISOString().slice(0, 10);
   await until(() => ids.every((id) => (ofArrears().procedure.groundedPages || []).some((g) => g.page === id && g.on === today)), 'each dated');
   assert.equal(ofArrears().procedure.grounded, undefined);
-  const pill = () => doc.querySelector('[data-key="fl-not-visited"]').parentElement.querySelector('.sec-title .pill');
+  const pill = () => doc.querySelector('[data-key="fl-fold-checks"] > summary .pill');
   // The procedure reads a value nothing uses: a real warning, still said. The employment status works out whether
   // the client is in work (r23), so it is used.
   assert.equal(pill().textContent, '1 warning');

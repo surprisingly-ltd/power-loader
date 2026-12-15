@@ -54,9 +54,9 @@ const { readFlow, updateFlow } = await import('../../extension/lib/core.js');
 const tick = () => new Promise((r) => setTimeout(r, 5));
 const until = async (fn, what) => { for (let i = 0; i < 400; i++) { const v = fn(); if (v) return v; await tick(); } throw new Error(`${what} did not settle: ${doc.body.textContent.slice(0, 600)}`); };
 const byKey = (k) => doc.querySelector(`[data-key="${k}"]`);
-const cardOf = (pageId) => byKey(`fl-page-${pageId}`)?.closest('.fcard');
-const checks = () => [...doc.querySelectorAll('.sec-title')].find((t) => t.textContent.startsWith('Checks'))?.parentElement.textContent || '';
-const fieldsTable = () => [...doc.querySelectorAll('.sec-title')].find((t) => t.textContent.startsWith('Fields'))?.parentElement.textContent || '';
+const cardOf = (pageId) => byKey(`fl-page-${pageId}`)?.closest('li');
+const checks = () => byKey('fl-fold-checks')?.textContent || '';
+const fieldsTable = () => byKey('fl-fold-fields')?.textContent || '';
 
 test('the Flow builder keeps what it worked out across a save of the name, and never shows it stale', async () => {
   (await until(() => byKey(`fl-open-${made.id}`), 'the flows listed')).click();

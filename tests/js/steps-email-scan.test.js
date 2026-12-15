@@ -204,9 +204,7 @@ test('the Flows tab lists screenshots and emails, and their editors write the st
   const pageNow = (id) => flowsOf(local)[0].pages.find((p) => p.id === id);
   Object.assign(flowUi, { open: flow.id, page: null });
   let body = render();
-  assert.match(body.textContent, /4\. Screenshots to read/);
-  assert.match(body.textContent, /5\. Emails to send/);
-  assert.match(body.textContent, /Reads nothing yet/);
+  assert.match(byKey(`fl-page-${shot.id}`).closest('li').textContent, /Reads 0 values|problem|Not/, 'on the rail, not ready');
   assert.ok(byKey('fl-add-scan') && byKey('fl-add-email'));
   // The screenshot's editor: add the case reference and give it a shape.
   Object.assign(flowUi, { page: shot.id });
@@ -232,7 +230,8 @@ test('the Flows tab lists screenshots and emails, and their editors write the st
   await settle();
   assert.equal(pageNow(mail.id).email.body, '{landlordEmail}', 'a value is put in the text');
   Object.assign(flowUi, { page: null });
-  assert.match(render().textContent, /Subject: Case \{ref\}/);
+  assert.match(byKey(`fl-page-${mail.id}`) && render().querySelector(`[data-key="fl-row-${mail.id}"]`).textContent, /✓ Written/, 'written, on the rail');
+  assert.match(pageNow(mail.id).email.subject, /^Case \{ref\}/);
   Object.assign(flowUi, { open: null });
 });
 

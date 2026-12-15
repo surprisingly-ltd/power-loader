@@ -170,23 +170,25 @@ test('with no library, a flow is authored: the form by hand, the page with the A
   const guidance = 'Fill the DHP form. The landlord and arrears come from the Harbour Homes rent account. The caseworker writes the reason.';
   type(name, 'Rent arrears help', 'input');
   type(byKey('fl-guidance'), guidance, 'input');
-  assert.equal(button(`Edit`)?.textContent, 'Edit');
+  // Each step is a row of the rail, opened in place under it.
+  assert.equal(byKey(`fl-page-${out().id}`).getAttribute('aria-expanded'), 'false');
   byKey(`fl-page-${out().id}`).click();
   await until(() => /Which form does this flow fill\?/.test(doc.body.textContent), 'page editor');
   assert.equal(flow().guidance, guidance);
   assert.equal(flow().name, 'Rent arrears help');
-  byKey('fl-back').click();
-  await until(() => byKey('fl-guidance')?.value === guidance, 'guidance shown again');
+  assert.match(byKey('fl-step-of').textContent, /^Step 2 of 2$/, 'where you are, in the bar: the form is filled after the page is clipped');
+  byKey('fl-page-done').click();
+  await until(() => !byKey('fl-step-body'), 'the step closed');
+  assert.equal(byKey('fl-guidance')?.value, guidance, 'guidance still there');
   assert.equal(byKey('fl-name').value, 'Rent arrears help');
-  assert.match(doc.body.textContent, /1\. Forms to fill/);
   assert.match(doc.body.textContent, /Form to fill 1 isn’t made yet/);
 
   // The form to fill first: the sidebar says where to go, then the page is used.
   byKey(`fl-page-${out().id}`).click();
   // Not configured yet: use the page in this tab, or paste an address.
-  await until(() => byKey('fl-bind') && /Use the current form/.test(byKey('fl-bind').textContent), 'choice');
+  await until(() => byKey('fl-bind') && /^Use this tab$/.test(byKey('fl-bind').textContent), 'choice');
   assert.doesNotMatch(doc.body.textContent, /This tab:/, 'the tab’s title is in Firefox’s title bar');
-  assert.match(doc.body.textContent, /Or paste the form’s address/);
+  assert.match(doc.body.textContent, /Or open an address/);
   // A pasted address is kept and opened in this tab, which then is the current page.
   byKey('fl-goto-url').value = 'http://localhost:8787/demo/dhp.html';
   byKey('fl-goto').click();
@@ -239,6 +241,7 @@ test('with no library, a flow is authored: the form by hand, the page with the A
   await until(() => out().draft.tested?.ok, 'tested');
   // Validated at each stage: nothing gathers the form's fields yet.
   byKey('fl-page-done').click();
+  await until(() => !byKey('fl-step-body') && agentDoc.querySelectorAll('[data-powerloader-pick]').length === 0, 'the step closed');
   await until(() => /No page gathers Landlord, which a form requires/.test(doc.body.textContent), 'missing source');
   assert.ok(button('The caseworker types it'), 'each problem offers its fixes');
   assert.equal(agentDoc.querySelectorAll('[data-powerloader-pick]').length, 0, 'the form is left as it was');
@@ -252,8 +255,8 @@ test('with no library, a flow is authored: the form by hand, the page with the A
   // A site Power Loader may not read yet: the same button asks Firefox first, then uses the page.
   allowed = false;
   await go('rent-account-1042.html');
-  await until(() => /Firefox asks you to allow Power Loader on this site first/.test(doc.body.textContent), 'permission note');
-  (await until(() => { const b = byKey('fl-bind'); return b && /Use the current page/.test(b.textContent) && !b.disabled && b; }, 'use this page')).click();
+  await until(() => /Firefox asks you to allow Power Loader on this site\./.test(doc.body.textContent), 'permission note');
+  (await until(() => { const b = byKey('fl-bind'); return b && /^Use this tab$/.test(b.textContent) && !b.disabled && b; }, 'use this page')).click();
   await until(() => inp().draft?.kind === 'extract', 'bound');
   assert.equal(requests, 1, 'asked once, in the click');
   assert.doesNotMatch(inp().name, /Kowalska/, 'never named after the person on the page');
@@ -311,13 +314,16 @@ test('with no library, a flow is authored: the form by hand, the page with the A
 
 test('the flow guides the caseworker: a page to visit, steps with templated links, and a timeline of payments', async () => {
   byKey(`fl-open-${flow().id}`).click();
+  // Add a step: first, before every step, as a page to visit (no page in the tab to offer: it is one of the flow's).
+  type(await until(() => byKey('fl-add-where'), 'where it goes'), 'start');
   (await until(() => byKey('fl-add-guide'), 'pages to visit')).click();
   const guide = () => flow().pages.find((p) => p.role === 'guide');
   await until(() => guide(), 'page to visit added');
-  assert.match(doc.body.textContent, /3\. Pages to visit/);
-  (await until(() => byKey(`fl-page-${guide().id}`), 'edit it')).click();
+  assert.match(byKey('fl-rail').textContent, /Page to visit 1/, 'a new step on the rail');
+  // A new step opens as it is added.
+  await until(() => byKey(`fl-page-${guide().id}`)?.getAttribute('aria-expanded') === 'true', 'it opens');
   await go('cases.html');
-  (await until(() => { const b = byKey('fl-bind'); return b && /Use the current page/.test(b.textContent) && b; }, 'use this page')).click();
+  (await until(() => { const b = byKey('fl-bind'); return b && /^Use this tab$/.test(b.textContent) && b; }, 'use this page')).click();
   await until(() => guide().url === 'http://localhost:8787/demo/cases.html', 'bound');
   assert.equal(guide().draft, null, 'nothing is read on a page to visit');
   // Its heading is text on the page, so it isn't used as the name: the author names it.
@@ -336,7 +342,7 @@ test('the flow guides the caseworker: a page to visit, steps with templated link
   type(byKey(`fl-ln-${link.id}-label`), 'Open the rent account');
   await until(() => guide().step.links[0].label === 'Open the rent account' && !/which isn’t a field/.test(doc.body.textContent), 'link saved');
   byKey('fl-page-done').click();
-  await until(() => /The caseworker’s steps/.test(doc.body.textContent) && /1\. My cases/.test(doc.body.textContent), 'steps in order');
+  await until(() => !byKey('fl-step-body') && /Step 1: My cases/.test(byKey('fl-rail').textContent), 'steps in order');
   assert.ok(byKey('fl-steps-ai'), 'the AI can write the steps from the guidance');
 
   // A timeline: pointers for the payments on the rent account, read from its table's rows.
@@ -439,24 +445,30 @@ test('Build: a page in view that isn’t in the flow is added as any of the thre
   assert.deepEqual([...doc.querySelectorAll('[role=tab]')].map((t) => t.textContent), ['Flows', 'Templates', 'Procedures', 'Flow builder', 'Visualise']);
   // The tab is on the rent account, a page of the open flow: Build opens it in its editor.
   await until(() => byKey('fl-step-of') && byKey('fl-page-name')?.value === inp().name, 'the page in view, in its editor');
-  assert.match(byKey('fl-step-of').textContent, /^Step \d of Renamed$/);
+  assert.match(byKey('fl-step-of').textContent, /^Step \d of \d$/);
   await tick(); await tick();
-  byKey('fl-back').click();
-  await until(() => byKey('fl-try'), 'overview');
+  byKey('fl-page-done').click();
+  await until(() => !byKey('fl-step-body'), 'the steps, all closed');
   const before = flow().pages.length;
   for (const [file, role] of [['employment-1042.html', 'input'], ['referral.html', 'output'], ['index.html', 'guide']]) {
     await go(file);
-    const card = await until(() => byKey('fl-add-here'), `add card on ${file}`);
-    assert.match(card.textContent, /This tab isn’t in the flow/);
+    // Not pushed at the person: Add a step, last on the rail, says This tab; opened, it offers the tab's page.
+    await until(() => /This tab/.test(byKey('fl-add-row')?.querySelector('summary').textContent || ''), `This tab, on Add a step, on ${file}`);
+    const add = byKey('fl-add-row').querySelector('details');
+    add.open = true;
+    add.dispatchEvent(new window.Event('toggle'));
+    await until(() => byKey('fl-add-row').classList.contains('open'), 'Add a step open');
+    const card = await until(() => byKey('fl-add-here'), `the tab offered on ${file}`);
+    assert.match(card.textContent, /The page in this tab, as/);
     const had = new Set(flow().pages.map((p) => p.id));
     byKey(`fl-add-here-${role}`).click();
     const made = await until(() => flow().pages.find((p) => !had.has(p.id) && p.role === role), `${role} page made`);
     assert.ok(made.draft || made.url, 'bound to the page in view');
     await until(() => byKey('fl-page-name')?.value === made.name, `${role} editor open`);
-    assert.match(byKey('fl-step-of').textContent, /^Step \d+ of Renamed$/);
+    assert.match(byKey('fl-step-of').textContent, /^Step (\d+) of \1$/, 'the last step');
     assert.equal(flow().journey.at(-1), made.id, 'added at the end of the steps');
-    (byKey('fl-page-done') || byKey('fl-back')).click();
-    await until(() => byKey('fl-try'), `overview again after ${role}: ${doc.querySelector('[role=tabpanel]')?.textContent.slice(0, 300)}`);
+    byKey('fl-page-done').click();
+    await until(() => !byKey('fl-step-body'), `closed again after ${role}: ${doc.querySelector('[role=tabpanel]')?.textContent.slice(0, 300)}`);
   }
   assert.equal(flow().pages.length, before + 3);
   // Arriving on a page the flow has opens it in its editor.
@@ -477,10 +489,12 @@ test('Build: a step’s conditions in its editor: has no, has, a value’s optio
   await go('index.html');
   const target = () => flow().pages.find((p) => p.id === flow().journey[1]);
   for (let i = 0; i < 5 && !byKey(`fl-page-${target().id}`); i++) {
-    (byKey('fl-back') || byKey(`fl-open-${flow().id}`))?.click();
+    byKey(`fl-open-${flow().id}`)?.click();
     await tick(); await tick();
   }
-  (await until(() => byKey(`fl-page-${target().id}`), 'the step in the overview')).click();
+  const row = await until(() => byKey(`fl-page-${target().id}`), 'the step on the rail');
+  if (row.getAttribute('aria-expanded') !== 'true') row.click();
+  await until(() => byKey(`fl-page-${target().id}`).getAttribute('aria-expanded') === 'true', 'the step open');
   const when = () => target().step?.when;
   const mode = await until(() => byKey('fl-when-is'), 'when editor');
   assert.equal(doc.querySelector(`label[for="${mode.id}"]`).textContent, 'This step is needed');
@@ -529,7 +543,7 @@ test('Build: a step’s conditions in its editor: has no, has, a value’s optio
   await until(() => /None of this flow’s values has options to choose from/.test(byKey('error-notice')?.textContent || ''), 'the error stays on the page');
   assert.equal(when()[1].is, 'missing', 'nothing changed');
   // In the flow's problems, the fix takes off that condition only.
-  (byKey('fl-page-done') || byKey('fl-back')).click();
+  byKey('fl-page-done').click();
   (await until(() => byKey(`fx-when-${target().id}-0`), 'the problem’s fix')).click();
   await until(() => when().length === 8 && when().every((w) => w.field !== 'urgency'), 'that condition removed');
   (await until(() => byKey(`fl-page-${target().id}`), 'the step again')).click();

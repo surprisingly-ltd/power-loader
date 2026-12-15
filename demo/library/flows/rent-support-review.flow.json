@@ -1,5 +1,5 @@
 {
-  "schema": "powerloader-flow/1",
+  "schema": "powerloader-flow/5",
   "id": "rent-support-review",
   "name": "Rent support review",
   "guidance": "1. Choose a case. Go to the work queue at http://localhost:8787/demo/cm/queue.html and open the case you want to work on: Pick up the next case offers the oldest one that isn’t done. Power Loader takes the case reference from the case you open.\n2. Case. Clip the case page: the client’s details and the references for the other systems.\n3. Ask the client for a missing reference. Only if the case has no Harbour Homes tenancy reference: open the email, check it and send it, then wait for the reply. Power Loader passes over this step for a case that has one.\n4. Harbour Homes tenancy. Clip the rent account. A monthly rent of £885 or more is for your team leader to review, not you (the review form won’t take it): give them the case and pick up the next one. If its address differs from the case, check which is current before you go on.\n5. Employment and income record. Clip it. If Power Loader says it may be a different person, stop: the reference has been reused, so don’t use the record.\n6. Customer messages. On the client’s messages, press Fetch: Power Loader reads all six messages, 4 at a time and clips any change of circumstances (effective date, new weekly income, tenancy end date).\n7. Rent support review. Fill the form from the case, write your recommendation yourself, check every box and submit.\n8. Tell the income team. Open the email, check it and send it. Then mark the case done on its case page and pick up the next one.\nThe team’s own procedure, for doing the same review by hand, is on the staff intranet.",
@@ -1876,7 +1876,7 @@
       }
     },
     "steps.json": {
-      "schema": "powerloader-steps/1",
+      "schema": "powerloader-steps/4",
       "steps": [
         {
           "id": "p-00000001",

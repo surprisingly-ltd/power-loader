@@ -164,7 +164,7 @@ test('a library’s steps.json and timelines.json are untrusted: bad ones are re
   const { flow } = guidedFlow();
   testAll(flow);
   const { files, hosts } = compileFlow(flow);
-  const steps = { schema: 'powerloader-steps/1', steps: [{ id: 'a', name: 'Somewhere', role: 'guide', match: ['https://not-approved.example/*'], links: [{ label: 'Go', url: 'file:///etc/passwd' }] }, { id: 'b', name: 'Form', role: 'output', formId: 'nope' }] };
+  const steps = { schema: 'powerloader-steps/4', steps: [{ id: 'a', name: 'Somewhere', role: 'guide', match: ['https://not-approved.example/*'], links: [{ label: 'Go', url: 'file:///etc/passwd' }] }, { id: 'b', name: 'Form', role: 'output', formId: 'nope' }] };
   const timelines = { schema: 'powerloader-timelines/1', timelines: [{ id: 't', name: 'T', series: [{ id: 's', label: 'S', kind: 'wave', colour: 'url(x)', source: { at: 'currentEmployer' } }] }] };
   const lib = indexLibrary({ files: { ...files, 'steps.json': steps, 'timelines.json': timelines } }, { approvedHosts: hosts });
   assert.deepEqual(lib.steps, []);
@@ -390,7 +390,7 @@ test('stepNeeded and stepStatus: a step needed only when a value is missing, or 
   // The case reference can be the field.
   assert.equal(stepNeeded({ ...blank(), clips: c.clips }, { ...lib, steps: [first, { ...ask, when: { field: 'ref', is: 'missing' } }] }, { ...ask, when: { field: 'ref', is: 'missing' } }), true);
   // steps.json: the shape, and a field that exists.
-  const doc = (when) => ({ schema: 'powerloader-steps/1', steps: [{ ...ask, when }] });
+  const doc = (when) => ({ schema: 'powerloader-steps/4', steps: [{ ...ask, when }] });
   assert.deepEqual(check(doc({ field: 'tenancyRef', is: 'missing' }), lib.fields), []);
   assert.deepEqual(check(doc({ field: 'ref', is: 'present' }), lib.fields), []);
   assert.match(check(doc({ field: 'tenancyRef', is: 'empty' }), lib.fields)[0], /"when" must be \{ field, is: "missing" \| "present" \}/);
@@ -524,7 +524,7 @@ test('whenErrors: the shapes of a condition and of a list, an equals value that 
   assert.equal(stepNeeded(c, lib, { ...tell, when: { field: 'constructor', is: 'equals', value: 'x' } }), null, 'never answered');
   assert.equal(stepNeeded(c, lib, { ...tell, when: { field: '__proto__', is: 'missing' } }), true, 'missing, as any field the library lacks');
   // In steps.json, through validateSteps(): both forms.
-  const doc = (when) => ({ schema: 'powerloader-steps/1', steps: [{ ...tell, when }] });
+  const doc = (when) => ({ schema: 'powerloader-steps/4', steps: [{ ...tell, when }] });
   assert.deepEqual(check(doc({ field: 'risk', is: 'equals', value: 'High' }), f), []);
   assert.deepEqual(check(doc([{ field: 'tenancyRef', is: 'missing' }, { field: 'risk', is: 'equals', value: 'High' }]), f), []);
   assert.match(check(doc([]), f)[0], /^steps\[0\]: "when" must be a list of 1 to 10 conditions/);

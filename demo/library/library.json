@@ -1,11 +1,12 @@
 {
   "schema": "powerloader-library/1",
-  "format": 3,
+  "format": 5,
   "older": {
     "1": "older/1/",
-    "2": "older/2/"
+    "2": "older/2/",
+    "3": "older/3/"
   },
-  "commit": "d6a27ba",
+  "commit": "0fe5084",
   "message": "Demo library for the fictional Northshire pages",
   "approvedHosts": [
     "localhost:8787",
@@ -31,27 +32,27 @@
     },
     {
       "path": "flows/change-of-circumstances.flow.json",
-      "sha256": "a6f98cb7897b8abeb5202ba0ec050474738b5cb4856da6a275a39f6b6b3427fd"
+      "sha256": "03a3c7bf6b059b173584466b7ce8a48d346ef6f17d5ca81dfa3d8871da13fe7a"
     },
     {
       "path": "flows/discretionary-housing-payment.flow.json",
-      "sha256": "b76fc08bfbaf51a2fe5fcafa4e40cefb5b865ab46030e08eefdf94291b0295a2"
+      "sha256": "398938f43c06b8ac5fda88d6b78c676e80542a530185a50a115246e62fbe6465"
     },
     {
       "path": "flows/housing-support-referral.flow.json",
-      "sha256": "a1c86017ebe51363fd5bf368c91b1de0cdebf32c027389389e206c287a9de3eb"
+      "sha256": "03710fed5dc3a11e44da4a37ad6d87dc7f2c4d01703648e6cc9a2bad6c7aa2ec"
     },
     {
       "path": "flows/inbox-triage.flow.json",
-      "sha256": "a53102bce85130ea5ded00b5bfaaf187fb1f8e520169ffebf935005533656bf5"
+      "sha256": "be20a339ce6d9ba2328ec46bea80e162bd40a59c224f9aaec2348243654f9c7b"
     },
     {
       "path": "flows/rent-support-review-messages-as-data.flow.json",
-      "sha256": "2924f4df050eac0ed0447b8fd4beeacb9e2c6b78ef0767cb194cea4589e6a76d"
+      "sha256": "f0ca1e66959add1d80f5ac83adac243f8367d6b01d1c993f88b0057ace311dea"
     },
     {
       "path": "flows/rent-support-review.flow.json",
-      "sha256": "f58c1d8279ee70c794228ceb24bbd7a5b1fce7af53c49fd3a72292b155a2b6bd"
+      "sha256": "de70248fa15005a76fa2535b39473f061b34034358a5db05ae8aed0a06088def"
     },
     {
       "path": "forms/coc.json",

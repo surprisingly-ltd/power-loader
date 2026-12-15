@@ -266,7 +266,12 @@ export function overLimits() {
   const room = LIMITS.bytes - 3000; // room for what each change adds
   const lastRead = (d) => d.steps.findLast((s) => s.kind === 'read');
   const out = {
-    steps: fitted(room, (d) => { d.steps.push({ id: 's1001', kind: 'other', text: 'One step more than a procedure may have.' }); return d; }),
+    // Plain steps after the last until there is one more than a procedure may have.
+    steps: fitted(room - 60_000, (d) => {
+      const count = (list) => list.reduce((n, st) => n + 1 + (st.answers || []).reduce((m, a) => m + count(a.steps || []), 0), 0);
+      for (let n = count(d.steps) + 1; n <= LIMITS.steps + 1; n++) d.steps.push({ id: `x${n}`, kind: 'other', text: 'More.' });
+      return d;
+    }),
     name: fitted(room, (d) => { d.name = `${d.name}!`; return d; }),
     systems: fitted(room, (d) => { d.systems.push({ id: 'sys51', name: 'One system more than a procedure may have' }); return d; }),
     values: fitted(room, (d) => { d.values.push({ id: 'item501', name: 'One value more than a procedure may have' }); lastRead(d).reads[0] = 'item501'; return d; }),

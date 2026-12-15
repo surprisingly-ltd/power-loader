@@ -6,8 +6,8 @@ import { flowKey, mutateStorage } from './storage.js';
 import { indexLibrary, pageProfiles, fillProfileFor, confirmationFor } from './library.js';
 import { addClip, caseVars, clipFromExtract, newCase } from './case.js';
 import { logEvent } from './activity.js';
-import { flowSet, isFlowCommit, libraryFlow, routesOfFlow, startable } from './flows.js';
-import { markGrounded } from './procedures.js';
+import { flowSet, isFlowCommit, libraryFlow, pageGrounded, routesOfFlow, startable, upgradeFlow } from './flows.js';
+import { groundedRoutesToPages, markGrounded } from './procedures.js';
 import { contentHash } from './hash.js';
 import { Blocked, PAGE_ACTIONS, accessLayers, allowed, originVerdict } from './access.js';
 import { getPolicy } from './policy.js';
@@ -479,6 +479,12 @@ export const migrateFlows = () => mutateFlows((snap) => {
   return { ...flowsPatch(snap, flowsIn(snap)), result: true };
 });
 
+/**
+ * Bring the flows kept here before the one model up to it (lib/flows.js upgradeFlow()), once, at the background's
+ * start: they are the person's own, so they are changed in place, never dropped. Resolves how many changed.
+ */
+export const upgradeFlows = () => updateFlows((list) => list.filter((f) => upgradeFlow(f)).length);
+
 /** Change the list of flows (add, remove, reorder): fn(list) changes it; only what changed is written. */
 export async function updateFlows(fn) {
   return mutateFlows((snap) => {
@@ -507,7 +513,8 @@ export async function updateFlow(id, fn) {
       const f = structuredClone(snap[flowKey(id)]);
       const result = fn(f);
       f.updated = new Date().toISOString();
-      // A flow made from a procedure keeps the date each of its routes was first grounded.
+      // A flow made from a procedure keeps the date each of its pages was first grounded.
+      groundedRoutesToPages(f, (p) => pageGrounded(f, p));
       markGrounded(f, routesOfFlow(f), f.updated.slice(0, 10));
       return { patch: { [flowKey(id)]: f }, result };
     }, id);

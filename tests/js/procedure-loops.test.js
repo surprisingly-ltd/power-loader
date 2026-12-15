@@ -44,7 +44,7 @@ const caseAt = () => ({
 const statuses = (c) => LIB.steps.slice(0, 4).map((s) => `${s.id}:${stepStatus(c, s, LIB)}`).join(' ');
 
 test('steps.json: a back step is a page to visit going back to a step before it', () => {
-  const doc = (steps) => ({ schema: 'powerloader-steps/1', steps });
+  const doc = (steps) => ({ schema: 'powerloader-steps/4', steps });
   assert.deepEqual(validateSteps(doc(LIB.steps), LIB.fields), []);
   assert.ok(isBackStep(LIB.steps[3]) && !isBackStep(LIB.steps[0]));
   const bad = (back, role = 'guide', at = 3) => { const steps = structuredClone(LIB.steps); steps[at] = { ...steps[at], role, back }; return validateSteps(doc(steps), LIB.fields); };

@@ -37,3 +37,24 @@ export async function libraryAt(root, tag) {
   execFileSync('tar', ['-x', '-C', tmp], { input: tar });
   return path.join(tmp, 'demo/library');
 }
+
+/**
+ * The ready-made flows for the "Try it" page, made by the code at a tag from the library at that tag: for a library
+ * in a format older than this checkout reads (LOWEST_FORMAT in extension/lib/schemas.js), which the release that
+ * reads it must be able to import. Run in a child process, so the tag's modules and this checkout's don't meet.
+ * Resolves the files written.
+ */
+export async function demoFlowsAt(root, tag, { libraryDir, outDir, from }) {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'pl-flows-'));
+  try {
+    const tar = git(root, ['archive', '--format=tar', tag, 'extension', 'tools'], { encoding: 'buffer', maxBuffer: 256 * 1024 * 1024 });
+    execFileSync('tar', ['-x', '-C', tmp], { input: tar });
+    await fs.writeFile(path.join(tmp, 'package.json'), '{ "type": "module" }\n');
+    await fs.symlink(path.join(root, 'node_modules'), path.join(tmp, 'node_modules'), 'dir').catch(() => {});
+    const script = `const { buildDemoFlows } = await import(${JSON.stringify(path.join(tmp, 'tools/build-demo-flows.mjs'))});
+process.stdout.write(JSON.stringify(await buildDemoFlows(${JSON.stringify({ libraryDir, outDir, from })})));`;
+    return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], { cwd: tmp, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }));
+  } finally {
+    await fs.rm(tmp, { recursive: true, force: true });
+  }
+}

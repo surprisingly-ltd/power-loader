@@ -245,7 +245,7 @@ been walked.
 
 Asked for 2026-12-14: which parts of a large process are walked most, and how often by hand rather than by Power
 Loader, without sending anything anywhere (no telemetry, no OTEL). Each caseworker may keep counts and export them
-beside the flows they ground; a maintainer adds the files up. `lib/counts.js`, tested in `tests/js/graph-counts.test.js`.
+beside the flows they ground; a maintainer adds the files up. `lib/counts.js`, tested in `tests/js/visit-counts.test.js`.
 
 - **Opt-in, off by default.** Settings → *Visit counts*: *Count the steps I take, to help improve the process*, with
   what it is for and what it never holds (no values, case references, addresses, times or anything typed, nor which
@@ -312,7 +312,7 @@ unchanged.
 - **No loops**: the same action twice in a case means nothing moved on; it stops for that case and says so.
 - **A setting**: Settings → Auto-clip → *In a flow made from a graph procedure, carry on by itself through steps
   already grounded*, on unless turned off (`settings.autoAdvance`).
-- `sidebar/carry-on.js`; tested in `tests/js/graph-carry-on.test.js`. Not yet watched in a real sidebar on a
+- `sidebar/carry-on.js`; tested in `tests/js/carry-on.test.js`. Not yet watched in a real sidebar on a
   grounded graph (step 7's drive does that).
 
 ## The assistant (step 6, built)
@@ -339,7 +339,7 @@ Measured on the large synthetic procedure: the index went from about 249,000 cha
 about 3,000; every file the assistant can read from about 615,000 to about 6,400; the procedure at the start from
 155,000 to under 2,000. Building the files takes about 150 ms, most of it the flow's checks. A tree is shown whole as
 before. The prompts are unchanged, so the gateway's `maxTokens` (#60) needs no change for this. Tests:
-`tests/js/graph-assistant.test.js`.
+`tests/js/assistant-stretch.test.js`.
 
 **With no case open** (fixed 2026-12-15): a graph flow was then shown whole, as a tree is: on a 1300-step process
 the start was about 70,000 tokens (the procedure cut to 50,000 and `/flow/flow.md` to 20,000 by `START_SHARE`), sent
@@ -347,7 +347,7 @@ again on every turn, which a gateway's limit on tokens a minute stopped ("token 
 always grounded along a route: with no case, an empty one, its decisions asked as they are met and kept on the
 route only, as a flow with no procedure already is. Measured on synthetic graphs, the start with no case is now
 about 1,200 tokens (900 and 700 steps) and 1,600 (1300 steps), against about 58,700, 46,000 and 70,000 before; the
-system prompt adds about 7,400 either way. Tests: `tests/js/assistant-graph-start.test.js`.
+system prompt adds about 7,400 either way. Tests: `tests/js/assistant-stretch-start.test.js`.
 
 ## The Flow builder and the procedures tab
 
@@ -376,7 +376,7 @@ Each is a commit with its tests; `tools/ci-local.sh` at the end of each.
    new order makes the page after is dropped, and a move that would put a page before one that goes on to it is
    refused, saying which.
 3. **Running a case** (built): `c.path`, `nextStepAfter()`, `stepNeeded()` for graph flows, *Not on this case's way*, rounds
-   with `next`, and bookmarks keeping the path. Tests: `tests/js/graph-cases.test.js`, on a hand-made graph and
+   with `next`, and bookmarks keeping the path. Tests: `tests/js/walk-cases.test.js`, on a hand-made graph and
    on a flow drafted from the `joins` fixture.
 4. **Grounding per page and stopping** (built; tests `graph-grounding` and `graph-stops`): `flowRoutes()` and `markGrounded()` for graph flows, the stretch, *Stop here
    for now* on the Case tab. The assistant's files use the routes too (`decisionFieldsOf()` in

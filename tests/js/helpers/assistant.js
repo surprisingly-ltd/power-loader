@@ -17,6 +17,21 @@ export const COC = JSON.parse(read('demo/library/procedures/northshire-handbook/
 export const PROMPT = read('extension/prompts/assistant.md');
 export const bundle = await import('../../../extension/vendor/aquarium.js');
 
+/**
+ * The answers of a route through Rent support review from its first page to its last, by the tenancy page (p-s15),
+ * the income record (p-s20, p-s27), a change of income (p-s31), the form (p-s36) and the income team's email (p-s41):
+ * every flow is grounded a stretch of a route at a time, so a conversation that works on those pages starts on a
+ * route with these answers, as a case of the person's that takes them would.
+ */
+export const RSR_ROUTE = { answers: [
+  { field: 'doesTheInboxHaveAReferralThatIsUrgentAnd', value: 'No' },
+  { field: 'isThereALandlordReferenceOnTheCase', value: 'Yes' },
+  { field: 'doesTheAddressDifferFromTheCase', value: 'No' },
+  { field: 'doesTheIncomeRecordMatchTheCase', value: 'Otherwise' },
+  { field: 'whatDoesATellUsAboutAChangeFormSay', value: 'My income' },
+  { field: 'doesTheClientHaveArrearsOrAChangeThatWil', value: 'Yes' },
+] };
+
 /** A flow drafted from a procedure, with Case Manager known. */
 export const draftOf = (doc = RSR, systems = { cm: 'http://localhost:8787/demo/cm/' }) => draftFromProcedure(doc, { systems, at: '2026-12-04T00:00:00.000Z' }).flow;
 

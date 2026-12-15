@@ -4,8 +4,8 @@
 // with the file as the assistant was given it: each key that changed is one of the operations in tools.js, run as
 // the tools ran them, with their refusals. Like the flow's view (view.js), the files hold the flow's structure
 // only, never an address's ids, an email's words or a template's selectors. Pure functions.
-import { DESCRIBED, coverage, flattenSteps, isGraph, routesOf } from '../procedures.js';
-import { cutsOf, externalKeys, flowWay, patternUses, patternsOf, isBackPage, isGraphFlow, isWaitPage, journeyOf, keysOf, pageOf, reachOf, roleName, testCurrent } from '../flows.js';
+import { DESCRIBED, coverage, flattenSteps } from '../procedures.js';
+import { cutsOf, externalKeys, flowWay, patternUses, patternsOf, isBackPage, isWaitPage, journeyOf, keysOf, pageGrounded, pageOf, reachOf, roleName, testCurrent } from '../flows.js';
 import { conditionText as inWords } from '../logic.js';
 import { conditionsOf, documentWords } from '../journey.js';
 import { addressShape, checksView } from './view.js';
@@ -35,14 +35,8 @@ const conditionText = (flow, w) => {
   if (w.is === 'equals' && Array.isArray(w.values)) return `${label(w.field)} is ${w.values.map(quote).join(' or ')}`;
   return w.is === 'equals' ? `${label(w.field)} is ${quote(w.value)}` : `${label(w.field)} is ${w.is}`;
 };
-// The fields of the procedure's decisions: a condition on one puts a page on some routes only. In a graph, the
-// fields its pages' go asks (routesOf() would follow a graph's answers as a tree's).
-export const decisionFieldsOf = (flow) => {
-  const doc = docOf(flow);
-  if (!doc) return new Set();
-  if (isGraph(doc)) return new Set(flow.pages.map((p) => (isObj(p.go) && typeof p.go.field === 'string' && p.go.field ? p.go.field : null)).filter(Boolean));
-  return new Set(routesOf(doc, flow).flat().map((x) => x.field).filter(Boolean));
-};
+// The fields of the flow's decisions: the fields its pages' go asks.
+export const decisionFieldsOf = (flow) => new Set(flow.pages.map((p) => (isObj(p.go) && typeof p.go.field === 'string' && p.go.field ? p.go.field : null)).filter(Boolean));
 
 // A graph's way for a route's answers, and what each page can reach: worked out once for every page of a file.
 const graphWays = new WeakMap(); // flow → { key, way, reach }
@@ -63,43 +57,24 @@ function graphWay(flow, route) {
  * 'if' it is on it once the case answers the decisions in `open`, or 'other': another route, not grounded. null
  * otherwise. Only answer words: nothing of the case.
  */
-export function routeMark(flow, p, { route = null, locked = new Set() } = {}, decisions = null) {
+export function routeMark(flow, p, { route = null, locked = new Set() } = {}) {
   if (locked.has(p.id)) return { mark: 'locked' };
   if (!route) return null;
-  // A graph: on the case's way from its answers; past a decision not answered yet, on it if that decision's answer
-  // leads there; else another way.
-  if (docOf(flow) && isGraph(docOf(flow))) {
-    const { way, reach, free } = graphWay(flow, route);
-    if (way.on.has(p.id)) return { mark: 'on' };
-    const q = way.stopped;
-    // Past where the flow stops for now (reached only through a stop): never grounded, whatever the case answers.
-    const first = journeyOf(flow)[0]?.id;
-    const past = free.get(first)?.has(p.id) && !reach.get(first)?.has(p.id);
-    if (!q || !reach.get(q.id)?.has(p.id)) return { mark: 'other', ...(past ? { cut: true } : {}) };
-    const order = journeyOf(flow);
-    const i = order.indexOf(q);
-    const own = q.end === true ? null : q.next || order[i + 1]?.id || null;
-    const options = [...new Set([...Object.keys(q.go.to || {}), ...(flow.fields[q.go.field]?.options || [])])];
-    const leads = options.filter((o) => { const to = q.go.to?.[o] || own; return to && reach.get(to)?.has(p.id); });
-    return { mark: 'if', open: [{ field: q.go.field, is: 'equals', value: leads[0] ?? '', ...(leads.length > 1 ? { values: leads } : {}) }] };
-  }
-  // Worked out once for every page of a file by its caller (decisionFieldsOf()), or here.
-  decisions ??= decisionFieldsOf(flow);
-  const open = [];
-  for (const w of conditionsOf(p.step?.when)) {
-    if (!decisions.has(w.field)) continue;
-    const a = route.answers.find((x) => x.field === w.field);
-    if (!a) open.push(w);
-    else if (!(w.is === 'equals' && w.value === a.value)) return { mark: 'other' };
-  }
-  // After a page on this route where the flow stops for now: past the stop, never grounded.
-  const cuts = cutsOf(flow);
-  if (cuts.size) {
-    const order = journeyOf(flow);
-    const at = order.indexOf(p);
-    if (order.some((q, i) => i < at && cuts.has(q.id) && routeMark(flow, q, { route }, decisions)?.mark === 'on')) return { mark: 'other', cut: true };
-  }
-  return open.length ? { mark: 'if', open } : { mark: 'on' };
+  // On the case's way from its answers; past a decision not answered yet, on it if that decision's answer leads
+  // there; else another way.
+  const { way, reach, free } = graphWay(flow, route);
+  if (way.on.has(p.id)) return { mark: 'on' };
+  const q = way.stopped;
+  // Past where the flow stops for now (reached only through a stop): never grounded, whatever the case answers.
+  const first = journeyOf(flow)[0]?.id;
+  const past = free.get(first)?.has(p.id) && !reach.get(first)?.has(p.id);
+  if (!q || !reach.get(q.id)?.has(p.id)) return { mark: 'other', ...(past ? { cut: true } : {}) };
+  const order = journeyOf(flow);
+  const i = order.indexOf(q);
+  const own = q.end === true ? null : q.next || order[i + 1]?.id || null;
+  const options = [...new Set([...Object.keys(q.go.to || {}), ...(flow.fields[q.go.field]?.options || [])])];
+  const leads = options.filter((o) => { const to = q.go.to?.[o] || own; return to && reach.get(to)?.has(p.id); });
+  return { mark: 'if', open: [{ field: q.go.field, is: 'equals', value: leads[0] ?? '', ...(leads.length > 1 ? { values: leads } : {}) }] };
 }
 const markText = (flow, m) => (!m ? '' : m.mark === 'locked' ? 'grounded for an earlier route: locked'
   : m.mark === 'on' ? 'on this route' : m.mark === 'other' && m.cut ? 'past where the flow stops for now: not grounded'
@@ -180,12 +155,14 @@ export const STRETCH_MAX = 60;
  * steps: Set of their procedure step ids }
  */
 export function graphScope(flow, grounding = {}) {
-  if (!grounding?.route || !isGraphFlow(flow)) return null;
+  if (!grounding?.route) return null;
   const answers = new Map((grounding.route.answers || []).map((a) => [a.field, a.value]));
   const locked = grounding.locked instanceof Set ? grounding.locked : new Set();
   const way = flowWay(flow, (f) => answers.get(f));
   const order = [...way.on];
-  const first = order.findIndex((id) => !locked.has(id));
+  // It starts at the first page on the way not grounded (an email or a look at a page is grounded as it is, though
+  // never locked), and runs to the next locked page: the pages it may change.
+  const first = order.findIndex((id) => !locked.has(id) && !pageGrounded(flow, pageOf(flow, id)));
   const stretch = [];
   if (first >= 0) for (const id of order.slice(first)) { if (locked.has(id)) break; stretch.push(id); }
   const shown = stretch.slice(0, STRETCH_MAX);
@@ -218,13 +195,13 @@ function scopeFields(flow, scope) {
   return keys;
 }
 
-// /flow/flow.md for a graph being grounded: the stretch, where the way stops, and its fields and checks.
+// /flow/flow.md for a flow being grounded: the stretch, where the way stops, and its fields and checks.
 function stretchIndex(flow, grounding, scope) {
   const total = flow.pages.length;
   const answered = grounding.route.answers.map((a) => `${flow.fields[a.field]?.label || a.field} (${a.field}): ${quote(a.value)}`);
   const lines = [`# The draft flow ${quote(flow.name)} (flow ${flow.id})`, '',
     '## The stretch you are grounding, with a case', '',
-    `This flow is a graph of ${total} pages: you see only the stretch of the case’s way you are grounding, not the whole flow.`,
+    `This flow has ${total} pages: you see only the stretch of the case’s way you are grounding, not the whole flow.`,
     answered.length ? `The case answered: ${answered.join('; ')}.` : 'The case hasn’t answered any decision yet.',
     scope.before ? `${scope.before} page${scope.before === 1 ? '' : 's'} on the case’s way before the stretch ${scope.before === 1 ? 'is' : 'are'} grounded: leave ${scope.before === 1 ? 'it' : 'them'} as ${scope.before === 1 ? 'it is' : 'they are'}.` : '',
     'Work only on these pages that aren’t grounded. When the way stops at a decision, ask the person which answer the case takes (ask_user with decision): the stretch then goes on from there, and this file shows the pages it reaches.',

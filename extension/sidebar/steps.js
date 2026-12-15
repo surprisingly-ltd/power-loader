@@ -9,7 +9,7 @@ import { carryOn, carryOnNotice, carryingOn, holdCarryOn } from './carry-on.js';
 import { saveSettings } from '../lib/ai/settings.js';
 import { tallyLine, valueList, valueRows } from './gather-ui.js';
 import { logEvent } from '../lib/activity.js';
-import { CUT_TEXT, MAX_ROUNDS, backRange, isCutStep, caseVars, caseWaiting, conditionsOf, emailFor, fillTemplate, goBack, isBackStep, isWaitStep, markStep, nextStepAction, notNeededWhy, openStep, nextStepAfter, roundOf, roundsFrom, startWait, stepAddress, stepForPage, stepNeeded, sameForEveryCase, stepStatus, onCaseWay, runsByItself, waitOf, wantStep, wayQuestion } from '../lib/journey.js';
+import { CUT_TEXT, MAX_ROUNDS, backRange, isCutStep, caseVars, caseWaiting, conditionsOf, emailFor, fillTemplate, goBack, isBackStep, isWaitStep, markStep, nextStepAction, notNeededWhy, openStep, nextStepAfter, roundOf, roundsFrom, startWait, stepAddress, stepForPage, stepNeeded, sameForEveryCase, stepStatus, runsByItself, waitOf, wantStep, wayQuestion } from '../lib/journey.js';
 import { allowed } from '../lib/access.js';
 import { fewerOffered, itemOf, itemPlural, itemWords, rowsOf } from '../lib/lists.js';
 import { clipTally, clipValueState, fieldState, fromWords, listsShortAhead, markNotInFlow, notInFlow, rowsAreAll, setManual, settled } from '../lib/case.js';
@@ -161,7 +161,7 @@ export function stepsCard(context) {
   // A graph flow on a grounded stretch carries on by itself (sidebar/carry-on.js): only from the step the case is
   // at, not one the caseworker opened to look at, and only in Casework.
   const carries = !!main?.run && carryingOn(data) && (!cur || !auto || cur.step.id === auto.step.id) && runsByItself(c, lib, main);
-  const soon = carries ? carryOn(c.id, main) === 'soon' : (holdCarryOn(), false);
+  const soon = carries ? carryOn(c, main, { stop: () => { void act.update((cs) => { cs.carryOnStopped = true; }); } }) === 'soon' : (holdCarryOn(), false);
   const addressOf = (s) => { const tpl = stepAddress(lib, s); return tpl ? fillTemplate(tpl, vars) : { url: null, missing: [] }; };
   const open = (url) => { ui.view.step = null; act.openUrl(url); };
   const { body, showsPage } = cur ? stepBody(context, { cur, steps, status, vars, addressOf, main, open }) : { body: null, showsPage: false };
@@ -189,9 +189,8 @@ export function stepsCard(context) {
     const a = !isCur && !here && !blocked ? addressOf(s) : null;
     const ifNeeded = s.when && st === 'todo' && !c.steps?.[s.id]?.wanted && stepNeeded(c, lib, s) === null;
     const waiting = isWaitStep(s) && st === 'todo' && waitOf(c, s);
-    const offWay = st === 'skipped' && onCaseWay(c, lib, s) === false;
-    const tag = blocked ? 'Blocked' : here ? 'This page' : waiting ? `Until ${display({ type: 'date' }, waiting.until)}` : s.notVisited && st === 'todo' ? 'Manually' : st === 'done' ? (s.role === 'guide' && s.choose && c.ref ? c.ref : 'Done') : st === 'filled' ? 'Filled' : st === 'skipped' ? (offWay ? 'Not on this way' : 'Not needed') : ifNeeded ? 'If needed' : '';
-    const words = st === 'done' ? 'done' : st === 'filled' ? 'filled, not submitted' : st === 'skipped' ? (offWay ? 'not on this case’s way' : 'not needed') : 'to do';
+    const tag = blocked ? 'Blocked' : here ? 'This page' : waiting ? `Until ${display({ type: 'date' }, waiting.until)}` : s.notVisited && st === 'todo' ? 'Manually' : st === 'done' ? (s.role === 'guide' && s.choose && c.ref ? c.ref : 'Done') : st === 'filled' ? 'Filled' : st === 'skipped' ? 'Not needed' : ifNeeded ? 'If needed' : '';
+    const words = st === 'done' ? 'done' : st === 'filled' ? 'filled, not submitted' : st === 'skipped' ? 'not needed' : 'to do';
     return h('li', { class: `step ${st}${isCur ? ' open' : ''}${here ? ' here' : ''}` },
       h('div', { class: 'step-row' },
         Button({

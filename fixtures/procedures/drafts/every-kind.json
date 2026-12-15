@@ -6,7 +6,7 @@
     }
   },
   "flow": {
-    "schema": "powerloader-flow/1",
+    "schema": "powerloader-flow/5",
     "id": "f-rent-support-review",
     "name": "Rent support review",
     "guidance": "Northshire Council caseworkers use this procedure when a tenant of Harbour Homes asks for help with their rent. This is a fictional procedure for testing.",
@@ -102,7 +102,13 @@
           "find-tenancy",
           "read-rent"
         ],
-        "drafted": true
+        "drafted": true,
+        "go": {
+          "field": "isTheTenantEligible",
+          "to": {
+            "No": "p-tell-landlord"
+          }
+        }
       },
       {
         "id": "p-record",
@@ -117,12 +123,7 @@
         "draft": null,
         "step": {
           "text": "Record the award on the rent support form",
-          "links": [],
-          "when": {
-            "field": "isTheTenantEligible",
-            "is": "equals",
-            "value": "Yes"
-          }
+          "links": []
         },
         "procedure": [
           "record"
@@ -141,7 +142,8 @@
               "procedure": "arrears-limit"
             }
           ]
-        }
+        },
+        "next": "p-file"
       },
       {
         "id": "p-tell-landlord",
@@ -158,12 +160,7 @@
         },
         "step": {
           "text": "Tell Harbour Homes the tenant is not eligible",
-          "links": [],
-          "when": {
-            "field": "isTheTenantEligible",
-            "is": "equals",
-            "value": "No"
-          }
+          "links": []
         },
         "procedure": [
           "tell-landlord"
@@ -185,7 +182,8 @@
         "procedure": [
           "file"
         ],
-        "drafted": true
+        "drafted": true,
+        "end": true
       }
     ],
     "journey": [

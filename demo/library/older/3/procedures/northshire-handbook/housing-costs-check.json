@@ -1,0 +1,216 @@
+{
+  "schema": "powerloader-procedure/2",
+  "id": "housing-costs-check",
+  "name": "Housing costs check",
+  "version": "1",
+  "summary": "Gather a client’s housing costs from every system that holds them, each filed under its own reference",
+  "tags": [
+    "housing",
+    "checks"
+  ],
+  "source": {
+    "updated": "2026-12-11"
+  },
+  "systems": [
+    {
+      "id": "cm",
+      "name": "Case Manager",
+      "hint": "Open the case from the work queue"
+    },
+    {
+      "id": "ledger",
+      "name": "Housing Ledger",
+      "hint": "Cases are filed by case reference"
+    },
+    {
+      "id": "claims",
+      "name": "Claims Hub",
+      "hint": "Clients are listed by client ID"
+    },
+    {
+      "id": "plans",
+      "name": "Support Plans",
+      "hint": "Clients, then their claims"
+    },
+    {
+      "id": "credits",
+      "name": "Credits record",
+      "hint": "Records by NI number"
+    },
+    {
+      "id": "rents",
+      "name": "Rent statements",
+      "hint": "Statements by tenancy number"
+    },
+    {
+      "id": "ctax",
+      "name": "Council Tax",
+      "hint": "Search by NI number"
+    },
+    {
+      "id": "verify",
+      "name": "Identity checks",
+      "hint": "Check a person by NI number"
+    }
+  ],
+  "intro": "For Housing Support caseworkers checking a client’s housing costs. Each system files the client under a different reference.",
+  "values": [
+    {
+      "id": "caseRef",
+      "name": "Case reference"
+    },
+    {
+      "id": "clientId",
+      "name": "Client ID"
+    },
+    {
+      "id": "nino",
+      "name": "NI number",
+      "type": "nino"
+    },
+    {
+      "id": "tenancyRef",
+      "name": "Landlord reference"
+    },
+    {
+      "id": "weeklyAward",
+      "name": "Weekly housing costs award",
+      "type": "money"
+    },
+    {
+      "id": "claimNo",
+      "name": "Claim number"
+    },
+    {
+      "id": "claimStatus",
+      "name": "Claim status"
+    },
+    {
+      "id": "reviewDate",
+      "name": "Plan review date",
+      "type": "date"
+    },
+    {
+      "id": "weeklyCredit",
+      "name": "Weekly credit",
+      "type": "money"
+    },
+    {
+      "id": "statementBalance",
+      "name": "Statement balance",
+      "type": "money"
+    },
+    {
+      "id": "ctaxBand",
+      "name": "Council tax band"
+    },
+    {
+      "id": "idCheck",
+      "name": "Identity check result"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "kind": "visit",
+      "system": "cm",
+      "text": "Open the case in Case Manager from the work queue.",
+      "url": "http://localhost:8787/demo/handbook/housing-costs-check/s1.html"
+    },
+    {
+      "id": "s2",
+      "kind": "read",
+      "system": "cm",
+      "text": "On the case page, note the case reference, the client ID, the NI number and the landlord reference (HH-…).",
+      "url": "http://localhost:8787/demo/handbook/housing-costs-check/s2.html",
+      "reads": [
+        "caseRef",
+        "clientId",
+        "nino",
+        "tenancyRef"
+      ]
+    },
+    {
+      "id": "s3",
+      "kind": "read",
+      "system": "ledger",
+      "text": "In the Housing Ledger, open the case’s ledger: it is filed under the case reference. Note the weekly housing costs award.",
+      "url": "http://localhost:8787/demo/handbook/housing-costs-check/s3.html",
+      "reads": [
+        "weeklyAward"
+      ]
+    },
+    {
+      "id": "s4",
+      "kind": "read",
+      "system": "claims",
+      "text": "In Claims Hub, open the client’s claim (it is under their client ID). Note the claim number and the claim status.",
+      "url": "http://localhost:8787/demo/handbook/housing-costs-check/s4.html",
+      "reads": [
+        "claimNo",
+        "claimStatus"
+      ]
+    },
+    {
+      "id": "s5",
+      "kind": "read",
+      "system": "plans",
+      "text": "In Support Plans, open the client, then the support plan for that claim number. Note the plan review date.",
+      "url": "http://localhost:8787/demo/handbook/housing-costs-check/s5.html",
+      "reads": [
+        "reviewDate"
+      ]
+    },
+    {
+      "id": "s6",
+      "kind": "read",
+      "system": "credits",
+      "text": "In the Credits record, open the person’s record (by NI number) and go to its Income tab. Note the weekly credit.",
+      "url": "http://localhost:8787/demo/handbook/housing-costs-check/s6.html",
+      "reads": [
+        "weeklyCredit"
+      ]
+    },
+    {
+      "id": "s7",
+      "kind": "read",
+      "system": "rents",
+      "text": "In Rent statements, open the statement for the tenancy: its number is the landlord reference’s digits, with leading zeros (HH-37571 is 0037571). Note the statement balance.",
+      "url": "http://localhost:8787/demo/handbook/housing-costs-check/s7.html",
+      "reads": [
+        "statementBalance"
+      ]
+    },
+    {
+      "id": "s8",
+      "kind": "read",
+      "system": "ctax",
+      "text": "In Council Tax, search for the account by NI number. Note the council tax band.",
+      "url": "http://localhost:8787/demo/handbook/housing-costs-check/s8.html",
+      "reads": [
+        "ctaxBand"
+      ]
+    },
+    {
+      "id": "s9",
+      "kind": "read",
+      "system": "verify",
+      "text": "In Identity checks, check the person by their NI number. Note the result of the identity check.",
+      "url": "http://localhost:8787/demo/handbook/housing-costs-check/s9.html",
+      "reads": [
+        "idCheck"
+      ]
+    },
+    {
+      "id": "s10",
+      "kind": "email",
+      "text": "Email the income team at income.team@example.org with what you found.",
+      "url": "http://localhost:8787/demo/handbook/housing-costs-check/s10.html",
+      "email": {
+        "to": "income.team@example.org",
+        "subject": "Housing costs check for case {caseRef}",
+        "body": "Case {caseRef}, tenancy {tenancyRef}: weekly housing costs award {weeklyAward}; claim {claimNo} ({claimStatus}), plan review {reviewDate}; weekly credit {weeklyCredit}; rent statement balance {statementBalance}; council tax band {ctaxBand}; identity check: {idCheck}."
+      }
+    }
+  ]
+}

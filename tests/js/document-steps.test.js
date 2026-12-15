@@ -69,7 +69,7 @@ test('a document’s file name is its template filled in and made safe to save',
 
 test('a flow’s document step is untrusted: a bad one is reported', () => {
   const set = { ...demoSet(), flow: { id: 'f-x', name: 'Imported' } };
-  set.files['steps.json'] = { schema: 'powerloader-steps/1', steps: [
+  set.files['steps.json'] = { schema: 'powerloader-steps/4', steps: [
     { id: 'd', name: 'Letter', role: 'document', text: '', document: { template: { name: 'x.docx', data: '%%%' }, filename: '{nope}' } },
   ] };
   const lib = indexLibrary(set, { approvedHosts: ['localhost:8787'] });
@@ -118,30 +118,30 @@ test('on the Case tab a document step makes the document from the case and saves
   assert.ok(!JSON.stringify(c.log).includes('Kowalska'), 'the log has no values');
 });
 
-test('a document step written in markdown: checked, compiled to steps /3 in a flow /4, exported and imported', async () => {
+test('a document step written in markdown: checked, compiled to steps /4 in a flow /5, exported and imported', async () => {
   const flow = newFlow({ name: 'Letters' });
   addField(flow, { label: 'Last name' });
   const page = addPage(flow, 'document');
-  const before = flowSchemaFor(flow);
   setDocument(page, { markdown: '# Your claim\r\n\r\nDear {lastName}, about {shoeSize}' });
   assert.equal(page.document.markdown, '# Your claim\n\nDear {lastName}, about {shoeSize}', 'kept with plain new lines');
   assert.ok(validateFlow(flow).some((i) => i.code === 'document-bad' && /\{shoeSize\}/.test(i.text)), 'a name that isn’t a field is a problem');
   setDocument(page, { markdown: '# Your claim\n\nDear {lastName}, on {today}.' });
   assert.deepEqual(validateFlow(flow).filter((i) => i.pageId === page.id), []);
   assert.ok(!validateFlow(flow).some((i) => i.key === 'lastName' && i.code === 'unused'), 'a field the words use isn’t unused');
-  assert.equal(flowSchemaFor(flow), 'powerloader-flow/4', `written words need flow /4 (was ${before})`);
+  assert.equal(flowSchemaFor(flow), 'powerloader-flow/5');
 
   const { files } = compileFlow(flow);
-  assert.equal(files['steps.json'].schema, 'powerloader-steps/3');
+  assert.equal(files['steps.json'].schema, 'powerloader-steps/4');
   const s = files['steps.json'].steps.find((x) => x.id === page.id);
   assert.deepEqual(s.document, { markdown: '# Your claim\n\nDear {lastName}, on {today}.' }, 'only the words: no template');
   assert.deepEqual(validateSteps(files['steps.json'], files['fields.json'].fields), []);
-  assert.ok(validateSteps({ ...files['steps.json'], schema: 'powerloader-steps/2' }, files['fields.json'].fields).some((e) => /"markdown"\) need/.test(e)), 'steps /2 can’t hold words');
+  assert.ok(validateSteps({ ...files['steps.json'], schema: 'powerloader-steps/3' }, files['fields.json'].fields).length, 'steps from before the one model aren’t read');
 
   const exported = JSON.parse(JSON.stringify(exportFlow(flow)));
-  assert.equal(exported.schema, 'powerloader-flow/4');
+  assert.equal(exported.schema, 'powerloader-flow/5');
   assert.deepEqual(pagesOf(importFlow(exported), 'document')[0].document, page.document, 'the words travel with the flow');
-  assert.throws(() => importFlow({ ...exported, schema: 'powerloader-flow/3' }), /only powerloader-flow\/4 holds/);
+  // A flow file of version 4 (words before the one model) is read, and brought up to date.
+  assert.deepEqual(pagesOf(importFlow({ ...exported, schema: 'powerloader-flow/4' }), 'document')[0].document, page.document);
 
   // Words and a template: one takes the place of the other.
   setDocument(page, { template: await template('Dear {lastName},') });

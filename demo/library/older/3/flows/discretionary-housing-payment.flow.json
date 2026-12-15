@@ -1,0 +1,931 @@
+{
+  "schema": "powerloader-flow/1",
+  "id": "discretionary-housing-payment",
+  "name": "Discretionary housing payment",
+  "guidance": "A demo flow made from the Power Loader demo library. It fills the Discretionary housing payment form from the fictional Northshire pages.",
+  "hosts": [
+    "localhost:8787"
+  ],
+  "fields": {
+    "firstName": {
+      "label": "First name",
+      "identity": true,
+      "accepts": [
+        "first_name",
+        "person_name"
+      ],
+      "section": "Client"
+    },
+    "lastName": {
+      "label": "Last name",
+      "identity": true,
+      "accepts": [
+        "last_name",
+        "person_name"
+      ],
+      "section": "Client"
+    },
+    "dob": {
+      "label": "Date of birth",
+      "type": "date",
+      "identity": "strong",
+      "accepts": [
+        "date_of_birth",
+        "date"
+      ],
+      "section": "Client"
+    },
+    "nino": {
+      "label": "National Insurance number",
+      "type": "nino",
+      "identity": "strong",
+      "accepts": [
+        "nino"
+      ],
+      "section": "Client"
+    },
+    "address": {
+      "label": "Address",
+      "long": true,
+      "accepts": [
+        "address",
+        "postcode"
+      ],
+      "section": "Contact"
+    },
+    "postcode": {
+      "label": "Postcode",
+      "type": "postcode",
+      "accepts": [
+        "postcode"
+      ],
+      "section": "Contact"
+    },
+    "landlord": {
+      "label": "Landlord",
+      "section": "Housing"
+    },
+    "tenancyStart": {
+      "label": "Tenancy start",
+      "type": "date",
+      "accepts": [
+        "date"
+      ],
+      "section": "Housing"
+    },
+    "monthlyRent": {
+      "label": "Monthly rent",
+      "type": "money",
+      "section": "Housing"
+    },
+    "arrears": {
+      "label": "Rent arrears",
+      "type": "money",
+      "section": "Housing"
+    },
+    "currentEmployer": {
+      "label": "Current employer",
+      "section": "Income"
+    },
+    "weeklyIncome": {
+      "label": "Weekly income",
+      "type": "money",
+      "section": "Income"
+    },
+    "ucClaim": {
+      "label": "Universal Credit claim",
+      "section": "Income"
+    },
+    "reason": {
+      "label": "Reason for application",
+      "long": true,
+      "manual": true,
+      "section": "Your assessment"
+    }
+  },
+  "journey": [
+    "p-00000001",
+    "p-00000002",
+    "p-00000003",
+    "p-00000004"
+  ],
+  "timelines": [],
+  "pages": [
+    {
+      "id": "p-00000004",
+      "role": "output",
+      "name": "Discretionary housing payment",
+      "url": "http://localhost:8787/demo/dhp.html",
+      "required": [
+        "firstName",
+        "lastName",
+        "dob",
+        "nino",
+        "address",
+        "postcode",
+        "landlord",
+        "monthlyRent",
+        "arrears",
+        "weeklyIncome",
+        "reason"
+      ],
+      "step": {
+        "text": "Open Discretionary housing payment, fill it from the case, check every box, then submit it yourself.",
+        "links": []
+      },
+      "formId": "dhp",
+      "form": {
+        "version": "v2",
+        "short": "DHP",
+        "category": "Housing",
+        "rules": [
+          {
+            "field": "tenancyStart",
+            "before": "today",
+            "message": "The tenancy start must be before today"
+          }
+        ],
+        "confirmation": {
+          "match": [
+            "http://localhost:8787/demo/dhp-submitted.html*"
+          ],
+          "refPattern": "DHP-\\d{5}"
+        },
+        "sideEffects": [
+          "Leaving the NI number box looks the claimant up and shows their name next to it."
+        ]
+      },
+      "kind": "fill",
+      "profile": {
+        "schema": "powerloader-profile/2",
+        "id": "fill/dhp",
+        "kind": "fill",
+        "name": "Discretionary housing payment",
+        "version": "v2",
+        "form": {
+          "id": "dhp",
+          "version": "v2"
+        },
+        "match": [
+          "http://localhost:8787/demo/dhp.html*"
+        ],
+        "urlPattern": "http://localhost:8787/demo/dhp.html",
+        "fields": [
+          {
+            "target": "page.locator('#d-first')",
+            "value": "CaseData.firstName"
+          },
+          {
+            "target": "page.locator('#d-last')",
+            "value": "CaseData.lastName"
+          },
+          {
+            "target": "page.locator('#d-dob')",
+            "value": "CaseData.dob"
+          },
+          {
+            "target": "page.locator('#d-nino')",
+            "value": "CaseData.nino"
+          },
+          {
+            "target": "page.locator('#d-address')",
+            "value": "CaseData.address"
+          },
+          {
+            "target": "page.locator('#d-postcode')",
+            "value": "CaseData.postcode"
+          },
+          {
+            "target": "page.locator('#d-landlord')",
+            "value": "CaseData.landlord"
+          },
+          {
+            "target": "page.locator('#d-start')",
+            "value": "CaseData.tenancyStart"
+          },
+          {
+            "target": "page.locator('#d-rent')",
+            "value": "CaseData.monthlyRent"
+          },
+          {
+            "target": "page.locator('#d-arrears')",
+            "value": "CaseData.arrears"
+          },
+          {
+            "target": "page.locator('#d-employer')",
+            "value": "CaseData.currentEmployer"
+          },
+          {
+            "target": "page.locator('#d-income')",
+            "value": "CaseData.weeklyIncome"
+          },
+          {
+            "target": "page.locator('#d-uc')",
+            "value": "CaseData.ucClaim"
+          },
+          {
+            "target": "page.locator('#d-reason')",
+            "value": "CaseData.reason"
+          }
+        ],
+        "expect": [
+          {
+            "check": "expect(page.locator('form#dhp')).not.toHaveCount(0)",
+            "kind": "page",
+            "message": "This isn’t the page this template reads"
+          }
+        ]
+      },
+      "picks": [
+        {
+          "box": "page.locator('#d-first')",
+          "key": "firstName"
+        },
+        {
+          "box": "page.locator('#d-last')",
+          "key": "lastName"
+        },
+        {
+          "box": "page.locator('#d-dob')",
+          "key": "dob"
+        },
+        {
+          "box": "page.locator('#d-nino')",
+          "key": "nino"
+        },
+        {
+          "box": "page.locator('#d-address')",
+          "key": "address"
+        },
+        {
+          "box": "page.locator('#d-postcode')",
+          "key": "postcode"
+        },
+        {
+          "box": "page.locator('#d-landlord')",
+          "key": "landlord"
+        },
+        {
+          "box": "page.locator('#d-start')",
+          "key": "tenancyStart"
+        },
+        {
+          "box": "page.locator('#d-rent')",
+          "key": "monthlyRent"
+        },
+        {
+          "box": "page.locator('#d-arrears')",
+          "key": "arrears"
+        },
+        {
+          "box": "page.locator('#d-employer')",
+          "key": "currentEmployer"
+        },
+        {
+          "box": "page.locator('#d-income')",
+          "key": "weeklyIncome"
+        },
+        {
+          "box": "page.locator('#d-uc')",
+          "key": "ucClaim"
+        },
+        {
+          "box": "page.locator('#d-reason')",
+          "key": "reason"
+        }
+      ]
+    },
+    {
+      "id": "p-00000001",
+      "role": "input",
+      "name": "Employment and income",
+      "url": "http://localhost:8787/demo/employment-{clientId}.html",
+      "required": [],
+      "step": {
+        "text": "Open the client’s employment and income and clip it.",
+        "links": []
+      },
+      "profileId": "biv/employment",
+      "kind": "extract",
+      "profile": {
+        "schema": "powerloader-profile/2",
+        "id": "biv/employment",
+        "kind": "extract",
+        "name": "Employment and income",
+        "version": "v2",
+        "match": [
+          "http://localhost:8787/demo/employment-*.html*"
+        ],
+        "urlPattern": "http://localhost:8787/demo/employment-{clientId}.html",
+        "fields": {
+          "lastName": "page.locator('#person').valueFor('Surname')",
+          "nino": "page.locator('#person').valueFor('NI number')",
+          "dob": "page.locator('#person').valueFor('Date of birth') | date",
+          "currentEmployer": "page.locator('#person').valueFor('Current employer')",
+          "weeklyIncome": "page.locator('#person').valueFor('Weekly income') | number",
+          "ucClaim": "page.locator('#person').valueFor('Universal Credit')",
+          "periods": [
+            "page.locator('#history tbody tr')",
+            {
+              "@type": "period",
+              "cat": "row.locator('td:nth-child(1)')",
+              "label": "row.locator('td:nth-child(2)')",
+              "start": "row.locator('td:nth-child(3)') | date",
+              "end": "row.locator('td:nth-child(4)') | date"
+            }
+          ]
+        }
+      },
+      "picks": [
+        {
+          "key": "lastName",
+          "selector": "page.locator('#person').valueFor('Surname')",
+          "part": "all"
+        },
+        {
+          "key": "nino",
+          "selector": "page.locator('#person').valueFor('NI number')",
+          "part": "all"
+        },
+        {
+          "key": "dob",
+          "selector": "page.locator('#person').valueFor('Date of birth') | date",
+          "part": "all"
+        },
+        {
+          "key": "currentEmployer",
+          "selector": "page.locator('#person').valueFor('Current employer')",
+          "part": "all"
+        },
+        {
+          "key": "weeklyIncome",
+          "selector": "page.locator('#person').valueFor('Weekly income') | number",
+          "part": "all"
+        },
+        {
+          "key": "ucClaim",
+          "selector": "page.locator('#person').valueFor('Universal Credit')",
+          "part": "all"
+        }
+      ]
+    },
+    {
+      "id": "p-00000002",
+      "role": "input",
+      "name": "Client record",
+      "url": "http://localhost:8787/demo/client-{clientId}.html",
+      "required": [],
+      "step": {
+        "text": "Open the client’s client record and clip it.",
+        "links": []
+      },
+      "profileId": "cm/client-record",
+      "kind": "extract",
+      "profile": {
+        "schema": "powerloader-profile/2",
+        "id": "cm/client-record",
+        "kind": "extract",
+        "name": "Client record",
+        "version": "v3",
+        "match": [
+          "http://localhost:8787/demo/client-*.html*"
+        ],
+        "urlPattern": "http://localhost:8787/demo/client-{clientId}.html",
+        "fields": {
+          "firstName": "page.locator('table.details').valueFor('First name')",
+          "lastName": "page.locator('table.details').valueFor('Last name')",
+          "dob": "page.locator('table.details').valueFor('Date of birth') | date",
+          "nino": "page.locator('table.details').valueFor('NI number')",
+          "address": "page.locator('#c-address') | oneline",
+          "postcode": "page.locator('#c-address') | regex:([A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2})"
+        },
+        "expect": [
+          {
+            "check": "expect(page.locator('#client-header')).not.toHaveCount(0)",
+            "kind": "page",
+            "message": "This isn’t the page this template reads"
+          }
+        ]
+      },
+      "picks": [
+        {
+          "key": "firstName",
+          "selector": "page.locator('table.details').valueFor('First name')",
+          "part": "all"
+        },
+        {
+          "key": "lastName",
+          "selector": "page.locator('table.details').valueFor('Last name')",
+          "part": "all"
+        },
+        {
+          "key": "dob",
+          "selector": "page.locator('table.details').valueFor('Date of birth') | date",
+          "part": "all"
+        },
+        {
+          "key": "nino",
+          "selector": "page.locator('table.details').valueFor('NI number')",
+          "part": "all"
+        },
+        {
+          "key": "address",
+          "selector": "page.locator('#c-address') | oneline",
+          "part": "all"
+        },
+        {
+          "key": "postcode",
+          "selector": "page.locator('#c-address') | regex:([A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2})",
+          "part": "all"
+        }
+      ]
+    },
+    {
+      "id": "p-00000003",
+      "role": "input",
+      "name": "Rent account",
+      "url": "http://localhost:8787/demo/rent-account-{tenancyRef}.html",
+      "required": [],
+      "step": {
+        "text": "Open the client’s rent account and clip it.",
+        "links": []
+      },
+      "profileId": "harbour-homes/rent-account",
+      "kind": "extract",
+      "profile": {
+        "schema": "powerloader-profile/2",
+        "id": "harbour-homes/rent-account",
+        "kind": "extract",
+        "name": "Rent account",
+        "version": "v1",
+        "match": [
+          "http://localhost:8787/demo/rent-account-*.html*"
+        ],
+        "urlPattern": "http://localhost:8787/demo/rent-account-{tenancyRef}.html",
+        "fields": {
+          "firstName": "page.locator('dd.tenant') | regex:^(\\S+)",
+          "lastName": "page.locator('dd.tenant') | regex:(\\S+)$",
+          "address": "page.locator('#tenancy').valueFor('Property')",
+          "postcode": "page.locator('#tenancy').valueFor('Property') | regex:([A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2})$",
+          "landlord": "page.locator('#tenancy').valueFor('Landlord')",
+          "tenancyStart": "page.locator('#tenancy').valueFor('Tenancy start') | date",
+          "monthlyRent": "page.locator('#tenancy').valueFor('Monthly rent') | number",
+          "arrears": "page.locator('#tenancy').valueFor('Arrears') | number",
+          "payments": [
+            "page.locator('#payments tbody tr')",
+            {
+              "@type": "money",
+              "date": "row.locator('td:nth-child(1)') | date",
+              "label": "row.locator('td:nth-child(2)')",
+              "amount": "row.locator('td:nth-child(3)') | number"
+            }
+          ]
+        }
+      },
+      "picks": [
+        {
+          "key": "firstName",
+          "selector": "page.locator('dd.tenant') | regex:^(\\S+)",
+          "part": "all"
+        },
+        {
+          "key": "lastName",
+          "selector": "page.locator('dd.tenant') | regex:(\\S+)$",
+          "part": "all"
+        },
+        {
+          "key": "address",
+          "selector": "page.locator('#tenancy').valueFor('Property')",
+          "part": "all"
+        },
+        {
+          "key": "postcode",
+          "selector": "page.locator('#tenancy').valueFor('Property') | regex:([A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2})$",
+          "part": "all"
+        },
+        {
+          "key": "landlord",
+          "selector": "page.locator('#tenancy').valueFor('Landlord')",
+          "part": "all"
+        },
+        {
+          "key": "tenancyStart",
+          "selector": "page.locator('#tenancy').valueFor('Tenancy start') | date",
+          "part": "all"
+        },
+        {
+          "key": "monthlyRent",
+          "selector": "page.locator('#tenancy').valueFor('Monthly rent') | number",
+          "part": "all"
+        },
+        {
+          "key": "arrears",
+          "selector": "page.locator('#tenancy').valueFor('Arrears') | number",
+          "part": "all"
+        }
+      ]
+    }
+  ],
+  "problems": [],
+  "files": {
+    "fields.json": {
+      "schema": "powerloader-fields/1",
+      "fields": {
+        "firstName": {
+          "section": "Client",
+          "label": "First name",
+          "identity": true,
+          "accepts": [
+            "first_name",
+            "person_name"
+          ]
+        },
+        "lastName": {
+          "section": "Client",
+          "label": "Last name",
+          "identity": true,
+          "accepts": [
+            "last_name",
+            "person_name"
+          ]
+        },
+        "dob": {
+          "section": "Client",
+          "label": "Date of birth",
+          "type": "date",
+          "identity": "strong",
+          "accepts": [
+            "date_of_birth",
+            "date"
+          ]
+        },
+        "nino": {
+          "section": "Client",
+          "label": "National Insurance number",
+          "type": "nino",
+          "identity": "strong",
+          "accepts": [
+            "nino"
+          ]
+        },
+        "address": {
+          "section": "Contact",
+          "label": "Address",
+          "long": true,
+          "accepts": [
+            "address",
+            "postcode"
+          ]
+        },
+        "postcode": {
+          "section": "Contact",
+          "label": "Postcode",
+          "type": "postcode",
+          "accepts": [
+            "postcode"
+          ]
+        },
+        "landlord": {
+          "section": "Housing",
+          "label": "Landlord"
+        },
+        "tenancyStart": {
+          "section": "Housing",
+          "label": "Tenancy start",
+          "type": "date",
+          "accepts": [
+            "date"
+          ]
+        },
+        "monthlyRent": {
+          "section": "Housing",
+          "label": "Monthly rent",
+          "type": "money"
+        },
+        "arrears": {
+          "section": "Housing",
+          "label": "Rent arrears",
+          "type": "money"
+        },
+        "currentEmployer": {
+          "section": "Income",
+          "label": "Current employer"
+        },
+        "weeklyIncome": {
+          "section": "Income",
+          "label": "Weekly income",
+          "type": "money"
+        },
+        "ucClaim": {
+          "section": "Income",
+          "label": "Universal Credit claim"
+        },
+        "reason": {
+          "section": "Your assessment",
+          "label": "Reason for application",
+          "long": true,
+          "manual": true
+        }
+      }
+    },
+    "forms/dhp.json": {
+      "schema": "powerloader-form/1",
+      "id": "dhp",
+      "name": "Discretionary housing payment",
+      "short": "DHP",
+      "category": "Housing",
+      "version": "v2",
+      "url": "http://localhost:8787/demo/dhp.html",
+      "fill": "fill/dhp",
+      "fields": [
+        {
+          "key": "firstName",
+          "required": true
+        },
+        {
+          "key": "lastName",
+          "required": true
+        },
+        {
+          "key": "dob",
+          "required": true
+        },
+        {
+          "key": "nino",
+          "required": true
+        },
+        {
+          "key": "address",
+          "required": true
+        },
+        {
+          "key": "postcode",
+          "required": true
+        },
+        {
+          "key": "landlord",
+          "required": true
+        },
+        {
+          "key": "tenancyStart"
+        },
+        {
+          "key": "monthlyRent",
+          "required": true
+        },
+        {
+          "key": "arrears",
+          "required": true
+        },
+        {
+          "key": "currentEmployer"
+        },
+        {
+          "key": "weeklyIncome",
+          "required": true
+        },
+        {
+          "key": "ucClaim"
+        },
+        {
+          "key": "reason",
+          "required": true
+        }
+      ],
+      "rules": [
+        {
+          "field": "tenancyStart",
+          "before": "today",
+          "message": "The tenancy start must be before today"
+        }
+      ],
+      "confirmation": {
+        "match": [
+          "http://localhost:8787/demo/dhp-submitted.html*"
+        ],
+        "refPattern": "DHP-\\d{5}"
+      },
+      "sideEffects": [
+        "Leaving the NI number box looks the claimant up and shows their name next to it."
+      ]
+    },
+    "profiles/fill/dhp.json": {
+      "schema": "powerloader-profile/2",
+      "id": "fill/dhp",
+      "kind": "fill",
+      "name": "Discretionary housing payment",
+      "version": "v2",
+      "basedOn": {
+        "version": "v2",
+        "commit": "36f4ac1"
+      },
+      "form": {
+        "id": "dhp",
+        "version": "v2"
+      },
+      "match": [
+        "http://localhost:8787/demo/dhp.html*"
+      ],
+      "urlPattern": "http://localhost:8787/demo/dhp.html",
+      "expect": [
+        {
+          "check": "expect(page.locator('form#dhp')).not.toHaveCount(0)",
+          "kind": "page",
+          "message": "This isn’t the page this template reads"
+        }
+      ],
+      "fields": [
+        {
+          "target": "page.locator('#d-first')",
+          "value": "CaseData.firstName"
+        },
+        {
+          "target": "page.locator('#d-last')",
+          "value": "CaseData.lastName"
+        },
+        {
+          "target": "page.locator('#d-dob')",
+          "value": "CaseData.dob"
+        },
+        {
+          "target": "page.locator('#d-nino')",
+          "value": "CaseData.nino"
+        },
+        {
+          "target": "page.locator('#d-address')",
+          "value": "CaseData.address"
+        },
+        {
+          "target": "page.locator('#d-postcode')",
+          "value": "CaseData.postcode"
+        },
+        {
+          "target": "page.locator('#d-landlord')",
+          "value": "CaseData.landlord"
+        },
+        {
+          "target": "page.locator('#d-start')",
+          "value": "CaseData.tenancyStart"
+        },
+        {
+          "target": "page.locator('#d-rent')",
+          "value": "CaseData.monthlyRent"
+        },
+        {
+          "target": "page.locator('#d-arrears')",
+          "value": "CaseData.arrears"
+        },
+        {
+          "target": "page.locator('#d-employer')",
+          "value": "CaseData.currentEmployer"
+        },
+        {
+          "target": "page.locator('#d-income')",
+          "value": "CaseData.weeklyIncome"
+        },
+        {
+          "target": "page.locator('#d-uc')",
+          "value": "CaseData.ucClaim"
+        },
+        {
+          "target": "page.locator('#d-reason')",
+          "value": "CaseData.reason"
+        }
+      ]
+    },
+    "profiles/pages/biv/employment.json": {
+      "schema": "powerloader-profile/2",
+      "id": "biv/employment",
+      "kind": "extract",
+      "name": "Employment and income",
+      "version": "v2",
+      "basedOn": {
+        "version": "v2",
+        "commit": "36f4ac1"
+      },
+      "match": [
+        "http://localhost:8787/demo/employment-*.html*"
+      ],
+      "urlPattern": "http://localhost:8787/demo/employment-{clientId}.html",
+      "fields": {
+        "lastName": "page.locator('#person').valueFor('Surname')",
+        "nino": "page.locator('#person').valueFor('NI number')",
+        "dob": "page.locator('#person').valueFor('Date of birth') | date",
+        "currentEmployer": "page.locator('#person').valueFor('Current employer')",
+        "weeklyIncome": "page.locator('#person').valueFor('Weekly income') | number",
+        "ucClaim": "page.locator('#person').valueFor('Universal Credit')",
+        "periods": [
+          "page.locator('#history tbody tr')",
+          {
+            "@type": "period",
+            "cat": "row.locator('td:nth-child(1)')",
+            "label": "row.locator('td:nth-child(2)')",
+            "start": "row.locator('td:nth-child(3)') | date",
+            "end": "row.locator('td:nth-child(4)') | date"
+          }
+        ]
+      }
+    },
+    "profiles/pages/cm/client-record.json": {
+      "schema": "powerloader-profile/2",
+      "id": "cm/client-record",
+      "kind": "extract",
+      "name": "Client record",
+      "version": "v3",
+      "basedOn": {
+        "version": "v3",
+        "commit": "36f4ac1"
+      },
+      "match": [
+        "http://localhost:8787/demo/client-*.html*"
+      ],
+      "urlPattern": "http://localhost:8787/demo/client-{clientId}.html",
+      "expect": [
+        {
+          "check": "expect(page.locator('#client-header')).not.toHaveCount(0)",
+          "kind": "page",
+          "message": "This isn’t the page this template reads"
+        }
+      ],
+      "fields": {
+        "firstName": "page.locator('table.details').valueFor('First name')",
+        "lastName": "page.locator('table.details').valueFor('Last name')",
+        "dob": "page.locator('table.details').valueFor('Date of birth') | date",
+        "nino": "page.locator('table.details').valueFor('NI number')",
+        "address": "page.locator('#c-address') | oneline",
+        "postcode": "page.locator('#c-address') | regex:([A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2})"
+      }
+    },
+    "profiles/pages/harbour-homes/rent-account.json": {
+      "schema": "powerloader-profile/2",
+      "id": "harbour-homes/rent-account",
+      "kind": "extract",
+      "name": "Rent account",
+      "version": "v1",
+      "basedOn": {
+        "version": "v1",
+        "commit": "36f4ac1"
+      },
+      "match": [
+        "http://localhost:8787/demo/rent-account-*.html*"
+      ],
+      "urlPattern": "http://localhost:8787/demo/rent-account-{tenancyRef}.html",
+      "fields": {
+        "firstName": "page.locator('dd.tenant') | regex:^(\\S+)",
+        "lastName": "page.locator('dd.tenant') | regex:(\\S+)$",
+        "address": "page.locator('#tenancy').valueFor('Property')",
+        "postcode": "page.locator('#tenancy').valueFor('Property') | regex:([A-Z]{1,2}\\d[A-Z\\d]? ?\\d[A-Z]{2})$",
+        "landlord": "page.locator('#tenancy').valueFor('Landlord')",
+        "tenancyStart": "page.locator('#tenancy').valueFor('Tenancy start') | date",
+        "monthlyRent": "page.locator('#tenancy').valueFor('Monthly rent') | number",
+        "arrears": "page.locator('#tenancy').valueFor('Arrears') | number",
+        "payments": [
+          "page.locator('#payments tbody tr')",
+          {
+            "@type": "money",
+            "date": "row.locator('td:nth-child(1)') | date",
+            "label": "row.locator('td:nth-child(2)')",
+            "amount": "row.locator('td:nth-child(3)') | number"
+          }
+        ]
+      }
+    },
+    "steps.json": {
+      "schema": "powerloader-steps/1",
+      "steps": [
+        {
+          "id": "p-00000001",
+          "name": "Employment and income",
+          "role": "input",
+          "text": "Open the client’s employment and income and clip it.",
+          "links": [],
+          "profileId": "biv/employment"
+        },
+        {
+          "id": "p-00000002",
+          "name": "Client record",
+          "role": "input",
+          "text": "Open the client’s client record and clip it.",
+          "links": [],
+          "profileId": "cm/client-record"
+        },
+        {
+          "id": "p-00000003",
+          "name": "Rent account",
+          "role": "input",
+          "text": "Open the client’s rent account and clip it.",
+          "links": [],
+          "profileId": "harbour-homes/rent-account"
+        },
+        {
+          "id": "p-00000004",
+          "name": "Discretionary housing payment",
+          "role": "output",
+          "text": "Open Discretionary housing payment, fill it from the case, check every box, then submit it yourself.",
+          "links": [],
+          "formId": "dhp"
+        }
+      ]
+    }
+  }
+}

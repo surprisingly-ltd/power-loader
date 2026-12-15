@@ -25,6 +25,11 @@ gh release list -R surprisingly-ltd/power-loader --limit 5
 Pick the next version: dot-separated numbers only (`1.0.1`, `1.1.0`), higher than every version
 already on AMO, including ones uploaded by hand.
 
+Check whether the release **breaks library format** (`docs/releasing.md`, *Library formats*): the first release
+with format 5 (one model) reads no older format, so every library in use must be published again from it, keeping
+`older/3/` and `older/4/` for the versions still installed. Say so in the release notes, and tell the user before
+tagging so the libraries' maintainers can be warned.
+
 ## 2. New version through the pipeline
 
 1. On a branch, set `"version"` in `extension/manifest.json`. Run `pnpm test`, `pnpm check:lint`,

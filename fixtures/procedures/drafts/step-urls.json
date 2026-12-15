@@ -2,7 +2,7 @@
   "about": "The flow draftFromProcedure() must give for valid/step-urls.json with no inputs. flow.procedure.doc, the copy of the procedure, is left out here and checked by the test. Drafting never copies a step's url: the flow works it out from its copy of the procedure (pageSources()).",
   "input": {},
   "flow": {
-    "schema": "powerloader-flow/1",
+    "schema": "powerloader-flow/5",
     "id": "f-rent-check",
     "name": "Rent check",
     "guidance": "",
@@ -59,7 +59,13 @@
         "procedure": [
           "s2"
         ],
-        "drafted": true
+        "drafted": true,
+        "go": {
+          "field": "doesTheTenantRentFromHarbourHomes",
+          "to": {
+            "No": "p-s6"
+          }
+        }
       },
       {
         "id": "p-s5",
@@ -72,12 +78,7 @@
         "draft": null,
         "step": {
           "text": "Record the rent on the review form",
-          "links": [],
-          "when": {
-            "field": "doesTheTenantRentFromHarbourHomes",
-            "is": "equals",
-            "value": "Yes"
-          }
+          "links": []
         },
         "procedure": [
           "s5"
@@ -91,7 +92,8 @@
               "procedure": "s3"
             }
           ]
-        }
+        },
+        "next": "p-s7"
       },
       {
         "id": "p-s6",
@@ -103,12 +105,7 @@
         "match": "",
         "step": {
           "text": "Tell the tenant to contact their landlord",
-          "links": [],
-          "when": {
-            "field": "doesTheTenantRentFromHarbourHomes",
-            "is": "equals",
-            "value": "No"
-          }
+          "links": []
         },
         "procedure": [
           "s6"
@@ -130,7 +127,8 @@
         "procedure": [
           "s7"
         ],
-        "drafted": true
+        "drafted": true,
+        "end": true
       }
     ],
     "journey": [

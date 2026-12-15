@@ -8,7 +8,7 @@ the rules. An agent doing the same work should read
 words, see [2026-12-14-graph-procedures-for-people-summary.md](2026-12-14-graph-procedures-for-people-summary.md).
 
 Written 2026-12-14. Everything here is on the branch `graph-procedures` of this repository, which isn't merged or
-released. Build against the branch as it is. The full reference is [../graph-procedures.md](../graph-procedures.md).
+released. Build against the branch as it is. The full reference is [../procedures-and-flows.md](../procedures-and-flows.md).
 
 ## The short version
 
@@ -191,3 +191,16 @@ each finished case stays on the caseworker's computer (Visualise draws it).
 - Nobody has yet watched carrying on by itself, the visit counts screens or the assistant's stretch on a grounded
   graph flow in a real Firefox. The non-production test above would be the first time.
 - Handing over from one procedure to another isn't built; a graph procedure is meant to make it unnecessary.
+
+## 2026-12-15: one model, library format 5
+
+Procedures with joins and those without are now handled the same way, so there is nothing left to choose between
+(*Deciding between graphs and trees*, above, no longer applies). Every procedure is written as
+`powerloader-procedure/3`, up to 2000 steps; older version 1 and 2 files are still read. Every flow is drafted one
+page per step and grounded page by page. The design is [../plans/one-model.md](../plans/one-model.md).
+
+Libraries move to **format 5** (`powerloader-flow/5`, `powerloader-steps/4`), which replaces format 4. The release
+with it reads only format 5: a library still in format 4 or older says "This library needs updating" until it is
+published again from the new version. Keep `older/3/` for 1.6.0 and add `older/4/` for the organisation build that
+reads format 4, each for three months after the release that replaces it. Flows kept on a caseworker's computer are
+brought up to date by themselves the first time the new version starts.

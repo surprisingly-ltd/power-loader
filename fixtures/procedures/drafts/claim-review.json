@@ -6,7 +6,7 @@
     }
   },
   "flow": {
-    "schema": "powerloader-flow/1",
+    "schema": "powerloader-flow/5",
     "id": "f-claim-review",
     "name": "Claim review",
     "guidance": "Plain text: what the procedure is for, who does it, anything that applies throughout.",
@@ -84,7 +84,14 @@
           "s2",
           "s3"
         ],
-        "drafted": true
+        "drafted": true,
+        "go": {
+          "field": "whoIsTheCaseFor",
+          "to": {
+            "The fraud team": "p-s8",
+            "Anyone else": "p-s9"
+          }
+        }
       },
       {
         "id": "p-s7",
@@ -101,17 +108,13 @@
         },
         "step": {
           "text": "Refer it to the senior team",
-          "links": [],
-          "when": {
-            "field": "whoIsTheCaseFor",
-            "is": "equals",
-            "value": "A senior caseworker"
-          }
+          "links": []
         },
         "procedure": [
           "s7"
         ],
-        "drafted": true
+        "drafted": true,
+        "next": "p-s10"
       },
       {
         "id": "p-s8",
@@ -123,17 +126,13 @@
         "match": "",
         "step": {
           "text": "Follow the fraud referral procedure",
-          "links": [],
-          "when": {
-            "field": "whoIsTheCaseFor",
-            "is": "equals",
-            "value": "The fraud team"
-          }
+          "links": []
         },
         "procedure": [
           "s8"
         ],
-        "drafted": true
+        "drafted": true,
+        "next": "p-s10"
       },
       {
         "id": "p-s9",
@@ -146,12 +145,7 @@
         "draft": null,
         "step": {
           "text": "Record your decision on the decision form",
-          "links": [],
-          "when": {
-            "field": "whoIsTheCaseFor",
-            "is": "equals",
-            "value": "Anyone else"
-          }
+          "links": []
         },
         "procedure": [
           "s9"
@@ -182,7 +176,8 @@
         "procedure": [
           "s10"
         ],
-        "drafted": true
+        "drafted": true,
+        "end": true
       }
     ],
     "journey": [

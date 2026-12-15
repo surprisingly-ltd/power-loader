@@ -1,5 +1,5 @@
 {
-  "schema": "powerloader-flow/1",
+  "schema": "powerloader-flow/5",
   "id": "discretionary-housing-payment",
   "name": "Discretionary housing payment",
   "guidance": "A demo flow made from the Power Loader demo library. It fills the Discretionary housing payment form from the fictional Northshire pages.",
@@ -891,7 +891,7 @@
       }
     },
     "steps.json": {
-      "schema": "powerloader-steps/1",
+      "schema": "powerloader-steps/4",
       "steps": [
         {
           "id": "p-00000001",

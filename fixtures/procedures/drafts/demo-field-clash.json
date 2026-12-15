@@ -4,7 +4,7 @@
     "fields": "demo/library/fields.json"
   },
   "flow": {
-    "schema": "powerloader-flow/1",
+    "schema": "powerloader-flow/5",
     "id": "f-tenancy-check",
     "name": "Tenancy check",
     "guidance": "",
@@ -13,15 +13,15 @@
     "fields": {
       "monthlyRent": {
         "label": "Monthly rent",
-        "section": "Housing",
         "type": "money",
+        "section": "Housing",
         "procedure": "monthlyRent",
         "drafted": true
       },
       "arrears": {
         "label": "Rent arrears",
-        "section": "Housing",
         "type": "money",
+        "section": "Housing",
         "procedure": "arrears",
         "drafted": true
       },
@@ -33,24 +33,24 @@
       },
       "dob": {
         "label": "Date of birth",
-        "section": "Client",
         "type": "date",
         "identity": "strong",
         "accepts": [
           "date_of_birth",
           "date"
         ],
+        "section": "Client",
         "procedure": "dob",
         "drafted": true
       },
       "consent": {
         "label": "Consent to share with partners",
-        "section": "Your assessment",
-        "manual": true,
         "options": [
           "Yes",
           "No"
         ],
+        "manual": true,
+        "section": "Your assessment",
         "procedure": "consent",
         "drafted": true
       }
@@ -107,7 +107,8 @@
         "procedure": [
           "record"
         ],
-        "drafted": true
+        "drafted": true,
+        "end": true
       }
     ],
     "journey": [

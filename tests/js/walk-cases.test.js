@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setManual } from '../../extension/lib/case.js';
-import { NOT_ON_WAY, caseWay, casePath, currentStep, goBack, isGraphSteps, markStep, nextStepAction, nextStepAfter, notNeededWhy, onCaseWay, stepStatus, wayQuestion } from '../../extension/lib/journey.js';
+import { NOT_ON_WAY, caseWay, casePath, currentStep, goBack, markStep, nextStepAction, nextStepAfter, notNeededWhy, onCaseWay, stepStatus, wayQuestion } from '../../extension/lib/journey.js';
 import { bookmarkOf, resumeSteps } from '../../extension/lib/bookmarks.js';
 
 // start → ask (route: A goes on in order, B to b) → a (next: join) | b → join → check (back to ask) → done (end) ; after: never on a way.
@@ -28,10 +28,7 @@ const at = (l, id) => l.steps.find((s) => s.id === id);
 const doneAll = (c, ...ids) => ids.forEach((id) => markStep(c, id, true, '2026-12-14T00:00:00.000Z'));
 const statuses = (c, l) => Object.fromEntries(l.steps.map((s) => [s.id, stepStatus(c, s, l)]));
 
-test('a library of steps is a graph when a step says where the case goes on to', () => {
-  assert.equal(isGraphSteps(lib()), true);
-  assert.equal(isGraphSteps({ steps: [guide('x'), guide('y')] }), false);
-  // Not a graph: every step on the way, as before.
+test('steps that say nowhere they go on to: every step on the way, in order', () => {
   const tree = { steps: [guide('x'), guide('y')] };
   assert.equal(onCaseWay(blank(), tree, tree.steps[1]), true);
 });
@@ -60,7 +57,9 @@ test('answer A goes on in order, then by next to the join; the other branch and 
   setManual(c, 'route', 'A');
   assert.deepEqual(casePath(c, l), ['start', 'ask', 'a', 'join', 'check', 'done']);
   assert.deepEqual(statuses(c, l), { start: 'done', ask: 'done', a: 'todo', b: 'skipped', join: 'todo', check: 'todo', after: 'skipped', done: 'todo' });
-  assert.equal(notNeededWhy(c, l, at(l, 'b'), (k) => k), NOT_ON_WAY);
+  assert.equal(notNeededWhy(c, l, at(l, 'b'), (k) => k), 'This case answered A at “ask”.');
+  assert.equal(notNeededWhy(c, l, at(l, 'start'), (k) => k), '', 'on the way: no reason');
+  assert.equal(notNeededWhy(blank(), { ...l, steps: [guide('x', { end: true }), guide('y')] }, guide('y'), (k) => k), NOT_ON_WAY, 'past an end: no answer to name');
   assert.equal(wayQuestion(c, l, at(l, 'ask')), null);
   assert.equal(nextStepAfter(c, l, at(l, 'ask')).id, 'a');
   doneAll(c, 'a');
@@ -132,9 +131,9 @@ test('a bookmark keeps the way (step ids only); resumed with no values, the case
   assert.equal(wayQuestion(r, l, at(l, 'ask')), 'route');
 });
 
-test('a bookmark of steps that are not a graph has no path', () => {
+test('a bookmark of steps with no jumps keeps the way too: every step, in order', () => {
   const l = { fields: {}, profiles: [], forms: {}, fill: [], steps: [guide('x'), guide('w', { wait: { days: 1 } })] };
-  assert.equal('path' in bookmarkOf(blank(), l, l.steps[1], '2026-12-14', 'b-2'), false);
+  assert.deepEqual(bookmarkOf(blank(), l, l.steps[1], '2026-12-14', 'b-2').path, ['x', 'w']);
 });
 
 test('a flow drafted from a graph procedure: a case answers its first decision, and only that answer’s way is to do', async () => {
@@ -151,7 +150,6 @@ test('a flow drafted from a graph procedure: a case answers its first decision, 
   for (const s of files['steps.json'].steps) if (s.role === 'email') s.email = { ...s.email, subject: 'Signed form' };
   const l = indexLibrary({ files }, { approvedHosts: [] });
   assert.equal(l.steps.length, files['steps.json'].steps.length);
-  assert.equal(isGraphSteps(l), true);
   const ask = l.steps.find((s) => s.go);
   assert.ok(ask, 'a step that asks the first decision');
   const c = { ...blank(), forms: Object.keys(l.forms).map((id) => ({ id, version: 'v1' })) };

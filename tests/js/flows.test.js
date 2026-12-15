@@ -169,7 +169,7 @@ test('export and import: the file carries the flow and its library files, and pa
   const { flow } = rentFlow();
   testAll(flow);
   const body = exportFlow(flow);
-  assert.equal(body.schema, 'powerloader-flow/1');
+  assert.equal(body.schema, 'powerloader-flow/5');
   assert.deepEqual(Object.keys(body.files).sort(), ['fields.json', 'forms/discretionary-housing-payment.json', 'profiles/fill/discretionary-housing-payment.json', 'profiles/pages/localhost/page-to-clip-1.json', 'steps.json']);
   assert.deepEqual(body.problems, []);
   assert.doesNotMatch(JSON.stringify(body), /Kowalska/);

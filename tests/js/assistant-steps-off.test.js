@@ -12,7 +12,7 @@ import { newCase } from '../../extension/lib/case.js';
 import { markStep, openStep } from '../../extension/lib/journey.js';
 import { changeShown, createSession } from '../../extension/lib/assistant/session.js';
 import { scriptedGateway } from '../tools/fake-gateway.mjs';
-import { bundle, call, draftOf, makeHost, PROMPT } from './helpers/assistant.js';
+import { bundle, call, draftOf, makeHost, PROMPT, RSR_ROUTE } from './helpers/assistant.js';
 
 globalThis.fetch = () => { throw new Error('globalThis.fetch was used, not the assistant’s fetch'); };
 const TS = JSON.parse(readFileSync(new URL('../../demo/library/procedures/northshire-handbook/tenancy-sustainment.json', import.meta.url), 'utf8'));
@@ -72,7 +72,7 @@ test('not needed: the weeks-later part goes whole, its wait, pages, email, quest
 
 test('not needed refuses: a question whose answers’ pages stay; a page the person changed or whose template found values; a rule', () => {
   const flow = tenancy();
-  refused(() => stepsOff(structuredClone(flow), { steps: ['s17'], to: 'notNeeded' }), /`p-s18` is needed only for an answer to a question that would go: name its steps too/);
+  refused(() => stepsOff(structuredClone(flow), { steps: ['s17'], to: 'notNeeded' }), /`p-s1[89]` is needed only for an answer to a question that would go: name its steps too/);
   refused(() => stepsOff(flow, { steps: ['s1'], to: 'maybe' }), /to is "manually" or "notNeeded"/);
   refused(() => stepsOff(flow, { steps: [], to: 'notNeeded' }), /Name 1 to 40 steps/);
   refused(() => stepsOff(flow, { steps: ['s99'], to: 'notNeeded' }), /no step with that id/);
@@ -110,7 +110,7 @@ test('ask_user with change: one question with a yes and a no; done only on yes; 
   const run = async (answers, calls) => {
     const gw = scriptedGateway([...calls.map((c) => ({ calls: [c] })), { text: 'OK' }]);
     const host = makeHost({ flow: tenancy(), gateway: gw.fetch, answers });
-    await createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT }).start();
+    await createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT, route: RSR_ROUTE }).start();
     return { gw, host, told: (n) => JSON.stringify(gw.requests[n].body.messages.slice(-2)) };
   };
   const ask = call('ask_user', { question: 'Steps 15 to 20 are the review six weeks later. Leave them out of this flow?', change: { steps: ['s15', 's16', 's17', 's18', 's19', 's20'], to: 'notNeeded' } });
@@ -241,7 +241,7 @@ test('a yes to a change the flow has moved on from since it was asked does nothi
     delete host.flowNow.fields.previousTransfer.drafted;
     return { chosen: [q.options[0]], answer: '' };
   };
-  await createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT }).start();
+  await createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT, route: RSR_ROUTE }).start();
   assert.equal(host.asked[0].change.fields.length, 1);
   assert.match(JSON.stringify(gw.requests[1].body.messages.slice(-2)), /The flow changed while the question was open/);
   assert.ok(pageOf(host.flowNow, 'p-s3').procedure.includes('s3'), 'nothing changed');

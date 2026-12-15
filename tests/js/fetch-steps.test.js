@@ -83,7 +83,7 @@ test('steps.json checks a fetch step: requests, GET only, their addresses, at mo
   assert.ok(fetchStepErrors({ requests: [r({ url: 'https://{h}/x' })] }, fields)[0].startsWith('requests[0]: the address must have its site written out'));
   assert.deepEqual(fetchStepErrors({ requests: Array.from({ length: 7 }, (_, i) => r({ id: `r${i}` })) }, fields), ['a fetch step has at most 6 requests']);
   assert.deepEqual(fetchStepErrors({ requests: [r()], then: { open: 'auto' } }, fields), ['"then.open" must be ask (opening the next page by itself isn’t built yet)']);
-  const doc = { schema: 'powerloader-steps/1', steps: [{ id: 's', name: 'Start', role: 'fetch', text: '', links: [], fetch: { requests: [r({ profileId: '' })] } }] };
+  const doc = { schema: 'powerloader-steps/4', steps: [{ id: 's', name: 'Start', role: 'fetch', text: '', links: [], fetch: { requests: [r({ profileId: '' })] } }] };
   assert.deepEqual(validateSteps(doc, fields), ['steps[0]: requests[0]: needs the "profileId" of the page profile that reads it']);
 });
 

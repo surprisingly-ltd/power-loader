@@ -9,7 +9,7 @@ import { clipsByItself, markStep, runsByItself } from '../../extension/lib/journ
 
 const { window } = new JSDOM('<!doctype html><body></body>', { url: 'https://extension.invalid/sidebar/sidebar.html' });
 Object.assign(globalThis, { window, document: window.document, Node: window.Node });
-const { CARRY_ON_MS, carryOn, carryingOn, holdCarryOn } = await import('../../extension/sidebar/carry-on.js');
+const { CARRY_ON_MS, carryOn, carryingOn, holdCarryOn, resetCarryOn, setCarryOnWhere } = await import('../../extension/sidebar/carry-on.js');
 
 const step = (id, role, extra = {}) => ({ id, name: `Step ${id}`, role, ...(role === 'input' ? { profileId: `p-${id}` } : {}), ...extra });
 // A graph flow: a page to read, grounded; one not grounded yet; a fetch; an instruction; a wait; a stop.
@@ -50,57 +50,65 @@ test('Go to runs by itself to a page Power Loader then reads, or one already don
   assert.equal(runsByItself(c, graph, go('look')), true, 'done already: only passing through');
 });
 
-test('nothing else runs by itself, and nothing at all in a tree flow', () => {
+test('nothing else runs by itself; a flow with no jumps carries on the same way', () => {
   const c = blank();
   for (const kind of ['fill', 'clip', 'email', 'wait', 'back', 'carry-on', 'finish', 'fetch', 'on-page', 'needs', 'blocked']) {
     assert.equal(runsByItself(c, graph, { kind, stepId: 'read', nextId: 'fetch' }), false, kind);
   }
   assert.equal(runsByItself(c, graph, null), false);
-  assert.equal(runsByItself(c, tree, next('read')), false, 'a tree flow is unchanged');
-  assert.equal(runsByItself(c, tree, go('read')), false);
+  assert.equal(runsByItself(c, tree, next('read')), true, 'one model: a flow with no jumps too');
+  assert.equal(runsByItself(c, tree, go('read')), true);
+  assert.equal(runsByItself(c, tree, next('hand')), false, 'never onto a step not grounded yet');
 });
 
-test('a grounded page to read is clipped by itself in a graph flow; not one not grounded yet, nor in a tree', () => {
+test('a grounded page to read is clipped by itself, in any flow; not one not grounded yet', () => {
   const by = (lib, id) => clipsByItself(lib, lib.steps.find((s) => s.id === id));
   assert.equal(by(graph, 'read'), true);
   assert.equal(by(graph, 'hand'), false);
   assert.equal(by(graph, 'look'), false, 'not a page to read');
-  assert.equal(by(tree, 'read'), false);
+  assert.equal(by(tree, 'read'), true);
   assert.equal(clipsByItself(graph, null), false);
 });
 
 test('the sidebar runs a scheduled step once after a pause, holds it when the step changes, and stops on a repeat', () => {
   mock.timers.enable({ apis: ['setTimeout'] });
+  resetCarryOn();
+  let where = { caseId: 'case-1', pageId: 1, ended: false };
+  setCarryOnWhere(() => where);
   try {
     const ran = [];
     const action = (id) => ({ kind: 'next', stepId: id, nextId: `${id}-next`, label: `Next: ${id}`, run: () => ran.push(id) });
-    const data = { settings: {}, case: { id: 'case-1' } };
-    assert.equal(carryingOn(data), true, 'on unless turned off');
+    const case1 = { id: 'case-1', clips: [] };
+    const case2 = { id: 'case-2', clips: [] };
+    const data = { settings: { autoAdvance: true }, case: case1 };
+    assert.equal(carryingOn(data), true, 'on when turned on');
+    assert.equal(carryingOn({ ...data, settings: {} }), false, 'off by default');
     assert.equal(carryingOn({ ...data, settings: { autoAdvance: false } }), false);
     // Scheduled, and rendered again with the same action: runs once, after the pause.
-    assert.equal(carryOn('case-1', action('a')), 'soon');
-    carryOn('case-1', action('a'));
+    assert.equal(carryOn(case1, action('a')), 'soon');
+    carryOn(case1, action('a'));
     mock.timers.tick(CARRY_ON_MS - 1);
     assert.deepEqual(ran, []);
     mock.timers.tick(1);
     assert.deepEqual(ran, ['a']);
     // The step changed before the pause ended (another render): the first never runs.
-    carryOn('case-1', action('b'));
-    carryOn('case-1', action('c'));
+    carryOn(case1, action('b'));
+    carryOn(case1, action('c'));
     mock.timers.tick(CARRY_ON_MS);
     assert.deepEqual(ran, ['a', 'c']);
     // Held (the caseworker left the Case tab): nothing runs.
-    carryOn('case-1', action('d'));
+    carryOn(case1, action('d'));
     holdCarryOn();
     mock.timers.tick(CARRY_ON_MS);
     assert.deepEqual(ran, ['a', 'c']);
     // The same action again in this case: nothing moved on, so it stops, in this case only.
-    assert.equal(carryOn('case-1', action('a')), 'stopped');
+    assert.equal(carryOn(case1, action('a')), 'stopped');
     mock.timers.tick(CARRY_ON_MS);
     assert.deepEqual(ran, ['a', 'c']);
     assert.equal(carryingOn(data), false);
-    assert.equal(carryingOn({ ...data, case: { id: 'case-2' } }), true, 'another case carries on');
-    carryOn('case-2', action('a'));
+    assert.equal(carryingOn({ ...data, case: case2 }), true, 'another case carries on');
+    where = { ...where, caseId: 'case-2' };
+    carryOn(case2, action('a'));
     mock.timers.tick(CARRY_ON_MS);
     assert.deepEqual(ran, ['a', 'c', 'a']);
   } finally {

@@ -80,13 +80,14 @@ export async function procedures() {
     if (document.querySelector('[role=dialog]')) throw new Error('A start confirmation, for pages not visited yet');
     const key = Object.keys(made.fields).find((k) => made.fields[k].procedure === 's3');
     const row = () => [...document.querySelectorAll('[data-key="steps-rail"] .step-row')].find((r) => r.querySelector('.step-name')?.textContent.includes('Deal with it before the queue'));
-    await until(() => /If needed/.test(row()?.textContent || ''), 'If needed until the question is answered');
+    // Until the question is answered the case's way stops at it: the branch's step is neither done nor not needed.
+    await until(() => row() && !/Not needed|Done/.test(row().textContent), 'open until the question is answered');
     // A step is judged once the steps before it are done: the first, a page to visit, is marked done.
     const id = (await state()).case.id;
     await updateCase(id, (c) => { c.steps = { ...c.steps, 'p-s1': { ...c.steps?.['p-s1'], done: true } }; c.manual[key] = 'No'; });
     await until(() => /Not needed/.test(row().textContent), 'not needed for No');
     await updateCase(id, (c) => { c.manual[key] = 'Yes'; });
-    await until(() => !/Not needed|If needed/.test(row().textContent), 'needed for Yes');
+    await until(() => !/Not needed/.test(row().textContent), 'needed for Yes');
     button('Discard').click();
     button('Discard case', await until(() => document.querySelector('[role=dialog]'), 'discard confirmation')).click();
     await until(async () => (await state()).case === null, 'case discarded');
@@ -106,7 +107,8 @@ export async function procedures() {
       gatewayScript: [
         { json: { choices: [{ finish_reason: 'tool_calls', message: { tool_calls: [{ id: 'c', type: 'function', function: { name: 'report', arguments: '{"word":"OK"}' } }] } }] } },
         { calls: [{ name: 'read_file', args: { file_path: '/tab/p-s9.txt' } }] },
-        { calls: [{ name: 'edit_file', args: { file_path: '/flow/fields/tenancyType.md', old_string: 'bound: null', new_string: 'bound: "typed"' } }, { name: 'write_file', args: { file_path: '/memory/systems/cm.md', content: '# Case Manager\n\nA case is at /demo/cm/case-{id}.html.' } }] },
+        // A field of the stretch it grounds (no case: from the first page to the first decision, and its answers' pages).
+        { calls: [{ name: 'edit_file', args: { file_path: '/flow/fields/caseRef.md', old_string: 'bound: null', new_string: 'bound: "typed"' } }, { name: 'write_file', args: { file_path: '/memory/systems/cm.md', content: '# Case Manager\n\nA case is at /demo/cm/case-{id}.html.' } }] },
         { text: 'Done for now.' },
       ],
     });
@@ -149,7 +151,7 @@ export async function procedures() {
       assert(/Rent support review \(procedure rent-support-review, version [^)]*, from Northshire Handbook\)/.test(sent[1].body), 'the procedure in the start, named by its source');
       assert(/didn’t let you see the page/.test(sent[2].body), 'the model was told');
       equal((await state()).assistantNotes?.['/memory/systems/cm.md'], '# Case Manager\n\nA case is at /demo/cm/case-{id}.html.', 'the note kept');
-      equal((await flowOf()).fields.tenancyType.bound, 'typed', 'the change made');
+      equal((await flowOf()).fields.caseRef.bound, 'typed', 'the change made');
       await click('as-close');
       await until(() => !query('as-pane'), 'closed');
     } finally {

@@ -1,0 +1,2366 @@
+{
+  "schema": "powerloader-flow/1",
+  "id": "f-arrears-recovery",
+  "name": "Arrears",
+  "guidance": "When a Harbour Homes tenant falls behind with their rent, we act before they lose their home. What we do depends on how far behind they are, how far Harbour Homes has gone towards court, and how their rent is paid. This procedure takes you through each of those in turn.\n\nWho this applies to: every caseworker in the Housing Support Team with a case for a Harbour Homes tenant in arrears.\n\nWhat you need before you start: access to Case Manager, the Harbour Homes partner portal and Benefits and Income Verification; somewhere to note values as you go.",
+  "created": "2026-12-01T00:00:00.000Z",
+  "updated": "2026-12-01T00:00:00.000Z",
+  "fields": {
+    "caseRef": {
+      "label": "Case reference",
+      "procedure": "caseRef",
+      "drafted": true
+    },
+    "clientId": {
+      "label": "Client ID",
+      "identity": "strong",
+      "accepts": [
+        "client_id",
+        "reference"
+      ],
+      "section": "Client",
+      "procedure": "clientId",
+      "drafted": true
+    },
+    "firstName": {
+      "label": "First name",
+      "identity": true,
+      "accepts": [
+        "first_name",
+        "person_name"
+      ],
+      "section": "Client",
+      "procedure": "firstName",
+      "drafted": true
+    },
+    "lastName": {
+      "label": "Last name",
+      "identity": true,
+      "accepts": [
+        "last_name",
+        "person_name"
+      ],
+      "section": "Client",
+      "procedure": "lastName",
+      "drafted": true
+    },
+    "dob": {
+      "label": "Date of birth",
+      "type": "date",
+      "identity": "strong",
+      "accepts": [
+        "date_of_birth",
+        "date"
+      ],
+      "section": "Client",
+      "procedure": "dob",
+      "drafted": true
+    },
+    "nino": {
+      "label": "National Insurance number",
+      "type": "nino",
+      "identity": "strong",
+      "accepts": [
+        "nino"
+      ],
+      "section": "Client",
+      "procedure": "nino",
+      "drafted": true
+    },
+    "address": {
+      "label": "Address",
+      "long": true,
+      "accepts": [
+        "address",
+        "postcode"
+      ],
+      "section": "Contact",
+      "procedure": "address",
+      "drafted": true
+    },
+    "postcode": {
+      "label": "Postcode",
+      "type": "postcode",
+      "accepts": [
+        "postcode"
+      ],
+      "section": "Contact",
+      "procedure": "postcode",
+      "drafted": true
+    },
+    "email": {
+      "label": "Email",
+      "type": "email",
+      "accepts": [
+        "email"
+      ],
+      "section": "Contact",
+      "procedure": "email",
+      "drafted": true
+    },
+    "landlord": {
+      "label": "Landlord",
+      "section": "Housing",
+      "procedure": "landlord",
+      "drafted": true
+    },
+    "tenancyRef": {
+      "label": "Tenancy reference",
+      "accepts": [
+        "reference"
+      ],
+      "section": "Housing",
+      "procedure": "tenancyRef",
+      "drafted": true
+    },
+    "monthlyRent": {
+      "label": "Monthly rent",
+      "type": "money",
+      "section": "Housing",
+      "procedure": "monthlyRent",
+      "drafted": true
+    },
+    "tenancyStart": {
+      "label": "Tenancy start",
+      "type": "date",
+      "accepts": [
+        "date"
+      ],
+      "section": "Housing",
+      "procedure": "tenancyStart",
+      "drafted": true
+    },
+    "arrears": {
+      "label": "Rent arrears",
+      "type": "money",
+      "section": "Housing",
+      "procedure": "arrears",
+      "drafted": true
+    },
+    "twoMonthsRent": {
+      "label": "Two months’ rent",
+      "type": "money",
+      "procedure": "twoMonthsRent",
+      "drafted": true,
+      "derive": {
+        "sum": [
+          "monthlyRent",
+          "monthlyRent"
+        ]
+      }
+    },
+    "areTheArrearsMoreThanTwoMonthsRent": {
+      "label": "Are the arrears more than two months’ rent?",
+      "type": "choice",
+      "options": [
+        "No",
+        "Yes"
+      ],
+      "procedure": "r5",
+      "drafted": true,
+      "derive": {
+        "choose": [
+          {
+            "option": "Yes",
+            "when": {
+              "field": "arrears",
+              "is": "above",
+              "value": {
+                "field": "twoMonthsRent"
+              }
+            }
+          },
+          {
+            "option": "No"
+          }
+        ]
+      }
+    },
+    "hasHarbourHomesServedANoticeOfSeekingPos": {
+      "label": "Has Harbour Homes served a notice of seeking possession?",
+      "type": "choice",
+      "options": [
+        "No",
+        "Yes"
+      ],
+      "manual": true,
+      "procedure": "r8",
+      "drafted": true
+    },
+    "noticeServed": {
+      "label": "Date the notice was served",
+      "type": "date",
+      "procedure": "noticeServed",
+      "drafted": true
+    },
+    "hasTheCourtListedAHearingDate": {
+      "label": "Has the court listed a hearing date?",
+      "type": "choice",
+      "options": [
+        "No",
+        "Yes"
+      ],
+      "manual": true,
+      "procedure": "r12",
+      "drafted": true
+    },
+    "hearingDate": {
+      "label": "Hearing date",
+      "type": "date",
+      "procedure": "hearingDate",
+      "drafted": true
+    },
+    "employmentStatus": {
+      "label": "Employment status",
+      "section": "Income",
+      "procedure": "employmentStatus",
+      "drafted": true
+    },
+    "currentEmployer": {
+      "label": "Current employer",
+      "section": "Income",
+      "procedure": "currentEmployer",
+      "drafted": true
+    },
+    "weeklyIncome": {
+      "label": "Weekly income",
+      "type": "money",
+      "section": "Income",
+      "procedure": "weeklyIncome",
+      "drafted": true
+    },
+    "ucClaim": {
+      "label": "Universal Credit claim",
+      "section": "Income",
+      "procedure": "ucClaim",
+      "drafted": true
+    },
+    "doesTheClientGetUniversalCredit": {
+      "label": "Does the client get Universal Credit?",
+      "type": "choice",
+      "options": [
+        "No",
+        "Yes"
+      ],
+      "manual": true,
+      "procedure": "r17",
+      "drafted": true
+    },
+    "reason": {
+      "label": "Reason for application",
+      "long": true,
+      "manual": true,
+      "section": "Your assessment",
+      "procedure": "reason",
+      "drafted": true
+    },
+    "dhpRef": {
+      "label": "Application reference",
+      "procedure": "dhpRef",
+      "drafted": true
+    },
+    "ucRef": {
+      "label": "Claim reference",
+      "procedure": "ucRef",
+      "drafted": true
+    },
+    "housingElement": {
+      "label": "Housing element",
+      "type": "money",
+      "procedure": "housingElement",
+      "drafted": true
+    },
+    "whoIsTheHousingElementPaidTo": {
+      "label": "Who is the housing element paid to?",
+      "type": "choice",
+      "options": [
+        "Harbour Homes already (a managed payment)",
+        "The claimant"
+      ],
+      "manual": true,
+      "procedure": "r21",
+      "drafted": true
+    },
+    "isTheClientInWorkEmployedOrSelfEmployed": {
+      "label": "Is the client in work (employed or self-employed)?",
+      "type": "choice",
+      "options": [
+        "Yes",
+        "No"
+      ],
+      "procedure": "r23",
+      "drafted": true,
+      "derive": {
+        "choose": [
+          {
+            "option": "Yes",
+            "when": {
+              "any": [
+                {
+                  "field": "employmentStatus",
+                  "is": "equals",
+                  "value": "Employed (full-time)"
+                },
+                {
+                  "field": "employmentStatus",
+                  "is": "equals",
+                  "value": "Employed (part-time)"
+                },
+                {
+                  "field": "employmentStatus",
+                  "is": "equals",
+                  "value": "Employed (zero-hours)"
+                },
+                {
+                  "field": "employmentStatus",
+                  "is": "equals",
+                  "value": "Self-employed"
+                }
+              ]
+            }
+          },
+          {
+            "option": "No"
+          }
+        ]
+      }
+    },
+    "hasAnAlternativePaymentArrangementBeenRe": {
+      "label": "Has an alternative payment arrangement been requested?",
+      "type": "choice",
+      "options": [
+        "Yes",
+        "No"
+      ],
+      "manual": true,
+      "procedure": "r26",
+      "drafted": true
+    },
+    "apaRequested": {
+      "label": "Date the arrangement was asked for",
+      "type": "date",
+      "procedure": "apaRequested",
+      "drafted": true
+    },
+    "doesANoteSayTheClientAgreedToTheHousingE": {
+      "label": "Does a note say the client agreed to the housing element being paid to Harbour…",
+      "type": "choice",
+      "options": [
+        "Yes",
+        "No"
+      ],
+      "manual": true,
+      "procedure": "r30",
+      "drafted": true
+    },
+    "consentDate": {
+      "label": "Date the client agreed",
+      "type": "date",
+      "procedure": "consentDate",
+      "drafted": true
+    },
+    "outcome": {
+      "label": "Outcome",
+      "type": "longtext",
+      "manual": true,
+      "procedure": "outcome",
+      "drafted": true
+    }
+  },
+  "pages": [
+    {
+      "id": "p-r1",
+      "role": "guide",
+      "name": "Open the case.",
+      "url": "http://localhost:8787/demo/p-r1.html",
+      "required": [],
+      "draft": null,
+      "match": "",
+      "step": {
+        "text": "Open the case.",
+        "links": []
+      },
+      "procedure": [
+        "r1"
+      ],
+      "drafted": true
+    },
+    {
+      "id": "p-r2",
+      "role": "input",
+      "name": "On the case page, note the case reference from Case summary, and from Client: t…",
+      "url": "",
+      "required": [],
+      "draft": {
+        "kind": "extract",
+        "profile": {
+          "id": "x-p-r2",
+          "match": [
+            "http://localhost:8787/demo/*"
+          ],
+          "fields": {
+            "caseRef": "#caseRef",
+            "clientId": "#clientId",
+            "firstName": "#firstName",
+            "lastName": "#lastName",
+            "dob": "#dob",
+            "nino": "#nino",
+            "address": "#address",
+            "postcode": "#postcode",
+            "email": "#email",
+            "landlord": "#landlord",
+            "tenancyRef": "#tenancyRef"
+          }
+        },
+        "tested": {
+          "ok": true,
+          "fields": {},
+          "leaks": [],
+          "snapshot": "{\"fields\":{\"address\":\"#address\",\"caseRef\":\"#caseRef\",\"clientId\":\"#clientId\",\"dob\":\"#dob\",\"email\":\"#email\",\"firstName\":\"#firstName\",\"landlord\":\"#landlord\",\"lastName\":\"#lastName\",\"nino\":\"#nino\",\"postcode\":\"#postcode\",\"tenancyRef\":\"#tenancyRef\"},\"id\":\"x-p-r2\",\"match\":[\"http://localhost:8787/demo/*\"]}"
+        }
+      },
+      "step": {
+        "text": "On the case page, note the case reference from Case summary, and from Client: the client ID, the name, the date of birth, the NI number, the address and postcode, the email address, the landlord and the Landlord reference (HH-).",
+        "links": []
+      },
+      "procedure": [
+        "r2"
+      ],
+      "drafted": true
+    },
+    {
+      "id": "p-r4",
+      "role": "input",
+      "name": "Note the monthly rent, the tenancy start date and the arrears (open Rent accoun…",
+      "url": "",
+      "required": [],
+      "draft": {
+        "kind": "extract",
+        "profile": {
+          "id": "x-p-r4",
+          "match": [
+            "http://localhost:8787/demo/*"
+          ],
+          "fields": {
+            "monthlyRent": "#monthlyRent",
+            "tenancyStart": "#tenancyStart",
+            "arrears": "#arrears"
+          }
+        },
+        "tested": {
+          "ok": true,
+          "fields": {},
+          "leaks": [],
+          "snapshot": "{\"fields\":{\"arrears\":\"#arrears\",\"monthlyRent\":\"#monthlyRent\",\"tenancyStart\":\"#tenancyStart\"},\"id\":\"x-p-r4\",\"match\":[\"http://localhost:8787/demo/*\"]}"
+        }
+      },
+      "step": {
+        "text": "Open the Rent account link on the case.\nNote the monthly rent, the tenancy start date and the arrears (open Rent account balance).\n“Are the arrears more than two months’ rent?” is worked out from the case’s values: check it, and change it if it’s wrong\nWrite what you did and why as a case note, in your own words.",
+        "links": []
+      },
+      "procedure": [
+        "r3",
+        "r4"
+      ],
+      "drafted": true
+    },
+    {
+      "id": "p-r6",
+      "role": "email",
+      "name": "Send arrears advice: email the client, using these words.",
+      "url": "",
+      "required": [],
+      "draft": null,
+      "email": {
+        "to": "{email}",
+        "cc": "",
+        "subject": "Your rent account {tenancyRef}",
+        "body": "Dear {firstName} {lastName},\n\nYour Harbour Homes rent account {tenancyRef} is £{arrears} behind. We can help you make a plan to pay it back, and check you are getting all the help with your rent you are entitled to.\n\nPlease reply to this email, quoting case {caseRef}, and we will call you.\n\nHousing Support Team\nNorthshire Council"
+      },
+      "step": {
+        "text": "Send arrears advice: email the client, using these words.",
+        "links": [],
+        "when": {
+          "field": "areTheArrearsMoreThanTwoMonthsRent",
+          "is": "equals",
+          "value": "No"
+        }
+      },
+      "procedure": [
+        "r6"
+      ],
+      "drafted": true
+    },
+    {
+      "id": "p-r7",
+      "role": "guide",
+      "name": "On the tenancy page, look at Legal action.",
+      "url": "http://localhost:8787/demo/p-r7.html",
+      "required": [],
+      "draft": null,
+      "match": "",
+      "step": {
+        "text": "On the tenancy page, look at Legal action.\nAnswer “Has Harbour Homes served a notice of seeking possession?”",
+        "links": [],
+        "when": {
+          "field": "areTheArrearsMoreThanTwoMonthsRent",
+          "is": "equals",
+          "value": "Yes"
+        }
+      },
+      "procedure": [
+        "r7"
+      ],
+      "drafted": true
+    },
+    {
+      "id": "p-r9",
+      "role": "email",
+      "name": "Ask Harbour Homes to hold off: email Harbour Homes’ recovery team, using these…",
+      "url": "",
+      "required": [],
+      "draft": null,
+      "email": {
+        "to": "rents.team@example.com",
+        "cc": "",
+        "subject": "Arrears on tenancy {tenancyRef}",
+        "body": "We are working with {firstName} {lastName} (case {caseRef}) on the arrears of £{arrears} on tenancy {tenancyRef}. Please hold off serving a notice for 28 days while we agree a repayment plan with them.\n\nHousing Support Team\nNorthshire Council"
+      },
+      "step": {
+        "text": "Ask Harbour Homes to hold off: email Harbour Homes’ recovery team, using these words.",
+        "links": [],
+        "when": [
+          {
+            "field": "areTheArrearsMoreThanTwoMonthsRent",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasHarbourHomesServedANoticeOfSeekingPos",
+            "is": "equals",
+            "value": "No"
+          }
+        ]
+      },
+      "procedure": [
+        "r9"
+      ],
+      "drafted": true
+    },
+    {
+      "id": "p-r11",
+      "role": "input",
+      "name": "Note the date it was served.",
+      "url": "",
+      "required": [],
+      "draft": {
+        "kind": "extract",
+        "profile": {
+          "id": "x-p-r11",
+          "match": [
+            "http://localhost:8787/demo/*"
+          ],
+          "fields": {
+            "noticeServed": "#noticeServed"
+          }
+        },
+        "tested": {
+          "ok": true,
+          "fields": {},
+          "leaks": [],
+          "snapshot": "{\"fields\":{\"noticeServed\":\"#noticeServed\"},\"id\":\"x-p-r11\",\"match\":[\"http://localhost:8787/demo/*\"]}"
+        }
+      },
+      "step": {
+        "text": "Open the notice.\nNote the date it was served.\nAnswer “Has the court listed a hearing date?”",
+        "links": [],
+        "when": [
+          {
+            "field": "areTheArrearsMoreThanTwoMonthsRent",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasHarbourHomesServedANoticeOfSeekingPos",
+            "is": "equals",
+            "value": "Yes"
+          }
+        ]
+      },
+      "procedure": [
+        "r10",
+        "r11"
+      ],
+      "drafted": true
+    },
+    {
+      "id": "p-r13",
+      "role": "email",
+      "name": "Email Harbour Homes’ recovery team, using these words.",
+      "url": "",
+      "required": [],
+      "draft": null,
+      "email": {
+        "to": "rents.team@example.com",
+        "cc": "",
+        "subject": "Notice served on tenancy {tenancyRef}",
+        "body": "You served notice of seeking possession on {firstName} {lastName}, tenancy {tenancyRef}, on {noticeServed}. We are working with them (case {caseRef}) on the arrears of £{arrears}. Please don’t issue a possession claim for 28 days while we agree a repayment plan.\n\nHousing Support Team\nNorthshire Council"
+      },
+      "step": {
+        "text": "Email Harbour Homes’ recovery team, using these words.",
+        "links": [],
+        "when": [
+          {
+            "field": "areTheArrearsMoreThanTwoMonthsRent",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasHarbourHomesServedANoticeOfSeekingPos",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasTheCourtListedAHearingDate",
+            "is": "equals",
+            "value": "No"
+          }
+        ]
+      },
+      "procedure": [
+        "r13"
+      ],
+      "drafted": true
+    },
+    {
+      "id": "p-r14",
+      "role": "input",
+      "name": "Note the hearing date.",
+      "url": "",
+      "required": [],
+      "draft": {
+        "kind": "extract",
+        "profile": {
+          "id": "x-p-r14",
+          "match": [
+            "http://localhost:8787/demo/*"
+          ],
+          "fields": {
+            "hearingDate": "#hearingDate"
+          }
+        },
+        "tested": {
+          "ok": true,
+          "fields": {},
+          "leaks": [],
+          "snapshot": "{\"fields\":{\"hearingDate\":\"#hearingDate\"},\"id\":\"x-p-r14\",\"match\":[\"http://localhost:8787/demo/*\"]}"
+        }
+      },
+      "step": {
+        "text": "Note the hearing date.",
+        "links": [],
+        "when": [
+          {
+            "field": "areTheArrearsMoreThanTwoMonthsRent",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasHarbourHomesServedANoticeOfSeekingPos",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasTheCourtListedAHearingDate",
+            "is": "equals",
+            "value": "Yes"
+          }
+        ]
+      },
+      "procedure": [
+        "r14"
+      ],
+      "drafted": true
+    },
+    {
+      "id": "p-r16",
+      "role": "input",
+      "name": "Note the employment status, the current employer, the weekly income and what it…",
+      "url": "",
+      "required": [],
+      "draft": {
+        "kind": "extract",
+        "profile": {
+          "id": "x-p-r16",
+          "match": [
+            "http://localhost:8787/demo/*"
+          ],
+          "fields": {
+            "employmentStatus": "#employmentStatus",
+            "currentEmployer": "#currentEmployer",
+            "weeklyIncome": "#weeklyIncome",
+            "ucClaim": "#ucClaim"
+          }
+        },
+        "tested": {
+          "ok": true,
+          "fields": {},
+          "leaks": [],
+          "snapshot": "{\"fields\":{\"currentEmployer\":\"#currentEmployer\",\"employmentStatus\":\"#employmentStatus\",\"ucClaim\":\"#ucClaim\",\"weeklyIncome\":\"#weeklyIncome\"},\"id\":\"x-p-r16\",\"match\":[\"http://localhost:8787/demo/*\"]}"
+        }
+      },
+      "step": {
+        "text": "Open the Employment and income link on the case.\nNote the employment status, the current employer, the weekly income and what it says for Universal Credit.\nAnswer “Does the client get Universal Credit?”",
+        "links": [],
+        "when": [
+          {
+            "field": "areTheArrearsMoreThanTwoMonthsRent",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasHarbourHomesServedANoticeOfSeekingPos",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasTheCourtListedAHearingDate",
+            "is": "equals",
+            "value": "Yes"
+          }
+        ]
+      },
+      "procedure": [
+        "r15",
+        "r16"
+      ],
+      "drafted": true
+    },
+    {
+      "id": "p-r18a",
+      "role": "guide",
+      "name": "Open Apply for a discretionary housing payment from the case’s Forms.",
+      "url": "",
+      "required": [],
+      "draft": null,
+      "match": "",
+      "step": {
+        "text": "Open Apply for a discretionary housing payment from the case’s Forms.\nUnder Why is help needed? write in your own words why, giving the hearing date.",
+        "links": [],
+        "when": [
+          {
+            "field": "areTheArrearsMoreThanTwoMonthsRent",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasHarbourHomesServedANoticeOfSeekingPos",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasTheCourtListedAHearingDate",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "doesTheClientGetUniversalCredit",
+            "is": "equals",
+            "value": "No"
+          }
+        ]
+      },
+      "procedure": [
+        "r18a"
+      ],
+      "drafted": true
+    },
+    {
+      "id": "p-r18c",
+      "role": "output",
+      "name": "Fill in the client’s details from the case (step 1), the tenancy from Harbour H…",
+      "url": "",
+      "required": [
+        "firstName",
+        "lastName",
+        "dob",
+        "nino",
+        "address",
+        "postcode",
+        "landlord",
+        "tenancyStart",
+        "monthlyRent",
+        "arrears",
+        "currentEmployer",
+        "weeklyIncome",
+        "ucClaim"
+      ],
+      "draft": null,
+      "step": {
+        "text": "Fill in the client’s details from the case (step 1), the tenancy from Harbour Homes (step 2), and the current employer, weekly income and Universal Credit as the income record shows them (step 7).\nSubmit the application.",
+        "links": [],
+        "when": [
+          {
+            "field": "areTheArrearsMoreThanTwoMonthsRent",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasHarbourHomesServedANoticeOfSeekingPos",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasTheCourtListedAHearingDate",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "doesTheClientGetUniversalCredit",
+            "is": "equals",
+            "value": "No"
+          }
+        ]
+      },
+      "procedure": [
+        "r18c",
+        "r18d"
+      ],
+      "drafted": true
+    },
+    {
+      "id": "p-r18e",
+      "role": "input",
+      "name": "The screen that follows gives its reference (DHP- and five digits): note it.",
+      "url": "",
+      "required": [],
+      "draft": null,
+      "step": {
+        "text": "The screen that follows gives its reference (DHP- and five digits): note it.",
+        "links": [],
+        "when": [
+          {
+            "field": "areTheArrearsMoreThanTwoMonthsRent",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasHarbourHomesServedANoticeOfSeekingPos",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasTheCourtListedAHearingDate",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "doesTheClientGetUniversalCredit",
+            "is": "equals",
+            "value": "No"
+          }
+        ]
+      },
+      "procedure": [
+        "r18e"
+      ],
+      "drafted": true
+    },
+    {
+      "id": "p-r20",
+      "role": "input",
+      "name": "Note the claim reference and the housing element’s monthly amount.",
+      "url": "",
+      "required": [],
+      "draft": {
+        "kind": "extract",
+        "profile": {
+          "id": "x-p-r20",
+          "match": [
+            "http://localhost:8787/demo/*"
+          ],
+          "fields": {
+            "ucRef": "#ucRef",
+            "housingElement": "#housingElement"
+          }
+        },
+        "tested": {
+          "ok": true,
+          "fields": {},
+          "leaks": [],
+          "snapshot": "{\"fields\":{\"housingElement\":\"#housingElement\",\"ucRef\":\"#ucRef\"},\"id\":\"x-p-r20\",\"match\":[\"http://localhost:8787/demo/*\"]}"
+        }
+      },
+      "step": {
+        "text": "Open the award under Benefits.\nNote the claim reference and the housing element’s monthly amount.\nAnswer “Who is the housing element paid to?”",
+        "links": [],
+        "when": [
+          {
+            "field": "areTheArrearsMoreThanTwoMonthsRent",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasHarbourHomesServedANoticeOfSeekingPos",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasTheCourtListedAHearingDate",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "doesTheClientGetUniversalCredit",
+            "is": "equals",
+            "value": "Yes"
+          }
+        ]
+      },
+      "procedure": [
+        "r19",
+        "r20"
+      ],
+      "drafted": true
+    },
+    {
+      "id": "p-r22",
+      "role": "email",
+      "name": "A managed payment is in place: email Harbour Homes’ recovery team, using these…",
+      "url": "",
+      "required": [],
+      "draft": null,
+      "email": {
+        "to": "rents.team@example.com",
+        "cc": "",
+        "subject": "Hearing on {hearingDate}: tenancy {tenancyRef}",
+        "body": "Universal Credit for {firstName} {lastName} (claim {ucRef}) already pays £{housingElement} a month of their rent straight to you, tenancy {tenancyRef}. Please tell the court at the hearing on {hearingDate}, and ask for the claim to be adjourned while the arrears of £{arrears} are paid off.\n\nHousing Support Team\nNorthshire Council"
+      },
+      "step": {
+        "text": "A managed payment is in place: email Harbour Homes’ recovery team, using these words.",
+        "links": [],
+        "when": [
+          {
+            "field": "areTheArrearsMoreThanTwoMonthsRent",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasHarbourHomesServedANoticeOfSeekingPos",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasTheCourtListedAHearingDate",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "doesTheClientGetUniversalCredit",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "whoIsTheHousingElementPaidTo",
+            "is": "equals",
+            "value": "Harbour Homes already (a managed payment)"
+          }
+        ]
+      },
+      "procedure": [
+        "r22"
+      ],
+      "drafted": true
+    },
+    {
+      "id": "p-r23",
+      "role": "guide",
+      "name": "Is the client in work (employed or self-employed)?",
+      "url": "http://localhost:8787/demo/p-r23.html",
+      "required": [],
+      "draft": null,
+      "match": "",
+      "step": {
+        "text": "“Is the client in work (employed or self-employed)?” is worked out from the case’s values: check it, and change it if it’s wrong",
+        "links": [],
+        "when": [
+          {
+            "field": "areTheArrearsMoreThanTwoMonthsRent",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasHarbourHomesServedANoticeOfSeekingPos",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasTheCourtListedAHearingDate",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "doesTheClientGetUniversalCredit",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "whoIsTheHousingElementPaidTo",
+            "is": "equals",
+            "value": "The claimant"
+          }
+        ]
+      },
+      "procedure": [],
+      "drafted": true
+    },
+    {
+      "id": "p-r24a",
+      "role": "guide",
+      "name": "Open Apply for a discretionary housing payment from the case’s Forms.",
+      "url": "",
+      "required": [],
+      "draft": null,
+      "match": "",
+      "step": {
+        "text": "Open Apply for a discretionary housing payment from the case’s Forms.\nUnder Why is help needed? write in your own words why, giving the hearing date.",
+        "links": [],
+        "when": [
+          {
+            "field": "areTheArrearsMoreThanTwoMonthsRent",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasHarbourHomesServedANoticeOfSeekingPos",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasTheCourtListedAHearingDate",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "doesTheClientGetUniversalCredit",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "whoIsTheHousingElementPaidTo",
+            "is": "equals",
+            "value": "The claimant"
+          },
+          {
+            "field": "isTheClientInWorkEmployedOrSelfEmployed",
+            "is": "equals",
+            "value": "Yes"
+          }
+        ]
+      },
+      "procedure": [
+        "r24a"
+      ],
+      "drafted": true
+    },
+    {
+      "id": "p-r24c",
+      "role": "output",
+      "name": "Fill in the client’s details from the case (step 1), the tenancy from Harbour H…",
+      "url": "",
+      "required": [
+        "firstName",
+        "lastName",
+        "dob",
+        "nino",
+        "address",
+        "postcode",
+        "landlord",
+        "tenancyStart",
+        "monthlyRent",
+        "arrears",
+        "currentEmployer",
+        "weeklyIncome",
+        "ucClaim"
+      ],
+      "draft": null,
+      "step": {
+        "text": "Fill in the client’s details from the case (step 1), the tenancy from Harbour Homes (step 2), and the current employer, weekly income and Universal Credit as the income record shows them (step 7).\nSubmit the application.",
+        "links": [],
+        "when": [
+          {
+            "field": "areTheArrearsMoreThanTwoMonthsRent",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasHarbourHomesServedANoticeOfSeekingPos",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasTheCourtListedAHearingDate",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "doesTheClientGetUniversalCredit",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "whoIsTheHousingElementPaidTo",
+            "is": "equals",
+            "value": "The claimant"
+          },
+          {
+            "field": "isTheClientInWorkEmployedOrSelfEmployed",
+            "is": "equals",
+            "value": "Yes"
+          }
+        ]
+      },
+      "procedure": [
+        "r24c",
+        "r24d"
+      ],
+      "drafted": true
+    },
+    {
+      "id": "p-r24e",
+      "role": "input",
+      "name": "The screen that follows gives its reference (DHP- and five digits): note it.",
+      "url": "",
+      "required": [],
+      "draft": null,
+      "step": {
+        "text": "The screen that follows gives its reference (DHP- and five digits): note it.",
+        "links": [],
+        "when": [
+          {
+            "field": "areTheArrearsMoreThanTwoMonthsRent",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasHarbourHomesServedANoticeOfSeekingPos",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasTheCourtListedAHearingDate",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "doesTheClientGetUniversalCredit",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "whoIsTheHousingElementPaidTo",
+            "is": "equals",
+            "value": "The claimant"
+          },
+          {
+            "field": "isTheClientInWorkEmployedOrSelfEmployed",
+            "is": "equals",
+            "value": "Yes"
+          }
+        ]
+      },
+      "procedure": [
+        "r24e"
+      ],
+      "drafted": true
+    },
+    {
+      "id": "p-r25",
+      "role": "guide",
+      "name": "An alternative payment arrangement pays the housing element straight to Harbour…",
+      "url": "http://localhost:8787/demo/p-r25.html",
+      "required": [],
+      "draft": null,
+      "match": "",
+      "step": {
+        "text": "An alternative payment arrangement pays the housing element straight to Harbour Homes. Look at the award’s Alternative payment arrangement.\nAnswer “Has an alternative payment arrangement been requested?”",
+        "links": [],
+        "when": [
+          {
+            "field": "areTheArrearsMoreThanTwoMonthsRent",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasHarbourHomesServedANoticeOfSeekingPos",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasTheCourtListedAHearingDate",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "doesTheClientGetUniversalCredit",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "whoIsTheHousingElementPaidTo",
+            "is": "equals",
+            "value": "The claimant"
+          },
+          {
+            "field": "isTheClientInWorkEmployedOrSelfEmployed",
+            "is": "equals",
+            "value": "No"
+          }
+        ]
+      },
+      "procedure": [
+        "r25"
+      ],
+      "drafted": true
+    },
+    {
+      "id": "p-r27",
+      "role": "input",
+      "name": "Note the date it was asked for.",
+      "url": "",
+      "required": [],
+      "draft": null,
+      "step": {
+        "text": "Note the date it was asked for.",
+        "links": [],
+        "when": [
+          {
+            "field": "areTheArrearsMoreThanTwoMonthsRent",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasHarbourHomesServedANoticeOfSeekingPos",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasTheCourtListedAHearingDate",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "doesTheClientGetUniversalCredit",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "whoIsTheHousingElementPaidTo",
+            "is": "equals",
+            "value": "The claimant"
+          },
+          {
+            "field": "isTheClientInWorkEmployedOrSelfEmployed",
+            "is": "equals",
+            "value": "No"
+          },
+          {
+            "field": "hasAnAlternativePaymentArrangementBeenRe",
+            "is": "equals",
+            "value": "Yes"
+          }
+        ]
+      },
+      "procedure": [
+        "r27"
+      ],
+      "drafted": true
+    },
+    {
+      "id": "p-r28",
+      "role": "email",
+      "name": "Chase the request: email the Universal Credit service, using these words.",
+      "url": "",
+      "required": [],
+      "draft": null,
+      "email": {
+        "to": "uc.payments@example.org",
+        "cc": "",
+        "subject": "Alternative payment arrangement for claim {ucRef}",
+        "body": "On {apaRequested} we asked for the housing element of Universal Credit claim {ucRef} ({firstName} {lastName}) to be paid straight to Harbour Homes Ltd, tenancy {tenancyRef}. The landlord’s possession claim is heard on {hearingDate}. Please decide the request before then.\n\nHousing Support Team\nNorthshire Council"
+      },
+      "step": {
+        "text": "Chase the request: email the Universal Credit service, using these words.",
+        "links": [],
+        "when": [
+          {
+            "field": "areTheArrearsMoreThanTwoMonthsRent",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasHarbourHomesServedANoticeOfSeekingPos",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasTheCourtListedAHearingDate",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "doesTheClientGetUniversalCredit",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "whoIsTheHousingElementPaidTo",
+            "is": "equals",
+            "value": "The claimant"
+          },
+          {
+            "field": "isTheClientInWorkEmployedOrSelfEmployed",
+            "is": "equals",
+            "value": "No"
+          },
+          {
+            "field": "hasAnAlternativePaymentArrangementBeenRe",
+            "is": "equals",
+            "value": "Yes"
+          }
+        ]
+      },
+      "procedure": [
+        "r28"
+      ],
+      "drafted": true
+    },
+    {
+      "id": "p-r29",
+      "role": "guide",
+      "name": "Open the case notes from the case.",
+      "url": "http://localhost:8787/demo/p-r29.html",
+      "required": [],
+      "draft": null,
+      "match": "",
+      "step": {
+        "text": "Open the case notes from the case.\nAnswer “Does a note say the client agreed to the housing element being paid to Harbour…”",
+        "links": [],
+        "when": [
+          {
+            "field": "areTheArrearsMoreThanTwoMonthsRent",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasHarbourHomesServedANoticeOfSeekingPos",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasTheCourtListedAHearingDate",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "doesTheClientGetUniversalCredit",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "whoIsTheHousingElementPaidTo",
+            "is": "equals",
+            "value": "The claimant"
+          },
+          {
+            "field": "isTheClientInWorkEmployedOrSelfEmployed",
+            "is": "equals",
+            "value": "No"
+          },
+          {
+            "field": "hasAnAlternativePaymentArrangementBeenRe",
+            "is": "equals",
+            "value": "No"
+          }
+        ]
+      },
+      "procedure": [
+        "r29"
+      ],
+      "drafted": true
+    },
+    {
+      "id": "p-r31",
+      "role": "input",
+      "name": "Note the date of that note.",
+      "url": "",
+      "required": [],
+      "draft": {
+        "kind": "extract",
+        "profile": {
+          "id": "x-p-r31",
+          "match": [
+            "http://localhost:8787/demo/*"
+          ],
+          "fields": {
+            "consentDate": "#consentDate"
+          }
+        },
+        "tested": {
+          "ok": true,
+          "fields": {},
+          "leaks": [],
+          "snapshot": "{\"fields\":{\"consentDate\":\"#consentDate\"},\"id\":\"x-p-r31\",\"match\":[\"http://localhost:8787/demo/*\"]}"
+        }
+      },
+      "step": {
+        "text": "Note the date of that note.",
+        "links": [],
+        "when": [
+          {
+            "field": "areTheArrearsMoreThanTwoMonthsRent",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasHarbourHomesServedANoticeOfSeekingPos",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasTheCourtListedAHearingDate",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "doesTheClientGetUniversalCredit",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "whoIsTheHousingElementPaidTo",
+            "is": "equals",
+            "value": "The claimant"
+          },
+          {
+            "field": "isTheClientInWorkEmployedOrSelfEmployed",
+            "is": "equals",
+            "value": "No"
+          },
+          {
+            "field": "hasAnAlternativePaymentArrangementBeenRe",
+            "is": "equals",
+            "value": "No"
+          },
+          {
+            "field": "doesANoteSayTheClientAgreedToTheHousingE",
+            "is": "equals",
+            "value": "Yes"
+          }
+        ]
+      },
+      "procedure": [
+        "r31"
+      ],
+      "drafted": true
+    },
+    {
+      "id": "p-r32",
+      "role": "email",
+      "name": "Ask for an arrangement: email the Universal Credit service, using these words.",
+      "url": "",
+      "required": [],
+      "draft": null,
+      "email": {
+        "to": "uc.payments@example.org",
+        "cc": "",
+        "subject": "Alternative payment arrangement for claim {ucRef}",
+        "body": "Please pay the housing element of Universal Credit claim {ucRef} ({firstName} {lastName}) straight to Harbour Homes Ltd, tenancy {tenancyRef}. The client agreed on {consentDate}. The arrears are £{arrears}, and the landlord’s possession claim is heard on {hearingDate}.\n\nHousing Support Team\nNorthshire Council"
+      },
+      "step": {
+        "text": "Ask for an arrangement: email the Universal Credit service, using these words.",
+        "links": [],
+        "when": [
+          {
+            "field": "areTheArrearsMoreThanTwoMonthsRent",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasHarbourHomesServedANoticeOfSeekingPos",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasTheCourtListedAHearingDate",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "doesTheClientGetUniversalCredit",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "whoIsTheHousingElementPaidTo",
+            "is": "equals",
+            "value": "The claimant"
+          },
+          {
+            "field": "isTheClientInWorkEmployedOrSelfEmployed",
+            "is": "equals",
+            "value": "No"
+          },
+          {
+            "field": "hasAnAlternativePaymentArrangementBeenRe",
+            "is": "equals",
+            "value": "No"
+          },
+          {
+            "field": "doesANoteSayTheClientAgreedToTheHousingE",
+            "is": "equals",
+            "value": "Yes"
+          }
+        ]
+      },
+      "procedure": [
+        "r32"
+      ],
+      "drafted": true
+    },
+    {
+      "id": "p-r33",
+      "role": "email",
+      "name": "Ask the client: email them, using these words.",
+      "url": "",
+      "required": [],
+      "draft": null,
+      "email": {
+        "to": "{email}",
+        "cc": "",
+        "subject": "Paying your rent straight to Harbour Homes",
+        "body": "Dear {firstName} {lastName},\n\nHarbour Homes has asked the court for possession of your home, and the hearing is on {hearingDate}. If the housing element of your Universal Credit is paid straight to Harbour Homes, your arrears stop growing, and the court takes that into account.\n\nPlease reply to say whether you agree, quoting case {caseRef}.\n\nHousing Support Team\nNorthshire Council"
+      },
+      "step": {
+        "text": "Ask the client: email them, using these words.",
+        "links": [],
+        "when": [
+          {
+            "field": "areTheArrearsMoreThanTwoMonthsRent",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasHarbourHomesServedANoticeOfSeekingPos",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "hasTheCourtListedAHearingDate",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "doesTheClientGetUniversalCredit",
+            "is": "equals",
+            "value": "Yes"
+          },
+          {
+            "field": "whoIsTheHousingElementPaidTo",
+            "is": "equals",
+            "value": "The claimant"
+          },
+          {
+            "field": "isTheClientInWorkEmployedOrSelfEmployed",
+            "is": "equals",
+            "value": "No"
+          },
+          {
+            "field": "hasAnAlternativePaymentArrangementBeenRe",
+            "is": "equals",
+            "value": "No"
+          },
+          {
+            "field": "doesANoteSayTheClientAgreedToTheHousingE",
+            "is": "equals",
+            "value": "No"
+          }
+        ]
+      },
+      "procedure": [
+        "r33"
+      ],
+      "drafted": true
+    },
+    {
+      "id": "p-r35",
+      "role": "guide",
+      "name": "Back on the case page, press Mark as done.",
+      "url": "http://localhost:8787/demo/p-r35.html",
+      "required": [],
+      "draft": null,
+      "match": "",
+      "step": {
+        "text": "Back on the case page, press Mark as done.",
+        "links": []
+      },
+      "procedure": [
+        "r35"
+      ],
+      "drafted": true
+    }
+  ],
+  "journey": [
+    "p-r1",
+    "p-r2",
+    "p-r4",
+    "p-r6",
+    "p-r7",
+    "p-r9",
+    "p-r11",
+    "p-r13",
+    "p-r14",
+    "p-r16",
+    "p-r18a",
+    "p-r18c",
+    "p-r18e",
+    "p-r20",
+    "p-r22",
+    "p-r23",
+    "p-r24a",
+    "p-r24c",
+    "p-r24e",
+    "p-r25",
+    "p-r27",
+    "p-r28",
+    "p-r29",
+    "p-r31",
+    "p-r32",
+    "p-r33",
+    "p-r35"
+  ],
+  "timelines": [],
+  "procedure": {
+    "id": "arrears-recovery",
+    "version": "2026-12-10",
+    "name": "Rent arrears recovery",
+    "from": "library",
+    "doc": {
+      "schema": "powerloader-procedure/2",
+      "id": "arrears-recovery",
+      "name": "Rent arrears recovery",
+      "version": "2026-12-10",
+      "summary": "Act on a Harbour Homes tenant’s rent arrears before they lose their home",
+      "tags": [
+        "housing",
+        "rent",
+        "arrears"
+      ],
+      "source": {
+        "url": "http://localhost:8787/demo/intranet/arrears-recovery.html",
+        "updated": "2026-12-10"
+      },
+      "systems": [
+        {
+          "id": "cm",
+          "name": "Case Manager"
+        },
+        {
+          "id": "harbourHomes",
+          "name": "Harbour Homes partner portal",
+          "hint": "Open the Rent account link on the case"
+        },
+        {
+          "id": "biv",
+          "name": "Benefits and Income Verification",
+          "hint": "Open the Employment and income link on the case"
+        }
+      ],
+      "intro": "When a Harbour Homes tenant falls behind with their rent, we act before they lose their home. What we do depends on how far behind they are, how far Harbour Homes has gone towards court, and how their rent is paid. This procedure takes you through each of those in turn.\n\nWho this applies to: every caseworker in the Housing Support Team with a case for a Harbour Homes tenant in arrears.\n\nWhat you need before you start: access to Case Manager, the Harbour Homes partner portal and Benefits and Income Verification; somewhere to note values as you go.",
+      "values": [
+        {
+          "id": "caseRef",
+          "name": "Case reference"
+        },
+        {
+          "id": "clientId",
+          "name": "Client ID"
+        },
+        {
+          "id": "firstName",
+          "name": "First name"
+        },
+        {
+          "id": "lastName",
+          "name": "Last name"
+        },
+        {
+          "id": "dob",
+          "name": "Date of birth",
+          "type": "date"
+        },
+        {
+          "id": "nino",
+          "name": "NI number",
+          "type": "nino"
+        },
+        {
+          "id": "address",
+          "name": "Address"
+        },
+        {
+          "id": "postcode",
+          "name": "Postcode",
+          "type": "postcode"
+        },
+        {
+          "id": "email",
+          "name": "Email address",
+          "type": "email"
+        },
+        {
+          "id": "landlord",
+          "name": "Landlord"
+        },
+        {
+          "id": "tenancyRef",
+          "name": "Landlord reference",
+          "note": "The Harbour Homes tenancy reference, which starts HH-"
+        },
+        {
+          "id": "monthlyRent",
+          "name": "Monthly rent",
+          "type": "money"
+        },
+        {
+          "id": "tenancyStart",
+          "name": "Tenancy start date",
+          "type": "date"
+        },
+        {
+          "id": "arrears",
+          "name": "Arrears",
+          "type": "money"
+        },
+        {
+          "id": "twoMonthsRent",
+          "name": "Two months’ rent",
+          "type": "money",
+          "note": "The monthly rent twice over",
+          "derive": {
+            "sum": [
+              "monthlyRent",
+              "monthlyRent"
+            ]
+          }
+        },
+        {
+          "id": "noticeServed",
+          "name": "Date the notice was served",
+          "type": "date"
+        },
+        {
+          "id": "hearingDate",
+          "name": "Hearing date",
+          "type": "date"
+        },
+        {
+          "id": "employmentStatus",
+          "name": "Employment status"
+        },
+        {
+          "id": "currentEmployer",
+          "name": "Current employer"
+        },
+        {
+          "id": "weeklyIncome",
+          "name": "Weekly income",
+          "type": "money"
+        },
+        {
+          "id": "ucClaim",
+          "name": "Universal Credit",
+          "note": "What the income record says for Universal Credit"
+        },
+        {
+          "id": "ucRef",
+          "name": "Claim reference",
+          "note": "The Universal Credit claim reference, which starts UC-"
+        },
+        {
+          "id": "housingElement",
+          "name": "Housing element",
+          "type": "money",
+          "note": "The monthly amount"
+        },
+        {
+          "id": "apaRequested",
+          "name": "Date the arrangement was asked for",
+          "type": "date"
+        },
+        {
+          "id": "consentDate",
+          "name": "Date the client agreed",
+          "type": "date"
+        },
+        {
+          "id": "reason",
+          "name": "Why is help needed?",
+          "type": "longtext"
+        },
+        {
+          "id": "dhpRef",
+          "name": "Application reference",
+          "note": "On the screen that follows once the application is submitted: DHP- and five digits"
+        },
+        {
+          "id": "outcome",
+          "name": "Outcome",
+          "type": "longtext"
+        }
+      ],
+      "steps": [
+        {
+          "id": "r1",
+          "kind": "visit",
+          "text": "Open the case.",
+          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r1.html",
+          "system": "cm"
+        },
+        {
+          "id": "r2",
+          "kind": "read",
+          "text": "On the case page, note the case reference from Case summary, and from Client: the client ID, the name, the date of birth, the NI number, the address and postcode, the email address, the landlord and the Landlord reference (HH-).",
+          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r2.html",
+          "system": "cm",
+          "reads": [
+            "caseRef",
+            "clientId",
+            "firstName",
+            "lastName",
+            "dob",
+            "nino",
+            "address",
+            "postcode",
+            "email",
+            "landlord",
+            "tenancyRef"
+          ]
+        },
+        {
+          "id": "r3",
+          "kind": "visit",
+          "text": "Open the Rent account link on the case.",
+          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r3.html",
+          "system": "harbourHomes"
+        },
+        {
+          "id": "r4",
+          "kind": "read",
+          "text": "Note the monthly rent, the tenancy start date and the arrears (open Rent account balance).",
+          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r4.html",
+          "system": "harbourHomes",
+          "reads": [
+            "monthlyRent",
+            "tenancyStart",
+            "arrears"
+          ]
+        },
+        {
+          "id": "r5",
+          "kind": "decide",
+          "text": "Are the arrears more than two months’ rent?",
+          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r5.html",
+          "answers": [
+            {
+              "answer": "No",
+              "steps": [
+                {
+                  "id": "r6",
+                  "kind": "email",
+                  "text": "Send arrears advice: email the client, using these words.",
+                  "url": "http://localhost:8787/demo/handbook/arrears-recovery/r6.html",
+                  "email": {
+                    "to": "{email}",
+                    "subject": "Your rent account {tenancyRef}",
+                    "body": "Dear {firstName} {lastName},\n\nYour Harbour Homes rent account {tenancyRef} is £{arrears} behind. We can help you make a plan to pay it back, and check you are getting all the help with your rent you are entitled to.\n\nPlease reply to this email, quoting case {caseRef}, and we will call you.\n\nHousing Support Team\nNorthshire Council"
+                  }
+                }
+              ]
+            },
+            {
+              "answer": "Yes",
+              "when": {
+                "value": "arrears",
+                "above": "twoMonthsRent"
+              },
+              "steps": [
+                {
+                  "id": "r7",
+                  "kind": "other",
+                  "text": "On the tenancy page, look at Legal action.",
+                  "url": "http://localhost:8787/demo/handbook/arrears-recovery/r7.html"
+                },
+                {
+                  "id": "r8",
+                  "kind": "decide",
+                  "text": "Has Harbour Homes served a notice of seeking possession?",
+                  "url": "http://localhost:8787/demo/handbook/arrears-recovery/r8.html",
+                  "answers": [
+                    {
+                      "answer": "No",
+                      "steps": [
+                        {
+                          "id": "r9",
+                          "kind": "email",
+                          "text": "Ask Harbour Homes to hold off: email Harbour Homes’ recovery team, using these words.",
+                          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r9.html",
+                          "email": {
+                            "to": "rents.team@example.com",
+                            "subject": "Arrears on tenancy {tenancyRef}",
+                            "body": "We are working with {firstName} {lastName} (case {caseRef}) on the arrears of £{arrears} on tenancy {tenancyRef}. Please hold off serving a notice for 28 days while we agree a repayment plan with them.\n\nHousing Support Team\nNorthshire Council"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "answer": "Yes",
+                      "steps": [
+                        {
+                          "id": "r10",
+                          "kind": "visit",
+                          "text": "Open the notice.",
+                          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r10.html",
+                          "system": "harbourHomes"
+                        },
+                        {
+                          "id": "r11",
+                          "kind": "read",
+                          "text": "Note the date it was served.",
+                          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r11.html",
+                          "system": "harbourHomes",
+                          "reads": [
+                            "noticeServed"
+                          ]
+                        },
+                        {
+                          "id": "r12",
+                          "kind": "decide",
+                          "text": "Has the court listed a hearing date?",
+                          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r12.html",
+                          "answers": [
+                            {
+                              "answer": "No",
+                              "steps": [
+                                {
+                                  "id": "r13",
+                                  "kind": "email",
+                                  "text": "Email Harbour Homes’ recovery team, using these words.",
+                                  "url": "http://localhost:8787/demo/handbook/arrears-recovery/r13.html",
+                                  "email": {
+                                    "to": "rents.team@example.com",
+                                    "subject": "Notice served on tenancy {tenancyRef}",
+                                    "body": "You served notice of seeking possession on {firstName} {lastName}, tenancy {tenancyRef}, on {noticeServed}. We are working with them (case {caseRef}) on the arrears of £{arrears}. Please don’t issue a possession claim for 28 days while we agree a repayment plan.\n\nHousing Support Team\nNorthshire Council"
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "answer": "Yes",
+                              "steps": [
+                                {
+                                  "id": "r14",
+                                  "kind": "read",
+                                  "text": "Note the hearing date.",
+                                  "url": "http://localhost:8787/demo/handbook/arrears-recovery/r14.html",
+                                  "system": "harbourHomes",
+                                  "reads": [
+                                    "hearingDate"
+                                  ]
+                                },
+                                {
+                                  "id": "r15",
+                                  "kind": "visit",
+                                  "text": "Open the Employment and income link on the case.",
+                                  "url": "http://localhost:8787/demo/handbook/arrears-recovery/r15.html",
+                                  "system": "biv"
+                                },
+                                {
+                                  "id": "r16",
+                                  "kind": "read",
+                                  "text": "Note the employment status, the current employer, the weekly income and what it says for Universal Credit.",
+                                  "url": "http://localhost:8787/demo/handbook/arrears-recovery/r16.html",
+                                  "system": "biv",
+                                  "reads": [
+                                    "employmentStatus",
+                                    "currentEmployer",
+                                    "weeklyIncome",
+                                    "ucClaim"
+                                  ]
+                                },
+                                {
+                                  "id": "r17",
+                                  "kind": "decide",
+                                  "text": "Does the client get Universal Credit?",
+                                  "url": "http://localhost:8787/demo/handbook/arrears-recovery/r17.html",
+                                  "answers": [
+                                    {
+                                      "answer": "No",
+                                      "steps": [
+                                        {
+                                          "id": "r18a",
+                                          "kind": "visit",
+                                          "text": "Open Apply for a discretionary housing payment from the case’s Forms.",
+                                          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r18a.html",
+                                          "system": "cm"
+                                        },
+                                        {
+                                          "id": "r18b",
+                                          "kind": "note",
+                                          "text": "Under Why is help needed? write in your own words why, giving the hearing date.",
+                                          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r18b.html",
+                                          "notes": "reason"
+                                        },
+                                        {
+                                          "id": "r18c",
+                                          "kind": "fill",
+                                          "text": "Fill in the client’s details from the case (step 1), the tenancy from Harbour Homes (step 2), and the current employer, weekly income and Universal Credit as the income record shows them (step 7).",
+                                          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r18c.html",
+                                          "system": "cm",
+                                          "fills": [
+                                            "firstName",
+                                            "lastName",
+                                            "dob",
+                                            "nino",
+                                            "address",
+                                            "postcode",
+                                            "landlord",
+                                            "tenancyStart",
+                                            "monthlyRent",
+                                            "arrears",
+                                            "currentEmployer",
+                                            "weeklyIncome",
+                                            "ucClaim",
+                                            "reason"
+                                          ]
+                                        },
+                                        {
+                                          "id": "r18d",
+                                          "kind": "other",
+                                          "text": "Submit the application.",
+                                          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r18d.html"
+                                        },
+                                        {
+                                          "id": "r18e",
+                                          "kind": "read",
+                                          "text": "The screen that follows gives its reference (DHP- and five digits): note it.",
+                                          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r18e.html",
+                                          "reads": [
+                                            "dhpRef"
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "answer": "Yes",
+                                      "steps": [
+                                        {
+                                          "id": "r19",
+                                          "kind": "visit",
+                                          "text": "Open the award under Benefits.",
+                                          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r19.html",
+                                          "system": "biv"
+                                        },
+                                        {
+                                          "id": "r20",
+                                          "kind": "read",
+                                          "text": "Note the claim reference and the housing element’s monthly amount.",
+                                          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r20.html",
+                                          "system": "biv",
+                                          "reads": [
+                                            "ucRef",
+                                            "housingElement"
+                                          ]
+                                        },
+                                        {
+                                          "id": "r21",
+                                          "kind": "decide",
+                                          "text": "Who is the housing element paid to?",
+                                          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r21.html",
+                                          "answers": [
+                                            {
+                                              "answer": "Harbour Homes already (a managed payment)",
+                                              "steps": [
+                                                {
+                                                  "id": "r22",
+                                                  "kind": "email",
+                                                  "text": "A managed payment is in place: email Harbour Homes’ recovery team, using these words.",
+                                                  "url": "http://localhost:8787/demo/handbook/arrears-recovery/r22.html",
+                                                  "email": {
+                                                    "to": "rents.team@example.com",
+                                                    "subject": "Hearing on {hearingDate}: tenancy {tenancyRef}",
+                                                    "body": "Universal Credit for {firstName} {lastName} (claim {ucRef}) already pays £{housingElement} a month of their rent straight to you, tenancy {tenancyRef}. Please tell the court at the hearing on {hearingDate}, and ask for the claim to be adjourned while the arrears of £{arrears} are paid off.\n\nHousing Support Team\nNorthshire Council"
+                                                  }
+                                                }
+                                              ]
+                                            },
+                                            {
+                                              "answer": "The claimant",
+                                              "steps": [
+                                                {
+                                                  "id": "r23",
+                                                  "kind": "decide",
+                                                  "text": "Is the client in work (employed or self-employed)?",
+                                                  "url": "http://localhost:8787/demo/handbook/arrears-recovery/r23.html",
+                                                  "answers": [
+                                                    {
+                                                      "answer": "Yes",
+                                                      "when": {
+                                                        "any": [
+                                                          {
+                                                            "value": "employmentStatus",
+                                                            "equals": "Employed (full-time)"
+                                                          },
+                                                          {
+                                                            "value": "employmentStatus",
+                                                            "equals": "Employed (part-time)"
+                                                          },
+                                                          {
+                                                            "value": "employmentStatus",
+                                                            "equals": "Employed (zero-hours)"
+                                                          },
+                                                          {
+                                                            "value": "employmentStatus",
+                                                            "equals": "Self-employed"
+                                                          }
+                                                        ]
+                                                      },
+                                                      "steps": [
+                                                        {
+                                                          "id": "r24a",
+                                                          "kind": "visit",
+                                                          "text": "Open Apply for a discretionary housing payment from the case’s Forms.",
+                                                          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r24a.html",
+                                                          "system": "cm"
+                                                        },
+                                                        {
+                                                          "id": "r24b",
+                                                          "kind": "note",
+                                                          "text": "Under Why is help needed? write in your own words why, giving the hearing date.",
+                                                          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r24b.html",
+                                                          "notes": "reason"
+                                                        },
+                                                        {
+                                                          "id": "r24c",
+                                                          "kind": "fill",
+                                                          "text": "Fill in the client’s details from the case (step 1), the tenancy from Harbour Homes (step 2), and the current employer, weekly income and Universal Credit as the income record shows them (step 7).",
+                                                          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r24c.html",
+                                                          "system": "cm",
+                                                          "fills": [
+                                                            "firstName",
+                                                            "lastName",
+                                                            "dob",
+                                                            "nino",
+                                                            "address",
+                                                            "postcode",
+                                                            "landlord",
+                                                            "tenancyStart",
+                                                            "monthlyRent",
+                                                            "arrears",
+                                                            "currentEmployer",
+                                                            "weeklyIncome",
+                                                            "ucClaim",
+                                                            "reason"
+                                                          ]
+                                                        },
+                                                        {
+                                                          "id": "r24d",
+                                                          "kind": "other",
+                                                          "text": "Submit the application.",
+                                                          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r24d.html"
+                                                        },
+                                                        {
+                                                          "id": "r24e",
+                                                          "kind": "read",
+                                                          "text": "The screen that follows gives its reference (DHP- and five digits): note it.",
+                                                          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r24e.html",
+                                                          "reads": [
+                                                            "dhpRef"
+                                                          ]
+                                                        }
+                                                      ]
+                                                    },
+                                                    {
+                                                      "answer": "No",
+                                                      "steps": [
+                                                        {
+                                                          "id": "r25",
+                                                          "kind": "other",
+                                                          "text": "An alternative payment arrangement pays the housing element straight to Harbour Homes. Look at the award’s Alternative payment arrangement.",
+                                                          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r25.html"
+                                                        },
+                                                        {
+                                                          "id": "r26",
+                                                          "kind": "decide",
+                                                          "text": "Has an alternative payment arrangement been requested?",
+                                                          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r26.html",
+                                                          "answers": [
+                                                            {
+                                                              "answer": "Yes",
+                                                              "steps": [
+                                                                {
+                                                                  "id": "r27",
+                                                                  "kind": "read",
+                                                                  "text": "Note the date it was asked for.",
+                                                                  "url": "http://localhost:8787/demo/handbook/arrears-recovery/r27.html",
+                                                                  "system": "biv",
+                                                                  "reads": [
+                                                                    "apaRequested"
+                                                                  ]
+                                                                },
+                                                                {
+                                                                  "id": "r28",
+                                                                  "kind": "email",
+                                                                  "text": "Chase the request: email the Universal Credit service, using these words.",
+                                                                  "url": "http://localhost:8787/demo/handbook/arrears-recovery/r28.html",
+                                                                  "email": {
+                                                                    "to": "uc.payments@example.org",
+                                                                    "subject": "Alternative payment arrangement for claim {ucRef}",
+                                                                    "body": "On {apaRequested} we asked for the housing element of Universal Credit claim {ucRef} ({firstName} {lastName}) to be paid straight to Harbour Homes Ltd, tenancy {tenancyRef}. The landlord’s possession claim is heard on {hearingDate}. Please decide the request before then.\n\nHousing Support Team\nNorthshire Council"
+                                                                  }
+                                                                }
+                                                              ]
+                                                            },
+                                                            {
+                                                              "answer": "No",
+                                                              "steps": [
+                                                                {
+                                                                  "id": "r29",
+                                                                  "kind": "visit",
+                                                                  "text": "Open the case notes from the case.",
+                                                                  "url": "http://localhost:8787/demo/handbook/arrears-recovery/r29.html",
+                                                                  "system": "cm"
+                                                                },
+                                                                {
+                                                                  "id": "r30",
+                                                                  "kind": "decide",
+                                                                  "text": "Does a note say the client agreed to the housing element being paid to Harbour Homes?",
+                                                                  "url": "http://localhost:8787/demo/handbook/arrears-recovery/r30.html",
+                                                                  "answers": [
+                                                                    {
+                                                                      "answer": "Yes",
+                                                                      "steps": [
+                                                                        {
+                                                                          "id": "r31",
+                                                                          "kind": "read",
+                                                                          "text": "Note the date of that note.",
+                                                                          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r31.html",
+                                                                          "system": "cm",
+                                                                          "reads": [
+                                                                            "consentDate"
+                                                                          ]
+                                                                        },
+                                                                        {
+                                                                          "id": "r32",
+                                                                          "kind": "email",
+                                                                          "text": "Ask for an arrangement: email the Universal Credit service, using these words.",
+                                                                          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r32.html",
+                                                                          "email": {
+                                                                            "to": "uc.payments@example.org",
+                                                                            "subject": "Alternative payment arrangement for claim {ucRef}",
+                                                                            "body": "Please pay the housing element of Universal Credit claim {ucRef} ({firstName} {lastName}) straight to Harbour Homes Ltd, tenancy {tenancyRef}. The client agreed on {consentDate}. The arrears are £{arrears}, and the landlord’s possession claim is heard on {hearingDate}.\n\nHousing Support Team\nNorthshire Council"
+                                                                          }
+                                                                        }
+                                                                      ]
+                                                                    },
+                                                                    {
+                                                                      "answer": "No",
+                                                                      "steps": [
+                                                                        {
+                                                                          "id": "r33",
+                                                                          "kind": "email",
+                                                                          "text": "Ask the client: email them, using these words.",
+                                                                          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r33.html",
+                                                                          "email": {
+                                                                            "to": "{email}",
+                                                                            "subject": "Paying your rent straight to Harbour Homes",
+                                                                            "body": "Dear {firstName} {lastName},\n\nHarbour Homes has asked the court for possession of your home, and the hearing is on {hearingDate}. If the housing element of your Universal Credit is paid straight to Harbour Homes, your arrears stop growing, and the court takes that into account.\n\nPlease reply to say whether you agree, quoting case {caseRef}.\n\nHousing Support Team\nNorthshire Council"
+                                                                          }
+                                                                        }
+                                                                      ]
+                                                                    }
+                                                                  ]
+                                                                }
+                                                              ]
+                                                            }
+                                                          ]
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "r34",
+          "kind": "note",
+          "text": "Write what you did and why as a case note, in your own words.",
+          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r34.html",
+          "notes": "outcome"
+        },
+        {
+          "id": "r35",
+          "kind": "visit",
+          "text": "Back on the case page, press Mark as done.",
+          "url": "http://localhost:8787/demo/handbook/arrears-recovery/r35.html",
+          "system": "cm"
+        }
+      ]
+    },
+    "notNeeded": [],
+    "grounded": [
+      {
+        "route": "r5=No",
+        "on": "2026-12-02"
+      },
+      {
+        "route": "r5=Yes>r8=No",
+        "on": "2026-12-02"
+      },
+      {
+        "route": "r5=Yes>r8=Yes>r12=No",
+        "on": "2026-12-09"
+      },
+      {
+        "route": "r5=Yes>r8=Yes>r12=Yes>r17=Yes>r21=Harbour Homes already (a managed payment)",
+        "on": "2026-12-09"
+      },
+      {
+        "route": "r5=Yes>r8=Yes>r12=Yes>r17=Yes>r21=The claimant>r23=No>r26=No>r30=Yes",
+        "on": "2026-12-09"
+      },
+      {
+        "route": "r5=Yes>r8=Yes>r12=Yes>r17=Yes>r21=The claimant>r23=No>r26=No>r30=No",
+        "on": "2026-12-09"
+      }
+    ]
+  }
+}

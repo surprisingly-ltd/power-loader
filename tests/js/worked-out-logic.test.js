@@ -7,9 +7,9 @@ import { readFileSync } from 'node:fs';
 import '../../extension/lib/extract.js';
 import '../../extension/lib/locators.js';
 import { addDays, ageOn, compare, compareText, conditionText, deriveErrors, todayIso, workOut } from '../../extension/lib/logic.js';
-import { KINDS, SCHEMA, SCHEMA_2, deriveWords, draftFromProcedure, flattenSteps, kindOf, messWarnings, procedureFromAnswer, procedureSchemaFor, readProcedure, validateProcedure, whenWords } from '../../extension/lib/procedures.js';
-import { FLOW_SCHEMA, FLOW_SCHEMA_2, addWaitPage, addPage, applyPageAnswer, firstWordBool, compileFlow, exportFlow, flowSchemaFor, importFlow, isWaitPage, newFlow, setWait, validateFlow } from '../../extension/lib/flows.js';
-import { caseWaiting, goBack, markStep, nextStepAction, startWait, stepNeeded, waitOf, whenErrors } from '../../extension/lib/journey.js';
+import { KINDS, SCHEMA, SCHEMA_2, SCHEMA_3, deriveWords, draftFromProcedure, flattenSteps, kindOf, messWarnings, procedureFromAnswer, readProcedure, validateProcedure, whenWords } from '../../extension/lib/procedures.js';
+import { FLOW_SCHEMA, addWaitPage, addPage, applyPageAnswer, firstWordBool, compileFlow, exportFlow, flowSchemaFor, importFlow, isWaitPage, newFlow, setWait, validateFlow } from '../../extension/lib/flows.js';
+import { caseWaiting, caseWay, goBack, markStep, nextStepAction, startWait, waitOf, whenErrors } from '../../extension/lib/journey.js';
 import { validateValue } from '../../extension/lib/fields.js';
 import { buildFillPlan } from '../../extension/lib/fill.js';
 import { conditionHolds, conditionWords, fieldState, fromWords, setManual } from '../../extension/lib/case.js';
@@ -63,13 +63,10 @@ test('a choice is worked out from its first entry that holds, and isn’t while 
 
 // ------------------------------------------------------------------ procedures
 
-test('a procedure is version 2 only when it uses what version 2 adds; version 1 reads exactly as before', () => {
+test('version 1 reads exactly as before: what version 2 adds is a key it doesn’t use', () => {
   const v1 = { schema: SCHEMA, id: 'x', name: 'X', values: [{ id: 'a', name: 'A', type: 'money' }], steps: [{ id: 's1', kind: 'read', text: 'Read A', reads: ['a'] }] };
-  assert.equal(procedureSchemaFor(v1), SCHEMA);
-  assert.equal(procedureSchemaFor({ ...v1, steps: [{ ...v1.steps[0], url: 'https://p.example/s1' }] }), SCHEMA_2);
-  assert.equal(procedureSchemaFor({ ...v1, steps: [...v1.steps, { id: 's2', kind: 'wait', text: 'Wait', days: 3 }] }), SCHEMA_2);
-  assert.equal(procedureSchemaFor({ ...v1, values: [...v1.values, { id: 'b', name: 'B', type: 'money', derive: { sum: ['a', 'a'] } }] }), SCHEMA_2);
-  assert.equal(procedureSchemaFor(HARDSHIP), SCHEMA_2);
+  assert.deepEqual(validateProcedure(v1), { errors: [], warnings: [] });
+  assert.match(validateProcedure({ ...v1, values: [...v1.values, { id: 'b', name: 'B', type: 'money', derive: { sum: ['a', 'a'] } }] }).warnings.join(), /"derive": it is ignored/);
   // Version 1's wait is a kind it doesn't know: other, as it always was; its days aren't checked.
   const old = { ...v1, steps: [...v1.steps, { id: 's2', kind: 'wait', text: 'Wait a fortnight', days: 'two weeks' }] };
   assert.deepEqual(validateProcedure(old).errors, []);
@@ -125,7 +122,7 @@ test('later work: after a wait it is this procedure’s; without one, version 2 
 
 // ------------------------------------------------------------------ flows
 
-test('drafted from it: decisions are choices worked out, values worked out, the wait a page; the flow is version 2', () => {
+test('drafted from it: decisions are choices worked out, values worked out, the wait a page', () => {
   const { flow } = draftFromProcedure(HARDSHIP, { at });
   const byStep = (id) => Object.entries(flow.fields).find(([, f]) => f.procedure === id);
   const [k5, f5] = byStep('h5');
@@ -136,18 +133,18 @@ test('drafted from it: decisions are choices worked out, values worked out, the 
   const wait = flow.pages.find((p) => p.procedure.includes('h28'));
   assert.ok(isWaitPage(wait));
   assert.deepEqual(wait.wait, { days: 14 });
-  assert.equal(flowSchemaFor(flow), FLOW_SCHEMA_2);
+  assert.equal(flowSchemaFor(flow), FLOW_SCHEMA);
   assert.deepEqual(validateFlow(flow).filter((i) => i.level === 'error'), []);
   // Exported and imported again: the same.
   const back = importFlow(exportFlow(flow));
-  assert.equal(exportFlow(flow).schema, FLOW_SCHEMA_2);
+  assert.equal(exportFlow(flow).schema, FLOW_SCHEMA);
   assert.deepEqual(back.fields[k5].derive, f5.derive);
   assert.deepEqual(back.pages.find(isWaitPage).wait, { days: 14 });
-  // A flow with none of it stays version 1; a newer version is refused, as before.
+  // A flow with none of it is the same version; a newer version is refused, as before.
   const plain = newFlow({ name: 'Plain' });
   assert.equal(flowSchemaFor(plain), FLOW_SCHEMA);
   assert.equal(exportFlow(plain).schema, FLOW_SCHEMA);
-  assert.throws(() => importFlow({ ...exportFlow(flow), schema: 'powerloader-flow/5' }), /newer Power Loader/);
+  assert.throws(() => importFlow({ ...exportFlow(flow), schema: 'powerloader-flow/6' }), /newer Power Loader/);
 });
 
 test('a flow’s worked-out values are checked: types, sources, cycles; and so are a library’s', () => {
@@ -182,7 +179,7 @@ test('a wait made in the flow builder: a page with its days, no address, nothing
   assert.deepEqual(p.wait, { days: 21 });
   setWait(p, '999');
   assert.equal(p.wait.days, 365, 'at most a year');
-  assert.equal(flowSchemaFor(flow), FLOW_SCHEMA_2);
+  assert.equal(flowSchemaFor(flow), FLOW_SCHEMA);
   assert.deepEqual(validateFlow(flow).filter((i) => i.pageId === p.id && i.level === 'error'), []);
   assert.deepEqual(compileFlow(flow).files['steps.json'].steps.find((s) => s.id === p.id).wait, { days: 365 });
 });
@@ -218,7 +215,7 @@ test('a case: decisions and values worked out from what it has, with the reason;
   assert.equal(fieldState(c2, lib, key('h12')).worked.reason, 'Employment status isn’t Not working and Universal Credit isn’t Yes');
   // Not judged while a value it needs isn't there: the caseworker is asked, as before.
   assert.equal(fieldState(blank(), lib, key('h5')).status, 'missing');
-  assert.equal(stepNeeded(blank(), lib, lib.steps.find((s) => s.id === 'p-h7')), null);
+  assert.equal(caseWay(blank(), lib).on.has('p-h7'), false, 'the way waits at the question');
   // Changed by the caseworker: theirs, and what was worked out is kept to show.
   setManual(c, key('h5'), 'No, £500 or less');
   const changed = fieldState(c, lib, key('h5'));
@@ -240,7 +237,9 @@ test('a wait in a case: started, the date to check again, still open; then carry
   const { flow } = draftFromProcedure(HARDSHIP, { at });
   const lib = caseLib(flow);
   const wait = lib.steps.find((s) => s.wait);
-  const c = blank();
+  // Answers that take the case's way to the wait: worked out from these, or given.
+  const key = (id) => Object.keys(flow.fields).find((k) => flow.fields[k].procedure === id);
+  const c = typed(lib, { arrears: '1623.55', dob: '1983-07-19', employmentStatus: 'Not working', [key('h18')]: 'No', [key('h19')]: 'Under £700', [key('h20')]: 'Yes' });
   // Every step before it done or not needed, so the wait is the open step.
   const { markStep } = { markStep: (cs, id) => { cs.steps[id] = { done: true }; } };
   for (const s of lib.steps) { if (s.id === wait.id) break; markStep(c, s.id); }
@@ -269,7 +268,7 @@ test('a wait in a case: started, the date to check again, still open; then carry
 
 // ------------------------------------------------------------------ the assistant and Visualise
 
-test('write_steps writes a decision worked out, a value worked out and a wait: version 2, drafted as such', () => {
+test('write_steps writes a decision worked out, a value worked out and a wait, drafted as such', () => {
   const flow = newFlow({ name: 'Arrears' });
   flow.pages = [];
   const said = writeSteps(flow, {
@@ -284,7 +283,7 @@ test('write_steps writes a decision worked out, a value worked out and a wait: v
     ],
   });
   assert.match(said, /The steps are written/);
-  assert.equal(flow.procedure.doc.schema, SCHEMA_2);
+  assert.equal(flow.procedure.doc.schema, SCHEMA_3);
   assert.ok(flow.pages.some(isWaitPage));
   assert.deepEqual(flow.fields.age.derive, { age: 'dob' }, 'a value only a decision uses is a field too');
   // A value of a case's in a decision's words is refused, as in the steps' words.
@@ -329,14 +328,14 @@ test('“Yes, since …” is yes only for a flow 2 yes/no drafted from a proced
   assert.deepEqual(validateValue(first, 'No, but applied 3 Jan'), { ok: true, value: 'No' });
   for (const v of ['Yes, until 01/03/2026 (ended)', 'Yes, ended 3 Jan']) assert.equal(validateValue(first, v).ok, false, v);
   assert.deepEqual(validateValue(first, 'yes'), { ok: true, value: 'Yes' });
-  // Drafted: a procedure 2's yes/no has it, and so the flow is version 2; a version 1 procedure's doesn't.
+  // Drafted: a procedure 2's yes/no has it; a version 1 procedure's doesn't.
   const { flow } = draftFromProcedure(HARDSHIP, { at });
   assert.equal(flow.fields.universalCredit.yesNoFirst, true);
   const v1 = { ...HARDSHIP, schema: SCHEMA };
   assert.equal(draftFromProcedure(v1, { at }).flow.fields.universalCredit.yesNoFirst, undefined);
   const lone = newFlow({ name: 'Lone' });
   lone.fields.uc = first;
-  assert.equal(flowSchemaFor(lone), FLOW_SCHEMA_2);
+  assert.equal(flowSchemaFor(lone), FLOW_SCHEMA);
 });
 
 test('an age from a date of birth after today, or one no one has, isn’t worked out: the caseworker is asked', () => {
@@ -365,12 +364,13 @@ test('Visualise: comparisons that between them hold for every value have no Othe
   assert.ok(edges([page('p1'), page('p2', { field: 'a', is: 'above', value: 500 }), page('p3', { field: 'a', is: 'below', value: 500 }), page('p4')]).includes('Otherwise'), 'exactly 500 is neither');
 });
 
-test('a flow file that says version 1 but uses what only version 2 holds is refused', () => {
+test('a flow file of an older version is read as this one: what it holds is a part of it', () => {
   const { flow } = draftFromProcedure(HARDSHIP, { at });
   const file = JSON.parse(JSON.stringify(exportFlow(flow)));
-  assert.equal(file.schema, FLOW_SCHEMA_2);
-  assert.throws(() => importFlow({ ...file, schema: FLOW_SCHEMA }), /says powerloader-flow\/1 but uses what only powerloader-flow\/2 holds/);
-  assert.ok(importFlow(file).pages.length);
+  assert.equal(file.schema, FLOW_SCHEMA);
+  const back = importFlow({ ...file, schema: 'powerloader-flow/1' });
+  assert.deepEqual(back.pages.find(isWaitPage).wait, { days: 14 });
+  assert.equal(back.schema, FLOW_SCHEMA);
 });
 
 test('a worked-out value says so where it is used: the fill’s sources and the case as text', () => {

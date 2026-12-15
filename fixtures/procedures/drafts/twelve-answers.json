@@ -2,7 +2,7 @@
   "about": "The flow draftFromProcedure() must give for valid/twelve-answers.json with the inputs below (fields: a library fields.json; systems: this computer’s addresses). flow.procedure.doc, the copy of the procedure, is left out here and checked by the test.",
   "input": {},
   "flow": {
-    "schema": "powerloader-flow/1",
+    "schema": "powerloader-flow/5",
     "id": "f-area-referral",
     "name": "Area referral",
     "guidance": "",
@@ -52,11 +52,27 @@
         "draft": null,
         "match": "",
         "step": {
-          "text": "Answer “Which area of Northshire does the tenant live in?”\nAnswer “Is the referral urgent?”",
+          "text": "Answer “Which area of Northshire does the tenant live in?”",
           "links": []
         },
         "procedure": [],
-        "drafted": true
+        "drafted": true,
+        "go": {
+          "field": "whichAreaOfNorthshireDoesTheTenantLiveIn",
+          "to": {
+            "Brookmere": "p-refer-2",
+            "Castle Hill": "p-refer-3",
+            "Dunmore": "p-refer-4",
+            "Eastwick": "p-refer-5",
+            "Fenwood": "p-refer-6",
+            "Greystone": "p-refer-7",
+            "Hartley Green": "p-refer-8",
+            "Ivybridge Lane": "p-refer-9",
+            "Juniper Fields": "p-refer-10",
+            "Kingsmead": "p-refer-11",
+            "Larkhill": "p-refer-12"
+          }
+        }
       },
       {
         "id": "p-refer-1",
@@ -68,17 +84,13 @@
         "match": "",
         "step": {
           "text": "Refer the case to the Ashford Vale housing office",
-          "links": [],
-          "when": {
-            "field": "whichAreaOfNorthshireDoesTheTenantLiveIn",
-            "is": "equals",
-            "value": "Ashford Vale"
-          }
+          "links": []
         },
         "procedure": [
           "refer-1"
         ],
-        "drafted": true
+        "drafted": true,
+        "next": "p-urgent"
       },
       {
         "id": "p-refer-2",
@@ -90,17 +102,13 @@
         "match": "",
         "step": {
           "text": "Refer the case to the Brookmere housing office",
-          "links": [],
-          "when": {
-            "field": "whichAreaOfNorthshireDoesTheTenantLiveIn",
-            "is": "equals",
-            "value": "Brookmere"
-          }
+          "links": []
         },
         "procedure": [
           "refer-2"
         ],
-        "drafted": true
+        "drafted": true,
+        "next": "p-urgent"
       },
       {
         "id": "p-refer-3",
@@ -112,17 +120,13 @@
         "match": "",
         "step": {
           "text": "Refer the case to the Castle Hill housing office",
-          "links": [],
-          "when": {
-            "field": "whichAreaOfNorthshireDoesTheTenantLiveIn",
-            "is": "equals",
-            "value": "Castle Hill"
-          }
+          "links": []
         },
         "procedure": [
           "refer-3"
         ],
-        "drafted": true
+        "drafted": true,
+        "next": "p-urgent"
       },
       {
         "id": "p-refer-4",
@@ -134,17 +138,13 @@
         "match": "",
         "step": {
           "text": "Refer the case to the Dunmore housing office",
-          "links": [],
-          "when": {
-            "field": "whichAreaOfNorthshireDoesTheTenantLiveIn",
-            "is": "equals",
-            "value": "Dunmore"
-          }
+          "links": []
         },
         "procedure": [
           "refer-4"
         ],
-        "drafted": true
+        "drafted": true,
+        "next": "p-urgent"
       },
       {
         "id": "p-refer-5",
@@ -156,17 +156,13 @@
         "match": "",
         "step": {
           "text": "Refer the case to the Eastwick housing office",
-          "links": [],
-          "when": {
-            "field": "whichAreaOfNorthshireDoesTheTenantLiveIn",
-            "is": "equals",
-            "value": "Eastwick"
-          }
+          "links": []
         },
         "procedure": [
           "refer-5"
         ],
-        "drafted": true
+        "drafted": true,
+        "next": "p-urgent"
       },
       {
         "id": "p-refer-6",
@@ -178,17 +174,13 @@
         "match": "",
         "step": {
           "text": "Refer the case to the Fenwood housing office",
-          "links": [],
-          "when": {
-            "field": "whichAreaOfNorthshireDoesTheTenantLiveIn",
-            "is": "equals",
-            "value": "Fenwood"
-          }
+          "links": []
         },
         "procedure": [
           "refer-6"
         ],
-        "drafted": true
+        "drafted": true,
+        "next": "p-urgent"
       },
       {
         "id": "p-refer-7",
@@ -200,17 +192,13 @@
         "match": "",
         "step": {
           "text": "Refer the case to the Greystone housing office",
-          "links": [],
-          "when": {
-            "field": "whichAreaOfNorthshireDoesTheTenantLiveIn",
-            "is": "equals",
-            "value": "Greystone"
-          }
+          "links": []
         },
         "procedure": [
           "refer-7"
         ],
-        "drafted": true
+        "drafted": true,
+        "next": "p-urgent"
       },
       {
         "id": "p-refer-8",
@@ -222,17 +210,13 @@
         "match": "",
         "step": {
           "text": "Refer the case to the Hartley Green housing office",
-          "links": [],
-          "when": {
-            "field": "whichAreaOfNorthshireDoesTheTenantLiveIn",
-            "is": "equals",
-            "value": "Hartley Green"
-          }
+          "links": []
         },
         "procedure": [
           "refer-8"
         ],
-        "drafted": true
+        "drafted": true,
+        "next": "p-urgent"
       },
       {
         "id": "p-refer-9",
@@ -244,17 +228,13 @@
         "match": "",
         "step": {
           "text": "Refer the case to the Ivybridge Lane housing office",
-          "links": [],
-          "when": {
-            "field": "whichAreaOfNorthshireDoesTheTenantLiveIn",
-            "is": "equals",
-            "value": "Ivybridge Lane"
-          }
+          "links": []
         },
         "procedure": [
           "refer-9"
         ],
-        "drafted": true
+        "drafted": true,
+        "next": "p-urgent"
       },
       {
         "id": "p-refer-10",
@@ -266,17 +246,13 @@
         "match": "",
         "step": {
           "text": "Refer the case to the Juniper Fields housing office",
-          "links": [],
-          "when": {
-            "field": "whichAreaOfNorthshireDoesTheTenantLiveIn",
-            "is": "equals",
-            "value": "Juniper Fields"
-          }
+          "links": []
         },
         "procedure": [
           "refer-10"
         ],
-        "drafted": true
+        "drafted": true,
+        "next": "p-urgent"
       },
       {
         "id": "p-refer-11",
@@ -288,17 +264,13 @@
         "match": "",
         "step": {
           "text": "Refer the case to the Kingsmead housing office",
-          "links": [],
-          "when": {
-            "field": "whichAreaOfNorthshireDoesTheTenantLiveIn",
-            "is": "equals",
-            "value": "Kingsmead"
-          }
+          "links": []
         },
         "procedure": [
           "refer-11"
         ],
-        "drafted": true
+        "drafted": true,
+        "next": "p-urgent"
       },
       {
         "id": "p-refer-12",
@@ -310,17 +282,34 @@
         "match": "",
         "step": {
           "text": "Refer the case to the Larkhill housing office",
-          "links": [],
-          "when": {
-            "field": "whichAreaOfNorthshireDoesTheTenantLiveIn",
-            "is": "equals",
-            "value": "Larkhill"
-          }
+          "links": []
         },
         "procedure": [
           "refer-12"
         ],
         "drafted": true
+      },
+      {
+        "id": "p-urgent",
+        "role": "guide",
+        "name": "Is the referral urgent?",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Answer “Is the referral urgent?”",
+          "links": []
+        },
+        "procedure": [],
+        "drafted": true,
+        "end": true,
+        "go": {
+          "field": "isTheReferralUrgent",
+          "to": {
+            "Yes": "p-phone"
+          }
+        }
       },
       {
         "id": "p-phone",
@@ -332,17 +321,13 @@
         "match": "",
         "step": {
           "text": "Phone the housing office as well",
-          "links": [],
-          "when": {
-            "field": "isTheReferralUrgent",
-            "is": "equals",
-            "value": "Yes"
-          }
+          "links": []
         },
         "procedure": [
           "phone"
         ],
-        "drafted": true
+        "drafted": true,
+        "end": true
       },
       {
         "id": "p-clip",
@@ -387,6 +372,7 @@
       "p-refer-10",
       "p-refer-11",
       "p-refer-12",
+      "p-urgent",
       "p-phone",
       "p-clip",
       "p-form"
@@ -411,7 +397,7 @@
     },
     {
       "code": "start",
-      "text": "The first page drafted is needed only for some answers, so the draft starts with a page to visit, “Start”: the first step can’t depend on the case"
+      "text": "The first steps aren’t on a page, so the draft starts with a page to visit, “Start”, that goes on to where they lead"
     }
   ]
 }

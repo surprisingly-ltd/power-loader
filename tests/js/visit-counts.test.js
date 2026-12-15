@@ -54,10 +54,14 @@ test('a graph flow is counted by the procedure’s steps of each page, in every 
   assert.deepEqual(again.ids.get(copy.pages[0].id), ['s1', 's2'], 'a copy counts by the same steps');
 });
 
-test('a tree flow is unchanged: nothing is counted', () => {
+test('every flow made from a procedure is counted, one with no joins too; a flow made from none isn’t', () => {
   const { flow } = draftFromProcedure(fixture('claim-review.json'), { at: '2026-01-01T00:00:00.000Z' });
-  assert.equal(countingOf(flow), null);
-  assert.equal(addPath(undefined, { steps: [], route: '' }, countingOf(flow), '2026-12'), undefined);
+  const counting = countingOf(flow);
+  assert.equal(counting.procedure.id, flow.procedure.id);
+  assert.ok(counting.asks.size, 'its decisions, by the page that asks each');
+  const { procedure, ...hand } = flow;
+  assert.equal(countingOf(hand), null);
+  assert.equal(addPath(undefined, { steps: [], route: [] }, countingOf(hand), '2026-12'), undefined);
 });
 
 test('a path is counted by the procedure’s step ids: reached, how, the edges walked and the route', () => {
@@ -109,8 +113,11 @@ test('one file holds every procedure, with a random id, leaving out anything cou
   let counts;
   for (let i = 0; i < MIN_COUNT; i++) counts = addPath(counts, walk(lib, often), countingOf(flow), '2026-12');
   counts = addPath(counts, walk(lib, rare), countingOf(flow), '2026-12');
-  // A second procedure, counted on the same computer: in the same file.
+  // A second procedure, counted on the same computer: in the same file once it has enough cases.
   counts = addPath(counts, walk(lib, often), { ...countingOf(flow), procedure: { id: 'other-process' } }, '2026-11');
+  // A third, with one case: none of it in the file, not even that it was counted.
+  counts = addPath(counts, walk(lib, often), { ...countingOf(flow), procedure: { id: 'one-case' } }, '2026-10');
+  for (let i = 0; i < MIN_COUNT - 1; i++) counts = addPath(counts, walk(lib, often), { ...countingOf(flow), procedure: { id: 'other-process' } }, '2026-12');
   const doc = exportCounts(counts, FILE_A);
   assert.deepEqual(countsFileErrors(doc), []);
   assert.deepEqual(doc.ids, [FILE_A]);
@@ -123,8 +130,13 @@ test('one file holds every procedure, with a random id, leaving out anything cou
   assert.ok(Object.values(p.routes).every((n) => n >= MIN_COUNT));
   assert.ok(Object.values(p.edges).every((n) => n >= MIN_COUNT));
   assert.ok(Object.values(p.steps).every((c) => c.reached >= MIN_COUNT));
+  assert.ok(Object.values(p.steps).every((c) => Object.values(c).every((n) => n >= MIN_COUNT)), 'a step’s own counts under the minimum left out');
   assert.equal(Object.keys(p.routes).length, 1, 'the rare route left out');
-  assert.deepEqual(doc.procedures['other-process'].steps, {}, 'one case: nothing over the minimum');
+  assert.equal(doc.procedures['one-case'], undefined, 'one case: the procedure left out whole');
+  assert.equal(JSON.stringify(doc).includes('2026-10'), false);
+  // other-process: 5 cases, but only 4 of them in 2026-12 and 1 in 2026-11: neither month is named.
+  assert.equal(doc.procedures['other-process'].cases, MIN_COUNT);
+  assert.deepEqual(doc.procedures['other-process'].months, []);
   assert.equal(exportCounts(undefined, FILE_A), null);
   assert.match(newCountsId(), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   assert.notEqual(newCountsId(), newCountsId());
@@ -148,10 +160,8 @@ test('once a file is saved its counts are taken off: what is left is only the ca
   assert.equal(left.steps.s5, undefined, 'only on the saved cases’ way');
   assert.deepEqual(Object.keys(left.routes), ['s2=No']);
   // The two files then add up to every case once.
-  const total = mergeCounts([
-    { ...exportCounts(saved, FILE_A), procedures: { [counting.procedure.id]: saved.procedures[counting.procedure.id] } },
-    { ...exportCounts({ procedures: { [counting.procedure.id]: left } }, FILE_B), procedures: { [counting.procedure.id]: left } },
-  ]);
+  const fileOf = (id, p) => ({ schema: COUNTS_SCHEMA, ids: [id], minimum: MIN_COUNT, procedures: { [counting.procedure.id]: { months: p.months, cases: p.cases, steps: p.steps, edges: p.edges, routes: p.routes } } });
+  const total = mergeCounts([fileOf(FILE_A, saved.procedures[counting.procedure.id]), fileOf(FILE_B, left)]);
   assert.equal(total.procedures[counting.procedure.id].cases, 5);
 });
 
@@ -165,7 +175,7 @@ test('files add up across caseworkers and procedures; a file added already is re
   assert.equal(total.procedures.p1.routes['a=Yes'], 6);
   assert.equal(total.procedures.p1.steps.a.auto, 6);
   assert.equal(total.procedures.p2.cases, 6);
-  assert.equal(mergeCounts([file(FILE_A, 2), file(FILE_B, 2)]).procedures.p1.routes['a=Yes'], undefined, 'still under the minimum');
+  assert.equal(mergeCounts([file(FILE_A, 2), file(FILE_B, 2)]).procedures.p1, undefined, 'still under the minimum: the procedure left out');
   // A total is a file too: a new file adds to it; one in it already is refused.
   assert.deepEqual(countsFileErrors(total), []);
   assert.throws(() => mergeCounts([total, file(FILE_A, 5)]), /already added/);

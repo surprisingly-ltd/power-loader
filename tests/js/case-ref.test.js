@@ -45,14 +45,14 @@ test('refPattern and refFromAddress: the reference from the case page’s addres
 });
 
 test('validateSteps: a choose template needs {ref} exactly once, nothing else, not run together, and the next step', () => {
-  const doc = (url, extra = {}) => ({ schema: 'powerloader-steps/1', steps: [{ ...step(url), ...extra }, { id: 's2', name: 'Case', role: 'input', profileId: 'cm/case' }] });
+  const doc = (url, extra = {}) => ({ schema: 'powerloader-steps/4', steps: [{ ...step(url), ...extra }, { id: 's2', name: 'Case', role: 'input', profileId: 'cm/case' }] });
   assert.deepEqual(validateSteps(doc(`${B}cm/case-{ref}.html`)), []);
   assert.deepEqual(validateSteps(doc('https://cm.example.gov.uk/cases?id={ref}')), []);
   assert.deepEqual(validateSteps(doc(`${B}cm/cases/{ref}`)), []);
   for (const [url, why] of [[`${B}cm/queue.html`, /no \{ref\}/], [`${B}cm/{ref}-{ref}.html`, /more than once/], [`${B}cm/case{ref}.html`, /run together/], [`${B}cm/{ref}x.html`, /run together/], ['https://{ref}.example/', /site written out/], [`${B}cm/x.html#{ref}`, /after a #/]]) {
     assert.match(validateSteps(doc(url)).join(' '), why, url);
   }
-  assert.match(validateSteps({ schema: 'powerloader-steps/1', steps: [step(`${B}cm/case-{ref}.html`)] }).join(' '), /another step’s id/);
+  assert.match(validateSteps({ schema: 'powerloader-steps/4', steps: [step(`${B}cm/case-{ref}.html`)] }).join(' '), /another step’s id/);
   assert.match(validateSteps(doc(`${B}cm/case-{ref}.html`, { role: 'output', formId: 'rsr' })).join(' '), /only a page to visit/);
   assert.deepEqual(chooseTemplateErrors(`${B}cm/case-{ref}.html`), []);
 });

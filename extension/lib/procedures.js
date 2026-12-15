@@ -33,7 +33,12 @@ export const isGraph = (doc) => doc?.schema === SCHEMA_3;
 // Lengths are in characters (code points), as JSON Schema counts them; bytes is the file's size in UTF-8.
 export const LIMITS = {
   url: 2000, steps: 1000, depth: 10, answers: [2, 40], text: 5000, name: 120, values: 500, uses: 100, intro: 20000, systems: 50, bytes: 500_000,
+  // A graph's steps (version 3): a step reached from several places is written once, so a whole large process with
+  // its modules inlined fits. Trees keep 1000, which 1.6.0 checks: a tree is read by it, a graph never is.
+  graphSteps: 2000,
 };
+/** The most steps a procedure may have, counting nested ones: more for a graph (version 3) than a tree. */
+export const stepLimit = (doc) => (isGraph(doc) ? LIMITS.graphSteps : LIMITS.steps);
 
 const ID = /^[A-Za-z0-9_-]{1,40}$/; // the procedure's, its steps' and its systems'
 const VALUE_ID = /^[a-z][A-Za-z0-9]{0,39}$/; // a value's id becomes a flow field's key
@@ -775,7 +780,7 @@ export function validateProcedure(doc) {
   if (!Array.isArray(doc.steps) || !doc.steps.length) errors.push('The procedure has no steps');
   else {
     c.walk(doc.steps, [], 'steps');
-    if (count > LIMITS.steps) errors.push(`The procedure has ${count} steps counting nested ones: at most ${LIMITS.steps}`);
+    if (count > stepLimit(doc)) errors.push(`The procedure has ${count} steps counting nested ones: at most ${stepLimit(doc)}${v3 ? '' : ` (${LIMITS.graphSteps} for a graph, version 3)`}`);
     for (const b of c.backs) { const e = backError(b, places); if (e) errors.push(e); }
     for (const n of c.nexts) { const e = nextError(n, places); if (e) errors.push(e); }
     // A step no route reaches is a warning: it is kept, and is never part of a case.

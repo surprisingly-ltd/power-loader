@@ -129,7 +129,7 @@ function templateState(p) {
   return `template made, ${tested}; finds ${keysOf(p).join(', ') || 'nothing yet'}`;
 }
 // The procedure's steps, by id. Kept for each copy of a procedure, which is never changed in place (a change is a new
-// copy): a page's or a field's file asks for them once a page, and a procedure has up to 1000 steps.
+// copy): a page's or a field's file asks for them once a page, and a procedure has up to 2000 steps (a graph).
 const stepsKept = new WeakMap();
 function stepsOf(flow) {
   const doc = docOf(flow);

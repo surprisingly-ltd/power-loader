@@ -16,7 +16,14 @@ copied into every answer that reaches them. For a large process the copies multi
 decisions and 70 joins unfolds into hundreds of millions of steps. The only way to fit such a process in today's
 format is to cut it into many smaller procedures, and those cuts fall mostly at joins, not at limits.
 
-As graphs, processes of that size fit in one procedure at today's limits (1000 steps, 500 KB).
+As graphs, processes of that size fit in one procedure at today's limits (1000 steps, 500 KB). With modules inlined
+a process can reach about 1400 steps, so a graph (version 3) may have **2000 steps** (`LIMITS.graphSteps`, decided
+2026-12-15); a tree keeps 1000, which 1.6.0 checks, while 1.6.0 never reads a graph. Timed on synthetic graphs of
+about 1000, 1400 and 2000 steps (723, 1001 and 1432 pages): checking the procedure 23, 32 and 40 ms; drafting 24, 36
+and 57 ms; checking the flow 139, 252 and 467 ms; compiling it 92, 175 and 360 ms; the assistant's files 169, 303
+and 589 ms; Visualise's layout (dagre, without drawing) 127, 191 and 255 ms; a case's way about 1 ms. The flow file
+before grounding is 0.6, 0.8 and 1.2 MB, against 2 MB for a file in a library; grounding adds templates, so a whole
+2000-step flow grounded is worth watching against it.
 
 ## The procedure: `powerloader-procedure/3`
 

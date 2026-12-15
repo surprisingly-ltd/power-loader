@@ -94,7 +94,7 @@ older releases under `older/` (`docs/plans/worked-out-logic.md`). Version 2 adds
 
 Version 3 (library format 4; not yet released, `docs/plans/graph-procedures.md`) is version 2 and two keys, for a
 procedure whose routes meet again: the steps after the place where they meet are written once, not copied into each
-answer.
+answer. A graph may have 2000 steps counting nested ones; a tree keeps 1000.
 
 - `next` on an answer or a top-level step: the id of a **later top-level** step the route goes on to (after the
   answer's own steps, if it has any). Without it a step goes on to the one after it, and an answer as its decision

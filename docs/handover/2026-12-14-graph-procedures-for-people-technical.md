@@ -51,8 +51,12 @@ writes Power Loader files or talks about them.
 A procedure used to be a tree: each answer held its own steps. Where routes meet again, the steps after the join
 were copied into every answer that reached them, and in a large process the copies multiply: one of about 900 steps,
 140 decisions and 70 joins unfolds into hundreds of millions. That is why a large process was cut into a main
-procedure and many parts. Written as a graph, each process fits in one procedure inside the existing limits (1000
-steps, 500 KB).
+procedure and many parts. Written as a graph, each process fits in one procedure. (Updated 2026-12-15: a graph may
+have up to **2000 steps**, so a process with its modules inlined, about 1400 steps, fits; a tree stays at 1000,
+because Power Loader 1.6.0 checks that and reads trees, while it never reads a graph. A file is still at most 500 KB.
+At 2000 steps, drafting takes under 0.1 s, checking the flow about 0.5 s and the flow file is about 1.2 MB before
+grounding, against 2 MB for a file in a library: watch that as pages are grounded. The full timings are in
+`docs/plans/graph-procedures.md`.)
 
 ## What the converter must write
 

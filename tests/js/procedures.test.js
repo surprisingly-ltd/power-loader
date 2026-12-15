@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { DESCRIBED, KINDS, LIMITS, PROCEDURES, SCHEMA, SCHEMA_2, SCHEMA_3, procedureSchemaFor, unreachedSteps, describedId, procedureFromAnswer, procedureMatches, byGroup, bySource, draftFromProcedure, groupOf, isGroupId, MAX_GROUP_NAME, flattenSteps, kindOf, readProcedure, searchText, startLabel, tabName, validateProcedure } from '../../extension/lib/procedures.js';
+import { DESCRIBED, KINDS, LIMITS, PROCEDURES, SCHEMA, SCHEMA_2, SCHEMA_3, procedureSchemaFor, unreachedSteps, describedId, procedureFromAnswer, procedureMatches, byGroup, bySource, draftFromProcedure, groupOf, isGroupId, MAX_GROUP_NAME, flattenSteps, kindOf, readProcedure, searchText, startLabel, stepLimit, tabName, validateProcedure } from '../../extension/lib/procedures.js';
 import { procedureLink } from '../../extension/lib/flows.js';
 import { TYPES } from '../../extension/lib/fields.js';
 
@@ -153,7 +153,7 @@ test('the at-limits fixture is exactly at every limit, so one more of anything i
 });
 
 test('the limits are the plan’s', () => {
-  assert.deepEqual(LIMITS, { url: 2000, steps: 1000, depth: 10, answers: [2, 40], text: 5000, name: 120, values: 500, uses: 100, intro: 20000, systems: 50, bytes: 500_000 });
+  assert.deepEqual(LIMITS, { url: 2000, steps: 1000, depth: 10, answers: [2, 40], text: 5000, name: 120, values: 500, uses: 100, intro: 20000, systems: 50, bytes: 500_000, graphSteps: 2000 });
   assert.equal(SCHEMA, 'powerloader-procedure/1');
 });
 
@@ -700,4 +700,17 @@ test('search looks in the group’s name, as the library names it', () => {
 
 test('a procedure that isn’t an object is refused', () => {
   assert.deepEqual(validateProcedure([]).errors, ['A procedure must be a JSON object']);
+});
+
+test('a graph (version 3) may have 2000 steps; a tree keeps 1000, as 1.6.0 checks it', () => {
+  const steps = (n, schema) => ({
+    schema, id: 'long', name: 'Long',
+    steps: Array.from({ length: n }, (_, i) => ({ id: `s${i + 1}`, kind: 'other', text: `Step ${i + 1}`, ...(schema === SCHEMA_3 && i === n - 1 ? { end: true } : {}) })),
+  });
+  assert.equal(LIMITS.graphSteps, 2000);
+  assert.deepEqual(validateProcedure(steps(LIMITS.graphSteps, SCHEMA_3)).errors, []);
+  assert.match(validateProcedure(steps(LIMITS.graphSteps + 1, SCHEMA_3)).errors.join(), /2001 steps counting nested ones: at most 2000/);
+  assert.match(validateProcedure(steps(LIMITS.steps + 1, SCHEMA_2)).errors.join(), /1001 steps counting nested ones: at most 1000 \(2000 for a graph, version 3\)/);
+  assert.equal(stepLimit(steps(5, SCHEMA_2)), 1000);
+  assert.equal(stepLimit(steps(5, SCHEMA_3)), 2000);
 });

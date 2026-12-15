@@ -14,7 +14,7 @@ otherwise. Notes for whatever generates procedure files, and for testing it agai
 | | Tree (as before) | Graph (new) |
 | --- | --- | --- |
 | A step reached from two places | Copied into each answer that reaches it | Written once; answers go on to it by `next` |
-| A large process | Cut into many smaller procedures | One procedure, up to 1000 steps |
+| A large process | Cut into many smaller procedures | One procedure, up to 2000 steps |
 | Procedure file | `powerloader-procedure/1` or `/2` | `powerloader-procedure/3` (adds `next` and `end`) |
 | Flow drafted from it | A page per step, each with conditions for the decisions above it | One page per step, never copied; each page says where the case goes on to |
 | Which pages a case takes | Pages whose conditions hold | The case's way: from its answers, page to page |
@@ -76,8 +76,11 @@ The rules, each an error unless it says otherwise:
 - `end` is `true` or absent. A step has `next` or `end`, not both; an answer has `back` or `next`, not both.
 - A top-level step with neither goes on to the one after it; the last one ends the route.
 - A step no route reaches is a **warning** ("Step s4 is on no route").
-- The limits are those of version 2: 1000 steps, 500 KB, decisions 2 to 40 answers and nested at most 10 deep. A
-  procedure whose decisions' answers all jump nests only 1 deep.
+- The limits are those of version 2 but one: a graph may have **2000 steps** counting nested ones (a tree keeps
+  1000, which Power Loader 1.6.0 checks; 1.6.0 never reads a graph). Still 500 KB a file, decisions 2 to 40 answers
+  and nested at most 10 deep. A procedure whose decisions' answers all jump nests only 1 deep. At 2000 steps a flow
+  file is about 1.2 MB before grounding, against 2 MB for a file in a library, and checking it in the Flow builder
+  takes about half a second.
 - A file is written as version 3 only when it uses `next` or `end`; otherwise it stays version 1 or 2.
 
 `node tools/check-procedures.mjs <files or folders>` checks files as Power Loader reads them.

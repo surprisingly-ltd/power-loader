@@ -238,7 +238,8 @@ folder's. `indexLibrary()` gives each library procedure its `group` (`{ id, name
   or `number`) or `equals` (a string). A check with no `check` key is text for the caseworker to confirm.
 - **Text is text.** Every string is plain text and is shown as text (never as HTML). An address in `source.url`
   or a step's text is shown as an address and opened only by the person, through the site rules.
-- **Limits.** 1000 steps counting nested ones; decisions nested at most 10 deep (a flow's page has at most 10
+- **Limits.** 1000 steps counting nested ones (2000 for a graph, version 3, which 1.6.0 never reads: a tree stays at
+  1000, as 1.6.0 checks it); decisions nested at most 10 deep (a flow's page has at most 10
   conditions); 2 to 40 answers a decision (a field has at most 40 options); 5000 characters a step's text (a
   page's instructions); 120 a name, an answer or a value's name; 500 values; 100 `reads` or `fills` a step;
   20 000 characters `intro`; 50 systems; 500 KB a file. Ids: steps and systems `^[A-Za-z0-9_-]{1,40}$`, values

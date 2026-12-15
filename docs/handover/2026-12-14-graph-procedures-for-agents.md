@@ -90,7 +90,8 @@ answer's `when`, a value's `derive` and `each`, a step's `url`); see `../plans/p
 9. A top-level step that nothing reaches is a **warning** ("Step s4 is on no route"). Check it isn't a lost branch.
 10. Write `powerloader-procedure/3` only when the file uses `next` or `end`; otherwise write the lowest version
     that holds it (`procedureSchemaFor()` in `extension/lib/procedures.js`).
-11. Limits (`LIMITS` in `extension/lib/procedures.js`): 1000 steps, 500,000 bytes, ids 1 to 40 of
+11. Limits (`LIMITS` in `extension/lib/procedures.js`): **2000 steps** counting nested ones for a graph
+    (`LIMITS.graphSteps`; updated 2026-12-15, was 1000), 1000 for a tree; 500,000 bytes, ids 1 to 40 of
     `A-Z a-z 0-9 - _`, value ids camel case starting with a lower-case letter, names 120 characters, a step's text
     5000, the intro 20,000, 500 values, 50 systems, an address 2000.
 

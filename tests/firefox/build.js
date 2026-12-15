@@ -35,7 +35,7 @@ export async function build() {
     // The form: bound to the real page, its box mapped from the form's own label, tested.
     await click(`fl-page-${out.id}`);
     await go('dhp.html');
-    (await until(() => query('fl-bind') && /Use the current form/.test(query('fl-bind').textContent) && query('fl-bind'), 'use the form')).click();
+    (await until(() => query('fl-bind') && /^Use this tab$/.test(query('fl-bind').textContent) && query('fl-bind'), 'use the form')).click();
     await until(async () => (await flowNamed('Firefox build')).pages.find((p) => p.id === out.id).draft, 'form bound');
     await click('fl-manual');
     (await until(() => query('fl-add'), 'typeahead')).value = 'Landlord';
@@ -48,7 +48,7 @@ export async function build() {
     // The page to clip: its value chosen on the page, as the agent sends it.
     await click(`fl-page-${inp.id}`);
     const tab = await go('rent-account-1042.html');
-    (await until(() => query('fl-bind') && /Use the current page/.test(query('fl-bind').textContent) && query('fl-bind'), 'use the page')).click();
+    (await until(() => query('fl-bind') && /^Use this tab$/.test(query('fl-bind').textContent) && query('fl-bind'), 'use the page')).click();
     await until(async () => (await flowNamed('Firefox build')).pages.find((p) => p.id === inp.id).draft, 'page bound');
     await click('fl-manual');
     await until(() => inPage(tab, () => document.querySelectorAll('[data-powerloader-pick]').length > 3), 'values outlined on the page');

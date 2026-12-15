@@ -186,7 +186,7 @@ test('the editor previews each request and tests its page as fetched, from this 
   await browser.storage.local.set({ settings: { ...local.settings, siteAccess: { ...local.settings.siteAccess, backgroundReading: true } } });
   doc.querySelector('[data-key="mode-build"]').click();
   (await until(() => byKey(`fl-open-${flow.id}`), 'flows list')).click();
-  await until(() => /6\. Pages to fetch/.test(doc.body.textContent), 'overview');
+  await until(() => byKey('fl-rail') && byKey(`fl-page-${step.id}`), 'the steps');
   assert.ok(/has?n’t been tested as fetched/.test(doc.body.textContent), 'the check says so');
   byKey(`fl-page-${step.id}`).click();
   const preview = await until(() => byKey(`fl-rq-${r.id}-preview`), 'request preview');
@@ -218,8 +218,8 @@ test('the editor previews each request and tests its page as fetched, from this 
   await until(() => /Go to a page on localhost:8787 first/.test(byKey('fl-fetched-result')?.textContent || ''), 'another site');
   assert.equal(scripts.filter((x) => x.name === 'fetchInPage').length, scripts.slice(0, before).filter((x) => x.name === 'fetchInPage').length);
   // Back to the step, and another page to fetch: it opens in the page editor, to be made on its page.
-  byKey('fl-back').click();
+  byKey('fl-page-done').click();
   (await until(() => byKey('fl-rq-add'), 'step editor')).click();
   await until(() => flowsOf(local)[0].pages.find((p) => p.role === 'fetch').fetch.requests.length === 2, 'request added');
-  await until(() => /Page to fetch/.test(doc.querySelector('.ctx-head')?.textContent || '') && /fetches this page without showing it/.test(doc.body.textContent), 'its page editor');
+  await until(() => /^Page .* fetches$/.test(doc.querySelector('.fl-step-top .step-kind')?.textContent || '') && /fetches this page without showing it/.test(byKey('fl-step-body')?.textContent || ''), 'its page editor, in its step');
 });

@@ -3,7 +3,7 @@
 // library or a file, is read-only here, and only ever becomes a draft flow, by rule (lib/procedures.js), with no
 // AI. Everything in a procedure is untrusted text: it reaches the page only as text nodes, never as HTML.
 import { openSection } from './settings.js';
-import { h, plural, announce, describeError } from '../ui/dom.js';
+import { h, plural, announce, describeError, focusIn } from '../ui/dom.js';
 import { saveFile } from '../ui/download.js';
 import { confirmDialog } from '../ui/dialog.js';
 import { allowed } from '../lib/access.js';
@@ -45,7 +45,7 @@ const kindLabel = (step) => (kindOf(step) === step.kind ? KINDS[step.kind].label
 // act.refresh(), which in Build opens the flow editor when the tab shows a page of the open flow.
 const redraw = (context, flow) => (flow ? context.act.refresh() : context.act.render());
 // Focus on the element with this data-key; whether there was one.
-const focusKey = (key) => { const el = document.querySelector(`[data-key="${key}"]`); el?.focus(); return !!el; };
+const focusKey = (key) => focusIn(document.querySelector(`[data-key="${key}"]`));
 const versionOf = (doc) => (doc.version ? `version ${doc.version}` : 'no version');
 
 // An imported procedure's warnings, worked out once for each copy read from storage (the library's are on its entry).
@@ -227,7 +227,7 @@ export async function makeFlowFrom(context, item, { assistant = false, guidance 
     await openFlowAt(context, { flowId: flow.id });
     await context.act.refresh();
     if (assistant) await startAssistant(context, flow);
-    else document.querySelector('[data-key="proc-panel-title"]')?.focus();
+    else focusKey('proc-panel-title');
     return true;
   } catch (e) { announce(`Couldn’t make a flow from it: ${describeError(e)}`, { error: true }); return false; }
 }

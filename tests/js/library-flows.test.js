@@ -152,8 +152,9 @@ test('in a case of a library flow, Add this page to the flow copies the flow, op
   assert.equal(copy.copiedFrom.path, 'flows/rent-support-review.flow.json');
   assert.ok(copy.pages.some((p) => p.id === open), 'the copy keeps the library flow’s page ids, which are the case’s step ids');
   const card = await until(() => byKey('fl-add-here'), 'Add this page');
-  assert.match(card.textContent, /a step after Choose a case/);
-  assert.ok(byKey('fl-add-sometimes'), 'Only needed sometimes');
+  assert.ok(byKey('fl-add-row').querySelector('details').open, 'Add a step is open, from the case');
+  assert.match(byKey('fl-add-where').selectedOptions[0].textContent, /^After step 1: Choose a case$/);
+  assert.equal(byKey('fl-add-sometimes').checked, true, 'Only needed sometimes, as the case asked');
   byKey('fl-add-here-guide').click();
   await until(() => (flowsOf(local)[0].journey || []).length > 0 && flowsOf(local)[0].pages.length === copy.pages.length + 1, 'added');
   const j = flowsOf(local)[0].journey;

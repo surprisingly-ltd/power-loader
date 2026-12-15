@@ -264,7 +264,7 @@ test('a change question: Power Loader says what a yes does, from the change itse
   await until(() => !byKey('as-pane'), 'closed');
   const { updateFlow } = await import('../../extension/lib/core.js');
   await updateFlow(drafted.id, (f) => { f.pages[f.pages.findIndex((p) => p.id === 'p-s9')] = was; });
-  if (byKey('fl-back')) { byKey('fl-back').click(); await until(() => byKey('proc-panel'), 'the overview'); }
+  if (byKey('fl-step-body')) { byKey('fl-page-done').click(); await until(() => !byKey('fl-step-body'), 'the steps, closed'); }
 });
 
 test('make_template through the pane: the page’s editor opens and the pane stays, with the assistant’s question in it', async () => {
@@ -298,9 +298,9 @@ test('make_template through the pane: the page’s editor opens and the pane sta
   const picking = () => sentToPage.filter((t) => /^powerloader:pick(Start|Stop)$/.test(t)).at(-1) === 'powerloader:pickStart';
   assert.equal(picking(), false, 'no outlines on the page under the assistant’s tab');
   byKey('fv-tab-manual').click();
-  await until(() => byKey('fl-back'), 'the page’s editor, in the Flow builder');
+  await until(() => byKey('fl-step-body'), 'the page’s step open, in the Flow builder');
   await until(() => picking(), 'the outlines on, in the Flow builder');
-  assert.ok(!byKey('proc-panel') && !byKey('as-pane'), 'not the overview, and not the conversation');
+  assert.ok(!byKey('as-pane'), 'not the conversation');
   assert.match(byKey('fv-tab-assistant').textContent, /asks you/, 'the assistant’s tab says it is waiting');
   byKey('fv-tab-assistant').click();
   await until(() => byKey('as-option-0'), 'back to the question');
@@ -316,8 +316,8 @@ test('make_template through the pane: the page’s editor opens and the pane sta
   assert.match(lastBody(2), /The person chose “Yes”/);
   byKey('as-close').click();
   await until(() => !byKey('as-pane'), 'closed');
-  byKey('fl-back').click();
-  await until(() => byKey('proc-panel'), 'the overview');
+  byKey('fl-page-done').click();
+  await until(() => !byKey('fl-step-body') && byKey('proc-panel'), 'the steps, closed');
 });
 
 test('a case opening elsewhere closes the assistant', async () => {
@@ -644,13 +644,13 @@ test('a question with several answers: GOV.UK checkboxes, Something else opening
   assert.match(byKey('as-size').getAttribute('aria-label'), /^This conversation is about \d{2},000 tokens long, (\d+)% of 200,000\.$/);
   assert.equal(byKey('as-size').textContent, `${/(\d+)%/.exec(byKey('as-size').getAttribute('aria-label'))[1]}%`);
   byKey('as-check').click();
-  await until(() => byKey('fv-tab-manual')?.getAttribute('aria-selected') === 'true' && byKey('fl-back'), 'the page, in the Flow builder');
+  await until(() => byKey('fv-tab-manual')?.getAttribute('aria-selected') === 'true' && byKey('fl-step-body'), 'the page, in the Flow builder');
   byKey('fv-tab-assistant').click();
   await until(() => byKey('as-close'), 'the conversation again');
   byKey('as-close').click();
   await until(() => !byKey('as-pane'), 'closed');
-  byKey('fl-back').click();
-  await until(() => byKey('proc-panel'), 'the overview');
+  byKey('fl-page-done').click();
+  await until(() => !byKey('fl-step-body') && byKey('proc-panel'), 'the steps, closed');
 });
 
 test('a start that can’t go as the settings redact it (the privacy model required, not ready) is shown; cancelled, nothing is sent', async () => {
@@ -1016,7 +1016,7 @@ test('make_template with a value to bind: the template request carries the label
 });
 test('make_template on a page with tabs: the request holds every view of it the person let in, each as captured then, its redactions kept; one refused isn’t sent; the card says so', async () => {
   const { updateFlow } = await import('../../extension/lib/core.js');
-  byKey('fl-back')?.click();
+  byKey('fl-page-done')?.click();
   await updateFlow(drafted.id, (f) => { f.pages.find((p) => p.id === 'p-s15').draft = newPageDraft({ url: page.url, title: 'Tenancy' }); });
   await setSettings({ toolCalling: { baseUrl: AI.baseUrl, model: AI.model, api: AI.api, ok: true, at: '2026-12-04T09:00:00.000Z' } });
   // Each tab of the record has its phone number at the top: the same record.
@@ -1068,7 +1068,7 @@ test('make_template on a page with tabs: the request holds every view of it the 
 });
 test('another person at the same address, sharing only who is signed in: their earlier view isn’t sent with the template request (R2-3)', async () => {
   const { updateFlow } = await import('../../extension/lib/core.js');
-  byKey('fl-back')?.click();
+  byKey('fl-page-done')?.click();
   await updateFlow(drafted.id, (f) => { f.pages.find((p) => p.id === 'p-s15').draft = newPageDraft({ url: page.url, title: 'Tenancy' }); });
   const NOTE = 'Prefers visits after school run, ex partner not to be told new address';
   const views = {
@@ -1104,7 +1104,7 @@ test('another person at the same address, sharing only who is signed in: their e
 });
 test('another person at the same address, their name a heading with no label, sharing only who is signed in: their earlier view isn’t sent (R3-2)', async () => {
   const { updateFlow } = await import('../../extension/lib/core.js');
-  byKey('fl-back')?.click();
+  byKey('fl-page-done')?.click();
   await updateFlow(drafted.id, (f) => { f.pages.find((p) => p.id === 'p-s15').draft = newPageDraft({ url: page.url, title: 'Tenancy' }); });
   const NOTE = 'Prefers visits after school run, ex partner not to be told new address';
   const views = {
@@ -1166,7 +1166,7 @@ test('a client’s name on a line that only mentions a team isn’t staff: anoth
 
 test('PROBE6: a labelled value of another view, repeated in prose in that view, is redacted in the prose too (R5-1)', async () => {
   const { updateFlow } = await import('../../extension/lib/core.js');
-  byKey('fl-back')?.click();
+  byKey('fl-page-done')?.click();
   await updateFlow(drafted.id, (f) => { f.pages.find((p) => p.id === 'p-s15').draft = newPageDraft({ url: page.url, title: 'Tenancy' }); });
   const views = {
     summary: ['Tenancy\nHH-39455\nSummary\nMonthly rent (£) 850.00', '<main><h1>Tenancy</h1><p>HH-39455</p><section aria-label="Summary"><p>Monthly rent (£) 850.00</p></section></main>', [{ text: '850.00', label: 'Monthly rent (£)', cell: false }, { text: 'HH-39455', label: 'Reference', cell: false }]],
@@ -1182,7 +1182,7 @@ test('PROBE6: a labelled value of another view, repeated in prose in that view, 
     { text: 'Done.' },
   ]);
   try {
-    if (byKey('fl-back')) { byKey('fl-back').click(); await until(() => byKey('proc-panel'), 'the overview'); }
+    if (byKey('fl-step-body')) { byKey('fl-page-done').click(); await until(() => !byKey('fl-step-body'), 'the steps, closed'); }
     (await until(() => byKey('proc-assistant'), 'offered')).click();
     await startSent();
     byKey(await until(() => byKey('as-open-done') && 'as-open-done', 'the request for Work')).click();
@@ -1208,7 +1208,7 @@ test('the open-page card: It’s an external application, with its ⓘ; the chan
     { text: 'Case Manager is outside the browser now.' },
   ]);
   try {
-    if (byKey('fl-back')) { byKey('fl-back').click(); await until(() => byKey('proc-panel'), 'the overview'); }
+    if (byKey('fl-step-body')) { byKey('fl-page-done').click(); await until(() => !byKey('fl-step-body'), 'the steps, closed'); }
     (await until(() => byKey('proc-assistant'), 'offered')).click();
     await startSent();
     await until(() => byKey('as-open-external'), 'the request');

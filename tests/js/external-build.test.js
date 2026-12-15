@@ -51,20 +51,19 @@ test('a flow made by hand: section 8, Add an external application, and its edito
   store(flow);
   Object.assign(flowUi, { open: flow.id, page: null });
   let body = render();
-  assert.match(body.textContent, /8\. External applications/);
-  assert.match(body.textContent, /A form in an app outside the browser\. The caseworker copies the values across\./);
+  assert.equal(byKey('fl-add-external').textContent, 'External application', 'under Add a step');
   byKey('fl-add-external').click();
   await settle();
   const page = pagesOf(flowNow(), 'external')[0];
   assert.ok(page, 'added');
   assert.equal(journeyOf(flowNow()).at(-1).id, page.id, 'at the end of the caseworker’s order');
   body = render();
-  assert.match(byKey(`fl-page-${page.id}`).closest('.fcard').textContent, /No fields yet/);
+  assert.match(byKey(`fl-page-${page.id}`).closest('li').textContent, /1 problem/);
 
   Object.assign(flowUi, { page: page.id });
   body = render();
   // One short line, and one ⓘ: nothing more about how it works.
-  assert.equal([...body.querySelectorAll('details.info')].length, 1);
+  assert.equal([...byKey('fl-step-body').querySelectorAll('details.info')].length, 1);
   assert.deepEqual([...byKey('fl-ext-add').querySelectorAll('option')].map((o) => o.textContent), ['+ Add a field…', 'Case reference', 'Full name', 'Date of birth'], 'fields typed by the caseworker too');
   change(byKey('fl-ext-system'), 'CaseWorks');
   await settle();
@@ -96,7 +95,7 @@ test('a flow made by hand: section 8, Add an external application, and its edito
   assert.deepEqual(pageNow(page.id).external.fields, [name, 'ref']);
   Object.assign(flowUi, { page: null });
   body = render();
-  assert.match(byKey(`fl-page-${page.id}`).closest('.fcard').textContent, /CaseWorks · 2 fields/);
+  assert.match(byKey(`fl-page-${page.id}`).closest('li').textContent, /✓ Ready/);
   Object.assign(flowUi, { open: null });
 });
 
@@ -105,18 +104,18 @@ test('adding one after the step that was open, with no web page in the tab', asy
   const first = flow.pages[0];
   store(flow);
   Object.assign(flowUi, { open: flow.id, page: null, addAfter: first.id });
-  const card = drawBox(addPageCard(context('about:blank'), flowNow()), document.body);
-  assert.match(card.textContent, new RegExp(`Add a step after ${first.name}:`));
-  byKey('fl-add-here-external').click();
+  drawBox(addPageCard(context('about:blank'), flowNow()), document.body);
+  assert.equal(byKey('fl-add-where').value, first.id, 'it goes after that step');
+  assert.equal(byKey('fl-add-here-output'), null, 'no page in the tab to offer');
+  byKey('fl-add-external').click();
   await settle();
   const order = journeyOf(flowNow()).map((p) => p.role);
   assert.equal(order[order.indexOf(first.role) + 1], 'external', 'right after it');
   assert.equal(flowUi.addAfter, null);
-  assert.equal(addPageCard(context('about:blank'), flowNow()), null, 'nothing to add after once it is added');
-  // On a web page, it is one more choice beside the tab's.
+  // On a web page, the tab's page is offered beside the steps that need none.
   flowUi.addAfter = first.id;
   const web = drawBox(addPageCard({ ...context('https://cm.example/case/1'), ui: { page: { url: 'https://cm.example/case/1' }, info: { kind: 'unknown' } } }, flowNow()), document.body);
-  assert.ok(web.querySelector('[data-key=fl-add-here-external]'));
+  assert.ok(web.querySelector('[data-key=fl-add-external]'));
   assert.ok(web.querySelector('[data-key=fl-add-here-output]'));
   Object.assign(flowUi, { open: null, addAfter: null });
 });
@@ -126,7 +125,7 @@ test('a flow drafted from a procedure: the section, and a system marked an exter
   store(flow);
   Object.assign(flowUi, { open: flow.id, page: null });
   let body = render();
-  assert.match(body.textContent, /8\. External applications/);
+  assert.ok(byKey('fl-add-external'), 'under Add a step');
   byKey('fl-add-external').click();
   await settle();
   assert.equal(pagesOf(flowNow(), 'external').length, 1, 'added by hand in a drafted flow too');

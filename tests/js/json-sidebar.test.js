@@ -128,7 +128,7 @@ test('a fetched page is made to read data: a sample, picks in the tree, and the 
   assert.equal(jsonPage().draft.profile.format, 'json');
   assert.deepEqual(jsonPage().draft.profile.match, [`${API}*`]);
   assert.equal(jsonPage().url, `${API}{ref}`, 'the identifier is a {name}, never kept');
-  byKey('fl-back').click();
+  byKey('fl-page-done').click();
   const preview = await until(() => byKey(`fl-rq-${step.fetch.requests[0].id}-preview`), 'request preview');
   assert.match(preview.textContent, /Reads data \(JSON\) with Client data$/);
   byKey(`fl-rq-${step.fetch.requests[0].id}-page`).click();
@@ -186,7 +186,7 @@ test('a fetched page is made to read data: a sample, picks in the tree, and the 
 });
 
 test('a case fetches the data into a clip whose quotes show in the clip view', async () => {
-  byKey('fl-back').click();
+  byKey('fl-page-done').click();
   await tick();
   doc.querySelector('[data-key="mode-casework"]').click();
   (await until(() => byKey(`start-flow-${flow().id}`), 'flow start card')).click();

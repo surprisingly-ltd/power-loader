@@ -98,13 +98,15 @@ test('a flow on this computer: its page’s Template link opens the template, an
   await until(() => flowsOf(local).length === 1 && byKey('fl-try'), 'copied and open');
   const copy = flowsOf(local)[0];
   const caseP = copy.pages.find((p) => p.profileId === 'cm/case');
-  byKey(`fl-tpl-${caseP.id}`).click();
+  // The step's template, from the step opened on the rail.
+  byKey(`fl-page-${caseP.id}`).click();
+  (await until(() => byKey('fl-step-body') && byKey('fl-tpl'), 'the step open')).click();
   const d = await until(() => tabNamed('Templates').getAttribute('aria-selected') === 'true' && byKey('tpl-detail'), 'template');
   assert.match(d.textContent, /Case/);
   const mine = [...byKey('tpl-uses').querySelectorAll('button')].find((b) => /Rent support review$/.test(b.textContent.trim()) && !/library/.test(b.textContent));
   mine.click();
   await until(() => byKey('fl-step-of') && byKey('fl-page-name')?.value === caseP.name, 'the flow at that page');
-  assert.match(byKey('fl-step-of').textContent, /Step 2 of Rent support review/);
+  assert.match(byKey('fl-step-of').textContent, /^Step 2 of \d+$/);
   byKey('fl-tpl').click();
   await until(() => byKey('tpl-detail'), 'and back to the template');
   byKey('tpl-back').click();

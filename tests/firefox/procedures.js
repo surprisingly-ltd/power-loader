@@ -61,7 +61,7 @@ export async function procedures() {
     // Its form, made on the real form page: bound, one box mapped from the page, tested.
     await click('fl-page-p-s36');
     const form = await go('rent-review.html');
-    (await until(() => query('fl-bind') && /Use the current form/.test(query('fl-bind').textContent) && query('fl-bind'), 'use the form')).click();
+    (await until(() => query('fl-bind') && /^Use this tab$/.test(query('fl-bind').textContent) && query('fl-bind'), 'use the form')).click();
     await until(async () => (await flowOf()).pages.find((p) => p.id === 'p-s36').draft, 'form bound');
     await click('fl-manual');
     (await until(() => query('fl-add'), 'typeahead')).value = 'Monthly rent';
@@ -189,7 +189,7 @@ export async function procedures() {
       if (restored !== 'build') await click('mode-build');
       await until(async () => document.querySelector('.sb-head.mode-build') && (await state()).settings?.mode === 'build', 'Build mode');
       (await until(() => tabNamed('Flows'), 'the Flows tab')).click();
-      if (query('fl-back') && !query('proc-panel')) await click('fl-back');
+      if (query('fl-step-body')) await click('fl-page-done');
       if (!query('proc-panel')) await click(`fl-open-${made.id}`);
       await click('proc-assistant');
       await until(() => /Ready\./.test(query('as-log')?.textContent || ''), 'started');

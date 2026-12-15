@@ -4,7 +4,7 @@ import { h, plural, when, announce, describeError, sayIn } from '../ui/dom.js';
 import { confirmDialog } from '../ui/dialog.js';
 import { mutateStorage, wipeStorage } from '../lib/storage.js';
 import { endCase } from '../lib/teardown.js';
-import { libraryOrigin, syncFailureShown, syncLibrary } from '../lib/library-sync.js';
+import { checkLibrary, commitStatus, libraryOrigin, onSyncProgress, progressText, syncFailureShown, syncLibrary, syncing } from '../lib/library-sync.js';
 import { libraryAt, saveSettings } from '../lib/core.js';
 import { saveFile } from '../ui/download.js';
 import { collectFacts, diagnosticsReport } from '../lib/diagnostics.js';
@@ -37,21 +37,57 @@ function libraryAddressOk(value) {
   } catch { return false; }
 }
 
+// A sync's progress, kept here so a redraw while it runs draws it again: { stage, done, total, reused, seconds, status }.
+let syncProgress = null;
+let drawSoon = null;
+let unhear = null;
+// Redraw at most a few times a second: a large library has thousands of files.
+function hearProgress(act) {
+  unhear?.();
+  unhear = onSyncProgress((p) => {
+    // A wait keeps the bar where it was: only the words change.
+    syncProgress = p.stage === 'done' ? null : p.stage === 'waiting' ? { ...syncProgress, ...p } : p;
+    if (p.stage === 'done') { clearTimeout(drawSoon); drawSoon = null; act.render(); return; }
+    if (!drawSoon) drawSoon = setTimeout(() => { drawSoon = null; act.render(); }, 200);
+  });
+}
+
+function progressBlock(key) {
+  const p = syncProgress;
+  if (!p) return null;
+  // The bar stays where it was while the server makes Power Loader wait.
+  const value = p.total ? p.done : undefined;
+  return h('div', { class: 'stack', style: 'gap:4px', 'data-key': `${key}-progress` },
+    h('progress', { 'aria-label': 'Library sync', max: p.total || 1, ...(value === undefined ? {} : { value }), style: 'width:100%' }),
+    Paragraph({ muted: true, size: 's' }, progressText(p)));
+}
+
 // The address form, its status line, and Sync and Connect: shared by the Settings card and the first-run card.
 function libraryActions({ data, act }, key = 'lib-status') {
   const cfg = data.libraryCfg || {};
   const form = data.libraryForm || (data.libraryForm = { baseUrl: cfg.baseUrl || '', branch: cfg.branch || 'main' });
   const status = Paragraph({ role: 'status', 'aria-live': 'polite', 'data-key': key });
   const say = (text) => sayIn(key, text);
+  hearProgress(act);
   const sync = async () => {
-    say('Syncing…');
+    // The progress under the buttons says what it is doing; a screen reader hears that it started.
+    say('');
+    announce('Updating the library');
     const out = await syncLibrary();
-    if (!out.ok) { say(`Sync failed: ${out.error}`); announce('Library sync failed'); }
-    else {
-      const bits = [out.changed ? `Now using commit ${out.commit}.` : `Up to date at commit ${out.commit}.`];
-      say(bits.join(' '));
-      announce('Library synced');
+    if (!out.ok) {
+      say(`Update failed: ${out.error}${out.kept ? ` ${plural(out.kept, 'file')} downloaded so far ${out.kept === 1 ? 'is' : 'are'} kept: update again to carry on.` : ''}`);
+      announce('Library update failed');
+    } else {
+      say(out.changed ? `Now using commit ${out.commit}.` : `Up to date at commit ${out.commit}.`);
+      announce('Library updated');
     }
+    act.refresh();
+  };
+  const check = async () => {
+    say('Checking for a newer commit…');
+    const out = await checkLibrary();
+    if (!out.ok) { say(`Couldn’t check: ${out.error}`); announce('Check failed'); }
+    else { say(out.newer ? `Commit ${out.commit} is newer than the one loaded.` : `Up to date at commit ${out.commit}.`); announce(out.newer ? 'A newer library is available' : 'The library is up to date'); }
     act.refresh();
   };
   const connect = () => {
@@ -66,13 +102,32 @@ function libraryActions({ data, act }, key = 'lib-status') {
       await sync();
     })();
   };
-  return { cfg, form, status, sync, connect };
+  return { cfg, form, status, sync, check, connect, progress: progressBlock(key) };
 }
 
-/** The library's status as a Tag, for its folded section. */
-export function libraryStatus({ data }) {
+// Which commit is loaded, and whether the branch has a newer one.
+function commitLines({ data }) {
+  const lib = data.lib;
+  const cfg = data.libraryCfg || {};
+  if (!lib) return null;
+  const st = commitStatus(data.library, cfg);
+  const branch = cfg.branch || 'main';
+  const title = (t) => (t ? ` · “${t.length > 60 ? `${t.slice(0, 59)}…` : t}”` : '');
+  return h('div', { class: 'stack', style: 'gap:4px', 'data-key': 'lib-commits' },
+    Paragraph({}, 'Loaded: ', h('b', {}, `commit ${lib.commit}`), title(lib.message), lib.syncedAt ? `, ${when(lib.syncedAt)}` : ''),
+    cfg.pinCommit ? Paragraph({ muted: true }, `🔒 Pinned to commit ${cfg.pinCommit} by your organisation.`)
+      : st.newer ? Paragraph({ class: 'notice warn', 'data-key': 'lib-newer' }, 'Newer on ', h('b', {}, branch), ': ', h('b', {}, `commit ${st.latest.commit}`), title(st.latest.title), '.')
+        : st.latest ? Paragraph({ muted: true, 'data-key': 'lib-latest' }, `✓ Up to date with ${branch}${st.checkedAt ? `, checked ${when(st.checkedAt)}` : ''}.`)
+          : Paragraph({ muted: true }, `Not checked against ${branch} yet.`),
+    st.error && !cfg.pinCommit ? Paragraph({ muted: true }, `Last check failed: ${st.error}`) : null);
+}
+/** The library's status as a Tag, for its folded section. connection: only whether it is connected (the welcome). */
+export function libraryStatus({ data }, { connection = false } = {}) {
   if (!data.lib) return h('span', { class: 'pill warn' }, 'Not connected');
-  if (syncFailureShown(data.library)) return h('span', { class: 'pill warn' }, 'Sync failed');
+  if (connection) return h('span', { class: 'pill ok' }, data.libraryCfg?.locked?.baseUrl ? '🔒 Connected' : 'Connected');
+  if (syncing()) return h('span', { class: 'pill acc' }, 'Updating…');
+  if (syncFailureShown(data.library)) return h('span', { class: 'pill warn' }, 'Update failed');
+  if (commitStatus(data.library, data.libraryCfg).newer) return h('span', { class: 'pill warn' }, 'Update available');
   return h('span', { class: 'pill ok' }, data.libraryCfg?.locked?.baseUrl ? '🔒 Connected' : 'Connected');
 }
 
@@ -80,8 +135,13 @@ export function libraryBody(context) {
   const { data, act } = context;
   const state = data.library;
   const lib = data.lib;
-  const { cfg, form, status, connect } = libraryActions(context);
+  const { cfg, form, status, connect, sync, check, progress } = libraryActions(context);
   const last = state?.lastSync;
+  const st = commitStatus(state, cfg);
+  const busy = syncing();
+  // A failed update that kept what it downloaded carries on from there.
+  const resume = lib && last && !last.ok && last.kept;
+  const updateLabel = !lib ? 'Connect' : cfg.pinCommit ? 'Sync now' : resume ? 'Carry on updating' : 'Update to latest';
   return [
     cfg.locked?.baseUrl ? Paragraph({ muted: true }, '🔒 Set by your organisation.') : null,
     h('div', { class: 'stack', style: 'gap:4px' },
@@ -91,24 +151,28 @@ export function libraryBody(context) {
     cfg.locked?.baseUrl ? null : allowedNote(allowedFor(data.policy, 'library.baseUrl'), { 'data-key': 'lib-allowed' }),
     h('label', { class: 'field' }, 'Branch',
       h('input', { type: 'text', 'data-key': 'lib-branch', value: form.branch, disabled: !!cfg.locked?.branch, oninput: (e) => { form.branch = e.target.value; } })),
+    commitLines(context),
     h('div', { class: 'row' },
-      Button({ variant: lib ? 'secondary' : 'primary', size: 's', 'data-key': 'lib-connect', onclick: connect }, lib ? 'Sync now' : 'Connect'),
-      lib ? Button({ icon: 'external', size: 's', 'data-key': 'lib-open', onclick: () => act.openPage('library') }, 'Open the library') : null),
+      Button({ variant: !lib || st.newer || resume ? 'primary' : 'secondary', size: 's', 'data-key': 'lib-connect', disabled: busy, onclick: lib ? sync : connect }, updateLabel),
+      lib && !cfg.pinCommit ? Button({ size: 's', 'data-key': 'lib-check', disabled: busy, onclick: check }, 'Check for updates') : null,
+      lib ? Button({ icon: 'external', size: 's', 'data-key': 'lib-open', onclick: () => act.openPage('library') }, 'Open the library') : null,
+      lib ? Info({ label: 'About updating the library' }, 'Update to latest downloads the newest commit on the branch: only files that changed are downloaded. If the library server asks Power Loader to slow down, it waits and tries again, and if an update stops part way, what was downloaded is kept for the next one. An open case keeps the library it started with.') : null),
+    progress,
     status,
-    lib ? Paragraph({ muted: true }, `${plural(Object.keys(lib.forms).length, 'form')} · ${plural(lib.profiles.length + lib.fill.length, 'template')} · commit ${lib.commit}${lib.syncedAt ? `, ${when(lib.syncedAt)}` : ''}`) : null,
-    syncFailureShown(state) ? Paragraph({ class: 'notice warn' }, `Sync failed at ${when(last.at)}: ${last.error}${lib ? ' The last good copy is still used.' : ''}`) : null,
-    cfg.pinCommit ? Paragraph({ muted: true }, `🔒 Pinned to commit ${cfg.pinCommit} by your organisation.`) : null,
+    lib ? Paragraph({ muted: true }, `${plural(Object.keys(lib.forms).length, 'form')} · ${plural(lib.profiles.length + lib.fill.length, 'template')}`) : null,
+    syncFailureShown(state) ? Paragraph({ class: 'notice warn' }, `Update failed ${when(last.at)}: ${last.error}${lib ? ' The loaded commit is still used.' : ''}`) : null,
   ];
 }
 
 /** Just the address and Connect, for the welcome and the start screen. prefix: the data-keys' start. */
 export function libraryConnectBody(context, prefix = 'welcome') {
-  const { cfg, form, status, connect } = libraryActions(context, `${prefix}-lib-status`);
+  const { cfg, form, status, connect, progress } = libraryActions(context, `${prefix}-lib-status`);
   const lib = context.data.lib;
   return [
     h('label', { class: 'field' }, 'Library address',
       h('input', { type: 'url', 'data-key': `${prefix}-url`, value: form.baseUrl, disabled: !!cfg.locked?.baseUrl, placeholder: 'https://git.example.gov.uk/team/library/-/raw/{ref}/', oninput: (e) => { form.baseUrl = e.target.value; } })),
-    Button({ variant: lib ? 'secondary' : 'primary', size: 's', 'data-key': `${prefix}-connect`, style: 'align-self:flex-start', onclick: connect }, lib ? 'Sync now' : 'Connect'),
+    Button({ variant: lib ? 'secondary' : 'primary', size: 's', 'data-key': `${prefix}-connect`, style: 'align-self:flex-start', disabled: syncing(), onclick: connect }, lib ? 'Sync now' : 'Connect'),
+    progress,
     status,
     lib ? Paragraph({ muted: true }, `${plural(Object.keys(lib.forms).length, 'form')} · ${plural(lib.profiles.length + lib.fill.length, 'template')}`) : null,
   ];

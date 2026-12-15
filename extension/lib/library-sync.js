@@ -11,9 +11,14 @@ import { allowedFor, checkAllowed, getPolicy } from './policy.js';
 import { sha256Hex } from './hash.js';
 import { recordFailure } from './diagnostics.js';
 import { LIBRARY_FORMAT, LOWEST_FORMAT } from './schemas.js';
+import { zipEntries, zipRead } from './unzip.js';
 
 // A library file, at most: 4 MB, so a flow's steps.json holds a 2 MB Word template as base64 (lib/docx.js).
 const MAX_FILE = 4_000_000;
+// GitLab's zip of a commit, at most: past this it isn't read, and the files are fetched one by one.
+export const MAX_ARCHIVE = 64_000_000;
+// Fewer files than this to fetch, and they are fetched one by one: a zip holds the whole library.
+export const ARCHIVE_MIN = 10;
 // A library may carry hundreds of procedures (procedures/), so the manifest may list this many files.
 export const MAX_FILES = 2000;
 
@@ -69,16 +74,64 @@ export function gitlabBranchUrl(base, branch) {
   return `${url.origin}/api/v4/projects/${encodeURIComponent(project)}/repository/branches/${encodeURIComponent(branch)}`;
 }
 
+/**
+ * Where GitLab serves a commit as one zip, from a raw-file address: { folder, urls }, in the order to try them.
+ * The project's own download (…/group/project/-/archive/{commit}/project-{commit}.zip, the one GitLab's Code button
+ * gives, which takes the browser's sign-in) and the API's (…/api/v4/projects/:id/repository/archive.zip, which takes
+ * a read token): with a token, the API's first. folder: the library's folder in the repository, and an older format's.
+ */
+export function gitlabArchiveUrls(base, commit, dir = '', auth = 'none') {
+  const url = new URL(libraryUrl(base, 'HEAD'));
+  const at = url.pathname.indexOf('/-/raw/HEAD/');
+  const projectPath = url.pathname.slice(1, at).replace(/\/+$/, '');
+  const project = decodeURIComponent(projectPath);
+  if (at < 0 || !project.includes('/')) throw new Error('The library address isn’t a GitLab raw-file address (…/group/project/-/raw/{ref}/)');
+  const folder = `${decodeURIComponent(url.pathname.slice(at + '/-/raw/HEAD/'.length))}${dir}`.replace(/\/+$/, '');
+  const repo = project.split('/').pop();
+  const path = folder ? `path=${encodeURIComponent(folder)}` : '';
+  const sha = encodeURIComponent(commit);
+  const web = `${url.origin}/${projectPath}/-/archive/${sha}/${encodeURIComponent(repo)}-${sha}.zip${path ? `?${path}` : ''}`;
+  const api = `${url.origin}/api/v4/projects/${encodeURIComponent(project)}/repository/archive.zip?sha=${sha}${path ? `&${path}` : ''}`;
+  return { folder, urls: auth === 'token' ? [api, web] : [web, api] };
+}
+
+/**
+ * The files in GitLab's zip of a commit, by their path in the library: Map path → bytes, or { tooLarge } for one over
+ * the size a file may be. Only the paths wanted. null when no zip could be had: the caller fetches files one by one.
+ */
+async function fetchArchive(cfg, net, at, dir, wanted, onProgress) {
+  let urls, folder;
+  try { ({ urls, folder } = gitlabArchiveUrls(cfg.baseUrl, at, dir, cfg.auth)); } catch { return null; }
+  for (const url of urls) {
+    let bytes;
+    try {
+      onProgress?.({ stage: 'archive', bytes: 0 });
+      // Asked once, and again once after a short wait: the files one by one are the fallback, not a long wait.
+      bytes = await get(url, cfg, net, { max: MAX_ARCHIVE, statusTries: 2, networkTries: 1, allowedAs: libraryUrl(cfg.baseUrl, at, 'library.json'), onBytes: (n) => onProgress?.({ stage: 'archive', bytes: n }) });
+      const found = new Map();
+      for (const e of zipEntries(bytes)) {
+        // Everything is under one top folder, project-commit(-folder)/, then the folder asked for.
+        let name = e.name.slice(e.name.indexOf('/') + 1);
+        if (folder && name.startsWith(`${folder}/`)) name = name.slice(folder.length + 1);
+        if (!wanted.has(name) || found.has(name)) continue;
+        try { found.set(name, await zipRead(bytes, e, MAX_FILE)); } catch (x) { if (x.tooLarge) found.set(name, { tooLarge: true }); }
+      }
+      if (found.size) return found;
+    } catch { /* the next address, then the files one by one */ }
+  }
+  return null;
+}
+
 const HEX_COMMIT = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/; // SHA-1, or SHA-256 for a repository that uses it
 // The commit a set is known by: short, as GitLab shows it. Files are fetched at the full one.
 const shortCommit = (c) => c.slice(0, 8);
 
 /** The branch's head on GitLab: { commit, title }. The address is checked as the library's own (allowed patterns). */
-async function gitlabHead(cfg, fetchFn) {
+async function gitlabHead(cfg, net) {
   const api = gitlabBranchUrl(cfg.baseUrl, cfg.branch);
   let bytes;
   try {
-    bytes = await get(api, cfg, fetchFn, { allowedAs: libraryUrl(cfg.baseUrl, cfg.branch, 'library.json') });
+    bytes = await get(api, cfg, net, { allowedAs: libraryUrl(cfg.baseUrl, cfg.branch, 'library.json') });
   } catch (e) {
     // GitLab answers 404 for a project the caseworker can't see as well as for one that isn't there.
     if (/HTTP 404/.test(e.message)) throw new Error(`GitLab found no branch “${cfg.branch}” in this project. Check the library address and branch, and that you can sign in to the project.`);
@@ -196,44 +249,109 @@ export function validateManifest(m) {
 // get() resolves { tooLarge: bytes }, still to be checked against its hash.
 const TOO_LARGE = `The file is over ${MAX_FILE} bytes`;
 
+// Answers worth asking again: GitLab's rate limit (429), and a busy or restarting server or proxy.
+const RETRY_STATUS = new Set([429, 502, 503, 504]);
+// Tries in all: for those answers, and for a dropped connection (an address that is wrong fails fast).
+export const RETRIES = { status: 6, network: 3 };
+// The longest wait between tries. A server that asks for longer is left until the next sync, with what's downloaded kept.
+export const MAX_WAIT_MS = 120_000;
+// After a 429, at most one request in this long, so GitLab's per-minute limit isn't met again straight away.
+const PACE_MS = 250;
+const sleepFor = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** How long to wait before trying again: the server's Retry-After or RateLimit-Reset, or doubling from 2 s. */
+export function retryDelay(res, attempt, now = Date.now()) {
+  const header = (name) => res?.headers?.get?.(name) ?? null;
+  const after = header('retry-after');
+  if (after !== null && after.trim() !== '') {
+    const seconds = Number(after);
+    if (Number.isFinite(seconds)) return Math.max(1000, seconds * 1000);
+    const at = Date.parse(after);
+    if (!Number.isNaN(at)) return Math.max(1000, at - now);
+  }
+  // GitLab also sends when the limit resets, in seconds since 1970.
+  const reset = Number(header('ratelimit-reset'));
+  if (Number.isFinite(reset) && reset > 1e9) return Math.max(1000, reset * 1000 - now);
+  return Math.min(2000 * 2 ** (attempt - 1), 30_000);
+}
+
 // allowedAs: the address checked against the allowed patterns in place of url (GitLab's API, checked as the library).
-async function get(url, cfg, fetchFn, { leaveOut = false, allowedAs = url } = {}) {
+// net: { fetchFn, sleep, onWait, paced }: a 429 or busy server is asked again after a wait (onWait says how long).
+async function get(url, cfg, net, { leaveOut = false, allowedAs = url, max = MAX_FILE, statusTries = RETRIES.status, networkTries = RETRIES.network, onBytes = null } = {}) {
   if (cfg.allowed) checkAllowed({ values: { allowed: { 'library.baseUrl': cfg.allowed } } }, 'library.baseUrl', allowedAs);
   const headers = cfg.auth === 'token' && cfg.token ? { Authorization: `Bearer ${cfg.token}` } : {};
+  const name = new URL(url).pathname.split('/').pop();
   let res;
-  try {
-    res = await fetchFn(url, { headers, credentials: cfg.auth === 'cookies' ? 'include' : 'omit', cache: 'no-store', redirect: 'error' });
-  } catch {
-    throw new Error('Couldn’t reach the library. Check the address and your connection.');
+  for (let attempt = 1; ; attempt++) {
+    if (net.paced) await net.sleep(PACE_MS);
+    try {
+      res = await net.fetchFn(url, { headers, credentials: cfg.auth === 'cookies' ? 'include' : 'omit', cache: 'no-store', redirect: 'error' });
+    } catch {
+      if (attempt >= networkTries) throw new Error('Couldn’t reach the library. Check the address and your connection.');
+      const ms = retryDelay(null, attempt);
+      net.onWait?.({ ms, attempt, status: 0 });
+      await net.sleep(ms);
+      continue;
+    }
+    if (!RETRY_STATUS.has(res.status)) break;
+    if (res.status === 429) net.paced = true;
+    const ms = retryDelay(res, attempt);
+    const busy = res.status === 429 ? 'is limiting how often it can be asked (HTTP 429)' : `is busy (HTTP ${res.status})`;
+    if (ms > MAX_WAIT_MS) throw new Error(`The library ${busy} and asked for a ${Math.ceil(ms / 60_000)} minute wait. Try again then: what’s downloaded so far is kept.`);
+    if (attempt >= statusTries) throw new Error(`The library ${busy}, still after ${attempt} tries. Try again in a few minutes: what’s downloaded so far is kept.`);
+    net.onWait?.({ ms, attempt, status: res.status });
+    await net.sleep(ms);
   }
   // Redirects may only stay on the library's own host.
   if (res.url && new URL(res.url).host !== new URL(url).host) throw new Error('The library redirected to another host, which isn’t allowed');
   if (res.status === 401 || res.status === 403) throw new Error(`The library refused access (HTTP ${res.status}). Ask IT to check the library sign-in.`);
-  if (!res.ok) throw new Error(`The library returned HTTP ${res.status} for ${new URL(url).pathname.split('/').pop()}`);
-  const buf = await res.arrayBuffer();
-  if (buf.byteLength > MAX_FILE) {
-    if (leaveOut) return { tooLarge: new Uint8Array(buf) };
+  if (!res.ok) throw new Error(`The library returned HTTP ${res.status} for ${name}`);
+  // A large download (the zip) is read as it comes, so its progress is told and it stops at max.
+  const buf = onBytes && res.body?.getReader ? await readCounted(res.body, max, onBytes) : new Uint8Array(await res.arrayBuffer());
+  if (buf.byteLength > max) {
+    if (leaveOut) return { tooLarge: buf };
     throw new Error('A library file is too large');
   }
-  return new Uint8Array(buf);
+  return buf;
+}
+
+async function readCounted(body, max, onBytes) {
+  const reader = body.getReader();
+  const parts = [];
+  let length = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    length += value.length;
+    if (length > max) { await reader.cancel().catch(() => {}); throw new Error('The download is too large'); }
+    parts.push(value);
+    onBytes(length);
+  }
+  const out = new Uint8Array(length);
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+
+// The network side of a sync: fetch, a wait that tests can skip, and who hears about waits.
+function netFor({ fetchFn = globalThis.fetch, sleep = sleepFor, onProgress = null } = {}) {
+  // Called as a plain function: the browser's fetch refuses to be called as a method of anything but the window.
+  return { fetchFn: (url, init) => fetchFn(url, init), sleep, paced: false, onWait: onProgress ? (w) => onProgress({ stage: 'waiting', seconds: Math.ceil(w.ms / 1000), status: w.status, attempt: w.attempt }) : null };
 }
 
 /**
- * Fetch, check and validate one commit of the library. Resolves the stored set; rejects without
- * changing anything when a file is missing, has the wrong hash or fails validation.
- * have: the set already held. When the manifest names its commit, resolves { unchanged: true, commit } after
- * fetching only library.json; otherwise a file whose hash is the same as the held copy's isn't fetched again.
+ * Which commit the library is at, and its manifest: { head, at, commit, manifest, dir, format }. at is the commit files
+ * are read at; commit is the one the set is known by.
  */
-// reads and lowest: the formats this version reads (the tests pass an older version's).
-export async function fetchLibrary(cfg, { fetchFn = globalThis.fetch, now = new Date(), have = null, reads = LIBRARY_FORMAT, lowest = LOWEST_FORMAT } = {}) {
+async function resolveCommit(cfg, net, { reads, lowest, head: knownHead } = {}) {
   if (!cfg.baseUrl) throw new Error('Enter the library address');
   const host = libraryHost(cfg.baseUrl, cfg.host);
   const hasRef = String(cfg.baseUrl).includes('{ref}');
   // GitLab: the branch's head (or the pinned commit), and everything read at it.
-  const head = host === 'gitlab' ? (cfg.pinCommit ? { commit: cfg.pinCommit, title: '' } : await gitlabHead(cfg, fetchFn)) : null;
+  const head = knownHead || (host === 'gitlab' ? (cfg.pinCommit ? { commit: cfg.pinCommit, title: '' } : await gitlabHead(cfg, net)) : null);
   const ref = head?.commit || cfg.pinCommit || cfg.branch;
   const readManifest = async (at) => {
-    const bytes = await get(libraryUrl(cfg.baseUrl, ref, `${at}library.json`), cfg, fetchFn);
+    const bytes = await get(libraryUrl(cfg.baseUrl, ref, `${at}library.json`), cfg, net);
     let m;
     try { m = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new Error(`${at}library.json isn’t valid JSON`); }
     const errors = validateManifest(m);
@@ -254,18 +372,64 @@ export async function fetchLibrary(cfg, { fetchFn = globalThis.fetch, now = new 
   else if (hasRef && manifest.commit) [at, commit] = [manifest.commit, manifest.commit];
   else [at, commit] = [ref, await contentCommit(manifest)];
   // Pinned on a web server, which serves only what it has: refused unless that is the pinned commit.
-  const same = (a, b) => !!a && !!b && (a.startsWith(b) || b.startsWith(a));
+  const same = (x, y) => !!x && !!y && (x.startsWith(y) || y.startsWith(x));
   if (cfg.pinCommit && !hasRef && !same(commit, cfg.pinCommit) && !same(manifest.commit, cfg.pinCommit)) {
     throw new Error(`The library is pinned to ${cfg.pinCommit} by policy, but the server offered ${commit}`);
   }
+  return { head, at, commit, manifest, dir, format };
+}
+
+/**
+ * The commit the library is at now, without downloading it: { commit, title }. On GitLab one request to its API;
+ * elsewhere library.json (and an older format's, when this version reads that one).
+ */
+export async function latestCommit(cfg, { fetchFn, sleep, reads = LIBRARY_FORMAT, lowest = LOWEST_FORMAT } = {}) {
+  const net = netFor({ fetchFn, sleep });
+  if (!cfg.baseUrl) throw new Error('Enter the library address');
+  if (libraryHost(cfg.baseUrl, cfg.host) === 'gitlab') {
+    const head = cfg.pinCommit ? { commit: cfg.pinCommit, title: '' } : await gitlabHead(cfg, net);
+    return { commit: shortCommit(head.commit), title: head.title };
+  }
+  const r = await resolveCommit(cfg, net, { reads, lowest });
+  return { commit: r.commit, title: String(r.manifest.message || '').slice(0, 200) };
+}
+
+// How often a sync in progress saves what it has downloaded, so a sync that is cut off (the sidebar closed) resumes.
+const CHECKPOINT_MS = 10_000;
+
+/**
+ * Fetch, check and validate one commit of the library. Resolves the stored set; rejects without
+ * changing anything when a file is missing, has the wrong hash or fails validation.
+ * have: the set already held. When the manifest names its commit, resolves { unchanged: true, commit } after
+ * fetching only library.json; otherwise a file whose hash is the same as the held copy's isn't fetched again.
+ * resume: { files: { [path]: { sha256, value, skipped? } } }, files an earlier sync checked against their hash before it
+ * stopped; one whose hash is still the manifest's isn't fetched again. A rejection carries the files checked so far
+ * as error.partial, in that shape, and checkpoint(partial) is called with them every few seconds as the sync goes.
+ * onProgress({ stage, done, total, reused, seconds }): stage 'commit' (finding the commit), 'files', 'waiting'
+ * (the server asked for a wait of `seconds`) and 'checking' (validating the set).
+ */
+// reads and lowest: the formats this version reads (the tests pass an older version's).
+export async function fetchLibrary(cfg, { fetchFn = globalThis.fetch, sleep, now = new Date(), have = null, resume = null, checkpoint = null, onProgress = null, reads = LIBRARY_FORMAT, lowest = LOWEST_FORMAT } = {}) {
+  const net = netFor({ fetchFn, sleep, onProgress });
+  onProgress?.({ stage: 'commit' });
+  const { head, at, commit, manifest, dir } = await resolveCommit(cfg, net, { reads, lowest });
   // The same commit is unchanged, unless a text file is held as another version kept it: then it is fetched again.
   const keptAsThis = have?.files && Object.entries(have.files).every(([p, v]) => !isTextPath(p) || heldAsKept(p, v));
   // The same commit in another format (Power Loader was updated, and reads a newer one) is fetched again.
   if (keptAsThis && have.commit === commit && (have.dir || '') === dir) return { unchanged: true, commit };
   const held = new Map((have?.files && Array.isArray(have.manifest?.files) ? have.manifest.files : []).map((f) => [f.path, f.sha256]));
+  const resumed = resume?.files && typeof resume.files === 'object' ? resume.files : {};
   const files = {};
   // Why a procedure or note held as null was left out, for indexLibrary() to report.
   const skipped = {};
+  // Every file checked against its hash in this sync or the one it resumes: kept if this one stops.
+  const partial = { files: {} };
+  const total = manifest.files.length;
+  let done = 0, reused = 0, lastCheckpoint = Date.now();
+  const progress = () => onProgress?.({ stage: 'files', done, total, reused });
+  // First what is already here (held, or checked by a sync that stopped); then the rest, from GitLab's zip of the
+  // commit when there are many, and one by one for any the zip didn't give.
+  const need = [];
   for (const f of manifest.files) {
     // Checked against its hash when it was fetched, and the hash is the same: the held copy is this file, if it
     // is held as this version keeps it (text for procedures/ and context/, parsed JSON for the rest).
@@ -274,27 +438,60 @@ export async function fetchLibrary(cfg, { fetchFn = globalThis.fetch, now = new 
     if (held.get(f.path) === f.sha256 && heldAsKept(f.path, have.files[f.path]) && !tooLargeBefore) {
       files[f.path] = have.files[f.path];
       if (files[f.path] === null && have.skipped && Object.hasOwn(have.skipped, f.path)) skipped[f.path] = have.skipped[f.path];
+      done++; reused++;
       continue;
     }
-    // From the one commit, so a push during the sync can't mix two versions. A procedure or note
-    // too large to fetch is left out, as one that is too large to use is; a file that is missing still refuses it.
-    const got = await get(libraryUrl(cfg.baseUrl, at, `${dir}${f.path}`), cfg, fetchFn, { leaveOut: isTextPath(f.path) });
-    const bytes = got.tooLarge || got;
-    if (await sha256Hex(bytes) !== f.sha256) throw new Error(`${f.path} doesn’t match the library manifest (wrong hash)`);
-    if (got.tooLarge) { files[f.path] = null; skipped[f.path] = TOO_LARGE; continue; }
-    // Procedures and context notes are kept as text: a procedure is read with its own size check (indexLibrary()).
-    // One that isn't UTF-8 is kept as null, which indexLibrary() reports and leaves out: it doesn't stop the sync.
-    if (isTextPath(f.path)) {
-      try { files[f.path] = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { files[f.path] = null; skipped[f.path] = 'The file isn’t UTF-8 text'; }
-    } else {
-      try { files[f.path] = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new Error(`${f.path} isn’t valid JSON`); }
+    // Fetched and checked by a sync that stopped before it finished.
+    const r = Object.hasOwn(resumed, f.path) ? resumed[f.path] : null;
+    if (r && r.sha256 === f.sha256 && heldAsKept(f.path, r.value) && r.skipped !== TOO_LARGE) {
+      files[f.path] = r.value;
+      if (r.skipped) skipped[f.path] = r.skipped;
+      partial.files[f.path] = r;
+      done++; reused++;
+      continue;
     }
+    need.push(f);
   }
+  const zipped = need.length >= ARCHIVE_MIN && libraryHost(cfg.baseUrl, cfg.host) === 'gitlab'
+    ? await fetchArchive(cfg, net, at, dir, new Set(need.map((f) => f.path)), onProgress) : null;
+  progress();
+  try {
+    for (const f of need) {
+      // From the one commit, so a push during the sync can't mix two versions. A procedure or note
+      // too large to fetch is left out, as one that is too large to use is; a file that is missing still refuses it.
+      // A file from the zip that isn't the one library.json lists is fetched by itself, and checked again.
+      let got = zipped?.get(f.path);
+      if (got && !got.tooLarge && await sha256Hex(got) !== f.sha256) got = null;
+      if (got?.tooLarge && !isTextPath(f.path)) got = null;
+      if (!got) got = await get(libraryUrl(cfg.baseUrl, at, `${dir}${f.path}`), cfg, net, { leaveOut: isTextPath(f.path) });
+      const bytes = got.tooLarge === true ? null : got.tooLarge || got;
+      if (bytes && await sha256Hex(bytes) !== f.sha256) throw new Error(`${f.path} doesn’t match the library manifest (wrong hash)`);
+      if (got.tooLarge) { files[f.path] = null; skipped[f.path] = TOO_LARGE; done++; progress(); continue; }
+      // Procedures and context notes are kept as text: a procedure is read with its own size check (indexLibrary()).
+      // One that isn't UTF-8 is kept as null, which indexLibrary() reports and leaves out: it doesn't stop the sync.
+      if (isTextPath(f.path)) {
+        try { files[f.path] = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { files[f.path] = null; skipped[f.path] = 'The file isn’t UTF-8 text'; }
+      } else {
+        try { files[f.path] = JSON.parse(new TextDecoder().decode(bytes)); } catch { throw new Error(`${f.path} isn’t valid JSON`); }
+      }
+      partial.files[f.path] = { sha256: f.sha256, value: files[f.path], ...(skipped[f.path] ? { skipped: skipped[f.path] } : {}) };
+      done++; progress();
+      if (checkpoint && Date.now() - lastCheckpoint > CHECKPOINT_MS) {
+        lastCheckpoint = Date.now();
+        await checkpoint(partial).catch(() => {});
+      }
+    }
+  } catch (e) {
+    e.partial = partial;
+    throw e;
+  }
+  onProgress?.({ stage: 'checking', done, total, reused });
   const set = { commit, message: String(manifest.message || head?.title || '').slice(0, 200), syncedAt: now.toISOString(), manifest: { ...manifest }, files, ...(dir ? { dir } : {}), ...(Object.keys(skipped).length ? { skipped } : {}) };
   const lib = indexLibrary(set);
   if (lib.problems.length) {
     const p = lib.problems[0];
-    throw new Error(`${p.path} failed validation: ${p.errors[0]}${lib.problems.length > 1 ? ` (and ${lib.problems.length - 1} more)` : ''}`);
+    // Every file matched its hash: kept, so a fixed commit needs only the files that changed.
+    throw Object.assign(new Error(`${p.path} failed validation: ${p.errors[0]}${lib.problems.length > 1 ? ` (and ${lib.problems.length - 1} more)` : ''}`), { partial });
   }
   return set;
 }
@@ -318,24 +515,64 @@ export function syncFailureShown(state, now = Date.now()) {
   return !good || now - Date.parse(good) > STALE_MS;
 }
 
+// The files a sync that stopped had checked, for the next one to carry on from: { baseUrl, at, files }, stored apart
+// from the library, and only for the address it was downloaded from.
+const PARTIAL = 'libraryPartial';
+const partialCount = (p) => Object.keys(p?.files || {}).length;
+
+async function savePartial(cfg, partial, now) {
+  if (!partialCount(partial)) return;
+  await mutateStorage(() => ({ patch: { [PARTIAL]: { baseUrl: cfg.baseUrl, at: now.toISOString(), files: partial.files } } }), [PARTIAL]);
+}
+
+/** What a stopped sync left to carry on from, for this address: { at, count }, or null. */
+export function partialSync(stored, baseUrl) {
+  return stored && stored.baseUrl === baseUrl && partialCount(stored) ? { at: stored.at, count: partialCount(stored) } : null;
+}
+
+// One sync at a time in this page: a second call while one runs waits for it, and hears its progress.
+let running = null;
+const listeners = new Set();
+/** Hear a sync's progress, whoever started it: fn({ stage, done, total, reused, seconds }). Returns a way to stop. */
+export function onSyncProgress(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+const tell = (p) => { for (const fn of [...listeners]) { try { fn(p); } catch { /* a closed page */ } } };
+
 /**
- * Sync now. Resolves { ok, commit, changed, error? }. auto: a timed sync (at start, on the alarm, when the sidebar
- * opens), which fetches only library.json when the commit is held and only changed files otherwise, and whose
- * failure is recorded without a message until the library is a day out of date.
+ * Sync now: download the branch's latest commit. Resolves { ok, commit, changed, error?, kept? }. Files the held set
+ * already has (same hash) aren't fetched again, nor those a sync that stopped had checked (kept: how many a failed
+ * sync leaves for the next). auto: a timed sync (at start, on the alarm, when the sidebar opens), whose failure is
+ * recorded without a message until the library is a day out of date. full: fetch and check every file (none reused).
  */
-export async function syncLibrary({ fetchFn, now = new Date(), auto = false } = {}) {
+export function syncLibrary(opts = {}) {
+  if (running) return running;
+  running = runSync(opts).finally(() => { running = null; tell({ stage: 'done' }); });
+  return running;
+}
+
+/** Is a sync running in this page? */
+export const syncing = () => !!running;
+
+async function runSync({ fetchFn, sleep, now = new Date(), auto = false, full = false, onProgress = null } = {}) {
   const cfg = await libraryConfig();
-  const { library: held } = await browser.storage.local.get('library');
+  const { library: held, [PARTIAL]: stored } = await browser.storage.local.get(['library', PARTIAL]);
+  const resume = !full && stored?.baseUrl === cfg.baseUrl ? stored : null;
+  const progress = (p) => { onProgress?.(p); tell(p); };
   let set;
   try {
-    // A timed sync fetches only what changed; Sync now (and the readiness check) fetches and checks every file.
-    set = await fetchLibrary(cfg, { fetchFn, now, have: auto ? held?.sets?.[held.current] || null : null });
+    set = await fetchLibrary(cfg, {
+      fetchFn, sleep, now, resume, onProgress: progress,
+      have: full ? null : held?.sets?.[held.current] || null,
+      checkpoint: (partial) => savePartial(cfg, partial, now),
+    });
   } catch (e) {
     const error = e.message || String(e);
     void recordFailure('library-sync');
-    await mutateStorage(({ library }) => ({ patch: { library: { sets: {}, ...library, lastSync: { at: now.toISOString(), ok: false, error, ...(auto ? { auto } : {}) } } } }), ['library']);
-    return { ok: false, error };
+    const kept = partialCount(e.partial);
+    if (kept) await savePartial(cfg, e.partial, now).catch(() => {});
+    await mutateStorage(({ library }) => ({ patch: { library: { sets: {}, ...library, lastSync: { at: now.toISOString(), ok: false, error, ...(kept ? { kept } : {}), ...(auto ? { auto } : {}) } } } }), ['library']);
+    return { ok: false, error, ...(kept ? { kept } : {}) };
   }
+  const latest = { commit: set.commit, ...(set.message ? { title: set.message } : {}), checkedAt: now.toISOString() };
   if (set.unchanged) {
     return mutateStorage(({ library }) => {
       const state = { sets: {}, ...(library || {}) };
@@ -343,8 +580,9 @@ export async function syncLibrary({ fetchFn, now = new Date(), auto = false } = 
       if (state.current !== set.commit) return { result: { ok: true, commit: state.current, changed: false } };
       state.lastSync = { at: now.toISOString(), ok: true, commit: set.commit };
       state.lastGood = now.toISOString();
-      return { patch: { library: state }, result: { ok: true, commit: set.commit, changed: false } };
-    }, ['library']);
+      state.latest = { ...latest, title: state.sets?.[set.commit]?.message || '' };
+      return { patch: { library: state }, remove: stored ? [PARTIAL] : [], result: { ok: true, commit: set.commit, changed: false } };
+    }, ['library', PARTIAL]);
   }
   return mutateStorage(({ library, case: c }) => {
     const state = { sets: {}, ...(library || {}) };
@@ -354,7 +592,58 @@ export async function syncLibrary({ fetchFn, now = new Date(), auto = false } = 
     state.current = set.commit;
     state.lastSync = { at: now.toISOString(), ok: true, commit: set.commit };
     state.lastGood = now.toISOString();
+    state.latest = latest;
     pruneSets(state, c?.library?.commit);
-    return { patch: { library: state }, result: { ok: true, commit: set.commit, changed } };
-  }, ['library', 'case']);
+    return { patch: { library: state }, remove: stored ? [PARTIAL] : [], result: { ok: true, commit: set.commit, changed } };
+  }, ['library', 'case', PARTIAL]);
+}
+
+/**
+ * Check for updates: which commit the branch is at, without downloading it. Recorded as library.latest
+ * { commit, title, checkedAt } (or { error, checkedAt }). Resolves { ok, commit, title, newer, error? }.
+ */
+export async function checkLibrary({ fetchFn, sleep, now = new Date() } = {}) {
+  const cfg = await libraryConfig();
+  let latest;
+  try {
+    const head = await latestCommit(cfg, { fetchFn, sleep });
+    latest = { commit: head.commit, ...(head.title ? { title: head.title } : {}), checkedAt: now.toISOString() };
+  } catch (e) {
+    const error = e.message || String(e);
+    await mutateStorage(({ library }) => ({ patch: { library: { sets: {}, ...library, latest: { ...(library?.latest || {}), error, checkedAt: now.toISOString() } } } }), ['library']);
+    return { ok: false, error };
+  }
+  return mutateStorage(({ library }) => {
+    const state = { sets: {}, ...(library || {}) };
+    state.latest = latest;
+    return { patch: { library: state }, result: { ok: true, commit: latest.commit, title: latest.title || '', newer: state.current !== latest.commit } };
+  }, ['library']);
+}
+
+/**
+ * What Settings says about the commit: { current, latest, newer, checkedAt, error }. newer: the branch is at a commit
+ * other than the one used (pinned by policy: never newer). latest: null until a sync or a check has asked.
+ */
+export function commitStatus(state, cfg = {}) {
+  const current = state?.current || null;
+  const latest = state?.latest?.commit ? state.latest : null;
+  return {
+    current, latest, checkedAt: state?.latest?.checkedAt || null, error: state?.latest?.error || null,
+    newer: !!(current && latest && latest.commit !== current && !cfg.pinCommit),
+  };
+}
+
+/** What a sync is doing, in words. */
+export function progressText(p) {
+  if (!p) return '';
+  if (p.stage === 'commit') return 'Finding the latest commit…';
+  if (p.stage === 'checking') return 'Checking the files…';
+  if (p.stage === 'archive') return `Downloading the library as one zip${p.bytes ? `: ${(p.bytes / 1e6).toFixed(1)} MB` : ''}…`;
+  if (p.stage === 'waiting') {
+    const why = p.status === 429 ? 'The library asked Power Loader to slow down (HTTP 429).' : p.status ? `The library is busy (HTTP ${p.status}).` : 'The connection dropped.';
+    return `${why} Trying again in ${p.seconds} s…`;
+  }
+  const fetched = p.done - (p.reused || 0);
+  const toFetch = p.total - (p.reused || 0);
+  return `Downloading ${fetched} of ${toFetch} ${toFetch === 1 ? 'file' : 'files'}${p.reused ? ` (${p.reused} already here)` : ''}`;
 }

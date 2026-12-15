@@ -7,12 +7,13 @@ const WIPE = 'powerloader:storage-wipe';
 // cases, activeCaseId, profiles, profileSettings: data from Power Loader 0.5, kept until the caseworker downloads or deletes it.
 // procedures, procedureSystems: procedures imported from files, and the addresses of their systems (lib/procedures.js).
 // assistantNotes: the assistant's notes, by path (lib/assistant/notes.js).
+// libraryPartial: the library files a sync that stopped had checked, for the next one to carry on from (lib/library-sync.js).
 // flowIds and flow:<id>: the flows on this computer, each under a key of its own, in the order flowIds gives, so a
 // change to one flow writes only that flow. flows: the single key all flows were kept under before 1.6, moved to
 // those keys at the background's start and by the first change to the flows after it (core.js migrateFlows()).
 export const KEYS = ['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'flowIds', 'processLog', 'settings',
   'cases', 'activeCaseId', 'profiles', 'profileSettings', 'procedures', 'procedureSystems', 'assistantNotes', 'bookmarks',
-  'visitCounts'];
+  'visitCounts', 'libraryPartial'];
 export const FLOW_KEY = 'flow:';
 export const flowKey = (id) => `${FLOW_KEY}${id}`;
 const allowed = (k) => KEYS.includes(k) || (k.startsWith(FLOW_KEY) && k.length > FLOW_KEY.length);

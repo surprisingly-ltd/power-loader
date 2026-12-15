@@ -70,7 +70,10 @@ test('the library: every file address is checked, a saved address outside the pa
   assert.equal(set.commit, head.slice(0, 8));
   // GitLab's API is on the same host, outside the pattern: it is checked as the library's own address.
   assert.equal(requests[0], 'https://gitlab.example.gov.uk/api/v4/projects/casework%2Fteam-a/repository/branches/main');
-  assert.ok(requests.slice(1).every((u) => u.startsWith(`https://gitlab.example.gov.uk/casework/team-a/-/raw/${head}/`)));
+  // GitLab's zips of the commit, on the same host and checked as the library's own, then the files one by one.
+  const zips = [`https://gitlab.example.gov.uk/casework/team-a/-/archive/${head}/team-a-${head}.zip`, `https://gitlab.example.gov.uk/api/v4/projects/casework%2Fteam-a/repository/archive.zip?sha=${head}`];
+  assert.deepEqual(requests.filter((u) => u.includes('archive')), zips);
+  assert.ok(requests.slice(1).filter((u) => !zips.includes(u)).every((u) => u.startsWith(`https://gitlab.example.gov.uk/casework/team-a/-/raw/${head}/`)));
 });
 
 test('the model: a file outside the pattern, or a redirect outside it, is refused', async () => {

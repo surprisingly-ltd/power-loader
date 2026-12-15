@@ -161,7 +161,7 @@ export function stepsCard(context) {
   // A graph flow on a grounded stretch carries on by itself (sidebar/carry-on.js): only from the step the case is
   // at, not one the caseworker opened to look at, and only in Casework.
   const carries = !!main?.run && carryingOn(data) && (!cur || !auto || cur.step.id === auto.step.id) && runsByItself(c, lib, main);
-  const soon = carries ? carryOn(c.id, main) === 'soon' : (holdCarryOn(), false);
+  const soon = carries ? carryOn(c, main, { stop: () => { void act.update((cs) => { cs.carryOnStopped = true; }); } }) === 'soon' : (holdCarryOn(), false);
   const addressOf = (s) => { const tpl = stepAddress(lib, s); return tpl ? fillTemplate(tpl, vars) : { url: null, missing: [] }; };
   const open = (url) => { ui.view.step = null; act.openUrl(url); };
   const { body, showsPage } = cur ? stepBody(context, { cur, steps, status, vars, addressOf, main, open }) : { body: null, showsPage: false };

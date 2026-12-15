@@ -17,7 +17,7 @@ export async function workflow() {
     }
     // Origins are pre-granted only in the temporary test extension. Native permission prompts
     // need trusted browser input and remain a manual check; no permissions API is mocked here.
-    // The checks read a case's steps as text; Visualise (the default) has its own check below.
+    // The checks read a case's steps as text (the default); Visualise has its own check below.
     await saveSettings({ library: { baseUrl: `${config.base}/demo/library/`, branch: 'main' }, stepsView: 'text' });
     const synced = await syncLibrary();
     assert(synced.ok, synced.error);

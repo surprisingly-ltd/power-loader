@@ -120,9 +120,32 @@ function onWheel(g, e) {
   cy.panBy({ x: -x, y: -y });
 }
 
+// The canvas fills the window's height below it, down to the tools under it and the sidebar's footer: never less
+// than 340px. A page of its own (.big-graph) sizes it in CSS.
+const MIN_HEIGHT = 340;
+function fill(g) {
+  const el = g.el;
+  if (el.closest('.big-graph') || typeof window === 'undefined' || !window.innerHeight) return;
+  const top = el.getBoundingClientRect().top + window.scrollY;
+  const tools = el.nextElementSibling?.offsetHeight || 0;
+  const foot = document.querySelector('.sb-foot')?.offsetHeight || 0;
+  const height = Math.max(MIN_HEIGHT, Math.floor(window.innerHeight - top - tools - foot - 24));
+  if (el.style.height === `${height}px`) return;
+  el.style.height = `${height}px`;
+  g.cy?.resize();
+}
+let resizing = false;
+function onResize() {
+  if (resizing) return;
+  resizing = true;
+  requestAnimationFrame(() => { resizing = false; for (const g of graphs.values()) if (g.el?.isConnected) fill(g); });
+}
+
 function sync(key) {
   const g = graphs.get(key);
   if (!g?.el?.isConnected) return;
+  fill(g);
+  if (!fill.listening && typeof window !== 'undefined') { fill.listening = true; window.addEventListener('resize', onResize); }
   if (!g.cy) {
     // A page with no canvas to draw on (jsdom, the tests' page): the list of nodes is all there is there.
     if (g.mounting || g.failed || typeof globalThis.CanvasRenderingContext2D === 'undefined') return;

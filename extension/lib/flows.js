@@ -835,6 +835,10 @@ export const cleanDef = (d) => {
   if (d.bound === 'typed') out.bound = 'typed';
   else if (isObj(d.bound) && typeof d.bound.page === 'string' && typeof d.bound.label === 'string') out.bound = { page: d.bound.page.slice(0, 40), label: d.bound.label.slice(0, 80), ...(d.bound.by === 'ai' ? { by: 'ai' } : {}) };
   if (d.drafted === true) out.drafted = true;
+  // A field the assistant added while grounding a flow made from a procedure, for a value the procedure doesn't name
+  // (one a page shows): not from the procedure, so the procedure stays as it is. A field the person adds has no
+  // procedure either, and no mark: it is theirs.
+  if (d.added === 'ai') out.added = 'ai';
   // Flow 2: a yes/no that reads its first word ("Yes, since 14 Jul 2026" is yes; fields.js validateValue()).
   if (d.yesNoFirst === true && out.type === 'boolean') out.yesNoFirst = true;
   if (typeof d.each === 'string' && ITEM.test(d.each)) out.each = d.each;
@@ -858,7 +862,9 @@ function cleanDerive(derive) {
   return !ways.length ? null : Array.isArray(derive) ? ways : ways[0];
 }
 // A field definition as a library file has it: without what a flow keeps about its procedure.
-export const libraryDef = (d) => { const { procedure, bound, drafted, sometimes, ...out } = cleanDef(d); return out; }; // eslint-disable-line no-unused-vars
+// A field as a library's fields.json has it: none of what only the flow keeps (its procedure, binding, drafted or added
+// mark, sometimes).
+export const libraryDef = (d) => { const { procedure, bound, drafted, sometimes, added, ...out } = cleanDef(d); return out; }; // eslint-disable-line no-unused-vars
 
 /**
  * Add a field to the contract, or find the one with the same key or label. Returns its key.
@@ -874,6 +880,9 @@ export function addField(flow, def) {
   flow.fields[key] = cleanDef({ ...def, label });
   return key;
 }
+
+/** Is a field of a flow made from a procedure one added to it, not from the procedure (by the assistant or the person)? */
+export const isAddedField = (flow, key) => !!flow?.procedure && !!flow.fields?.[key] && typeof flow.fields[key].procedure !== 'string';
 
 /** Change a field. It is no longer as drafted from a procedure. */
 export function setField(flow, key, change) {

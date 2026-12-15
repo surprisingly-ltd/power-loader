@@ -128,7 +128,8 @@ test('bind_value: a label in what the person let in from the page; refused other
   markTyped(flow, { value: 'arrears' });
   bindValue(flow, { value: 'arrears', page: 'p-s36', label: 'Arrears' }, { lookedAt: new Map([['p-s36', 'Arrears (£)']]) });
   assert.equal(flow.fields.arrears.manual, true, 'still typed');
-  refused(() => bindValue(flow, { value: 'nope', page: 'p-s15', label: 'Arrears' }, { lookedAt }), /no value with that id/);
+  // A key that isn't a procedure value's is added only when it can be one (camelCase): tests/js/assistant-added-fields.test.js.
+  refused(() => bindValue(flow, { value: 'No such', page: 'p-s15', label: 'Arrears' }, { lookedAt }), /no value with that id/);
   refused(() => bindValue(flow, { value: 'arrears', page: 'p-nope', label: 'Arrears' }, { lookedAt }), /no page/);
   refused(() => bindValue(flow, { value: 'arrears', page: 'p-s9', label: 'Arrears' }, { lookedAt }), /Open `p-s9` first \(open_page\)/);
   refused(() => bindValue(flow, { value: 'arrears', page: 'p-s15', label: 'Rent arrears owed' }, { lookedAt }), /isn’t in what the person let in from `p-s15`/);

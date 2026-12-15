@@ -6,7 +6,7 @@
 // anything the person made, selectors, addresses, and sending email: no operation takes any of them.
 import { addressesIn, foreignIn } from './addresses.js';
 import { DESCRIBED, coverage, draftFromProcedure, flattenSteps, kindOf, makeStep, messWarnings, pageNameFrom, procedureFromAnswer } from '../procedures.js';
-import { EMAIL_PARTS, ROLES, cleanDef, isBackPage, isWaitPage, journeyOf, keysOf, needed, pageOf, pagesOf, removePage, setEmail, validateFlow } from '../flows.js';
+import { EMAIL_PARTS, ROLES, cleanDef, guessType, isBackPage, isWaitPage, journeyOf, keysOf, needed, pageOf, pagesOf, removePage, setEmail, validateFlow } from '../flows.js';
 import { MAX_CONDITIONS, conditionsOf, templateVars, whenErrors } from '../journey.js';
 import { typeOf } from '../fields.js';
 import { conditionFields, deriveSources, waysOf } from '../logic.js';
@@ -67,11 +67,22 @@ function pageNamed(flow, id) {
   if (isBackPage(p)) refuse(`${tag(p.id)} goes back to an earlier step: the person makes and changes it in the Flow builder`);
   return p;
 }
-const valueOf = (flow, id) => {
+// The field the assistant may change for a value: a procedure value's, or one it added while grounding (added: 'ai').
+// A field the person added is theirs, and the procedure itself is never changed.
+const NO_VALUE = 'There is no value with that id in the procedure, and no field you added with that key: on a page to clip, bind it by a new key in camelCase (such as nationalInsuranceNumber) with the page’s words next to it, and it is added to the flow';
+function fieldFor(flow, id) {
   const v = (docOf(flow).values || []).find((x) => x.id === id);
-  if (!v) refuse('There is no value with that id in the procedure');
-  return v;
-};
+  if (v) {
+    const key = fieldOfValue(flow, v.id);
+    if (!key) refuse(`The flow has no field for ${tag(v.id)}`);
+    return key;
+  }
+  if (flow.fields[id]?.added === 'ai') return id;
+  if (flow.fields[id]) refuse(`${tag(id)} isn’t a procedure value’s field or one you added: the person’s, leave it`);
+  refuse(NO_VALUE);
+}
+// A key for a field the assistant adds: camelCase, starting with a letter, as a procedure value's id is.
+const NEW_KEY = /^[a-z][A-Za-z0-9]{1,39}$/;
 // The flow's field for a value: keyed by its id, from it.
 const fieldOfValue = (flow, vid) => (Object.hasOwn(flow.fields, vid) && flow.fields[vid].procedure === vid ? vid : null);
 // The path of each procedure step on a page.
@@ -285,11 +296,16 @@ export function splitPage(flow, { page, steps }) {
  * in what the person let in from that page, or is a placeholder.
  */
 export function bindValue(flow, { value, page, label }, { lookedAt = new Map(), known = [] } = {}) {
-  const v = valueOf(flow, value);
   const p = pageNamed(flow, page);
-  const key = fieldOfValue(flow, v.id);
-  if (!key) refuse(`The flow has no field for ${tag(v.id)}`);
-  if (flow.fields[key]?.derive !== undefined) refuse(`${tag(v.id)} is worked out from other values: no page reads it and nobody types it (the caseworker can change it on a case)`);
+  // A value the procedure doesn't name, that a page to clip shows (a reference, a name, a date): added to the flow as
+  // a field of its own, marked as the assistant's, once its label passes every check below.
+  const adding = !!docOf(flow) && !(docOf(flow).values || []).some((x) => x.id === value) && !flow.fields[value];
+  if (adding) {
+    if (!NEW_KEY.test(String(value))) refuse(NO_VALUE);
+    if (p.role !== 'input') refuse(`${tag(value)} isn’t a procedure value: a value the procedure doesn’t name is added only on a page to clip, where it is read`);
+  }
+  const key = adding ? String(value) : fieldFor(flow, value);
+  if (flow.fields[key]?.derive !== undefined) refuse(`${tag(key)} is worked out from other values: no page reads it and nobody types it (the caseworker can change it on a case)`);
   const words = String(label ?? '').replace(/\s+/g, ' ').trim();
   if (!words || words.length > 80) refuse('A label is the words on the page next to the value, 1 to 80 characters');
   if (placeholdersIn(words).length || /redacted:/i.test(words)) refuse('A label is the page’s own words, never a redacted value');
@@ -297,20 +313,23 @@ export function bindValue(flow, { value, page, label }, { lookedAt = new Map(), 
   const seen = lookedAt.get(p.id);
   if (!seen) refuse(`Open ${tag(p.id)} first (open_page), or read /tab/${p.id}.txt: a label must be in what the person let in from it`);
   if (!seen.replace(/\s+/g, ' ').toLowerCase().includes(words.toLowerCase())) refuse(`That label isn’t in what the person let in from ${tag(p.id)}`);
+  if (adding) {
+    // Named by the page's words, which every case's page shows; typed by them, as the Flow builder guesses.
+    flow.fields[key] = cleanDef({ label: words.replace(/[:*\s]+$/, '') || key, type: guessType(words), long: false, added: 'ai', bound: { page: p.id, label: words, by: 'ai' } });
+    return `${tag(key)} is added to the flow, as a field not from the procedure (the procedure is unchanged), and bound to the label you gave on ${tag(p.id)}. Make the page’s template (make_template) to find it`;
+  }
   // Read on a page to clip from now on, so no longer typed (a value only a check names is drafted as typed). A form's
   // box for it says nothing about where it is read.
   flow.fields[key] = cleanDef({ ...flow.fields[key], ...(p.role === 'input' ? { manual: false } : {}), bound: { page: p.id, label: words, by: 'ai' } });
-  return `${tag(v.id)} is bound to the label you gave on ${tag(p.id)}. Make the page’s template (make_template) to find it`;
+  return `${tag(key)} is bound to the label you gave on ${tag(p.id)}. Make the page’s template (make_template) to find it`;
 }
 
 /** mark_typed(value): the caseworker types this value. Refused for an unknown value, or one with no field. */
 export function markTyped(flow, { value }) {
-  const v = valueOf(flow, value);
-  const key = fieldOfValue(flow, v.id);
-  if (!key) refuse(`The flow has no field for ${tag(v.id)}`);
-  if (flow.fields[key]?.derive !== undefined) refuse(`${tag(v.id)} is worked out from other values: no page reads it and nobody types it (the caseworker can change it on a case)`);
+  const key = fieldFor(flow, value);
+  if (flow.fields[key]?.derive !== undefined) refuse(`${tag(key)} is worked out from other values: no page reads it and nobody types it (the caseworker can change it on a case)`);
   flow.fields[key] = cleanDef({ ...flow.fields[key], manual: true, bound: 'typed' });
-  return `${tag(v.id)} is typed by the caseworker`;
+  return `${tag(key)} is typed by the caseworker`;
 }
 
 /**
@@ -319,16 +338,14 @@ export function markTyped(flow, { value }) {
  * clip keeps nothing for it there. Refused for an unknown value, one with no field, or one the caseworker types.
  */
 export function markSometimes(flow, { value, sometimes }) {
-  const v = valueOf(flow, value);
-  const key = fieldOfValue(flow, v.id);
-  if (!key) refuse(`The flow has no field for ${tag(v.id)}`);
+  const key = fieldFor(flow, value);
   if (typeof sometimes !== 'boolean') refuse('sometimes is true (only some cases have it) or false');
-  if (sometimes && flow.fields[key].bound === 'typed') refuse(`${tag(v.id)} is typed by the caseworker: only a value read on a page can be one some cases don’t have`);
+  if (sometimes && flow.fields[key].bound === 'typed') refuse(`${tag(key)} is typed by the caseworker: only a value read on a page can be one some cases don’t have`);
   // A yes or no, or one of a list, is on every case (no is an answer): read as anything else, its type is wrong.
-  if (sometimes && ['boolean', 'choice'].includes(flow.fields[key].type)) refuse(`${tag(v.id)} is a ${flow.fields[key].type === 'boolean' ? 'yes or no' : 'choice of answers'}: every case has one, so it can’t be one only some cases have. If the page shows something else, it is another type (a date, say) or a decision the person answers`);
+  if (sometimes && ['boolean', 'choice'].includes(flow.fields[key].type)) refuse(`${tag(key)} is a ${flow.fields[key].type === 'boolean' ? 'yes or no' : 'choice of answers'}: every case has one, so it can’t be one only some cases have. If the page shows something else, it is another type (a date, say) or a decision the person answers`);
   flow.fields[key] = cleanDef({ ...flow.fields[key], sometimes });
-  return sometimes ? `${tag(v.id)} is on only some cases: a page without it passes its test where it shows something else in its place. Make the page’s template again (make_template) to test it`
-    : `${tag(v.id)} is on every case`;
+  return sometimes ? `${tag(key)} is on only some cases: a page without it passes its test where it shows something else in its place. Make the page’s template again (make_template) to test it`
+    : `${tag(key)} is on every case`;
 }
 
 /**

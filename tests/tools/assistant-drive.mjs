@@ -1087,7 +1087,7 @@ async function walk(flow, c, { clip = false, alone = false, choose = null, email
 }
 
 // The first-run welcome, over everything while it shows: Get started.
-// The Case tab shows a case's steps visualised first; the driver opens them from the list, as Steps as text shows it.
+// The driver opens a case's steps from the list, as Steps (the default) shows it; Visualise chosen before is switched back.
 async function stepsAsText() {
   const keys = ((await look({ app: true })).controls || []).map((x) => x.key);
   if (keys.includes('vw-case-tab-text') && !keys.some((k) => k?.startsWith('step-go-'))) { await cmd({ op: 'click', key: 'vw-case-tab-text' }); await sleep(500); }

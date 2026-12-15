@@ -23,8 +23,7 @@ button.head-icon[aria-pressed=true] { background: var(--accent-soft); color: var
 .sb-head.mode-build ~ .sb-tabs [role=tab][aria-selected=true]::after, .sb-head.mode-build button.head-icon[aria-pressed=true] { --bar: var(--magic); }
 .sb-tabs [role=tab] { white-space: normal; text-align: left; text-wrap: balance; }
 .sb-tabs .tabs { align-items: flex-end; gap: 4px 14px; }
-.sb-tabs { padding: 0 12px; border-bottom: 4px solid var(--accent); }
-.sb-head.mode-build + .sb-tabs { border-bottom-color: var(--magic); }
+.sb-tabs { padding: 0 12px; border-bottom: 1px solid var(--border); }
 .sb-tabs .tabs { border-bottom: 0; }
 /* A flow's own tabs (✦ Assistant, Flow builder) stay under the header too. */
 .fv-tabs { position: sticky; top: var(--top, 96px); z-index: 2; background: var(--surface); margin: 0 -12px; padding: 0 12px; }
@@ -157,12 +156,11 @@ html:has(.tray) .toast { bottom: 60px; }
 /* A case's steps: one list that is always in view, the open step's own controls, and the values a clip
    gathers (sidebar/steps.js, sidebar/gather-ui.js). Tokens and controls come from ui/base.css. */
 
-.card.steps.flowux { gap: 10px; border: 0; border-top: 5px solid var(--accent); padding: 12px; }
+.card.steps.flowux { gap: 10px; padding: 12px; }
 .steps-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.steps-meter { display: flex; gap: 3px; height: 6px; }
+.steps-meter { display: flex; gap: 2px; height: 4px; border-radius: 2px; overflow: hidden; }
 .steps-meter i { flex: 1; background: #e5e6e7; transition: background-color .3s; }
 .steps-meter i.done { background: var(--ok); }
-.steps-meter i.open { background: var(--accent); }
 
 /* The rail: a numbered list with a line through the numbers. */
 .steps-rail { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }

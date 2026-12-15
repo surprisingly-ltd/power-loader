@@ -1,5 +1,5 @@
 // Visualise in the sidebar (docs/plans/visualise.md): a flow in Build, with its grounding and the paths its cases
-// took; a case's steps on the Case tab; a procedure's steps. Each with a switch to its steps as text. The graph
+// took; a case's steps on the Case tab; a procedure's steps. Each a switch away from its Steps, as text (the default). The graph
 // is drawn by ui/visualise.js from lib/visualise.js. Nothing here may import sidebar.js or flows.js.
 import { h, plural, announce } from '../ui/dom.js';
 import { openGraph } from '../lib/pages.js';
@@ -42,14 +42,14 @@ function openShown(source, shown) {
 
 // ------------------------------------------------------------------ Visualise, or the steps as text
 
-/** Are steps shown as text here, rather than visualised? One choice for every place, kept in Settings. */
-export const asText = (context) => context.data.settings?.stepsView === 'text';
+/** Are steps shown as text here (the default), rather than visualised? One choice for every place, kept in Settings. */
+export const asText = (context) => context.data.settings?.stepsView !== 'visualise';
 
-/** The switch between Visualise and Steps as text. */
+/** The switch between Steps (as text) and Visualise. */
 export function viewSwitch(context, key) {
   return tabList({
     id: `vw-${key}`, label: 'Show the steps as', className: 'seg vis-switch', selected: asText(context) ? 'text' : 'visualise',
-    tabs: [{ key: 'visualise', label: 'Visualise' }, { key: 'text', label: 'Steps as text' }],
+    tabs: [{ key: 'text', label: 'Steps' }, { key: 'visualise', label: 'Visualise' }],
     onSelect: async (k) => {
       if ((k === 'text') === asText(context)) return;
       context.data.settings = { ...(context.data.settings || {}), stepsView: k };

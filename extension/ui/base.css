@@ -117,6 +117,15 @@ button.icon-only .icon { width: 22px; height: 22px; }
 button.link .icon { vertical-align: -.15em; margin-right: 4px; }
 .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -1px; }
 @keyframes spin { to { transform: rotate(360deg); } }
+/* A button working on a click (ui/components.js Button): greyed, its words kept for its size, a spinner over them. */
+button[aria-busy=true] { cursor: progress; }
+button[aria-busy=true]:active { transform: none; box-shadow: inherit; }
+button.busy { position: relative; opacity: .75; }
+button.busy > :not(.busy-spin), button.busy { color: transparent !important; }
+button.busy .busy-spin { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+button.busy .busy-spin .spinner { width: 16px; height: 16px; border-width: 2.5px; color: var(--text); }
+:is(button.primary, button.danger, button.magic).busy .busy-spin .spinner { color: #fff; }
+:is(button.link, button.icon-only).busy .busy-spin .spinner { color: var(--accent); }
 
 /* Fields */
 input[type=text], input[type=url], input[type=search], input[type=number], input[type=password], input[type=date], input:not([type]), select, textarea {

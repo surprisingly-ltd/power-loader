@@ -2,6 +2,7 @@
 // the same everywhere. Each takes its options and attributes in one object, then its children, as h() does.
 // Text is 19px (GOV.UK's body size). A smaller size is for the few things that are labels, not reading: tags,
 // counts and code.
+import { Component } from '../vendor/preact/preact.mjs';
 import { h } from './dom.js';
 import { icon as drawIcon } from './icons.js';
 
@@ -26,10 +27,44 @@ export function Paragraph({ muted = false, size = 'm', as = 'p', class: extra, .
  * make sense ("View", in a list of flows) has an aria-label that names the item.
  * type is 'button' unless given: no button submits a form by accident.
  */
+// A click whose onclick returns a promise: the button is busy until it settles (another click does nothing) and,
+// once it has taken longer than BUSY_AFTER ms, it is drawn greyed with a spinner over its words. A button that shows
+// its own spinner, or is disabled by its caller while it works, keeps its own look.
+const BUSY_AFTER = 150;
+const hasSpinner = (x) => (Array.isArray(x) ? x.some(hasSpinner)
+  : !!x && typeof x === 'object' && (String(x.props?.class || '').split(' ').includes('spinner') || hasSpinner(x.props?.children)));
+
+class BusyButton extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { busy: false };
+    this.click = (e) => {
+      if (this.pending) { e.preventDefault(); return undefined; }
+      const out = this.props.onclick(e);
+      if (!out || typeof out.then !== 'function') return out;
+      this.pending = true;
+      const timer = setTimeout(() => { if (this.pending && !this.gone) this.setState({ busy: true }); }, BUSY_AFTER);
+      // finally(): a failure still reaches whatever reports it, as it did before.
+      Promise.resolve(out).finally(() => { clearTimeout(timer); this.pending = false; if (!this.gone) this.setState({ busy: false }); });
+      return out;
+    };
+  }
+
+  componentWillUnmount() { this.gone = true; }
+
+  render({ onclick, kids, ...attrs }, { busy }) {
+    const shown = busy && !attrs.disabled && !hasSpinner(kids);
+    return h('button', {
+      ...attrs, onclick: onclick ? this.click : undefined, class: classes(attrs.class, shown && 'busy'),
+      'aria-busy': busy ? 'true' : undefined, 'aria-disabled': busy ? 'true' : attrs['aria-disabled'],
+    }, ...kids, shown ? h('span', { class: 'busy-spin', 'aria-hidden': 'true' }, h('span', { class: 'spinner' })) : null);
+  }
+}
+
 export function Button({ variant = 'secondary', size = 'm', block = false, type = 'button', icon = null, label = null, class: extra, ...attrs } = {}, ...children) {
   const look = { primary: 'primary', warning: 'danger', magic: 'magic', link: 'link', 'link-warning': 'link danger', 'link-magic': 'link magic', icon: 'icon-only' }[variant];
   if (label) Object.assign(attrs, { 'aria-label': attrs['aria-label'] || label, title: attrs.title || label });
-  return h('button', { type, ...attrs, class: classes(look, size === 's' && 'sm', block && 'big', icon && 'has-icon', extra) }, icon ? drawIcon(icon) : null, ...children);
+  return h(BusyButton, { type, ...attrs, class: classes(look, size === 's' && 'sm', block && 'big', icon && 'has-icon', extra), kids: [icon ? drawIcon(icon) : null, ...children] });
 }
 
 /**

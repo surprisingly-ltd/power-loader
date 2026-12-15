@@ -40,6 +40,7 @@ export const asUi = {
   starting: false,
   log: [], // [{ n, who: 'assistant' | 'you' | 'tool' | 'refused' | 'error' | 'wait', text }]
   message: '', // what the person is typing
+  request: { flowId: null, text: '' }, // what the person types to start with, on the assistant's tab: kept past a cancelled start
   pending: null, // a question for the person: { kind: 'ask' | 'open' | 'look', …, resolve }
   approved: new Set(), // what has been let in from the tab, exactly, in this conversation: not asked about again (look.js)
   pagesIn: new Map(), // the pages let in from the tab, by address: their text and the person's choices (look.js)
@@ -286,8 +287,9 @@ export async function resumeAssistant(context) {
   announce(`The assistant’s conversation on ${flow.name} ended when the sidebar closed. What it changed in the flow is kept.`);
 }
 
-async function openAssistant(context, flow, { resumed = false } = {}) {
+async function openAssistant(context, flow, { resumed = false, request = '' } = {}) {
   endConversation();
+  request = resumed ? '' : String(request || '').trim();
   void markOpen(flow.id);
   Object.assign(asUi, { flowId: flow.id, starting: true });
   showTab(flow.id, 'assistant');
@@ -298,6 +300,8 @@ async function openAssistant(context, flow, { resumed = false } = {}) {
   // and focus goes back to the button.
   const ended = (why, error) => {
     closeAssistant();
+    // What they typed is still there to send again.
+    if (request) asUi.request = { flowId: flow.id, text: request };
     (current?.() || context).act.render();
     focusKey('proc-assistant');
     announce(why, { error });
@@ -309,9 +313,9 @@ async function openAssistant(context, flow, { resumed = false } = {}) {
     ]);
     if (asUi.flowId !== flow.id) return;
     const g = groundingHere(context, flow) ? asUi.grounding : null;
-    const session = createSession({ bundle, host: hostFor(context, flow.id), flowId: flow.id, systemPrompt: prompt, resumed, route: g ? { caseId: g.caseId, answers: g.answers } : null });
+    const session = createSession({ bundle, host: hostFor(context, flow.id), flowId: flow.id, systemPrompt: prompt, resumed, route: g ? { caseId: g.caseId, answers: g.answers } : null, request: g ? '' : request });
     asUi.session = session;
-    say('you', resumed ? 'Carried on with the assistant on this flow.' : 'Started the assistant on this flow.');
+    say('you', resumed ? 'Carried on with the assistant on this flow.' : request && !g ? request : 'Started the assistant on this flow.');
     const r = await quietly(() => session.start());
     if (asUi.session !== session) return;
     if (!session.started) { ended(r.why || 'The assistant didn’t start', !!r.noTools); return; }
@@ -826,15 +830,30 @@ function assistantTab(context, flow) {
     return h('section', { class: 'card stack', 'aria-labelledby': 'as-intro-title', 'data-key': 'as-intro' },
       h('h3', { id: 'as-intro-title', style: 'margin:0' }, '✦ Build it with the assistant'),
       Paragraph({}, `The assistant asks you how the work is done, writes the flow’s steps from what you say, then works through them with you along the way one case of yours goes: it asks where each system is and which page to open, and finds the label that holds each value. Cases that go another way are added when you meet them. ${String(flow.guidance || '').trim() ? 'It starts from your guidance. ' : ''}You see everything before it does; it never clicks or types on a page.`),
-      why ? Paragraph({ muted: true, 'data-key': 'as-intro-why' }, `${why.why}.`) : Button({ variant: 'magic', 'data-key': 'as-start', style: 'align-self:flex-start', onclick: () => openAssistant(context, flow) }, '✦ Start the assistant'),
+      startBox(context, flow, why),
       h('span', { class: 'muted' }, `You see what it starts from before anything is sent: the flow’s name${String(flow.guidance || '').trim() ? ', your guidance' : ''} and the flow as it is. To build the flow yourself, use the Flow builder.`));
   }
   return h('section', { class: 'card stack', 'aria-labelledby': 'as-intro-title', 'data-key': 'as-intro' },
     h('h3', { id: 'as-intro-title', style: 'margin:0' }, '✦ Build it with the assistant'),
     Paragraph({}, `The assistant works through ${described(flow) ? 'the steps from your description' : 'the procedure'} with you, a step at a time: it asks where each system is and which page to open, finds the label that holds each value, and asks about what ${described(flow) ? 'they leave' : 'the procedure leaves'} out. You see everything before it does; it never clicks or types on a page.`),
     stillToDo(flow) ? Paragraph({ 'data-key': 'as-intro-todo' }, stillToDo(flow)) : null,
-    why ? Paragraph({ muted: true, 'data-key': 'as-intro-why' }, `${why.why}.`) : Button({ variant: 'magic', 'data-key': 'as-start', style: 'align-self:flex-start', onclick: () => openAssistant(context, flow) }, '✦ Start the assistant'),
+    startBox(context, flow, why),
     h('span', { class: 'muted' }, `You see what it starts from before anything is sent: ${described(flow) ? 'the steps' : 'the procedure'}, this draft and its notes on these systems. To build the flow yourself, use the Flow builder.`));
+}
+
+// The way to start on a flow: a box for what to do (change a step, add steps), optional, and the button. With words
+// in it, the conversation starts from them and does that (session.js request), not the whole of grounding.
+function startBox(context, flow, why) {
+  if (why) return Paragraph({ muted: true, 'data-key': 'as-intro-why' }, `${why.why}.`);
+  const text = asUi.request.flowId === flow.id ? asUi.request.text : '';
+  const start = () => { const r = asUi.request.flowId === flow.id ? asUi.request.text : ''; asUi.request = { flowId: null, text: '' }; openAssistant(context, flow, { request: r }); };
+  return [
+    h('label', { class: 'sr', for: 'as-request' }, 'What the assistant should do, if anything in particular'),
+    h('textarea', { rows: 2, id: 'as-request', 'data-key': 'as-request', placeholder: 'What to do, such as “change step 4” (optional)', value: text,
+      oninput: (e) => { const had = !!text.trim(); asUi.request = { flowId: flow.id, text: e.target.value }; if (had !== !!e.target.value.trim()) context.act.render(); },
+      onkeydown: (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.value.trim()) { e.preventDefault(); start(); } } }),
+    Button({ variant: 'magic', 'data-key': 'as-start', style: 'align-self:flex-start', onclick: start }, text.trim() ? '✦ Send to the assistant' : '✦ Start the assistant'),
+  ];
 }
 
 // A conversation that ended when the sidebar closed: what is kept and what isn't, and a way to carry on.

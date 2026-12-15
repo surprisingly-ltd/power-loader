@@ -112,7 +112,7 @@ async function openFlow() {
 }
 const lastBody = (n) => JSON.stringify(gateway.requests[n].body.messages.at(-1));
 // The start: sent without a preview, as nothing in it is from the browser. Its text as the gateway got it.
-const START = /Help me ground this draft flow|Help me build this flow/;
+const START = /Help me ground this draft flow|Help me build this flow|Do what I ask here/;
 const startSent = async () => {
   await until(() => gateway.requests.some((r) => START.test(JSON.stringify(r.body.messages))), 'the start sent');
   assert.doesNotMatch(doc.querySelector('[role=dialog]')?.textContent || '', /What the assistant starts from/, 'no preview of the start');
@@ -915,6 +915,25 @@ test('New flow, Change and Cancel; built manually: an empty flow with the name t
   await until(() => /How is the work done\?/.test(byKey('as-log')?.textContent || ''), 'its first message');
   byKey('as-close').click();
   await until(() => !byKey('as-pane'), 'closed');
+  // A fresh conversation started with what the person types: the start leads with it, and it is their first line.
+  gateway = scriptedGateway([{ text: 'Which page shows the tenancy type?' }]);
+  byKey('fv-tab-assistant').click();
+  assert.equal((await until(() => byKey('as-start'), 'the start again')).textContent, '✦ Start the assistant');
+  byKey('as-request').focus();
+  type(byKey('as-request'), 'Add a step to note the tenancy type');
+  await until(() => byKey('as-start')?.textContent === '✦ Send to the assistant', 'the button says it sends');
+  assert.equal(doc.activeElement, byKey('as-request'), 'still typing in the box');
+  byKey('as-start').click();
+  const asked = await startSent();
+  assert.match(asked, /Do what I ask here, and only that[^]*Add a step to note the tenancy type[^]*The flow is called “Manual”/);
+  assert.doesNotMatch(asked, /Help me build this flow/);
+  await until(() => /Which page shows the tenancy type\?/.test(byKey('as-log')?.textContent || ''), 'its answer');
+  assert.match(byKey('as-log').textContent, /Add a step to note the tenancy type/);
+  byKey('as-close').click();
+  await until(() => !byKey('as-pane'), 'closed again');
+  byKey('fv-tab-assistant').click();
+  await until(() => byKey('as-request'), 'the box back');
+  assert.equal(byKey('as-request').value, '', 'sent, so not kept');
   await storeFlows(browser.storage.local, flowsOf(local).filter((f) => f !== made));
 });
 

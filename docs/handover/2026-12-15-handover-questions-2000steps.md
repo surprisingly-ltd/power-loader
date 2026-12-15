@@ -4,7 +4,7 @@
 converter for graph procedures against commit `aaf6978` (graphs may have 2000 steps), with the options for each and
 a recommendation. **Decided and built on 2026-12-15**: see *Decisions* at the end. Background is in
 [2026-12-14-graph-procedures-for-people-technical.md](2026-12-14-graph-procedures-for-people-technical.md) and
-[../graph-procedures.md](../graph-procedures.md).
+[../procedures-and-flows.md](../procedures-and-flows.md).
 
 Written 2026-12-15.
 
@@ -120,6 +120,6 @@ three are in procedure version 3, which stays `powerloader-procedure/3`: no vers
    whose continuation is in the same procedure become a `wait`; the rest stay an `other` step with the procedure's
    words. No change in Power Loader.
 
-The format and its rules are in [../graph-procedures.md](../graph-procedures.md) (*Going back*, *Setting a value*,
+The format and its rules are in [../procedures-and-flows.md](../procedures-and-flows.md) (*Going back*, *Setting a value*,
 *Waits*) and, for writing them, in
 [2026-12-14-graph-procedures-for-agents.md](2026-12-14-graph-procedures-for-agents.md).

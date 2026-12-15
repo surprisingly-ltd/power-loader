@@ -1,6 +1,6 @@
 ---
 name: procedure-convert
-description: Convert written procedures (an organisation's step-by-step instructions, exported from an intranet of procedures or any other source as HTML, Markdown, plain text or a folder of them) into Power Loader procedure files (powerloader-procedure/1, /2 or /3 JSON), with a conversion report for the maintainer to review before publishing them in a forms library. Use when someone wants to turn written procedures into Power Loader procedure files, re-convert a procedure that changed, check a converted procedure, or improve this conversion. Not for making or editing flows, and not run inside the extension.
+description: Convert written procedures (an organisation's step-by-step instructions, exported from an intranet of procedures or any other source as HTML, Markdown, plain text or a folder of them) into Power Loader procedure files (powerloader-procedure/3 JSON), with a conversion report for the maintainer to review before publishing them in a forms library. Use when someone wants to turn written procedures into Power Loader procedure files, re-convert a procedure that changed, check a converted procedure, or improve this conversion. Not for making or editing flows, and not run inside the extension.
 ---
 
 # Converting written procedures into procedure files
@@ -62,12 +62,12 @@ Their keys:
   team"); an email address the procedure gives is kept as it is.
 - `days` (`wait`, version 2): a whole number of days, 1 to 365 ("six weeks" is 42).
 
-### Version 1 or version 2
+### The schema: always version 3
 
-Write `"schema": "powerloader-procedure/1"` unless the procedure uses something only version 2 has; then
-`"powerloader-procedure/2"` (`procedureSchemaFor()` in `extension/lib/procedures.js` gives the lowest; the checker
-says when a file needs 2). Version 2 is read by the releases after 1.5.1; a library keeps the version 1 files of
-older releases under `older/` (`docs/plans/worked-out-logic.md`). Version 2 adds:
+Write `"schema": "powerloader-procedure/3"` for every procedure, whatever it uses (`docs/plans/one-model.md`).
+Power Loader still reads version 1 and 2 files and keeps them as version 3 when they are imported, but a conversion
+never writes them. A library keeps the files older releases read under `older/` (`docs/releasing.md`, *Library
+formats*): that copy is made from a release's tag, not by this skill. Version 2 added, and version 3 has:
 
 - a step's `url` (*Converting*, step 3);
 - the kind `wait`, with `days`;
@@ -90,11 +90,11 @@ older releases under `older/` (`docs/plans/worked-out-logic.md`). Version 2 adds
   `{ "max": id }` (for money, a number or a date). A decision compares one of those, never the value with `each`;
   an email may name it only in its body, where its line is written once for each row.
 
-### Version 3: a graph
+### Joins, ends, loops and values set
 
-Version 3 (library format 4; not yet released, `docs/plans/graph-procedures.md`) is version 2 and two keys (`next`, `end`), with `sets` and a wider `back`, for a
-procedure whose routes meet again: the steps after the place where they meet are written once, not copied into each
-answer. A graph may have 2000 steps counting nested ones; a tree keeps 1000.
+Version 3 (`docs/procedures-and-flows.md`) is version 2 and two keys (`next`, `end`), with `sets` and a wider
+`back`, for a procedure whose routes meet again: the steps after the place where they meet are written once, not
+copied into each answer. A procedure may have 2000 steps counting nested ones.
 
 - `next` on an answer or a top-level step: the id of a **later top-level** step the route goes on to (after the
   answer's own steps, if it has any). Without it a step goes on to the one after it, and an answer as its decision
@@ -112,10 +112,10 @@ answer. A graph may have 2000 steps counting nested ones; a tree keeps 1000.
   answers itself.
 
 Use them only when the procedure's routes really meet again or end early: "if signed, skip to step 9", "both go on
-to the payment check", "then stop: the case is closed". A procedure that is a tree stays version 1 or 2. Put each
+to the payment check", "then stop: the case is closed". A procedure with none of them is still version 3. Put each
 step that several routes reach at the top level, after every step that goes on to it, so the order stays one the
 routes can be walked in. A step nothing reaches is a warning: check it isn't a lost branch. Keep ids stable, as
-always (`docs/plans/procedures.md`, *Ids are stable*): counts and grounding of graph flows are filed by them.
+always (`docs/plans/procedures.md`, *Ids are stable*): counts and grounding of flows are filed by them.
 
 A word like "note" or "write down" in a procedure doesn't make a `note` step: copying a value off the screen is
 `read`; `note` is for what the caseworker writes themselves or decides (their reasons, an answer from the client).
@@ -299,7 +299,7 @@ A short procedure, "Claim review", converted. Every `json` example in this skill
 
 ```json
 {
-  "schema": "powerloader-procedure/2",
+  "schema": "powerloader-procedure/3",
   "id": "claim-review",
   "name": "Claim review",
   "version": "4",
@@ -331,13 +331,13 @@ A short procedure, "Claim review", converted. Every `json` example in this skill
 }
 ```
 
-It is version 2 only because its first step has a `url`. Another, "Arrears review", whose decisions are settled from
+Another, "Arrears review", whose decisions are settled from
 values (an amount, an age worked out from a date of birth, either of two things), with a check that stops the work
 and a wait before the work two weeks later:
 
 ```json
 {
-  "schema": "powerloader-procedure/2",
+  "schema": "powerloader-procedure/3",
   "id": "arrears-review",
   "name": "Arrears review",
   "version": "1",

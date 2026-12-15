@@ -8,7 +8,7 @@ says the same with the reasons, or [2026-12-14-graph-procedures-for-people-summa
 for what changed in plain words.
 
 Written 2026-12-14 against the branch `graph-procedures` (not merged, not released). Build and test against that
-branch. The full reference is [../graph-procedures.md](../graph-procedures.md); the procedure format is
+branch. The full reference is [../procedures-and-flows.md](../procedures-and-flows.md); the procedure format is
 [../plans/procedures.md](../plans/procedures.md); the design is [../plans/graph-procedures.md](../plans/graph-procedures.md).
 
 ## What to produce
@@ -94,9 +94,8 @@ answer's `when`, a value's `derive` and `each`, a step's `url`); see `../plans/p
 8. Decisions nest at most 10 deep. A converter that writes every node at top level and makes answers jump (`next`)
    nests at most 1 deep; prefer that.
 9. A top-level step that nothing reaches is a **warning** ("Step s4 is on no route"). Check it isn't a lost branch.
-10. Write `powerloader-procedure/3` only when the file uses `next`, `end`, `sets`, a plain step's `back` or an
-    answer going back to a decision; otherwise write the lowest version that holds it (`procedureSchemaFor()` in
-    `extension/lib/procedures.js`).
+10. Write `powerloader-procedure/3` for every file (updated 2026-12-15: it was the lowest version that holds it).
+    Version 1 and 2 files are still read.
 12. **`sets`** (added 2026-12-15, version 3): on a plain step or an answer, 1 to 20 `{ "value": <value id>, "to":
     <fixed value> }`, for the source system's value-setting nodes. `to` must be valid for the value's `type` (a
     number for `number` or `money`, a date as `yyyy-mm-dd`, one of its options for a value with options). Never on a
@@ -107,8 +106,8 @@ answer's `when`, a value's `derive` and `each`, a step's `url`); see `../plans/p
 13. **`wait`** (decided 2026-12-15): write one only where the source brings the case forward by a **fixed** number
     of days **and** what follows is in the same procedure. Days that depend on the case, a reminder in the case
     system's own diary, or work that carries on in another entry point: an `other` step with the source's words.
-11. Limits (`LIMITS` in `extension/lib/procedures.js`): **2000 steps** counting nested ones for a graph
-    (`LIMITS.graphSteps`; updated 2026-12-15, was 1000), 1000 for a tree; 500,000 bytes, ids 1 to 40 of
+11. Limits (`LIMITS` in `extension/lib/procedures.js`): **2000 steps** counting nested ones for every
+    procedure (`LIMITS.steps`; updated 2026-12-15, was 1000, and a separate limit for a tree until one model); 500,000 bytes, ids 1 to 40 of
     `A-Z a-z 0-9 - _`, value ids camel case starting with a lower-case letter, names 120 characters, a step's text
     5000, the intro 20,000, 500 values, 50 systems, an address 2000.
 
@@ -140,16 +139,16 @@ Run these from the repository root with Node 24.19.0. All three must pass before
 # 1. The format, as Power Loader reads it: exit 1 on any error; warnings are printed.
 node tools/check-procedures.mjs path/to/procedures/
 
-# 2. It drafts into a graph flow with no errors (one file per run).
+# 2. It drafts into a flow with no errors (one file per run).
 node --input-type=module -e "
 import './extension/lib/extract.js'; import './extension/lib/locators.js';
 import { readFileSync } from 'node:fs';
 import { draftFromProcedure } from './extension/lib/procedures.js';
-import { validateFlow, isGraphFlow } from './extension/lib/flows.js';
+import { validateFlow, isJumpPage } from './extension/lib/flows.js';
 const doc = JSON.parse(readFileSync(process.argv[1], 'utf8'));
 const { flow, notes } = draftFromProcedure(doc, { at: new Date().toISOString() });
 const errors = validateFlow(flow).filter((i) => i.level === 'error');
-console.log(flow.pages.length, 'pages; graph flow:', isGraphFlow(flow), '; drafting notes:', notes.length, '; errors:', errors.length);
+console.log(flow.pages.length, 'pages; says where it goes on to:', flow.pages.some(isJumpPage), '; drafting notes:', notes.length, '; errors:', errors.length);
 for (const e of errors) console.log(' ', e.code, e.pageId || '', e.text);
 process.exit(errors.length ? 1 : 0);
 " path/to/one-procedure.json
@@ -159,7 +158,8 @@ node tools/build-graph-fixture.mjs --shape large --seed 1 --out /tmp/large.json
 ```
 
 A drafted flow's errors before anything is grounded are expected to be about pages not visited yet and emails with
-no words; anything else is a converter bug. `isGraphFlow` must be `true` for a file that uses `next` or `end`.
+no words; anything else is a converter bug. Some page must say where it goes on to (`isJumpPage`) for a file with
+a decision, `next` or `end`.
 
 ## Putting procedures in a library
 
@@ -237,3 +237,20 @@ intended.
   assistant's stretch are tested in code, not yet watched on a grounded graph flow.
 - Links between procedures (one procedure handing over to another) aren't built: a graph procedure is meant to make
   them unnecessary.
+
+## 2026-12-15: one model, library format 5
+
+Every procedure and every flow is now one model ([../plans/one-model.md](../plans/one-model.md)). This replaces what
+is said above about trees, the step limits and library format 4:
+
+- **Write `powerloader-procedure/3` for every procedure**, with or without `next` and `end`. Version 1 and 2 files
+  are still read, and kept as version 3 when imported. The step limit is **2000 for every procedure**: there is no
+  separate tree limit (`LIMITS.steps`).
+- A tree procedure is drafted exactly as a procedure with joins: one page per step, each saying where it goes on to,
+  grounded page by page. Nothing in the file needs to change for it.
+- **Library format 5** replaces format 4: flows are `powerloader-flow/5`, their compiled steps `powerloader-steps/4`.
+  This version reads only format 5. A library in an older format says "This library needs updating" and is published
+  again from this version.
+- Keep the older copies: `older/3/` for Power Loader 1.6.0 (as above) and `older/4/` for the organisation build that
+  reads format 4, each for three months after the release that replaces it:
+  `"older": { "3": "older/3/", "4": "older/4/" }`.

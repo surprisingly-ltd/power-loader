@@ -36,12 +36,13 @@ async function checkWebGPU() {
 
 const sameSource = (a, b) => a && b && filesRoot(a) === filesRoot(b) && a.modelId === b.modelId && a.revision === b.revision;
 
-// Changing the address or revision starts afresh, and the old cached files are deleted.
+// Changing the address or revision starts afresh, and the old cached files are deleted. source.keep: the folders of
+// every address the model may come from (lib/privacy-client.js), whose files stay while another is tried.
 async function dropOtherCache(source) {
-  const keep = filesRoot(source);
+  const keep = source.keep?.length ? source.keep : [filesRoot(source)];
   const cache = await caches.open(CACHE).catch(() => null);
   if (!cache) return;
-  for (const req of await cache.keys()) if (!req.url.startsWith(keep)) await cache.delete(req);
+  for (const req of await cache.keys()) if (!keep.some((k) => req.url.startsWith(k))) await cache.delete(req);
 }
 
 function load(id, source) {
@@ -52,7 +53,20 @@ function load(id, source) {
   const promise = (async () => {
     const gpu = await checkWebGPU();
     Object.assign(env, transformersPaths(source));
-    env.fetch = verifyingFetch(source, globalThis.fetch, { onRetry: (r) => postMessage({ id, type: 'progress', phase: 'retry', attempt: r.attempt, of: r.of }) });
+    const checked = verifyingFetch(source, globalThis.fetch, { onRetry: (r) => postMessage({ id, type: 'progress', phase: 'retry', attempt: r.attempt, of: r.of }) });
+    // A file the model needs that the server doesn't have. Transformers.js asks for optional files too, so only these.
+    const needed = source.hashes ? Object.keys(source.hashes) : null;
+    const root = filesRoot(source);
+    let missing = null;
+    env.fetch = async (url, init) => {
+      const res = await checked(url, init);
+      const href = String(url?.url || url);
+      // At a server in Hugging Face's layout, Transformers.js asks for some files at "main": verifyingFetch pins them.
+      const any = source.layout === 'folder' ? root : `${source.baseUrl}${source.modelId}/resolve/`;
+      const file = href.startsWith(root) ? href.slice(root.length).split('?')[0] : href.startsWith(any) ? href.slice(any.length).replace(/^[^/]*\//, '').split('?')[0] : null;
+      if (!res.ok && file && !missing && (needed ? needed.includes(file) : file === 'config.json')) missing = { file, status: res.status };
+      return res;
+    };
     await dropOtherCache(source);
     const files = {};
     let posted = 0;
@@ -72,6 +86,7 @@ function load(id, source) {
       pipe = await pipeline('token-classification', source.modelId, { device: 'webgpu', dtype: 'q4', revision: source.revision, progress_callback });
     } catch (e) {
       if (e.reason) throw e;
+      if (missing) throw failure('missing', `The model server doesn’t have ${missing.file} (HTTP ${missing.status})`);
       if (e.name === 'QuotaExceededError' || /quota|disk/i.test(e.message)) throw failure('disk', 'Not enough disk space for the model');
       throw failure('load', `The model didn’t start: ${e.message}`);
     }

@@ -201,6 +201,12 @@ Then sign the package with Mozilla as an unlisted add-on under your own id, and 
   `capture` action still decides which pages. With `tools.capture: false`, the build has no permission to capture.
 - The privacy model downloads from Hugging Face by default, which redirects to its CDN. With `build.hosts` set,
   give it your own mirror (`privacyModel.filesUrl`); the checker warns if you don't.
+- `privacyModel.filesUrl` and `privacyModel.baseUrl` each take one address or a list, such as
+  `["https://models.example.gov.uk/pf/", "https://backup.example.gov.uk/pf/"]`. Power Loader tries them in turn
+  until one loads: the `filesUrl` addresses first, then the `baseUrl` ones. It moves on when a server can't be
+  reached, refuses access, is blocked, lacks a file or serves one with the wrong hash. It stops at a failure no
+  other address would fix, such as no WebGPU. Next time it tries the address that last worked first, because
+  those files are already downloaded. The checker checks every address against `build.hosts` and `allowed`.
 
 ## Checked, and not yet checked
 

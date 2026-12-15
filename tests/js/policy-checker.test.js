@@ -61,6 +61,17 @@ test('warnings: the default model source outside build.hosts, and hosts wider th
   assert.deepEqual(mirror, { errors: [], warnings: [] });
 });
 
+test('the privacy model’s addresses may be a list, tried in turn: each is checked', () => {
+  const two = { filesUrl: ['https://models.example.gov.uk/pf/', 'https://backup.example.gov.uk/pf/'] };
+  assert.deepEqual(checkPolicy(file({ privacyModel: two, assistModel: { enabled: false } }, { hosts: ['https://*.example.gov.uk/*'] })), { errors: [], warnings: [] });
+  assert.ok(errorsOf(file({ privacyModel: { filesUrl: ['https://models.example.gov.uk/pf/', 'https://elsewhere.example.com/pf/'] } }, { hosts: ['https://*.example.gov.uk/*'] }))
+    .some((e) => /privacyModel\.filesUrl https:\/\/elsewhere\.example\.com\/pf\/ is outside build\.hosts/.test(e)));
+  assert.ok(errorsOf(file({ privacyModel: two, allowed: { 'privacyModel.filesUrl': ['https://models.example.gov.uk/*'] } })).some((e) => /privacyModel\.filesUrl is fixed to a value its own allowed patterns refuse/.test(e)));
+  assert.ok(errorsOf(file({ privacyModel: { filesUrl: [] } })).some((e) => /privacyModel\.filesUrl must be an address, or a list/.test(e)));
+  assert.ok(errorsOf(file({ privacyModel: { baseUrl: ['http://models.example.gov.uk/'] } })).some((e) => /must start with https/.test(e)));
+  assert.match(explainPolicy(file({ privacyModel: { ...two, baseUrl: 'https://hf.example.gov.uk/' } })), /Privacy model: from https:\/\/models\.example\.gov\.uk\/pf\/, then https:\/\/backup\.example\.gov\.uk\/pf\/, then https:\/\/hf\.example\.gov\.uk\/, each tried in turn until one works/);
+});
+
 test('explain says what the build may connect to, and what it works on', () => {
   const text = explainPolicy(file({ gateway: { enabled: false }, siteAccess: { rules: [{ id: 'no-post', effect: 'deny', pattern: '*://*', actions: ['fetch-post'] }] } }, { hosts: ['https://*.example.gov.uk/*'] }));
   assert.match(text, /rules built in by Example Council/);

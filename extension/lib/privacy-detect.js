@@ -47,7 +47,9 @@ export function validatePrivacy(doc) {
   if (!Array.isArray(doc.patterns)) return ['privacy.json must have a "patterns" list'];
   if (doc.model !== undefined && doc.model !== null) {
     const m = doc.model;
-    if (typeof m !== 'object' || (m.baseUrl != null && typeof m.baseUrl !== 'string') || (m.revision != null && typeof m.revision !== 'string')) errors.push('"model" must be { baseUrl, modelId, revision, hashes }');
+    // An address, or a list of them tried in turn.
+    const address = (v) => v == null || typeof v === 'string' || (Array.isArray(v) && v.length && v.every((u) => typeof u === 'string'));
+    if (typeof m !== 'object' || !address(m.baseUrl) || !address(m.filesUrl) || (m.revision != null && typeof m.revision !== 'string')) errors.push('"model" must be { filesUrl or baseUrl (an address, or a list of them), modelId, revision, hashes }');
     if (m.hashes != null && (typeof m.hashes !== 'object' || Object.values(m.hashes).some((x) => !/^[0-9a-f]{64}$/.test(String(x))))) errors.push('"model.hashes" must map file paths to SHA-256 hashes');
   }
   // Whether the on-device model is used: on or off, and whether the caseworker can change it.

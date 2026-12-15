@@ -8,15 +8,19 @@ const local = {};
 globalThis.browser = {
   storage: {
     session: { set: async () => {}, get: async () => ({}) },
-    local: { set: async (patch) => { Object.assign(local, patch); }, get: async (k) => (k in local ? { [k]: local[k] } : {}), remove: async (k) => { delete local[k]; } },
+    local: { set: async (patch) => { Object.assign(local, patch); }, get: async (k) => (k in local ? { [k]: local[k] } : {}), remove: async (k) => { for (const x of [k].flat()) delete local[x]; } },
   },
 };
+// Addresses whose load fails, and why: { [folder]: reason }.
+const failAt = {};
 globalThis.Worker = class {
   constructor() { this.messages = []; workers.push(this); }
   postMessage(message) {
     this.messages.push(message);
     // A running inference kernel may complete after cancellation was requested.
-    if (message.type === 'load') queueMicrotask(() => this.onmessage?.({ data: { id: message.id, type: 'done', result: { device: 'webgpu', ms: 1 } } }));
+    const root = message.source && (message.source.filesUrl || message.source.baseUrl);
+    if (message.type === 'load' && failAt[root]) queueMicrotask(() => this.onmessage?.({ data: { id: message.id, type: 'error', reason: failAt[root], message: `${root} failed` } }));
+    else if (message.type === 'load') queueMicrotask(() => this.onmessage?.({ data: { id: message.id, type: 'done', result: { device: 'webgpu', ms: 1 } } }));
     if (message.type === 'clearCache') queueMicrotask(() => this.onmessage?.({ data: { id: message.id, type: 'done', result: {} } }));
     // A long text is checked in parts, each said as it starts.
     if (message.type === 'scan' && message.parts[0].startsWith('long')) for (let i = 0; i < 3; i++) setTimeout(() => this.onmessage?.({ data: { id: message.id, type: 'progress', phase: 'scan', done: i, total: 3 } }), 2 + i);
@@ -162,4 +166,45 @@ test('only what the model hasn’t checked goes to it: a text read again isn’t
   const huge = Array.from({ length: 1100 }, (_, i) => part(`x${i}`)).join('');
   assert.equal((await scanText(huge)).length, (await scanText(huge)).length);
   assert.equal((await scanText(huge)).filter((sp) => huge.slice(sp.start, sp.end) === 'Maria Kowalska').length, first.length / 2 * 1100);
+});
+
+const folders = (...urls) => ({ revision: 'synthetic', modelId: 'm', use: { on: true }, layout: 'folder', filesUrl: urls[0], addresses: urls.map((filesUrl) => ({ layout: 'folder', filesUrl, baseUrl: null })) });
+const loadsAt = () => workers.flatMap((w) => w.messages.filter((m) => m.type === 'load').map((m) => m.source.filesUrl));
+
+test('with several addresses, each is tried in turn until one loads; the one that worked is tried first next time', async () => {
+  stopWorker(); workers.length = 0;
+  failAt['https://a.invalid/'] = 'unreachable';
+  failAt['https://b.invalid/'] = 'missing';
+  const source = folders('https://a.invalid/', 'https://b.invalid/', 'https://c.invalid/');
+  await loadModel(source);
+  assert.equal(model.state, 'ready');
+  assert.equal(model.from, 'https://c.invalid/');
+  assert.deepEqual(loadsAt(), ['https://a.invalid/', 'https://b.invalid/', 'https://c.invalid/']);
+  // Every load keeps the files of all three in the cache, so moving on doesn't drop a finished download.
+  assert.deepEqual(workers[0].messages.find((m) => m.type === 'load').source.keep, ['https://a.invalid/', 'https://b.invalid/', 'https://c.invalid/']);
+  await settle();
+  stopWorker(); workers.length = 0;
+  await loadModel(source);
+  assert.deepEqual(loadsAt(), ['https://c.invalid/'], 'the address that worked, first');
+  // Removed by the person: forgotten too.
+  await clearModelCache();
+  assert.equal(local.modelAddress, undefined);
+  delete failAt['https://a.invalid/']; delete failAt['https://b.invalid/'];
+});
+
+test('every address failing says so; a failure no other address would mend stops at the first', async () => {
+  stopWorker(); workers.length = 0;
+  failAt['https://a.invalid/'] = 'denied';
+  failAt['https://b.invalid/'] = 'hash';
+  await loadModel(folders('https://a.invalid/', 'https://b.invalid/'));
+  assert.equal(model.state, 'failed');
+  assert.equal(model.reason, 'hash');
+  assert.match(model.message, /^https:\/\/b\.invalid\/ failed\. Tried all 2 addresses; before it: https:\/\/a\.invalid\/ \(https:\/\/a\.invalid\/ failed\)$/);
+  assert.deepEqual(model.tried.map((t) => t.reason), ['denied', 'hash']);
+  stopWorker(); workers.length = 0;
+  failAt['https://a.invalid/'] = 'webgpu';
+  await loadModel(folders('https://a.invalid/', 'https://b.invalid/'));
+  assert.equal(model.reason, 'webgpu');
+  assert.deepEqual(loadsAt(), ['https://a.invalid/'], 'no WebGPU here is no WebGPU anywhere');
+  delete failAt['https://a.invalid/']; delete failAt['https://b.invalid/'];
 });

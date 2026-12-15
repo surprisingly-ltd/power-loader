@@ -1,15 +1,15 @@
 // The draft flow as files the assistant reads and writes (docs/plans/procedures.md, *Context*): /flow/flow.md, an
-// index; /flow/pages/<id>.md, a page; /flow/fields/<key>.md, a field. A page's and a field's file starts with front
+// index; /flow/pages/<id>.md, a page; /flow/fields/<key>.md, a field; /flow/patterns.md, the flow's named patterns. A page's and a field's file starts with front
 // matter, the keys the assistant may change, one `key: JSON` a line; the rest is read-only. A write is compared
 // with the file as the assistant was given it: each key that changed is one of the operations in tools.js, run as
 // the tools ran them, with their refusals. Like the flow's view (view.js), the files hold the flow's structure
 // only, never an address's ids, an email's words or a template's selectors. Pure functions.
 import { DESCRIBED, coverage, flattenSteps, isGraph, routesOf } from '../procedures.js';
-import { cutsOf, externalKeys, flowWay, isBackPage, isGraphFlow, isWaitPage, journeyOf, keysOf, pageOf, reachOf, roleName, testCurrent } from '../flows.js';
+import { cutsOf, externalKeys, flowWay, patternUses, patternsOf, isBackPage, isGraphFlow, isWaitPage, journeyOf, keysOf, pageOf, reachOf, roleName, testCurrent } from '../flows.js';
 import { conditionText as inWords } from '../logic.js';
 import { conditionsOf } from '../journey.js';
 import { addressShape, checksView } from './view.js';
-import { Refusal, systemOf, tag, wordlessEmail } from './tools.js';
+import { Refusal, linkShape, systemOf, tag, wordlessEmail } from './tools.js';
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const quote = (s) => `“${String(s ?? '').replace(/\s+/g, ' ').trim()}”`;
@@ -20,9 +20,11 @@ const canon = (v) => JSON.stringify(v ?? null);
 export const INDEX = '/flow/flow.md';
 export const pagePath = (id) => `/flow/pages/${id}.md`;
 export const fieldPath = (key) => `/flow/fields/${key}.md`;
+export const PATTERNS_PATH = '/flow/patterns.md';
 /** What a path below /flow/ is: { kind: 'index' | 'page' | 'field', id }, or null. */
 export function flowPathOf(path) {
   if (path === INDEX) return { kind: 'index' };
+  if (path === PATTERNS_PATH) return { kind: 'patterns' };
   const m = /^\/flow\/(pages|fields)\/([^/]+)\.md$/.exec(path);
   return m ? { kind: m[1] === 'pages' ? 'page' : 'field', id: m[2] } : null;
 }
@@ -297,7 +299,7 @@ export function pageFile(flow, p, { snapshot = false, grounding = {}, decisions 
   const system = sys ? (doc.systems || []).find((s) => s.id === sys) : null;
   const steps = stepsOf(flow);
   const lines = [
-    front([['name', p.name], ['when', when.length ? p.step.when : null], ['steps', Array.isArray(p.procedure) ? p.procedure : []], ['values', pageValues(flow, p)], ...(emailWritable(flow, p) ? [['email', { subject: p.email?.subject || '', body: p.email?.body || '' }]] : []), ...(p.role === 'external' ? [['fields', externalKeys(p)]] : [])]),
+    front([['name', p.name], ['when', when.length ? p.step.when : null], ['steps', Array.isArray(p.procedure) ? p.procedure : []], ['values', pageValues(flow, p)], ...(emailWritable(flow, p) ? [['email', { subject: p.email?.subject || '', body: p.email?.body || '' }]] : []), ...(p.role === 'external' ? [['fields', externalKeys(p)]] : []), ...((p.step?.links || []).length ? [['links', p.step.links.map((l) => ({ label: l.label, to: l.to || '', url: linkShape(l.url) }))]] : [])]),
     `# Page ${p.id} · ${roleName(p) || p.role}`,
     '',
   ];
@@ -368,12 +370,23 @@ export function flowFiles(flow, { snapshots = new Set(), grounding = {} } = {}) 
     for (const key of keys) out[fieldPath(key)] = fieldFile(flow, key, facts);
     return out;
   }
-  const out = { [INDEX]: flowIndex(flow, grounding) };
+  const out = { [INDEX]: flowIndex(flow, grounding), [PATTERNS_PATH]: patternsFile(flow) };
   const decisions = grounding.route ? decisionFieldsOf(flow) : null;
   for (const p of journeyOf(flow)) out[pagePath(p.id)] = pageFile(flow, p, { snapshot: snapshots.has(p.id), grounding, decisions });
   const facts = pageFacts(flow);
   for (const key of Object.keys(flow.fields)) out[fieldPath(key)] = fieldFile(flow, key, facts);
   return out;
+}
+
+/**
+ * /flow/patterns.md: each named pattern a line of front matter, `name: { match, write?, examples? }`, then where each
+ * is used. A link writes one in as {key|re:name}. The examples are made up, never a case's values.
+ */
+export function patternsFile(flow) {
+  const all = patternsOf(flow);
+  const names = Object.keys(all);
+  const uses = names.map((n) => `- ${n}: ${patternUses(flow, n).map((u) => u.what).join('; ') || 'not used yet'}`);
+  return `---\n${names.map((n) => `${n}: ${JSON.stringify(all[n])}`).join('\n')}\n---\n# Named patterns\n\n${names.length ? `Where each is used:\n${uses.join('\n')}` : 'None yet.'}\n\nA pattern is RE2 (no look-arounds or back-references): match finds the value's part, write (optional) puts it together from $1…$9 or $<name>, with up to 6 letters or - _ . of its own. No match gives nothing, never the value as it is. examples: up to 5 made-up { "value", "out" } (out null: no match), each checked. Add or change one with a line; null takes away one no link uses.\n`;
 }
 
 /**
@@ -387,7 +400,7 @@ export function parseFile(text) {
   const front = {};
   for (const line of m[1].split('\n')) {
     if (!line.trim()) continue;
-    const kv = /^([A-Za-z]+):\s*(.*)$/.exec(line);
+    const kv = /^([A-Za-z][A-Za-z0-9]*):\s*(.*)$/.exec(line);
     if (!kv) refuse(`The front matter line “${line.slice(0, 40)}” isn’t key: value`);
     if (Object.hasOwn(front, kv[1])) refuse(`${kv[1]} is in the front matter twice`);
     let v = kv[2].trim();
@@ -410,8 +423,12 @@ export function changesOf(flow, path, text, given) {
   if (!at || at.kind === 'index') refuse('/flow/flow.md is read-only: change a page in /flow/pages/ or a field in /flow/fields/');
   const next = parseFile(text);
   const was = given === null ? null : parseFile(given);
+  if (at.kind === 'patterns') {
+    const before = patternsOf(flow);
+    return next.keys.filter((k) => !same(next.front[k], before[k] ?? null)).map((k) => ({ name: 'set_pattern', args: { name: k, pattern: next.front[k] } }));
+  }
   if (was && squash(next.body) && squash(next.body) !== squash(was.body)) refuse('Only the front matter can be changed: the rest of the file is read-only');
-  const allowed = at.kind === 'page' ? ['name', 'when', 'steps', 'values', 'email', 'fields'] : ['bound', 'sometimes', 'rules'];
+  const allowed = at.kind === 'page' ? ['name', 'when', 'steps', 'values', 'email', 'fields', 'links'] : ['bound', 'sometimes', 'rules'];
   for (const k of next.keys) if (!allowed.includes(k)) refuse(`${k} isn’t a key you can set: a ${at.kind}’s are ${allowed.join(', ')}`);
   const changed = (k) => next.keys.includes(k) && (!was || !same(next.front[k], was.front[k]));
   return at.kind === 'page' ? (was ? pageChanges(flow, at.id, next.front, was.front, changed) : newPage(flow, next.front)) : fieldChanges(flow, at.id, next.front, was, changed);
@@ -453,6 +470,8 @@ function pageChanges(flow, id, now, was, changed) {
   }
   // fields: an external application step's values, in a new order (order_fields).
   if (changed('fields')) ops.push({ name: 'order_fields', args: { page: id, fields: now.fields } });
+  // links: the step's links, all of them in order (set_links), each shown to the person to approve.
+  if (changed('links')) ops.push({ name: 'set_links', args: { page: id, links: now.links } });
   // values: each value's label on this page (bind_value), or "typed" (mark_typed); a key left out is unchanged.
   if (changed('values')) {
     if (!isObj(now.values)) refuse('values is { "a value’s key": "the page’s words next to it", … }, or "typed" for one no page shows');

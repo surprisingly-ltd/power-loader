@@ -305,7 +305,7 @@ test('a link’s filters write a value another way: folders, digits, zeros, case
   assert.equal(linkUsesFilters(`${X}a/{*}`), true);
   const fields = { caseRef: {}, t: {} };
   assert.deepEqual(templateErrors(`${X}a/{caseRef|path}/{t|digits|pad:7}/{*}`, fields), []);
-  assert.deepEqual(templateErrors(`${X}a/{caseRef|bogus}`, fields), ['{caseRef|bogus}: “bogus” isn’t a link filter (path, digits, pad, unpad, upper, lower, nospace, prefix, noprefix)']);
+  assert.deepEqual(templateErrors(`${X}a/{caseRef|bogus}`, fields), ['{caseRef|bogus}: “bogus” isn’t a link filter (path, digits, pad, unpad, upper, lower, nospace, prefix, noprefix, re)']);
   assert.equal(templateErrors(`${X}a/{t|pad:0}`, fields).length, 1);
   assert.equal(templateErrors(`${X}a/{t|prefix:a/b}`, fields).length, 1, 'a prefix can’t add a /');
   assert.equal(templateErrors(`${X}a/{t|upper:x}`, fields).length, 1);
@@ -354,7 +354,7 @@ test('versions: a template whose address uses a filter or {*} is profile 3, a fl
   assert.equal(doc.schema, FLOW_SCHEMA_2);
   const back = importFlow(doc);
   assert.equal(back.pages.find((p) => p.role === 'guide').url, g.url, 'read back');
-  assert.throws(() => importFlow({ ...doc, schema: 'powerloader-flow/4' }), /flow/);
+  assert.throws(() => importFlow({ ...doc, schema: 'powerloader-flow/5' }), /flow/);
 });
 
 test('a library template’s link pattern with a filter it doesn’t know is refused; one without filters is checked as before', async () => {
@@ -362,7 +362,7 @@ test('a library template’s link pattern with a filter it doesn’t know is ref
   const base = { schema: 'powerloader-profile/3', id: 'rents', kind: 'extract', name: 'Rent', version: 'v1', match: [`${B}rents/*`], fields: { balance: "page.valueFor('Statement balance')" } };
   const hosts = { approvedHosts: ['localhost:8787'] };
   assert.deepEqual(validateLibraryProfile({ ...base, urlPattern: `${B}rents/statement/{tenancyRef|digits|pad:7}.html` }, hosts), []);
-  assert.deepEqual(validateLibraryProfile({ ...base, urlPattern: `${B}rents/statement/{tenancyRef|zeros}.html` }, hosts), ['"urlPattern" {tenancyRef|zeros}: “zeros” isn’t a link filter (path, digits, pad, unpad, upper, lower, nospace, prefix, noprefix)']);
+  assert.deepEqual(validateLibraryProfile({ ...base, urlPattern: `${B}rents/statement/{tenancyRef|zeros}.html` }, hosts), ['"urlPattern" {tenancyRef|zeros}: “zeros” isn’t a link filter (path, digits, pad, unpad, upper, lower, nospace, prefix, noprefix, re)']);
   assert.deepEqual(validateLibraryProfile({ ...base, schema: 'powerloader-profile/2', urlPattern: `${B}rents/statement/{ref}.html` }, hosts), []);
 });
 

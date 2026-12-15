@@ -18,11 +18,13 @@ export const SCHEMA_1 = 'powerloader-profile/1';
 // /2 with some keys more (lib/schemas.js FORMATS[3]): written only when a template uses one (settleSchema()), so a
 // template that doesn't still reads in a Power Loader that knows only /2.
 export const SCHEMA_3 = 'powerloader-profile/3';
-export const isV2 = (profile) => profile?.schema === SCHEMA || profile?.schema === SCHEMA_3;
+// /3 and named patterns (FORMATS[5]): written only when a template uses one.
+export const SCHEMA_4 = 'powerloader-profile/4';
+export const isV2 = (profile) => [SCHEMA, SCHEMA_3, SCHEMA_4].includes(profile?.schema);
 /** A locator template's schema set to the lowest version that holds what it uses (lib/extract.js v3Uses()). */
 export function settleSchema(profile) {
   const E = globalThis.PowerLoaderExtract;
-  if (isV2(profile) && E?.v3Uses) profile.schema = E.v3Uses(profile).length ? SCHEMA_3 : SCHEMA;
+  if (isV2(profile) && E?.v3Uses) profile.schema = E.v4Uses?.(profile).length ? SCHEMA_4 : E.v3Uses(profile).length ? SCHEMA_3 : SCHEMA;
   return profile;
 }
 const nextVersion = (v) => `v${Number(String(v || 'v0').slice(1)) + 1}`;
@@ -339,7 +341,7 @@ export function editDraft(d, change) {
 // Selectors and boxes are /2 locators (SCHEMA); only a /1 draft not yet edited has the old DSL's.
 
 // A fill pick's or item's own rule for its value and its page (powerloader-profile/3), as it has them.
-export const FILL_ITEM_KEYS = ['part', 'round', 'map', 'page'];
+export const FILL_ITEM_KEYS = ['part', 'round', 'map', 'pattern', 'page'];
 export const ruleOf = (x) => Object.fromEntries(FILL_ITEM_KEYS.filter((k) => x?.[k] !== undefined).map((k) => [k, structuredClone(x[k])]));
 
 export const PARTS = { all: 'Whole text', first: 'First word', last: 'Last word', postcode: 'The postcode' };
@@ -678,8 +680,13 @@ export function diffDraft(d, base) {
   return { added, removed, remapped, meta, same: !added.length && !removed.length && !remapped.length && !meta.length };
 }
 
-export function exportBody(d) {
-  const p = settleSchema(structuredClone(d.profile));
+// patterns: the flow's named patterns; the template takes its own copy of those it uses (powerloader-profile/4).
+export function exportBody(d, patterns = {}) {
+  const p = structuredClone(d.profile);
+  const used = patternsUsed(p).filter((n) => Object.hasOwn(patterns || {}, n));
+  if (used.length) p.patterns = Object.fromEntries(used.map((n) => [n, structuredClone(patterns[n])]));
+  else delete p.patterns;
+  settleSchema(p);
   const body = {
     schema: p.schema || SCHEMA_1, id: p.id, kind: d.kind === 'fill' ? 'fill' : 'extract', name: p.name, version: p.version,
     ...(d.base ? { basedOn: { version: d.base.version, commit: d.base.commit } } : {}),
@@ -694,9 +701,21 @@ export function exportBody(d) {
     ...(Array.isArray(p.reveal) && p.reveal.length && d.kind !== 'fill' ? { reveal: p.reveal } : {}),
     // A form of more than one page at one address: what tells its pages apart (/3).
     ...(Array.isArray(p.pages) && p.pages.length && d.kind === 'fill' ? { pages: p.pages } : {}),
+    ...(p.patterns ? { patterns: p.patterns } : {}),
     fields: p.fields,
   };
   return body;
+}
+
+/** The named patterns a template uses: in its address ({key|re:name}) and its fill items (pattern). */
+export function patternsUsed(profile) {
+  const out = new Set();
+  for (const m of String(profile?.urlPattern || '').matchAll(/\{[A-Za-z][A-Za-z0-9_]*((?:\|[^{}|]*)*)\}/g)) for (const f of m[1].split('|').slice(1)) { const x = /^\s*re\s*:(.*)$/.exec(f); if (x) out.add(x[1].trim()); }
+  if (profile?.kind === 'fill' || Array.isArray(profile?.fields)) {
+    const items = [...(Array.isArray(profile.fields) ? profile.fields : []), ...(Array.isArray(profile.lists) ? profile.lists.flatMap((l) => (Array.isArray(l?.fields) ? l.fields : [])) : [])];
+    for (const f of items) if (f && typeof f.pattern === 'string') out.add(f.pattern);
+  }
+  return [...out];
 }
 
 export const exportFileName = (d) => `${d.profile.id.replace(/\//g, '--')}.${d.profile.version}.json`;
@@ -707,7 +726,7 @@ export const repoPath = (d) => (d.kind === 'fill' ? `profiles/fill/${d.profile.i
  * of exactly this content, and no case or page value anywhere in the file.
  */
 export function exportChecks(d, { lib, values = [] }) {
-  const body = exportBody(d);
+  const body = exportBody(d, lib?.patterns || {});
   const n = Object.keys(body.fields || {}).filter((k) => !k.startsWith('@')).length;
   const errors = validateLibraryProfile(body, { approvedHosts: lib?.approvedHosts || [], fields: lib?.fields || {} });
   const leaks = [...literalLeaks(d.profile, values), ...(testedNow(d) ? d.tested.leaks : [])];

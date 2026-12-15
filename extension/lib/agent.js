@@ -137,7 +137,7 @@
   // find exactly the element they were made for: a box by its label (getByLabel), a value by its label
   // (valueFor), else page.locator(css). Never by a value.
   // /3 is /2 with some keys more (lib/schemas.js): its boxes are named the same way.
-  const isV2 = (schema) => schema === 'powerloader-profile/2' || schema === 'powerloader-profile/3';
+  const isV2 = (schema) => ['powerloader-profile/2', 'powerloader-profile/3', 'powerloader-profile/4'].includes(schema);
   const L = () => root.PowerLoaderLocators;
   const hitEl = (h) => (h && h.nodeType === 1 ? h : h && h.el) || null;
   function hitsOf(expr, scope = document) {

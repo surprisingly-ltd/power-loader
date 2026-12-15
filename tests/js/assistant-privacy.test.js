@@ -212,7 +212,7 @@ test('edit_file and write_file outside /memory/ and /flow/’s pages and fields 
   ] }, { text: 'ok' }], { library });
   assert.equal(host.previews.filter((p) => p.purpose === 'assistant-file').length, 0, 'nothing read, so nothing to show');
   const told = JSON.stringify(gw.requests[1].body.messages.slice(-3));
-  assert.equal((told.match(/Only notes in \/memory\/, and the pages and fields in \/flow\/, can be written/g) || []).length, 3);
+  assert.equal((told.match(/Only notes in \/memory\/, and the pages, fields and patterns.md in \/flow\/, can be written/g) || []).length, 3);
   assert.ok(!/not found|partner referral record/.test(told));
 });
 

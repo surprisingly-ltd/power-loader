@@ -13,13 +13,15 @@ import { valueRules } from './value-rules.js';
  * powerloader.ts: the helpers an exported script imports. Plain JavaScript (valid TypeScript with
  * @ts-nocheck), so the same text also runs as an .mjs module (the equivalence harness imports it so).
  */
-export function helperModule(engineSource) {
+export function helperModule(engineSource, { regex = false } = {}) {
   return `// @ts-nocheck
 // Power Loader helpers for an exported Playwright script. Generated: don't edit by hand.
 // Locators are standard Playwright, except valueFor() and cell(), which are Power Loader's (locators.md).
 // Values are read in the page by Power Loader's own engine (ENGINE below), so they come out as they do in
 // Power Loader: text cleaned, the | filters applied.
-
+${regex ? `// Named patterns run in re2js (re2js.mjs beside this file, as Power Loader has it): RE2's regex, in linear time.
+import { RE2JS } from './re2js.mjs';
+` : ''}
 const ENGINE = ${JSON.stringify(engineSource)};
 
 async function install(page) {
@@ -113,18 +115,18 @@ const esc = (s) => s.replace(/[.*+?^\${}()|[\\]\\\\]/g, '\\\\$&');
 
 // How a value is written another way, a box's rule and a link's filters: Power Loader's own code (lib/value-rules.js),
 // so a value is filled, and a link made, exactly as Power Loader does it, and refused where it refuses.
-const VR = (${valueRules.toString()})();
+const VR = (${valueRules.toString()})(null, ${regex ? 'RE2JS' : 'null'});
 
 /**
  * A page's address from its pattern: {ref} is the case reference, {name} a value read or in the case, {name|filter}
  * that value written another way. A value its filters can't write (no digits, a part only dots) throws, as Power
  * Loader makes no link for it.
  */
-export function url(pattern, vars, data = {}) {
+export function url(pattern, vars, data = {}, patterns = {}) {
   return pattern.replace(/\\{([A-Za-z][A-Za-z0-9_]*)((?:\\|[^{}|]*)*)\\}/g, (_, name, spec) => {
     const x = name in data && data[name] != null ? String(data[name]) : v(vars, 'case', name);
     if (!spec) return encodeURIComponent(x);
-    const out = VR.encodeLinkValue(x, spec);
+    const out = VR.encodeLinkValue(x, spec, patterns);
     if (out == null) throw new Error(\`\${name} can’t be written into this address: open the page yourself\`);
     return out;
   });
@@ -167,9 +169,9 @@ const FALSE = /^(false|no|n|0|off|unchecked|none)$/i;
  * ruleValue()), taken as Power Loader keeps a value of its type first (money with two decimals, a date as
  * YYYY-MM-DD, Yes or No). A value the rule can't take throws: the box is the caseworker's.
  */
-export function rule(value, r, type) {
+export function rule(value, r, type, patterns = {}) {
   const kept = VR.asKept(type, value);
-  const out = VR.ruleValue(r, kept.value, type, kept.shown);
+  const out = VR.ruleValue(r, kept.value, type, kept.shown, patterns);
   if (!out || out.refuse) throw new Error(\`\${out ? out.refuse : 'No rule'}: fill it yourself\`);
   return out.value;
 }
@@ -228,6 +230,9 @@ export async function fill(target, value) {
 
 const SCHEMA_2 = 'powerloader-profile/2';
 const SCHEMA_3 = 'powerloader-profile/3';
+const SCHEMA_4 = 'powerloader-profile/4';
+// A template's named patterns (/4), as the script passes them: '' for none.
+const patternsArg = (profile) => (isObj(profile.patterns) && Object.keys(profile.patterns).length ? `, ${js(profile.patterns)}` : '');
 const L = () => globalThis.PowerLoaderLocators;
 const js = (v) => JSON.stringify(v);
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -277,7 +282,7 @@ function specCode(spec, names, n) {
 
 // The /2 template for a profile: a /1 one converted (lib/convert-profile.js), or the reason it can't be.
 function asV2(profile, convertProfile) {
-  if (profile.schema === SCHEMA_2 || profile.schema === SCHEMA_3) return { profile };
+  if ([SCHEMA_2, SCHEMA_3, SCHEMA_4].includes(profile.schema)) return { profile };
   const { profile: out, report } = convertProfile(profile);
   return report.length ? { why: `its old template can’t be converted: ${report[0].problem}` } : { profile: out };
 }
@@ -292,11 +297,14 @@ function checksCode(profile) {
   });
 }
 
+// A template with named patterns needs the regex engine beside the script: without it, the step says so.
+const usesPatterns = (profile, regexSource) => (patternsArg(profile) && !regexSource ? { skip: 'its template uses named patterns, and the regex engine (re2js) wasn’t given to the export' } : null);
+
 function readStep(step, profile) {
   const lines = [];
   if (!profile.urlPattern) return { skip: 'its template has no address to open (urlPattern)' };
   if (/\{\*\}/.test(profile.urlPattern)) return { skip: 'part of its address is one the caseworker finds themselves ({*})' };
-  lines.push(`await page.goto(pl.url(${js(profile.urlPattern)}, vars, data));`);
+  lines.push(`await page.goto(pl.url(${js(profile.urlPattern)}, vars, data${patternsArg(profile)}));`);
   lines.push(`vars.url = pl.urlVars(${js(profile.urlPattern)}, page.url());`);
   lines.push(...checksCode(profile));
   const n = { i: 0 };
@@ -322,13 +330,13 @@ function fillStep(step, form, profile, fields = {}, worked = new Set()) {
     if (!key) throw new NotExported(`${target}: a value that isn’t CaseData.<field>`);
     const loc = L().chainCode(parsed(target).chain, { page: 'page' });
     // The template's own rule for the box (/3): the value made by it, as Power Loader makes it.
-    const r = Object.fromEntries(['part', 'round', 'map'].filter((k) => item[k] !== undefined).map((k) => [k, item[k]]));
+    const r = Object.fromEntries(['part', 'round', 'map', 'pattern'].filter((k) => item[k] !== undefined).map((k) => [k, item[k]]));
     const at = js(`${step.name}: ${target}`);
     // A value Power Loader works out (an age, a sum, a date some days on, a decision): this script doesn't work it
     // out; it is given in PL_CASE, as a typed one is, or its box is left empty.
     if (fields[key]?.derive !== undefined) { lines.push(`// ${key} is worked out in Power Loader: give it in PL_CASE, or this box is left empty.`); worked.add(key); }
     lines.push(Object.keys(r).length
-      ? `{ const x = await pl.caseValue(page, vars, data, ${js(key)}, ${js(filters)}); if (x != null) { const y = pl.rule(x, ${js(r)}, ${js(ruleType(r, fields[key]))}); await pl.fill(${loc}, y); filled[${at}] = y; } }`
+      ? `{ const x = await pl.caseValue(page, vars, data, ${js(key)}, ${js(filters)}); if (x != null) { const y = pl.rule(x, ${js(r)}, ${js(ruleType(r, fields[key]))}${r.pattern !== undefined ? patternsArg(profile) : ''}); await pl.fill(${loc}, y); filled[${at}] = y; } }`
       : `{ const x = await pl.caseValue(page, vars, data, ${js(key)}, ${js(filters)}); if (x != null) { await pl.fill(${loc}, x); filled[${at}] = x; } }`);
   }
   lines.push('// Each value goes in as the case holds it, or as its template\'s rule says (a part, whole pounds, the box\'s words).');
@@ -350,10 +358,11 @@ function fillStep(step, form, profile, fields = {}, worked = new Set()) {
  * test.fixme() that says why. The files hold structure and names only: the case's values come from a file given
  * when the script runs (PL_CASE).
  */
-export function exportPlaywright(flow, { engineSource, convertProfile }) {
+export function exportPlaywright(flow, { engineSource, convertProfile, regexSource = null }) {
   const files = flow.files || {};
   const steps = files['steps.json']?.steps || [];
   const tests = [];
+  let regex = false;
   const skipped = [];
   const keys = new Set();
   const worked = new Set();
@@ -363,13 +372,15 @@ export function exportPlaywright(flow, { engineSource, convertProfile }) {
       if (step.role === 'input' && step.profileId) {
         const raw = files[`profiles/pages/${step.profileId}.json`];
         const v2 = raw ? asV2(raw, convertProfile) : { why: 'its template isn’t in the flow’s files' };
-        out = v2.why ? { skip: v2.why } : readStep(step, v2.profile);
+        out = v2.why ? { skip: v2.why } : usesPatterns(v2.profile, regexSource) || readStep(step, v2.profile);
+        if (!out.skip && patternsArg(v2.profile)) regex = true;
         if (v2.profile) Object.keys(v2.profile.fields || {}).filter((k) => !k.startsWith('@')).forEach((k) => keys.add(k));
       } else if (step.role === 'output' && step.formId) {
         const form = files[`forms/${step.formId}.json`];
         const raw = files[`profiles/${form?.fill || `fill/${step.formId}`}.json`];
         const v2 = raw ? asV2(raw, convertProfile) : { why: 'its template isn’t in the flow’s files' };
-        out = v2.why ? { skip: v2.why } : fillStep(step, form, v2.profile, flow.fields || files['fields.json']?.fields || {}, worked);
+        out = v2.why ? { skip: v2.why } : usesPatterns(v2.profile, regexSource) || fillStep(step, form, v2.profile, flow.fields || files['fields.json']?.fields || {}, worked);
+        if (!out.skip && patternsArg(v2.profile)) regex = true;
       } else continue;
     } catch (e) {
       if (!(e instanceof NotExported)) throw e;
@@ -439,7 +450,8 @@ export default defineConfig({
 `;
   return {
     'flow.spec.ts': spec,
-    'powerloader.ts': helperModule(engineSource),
+    'powerloader.ts': helperModule(engineSource, { regex }),
+    ...(regex ? { 're2js.mjs': regexSource } : {}),
     'playwright.config.ts': config,
     'README.md': readme,
     'case.example.json': `${JSON.stringify(example, null, 2)}\n`,

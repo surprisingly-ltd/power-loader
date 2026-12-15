@@ -19,7 +19,7 @@
 //                   back? { to } (guide: a step that goes back to an earlier step, to, and does the steps from there
 //                   again: a new round, goBack(); docs/plans/procedure-loops.md),
 //                   wait? { days } (guide: wait this many days, then check again; the case shows the date: waitOf()),
-//                   go? { field, to: { option: stepId } }, next? stepId, end? true (powerloader-steps/2 only: where the
+//                   go? { field, to: { option: stepId } }, next? stepId, end? true (powerloader-steps/2 and /3 only: where the
 //                   case goes on to, each a later step; with none, the step after it: docs/plans/graph-procedures.md) }
 //   Condition     { field, is: 'missing' | 'present' }: the case lacks, or has, a value; field is a field key or ref,
 //                 the case reference. Or { field, is: 'equals', value }: the case's value of a field with options
@@ -57,7 +57,7 @@ import { COMPARE, addDays, isAny, isCompare, listCompared, logicErrors, todayIso
 import { annotationErrors } from './annotations.js';
 import { literalOrigin } from './access.js';
 import { MAX_TEMPLATE, isBase64, mergeKey, TODAY, isoDay } from './docx.js';
-import { DOTS, encodeLinkValue, LINK_FILTERS, parseLinkFilter } from './value-rules.js';
+import { DOTS, encodeLinkValue, LINK_FILTERS, PATTERN_NAME, parseLinkFilter, patternsErrors } from './value-rules.js';
 import { closeRows, eachLine, isList, itemOf, itemWords, listsShort } from './lists.js';
 import { isCopyFormat } from './copy.js';
 
@@ -71,6 +71,10 @@ export const STEPS_SCHEMA = 'powerloader-steps/1';
 // the answer to a choice field), next (a step) or end (docs/plans/graph-procedures.md). Each goes to a later step, so
 // the file's order stays one the routes can be walked in. A version that reads only /1 would take every step in order.
 export const STEPS_SCHEMA_2 = 'powerloader-steps/2';
+// Version 3 is version 2 and the flow's named patterns (patterns, for a link's {name|re:pattern}: lib/value-rules.js).
+// A version that reads only /2 would refuse such a link's filter, or open a link without it.
+export const STEPS_SCHEMA_3 = 'powerloader-steps/3';
+const STEPS_SCHEMAS = [STEPS_SCHEMA, STEPS_SCHEMA_2, STEPS_SCHEMA_3];
 /** The longest value a step sets (a procedure's sets, version 3). */
 export const SET_TO_MAX = 500;
 export const TIMELINES_SCHEMA = 'powerloader-timelines/1';
@@ -110,47 +114,55 @@ export const templateVars = (tpl) => [...new Set([...String(tpl || '').matchAll(
 // A link's parts (profile /3, flow /2): {name} as in a text, {name|filter|…} the value written another way for the
 // address, and {*} a part no value fills, which the caseworker opens themselves. A link without | or {*} fills
 // exactly as before.
-const LINK_VAR = /\{(?:([A-Za-z][A-Za-z0-9_]*)((?:\|[^{}|]*)*)|(\*))\}/g;
+export const LINK_VAR = /\{(?:([A-Za-z][A-Za-z0-9_]*)((?:\|[^{}|]*)*)|(\*))\}/g;
 /** The names a link uses, filtered or not. */
 export const linkNames = (tpl) => [...new Set([...String(tpl || '').matchAll(LINK_VAR)].filter((m) => m[1]).map((m) => m[1]))];
 /** Does a link have a part no value fills ({*}), for the caseworker to open themselves? */
 export const linkUnknown = (tpl) => /\{\*\}/.test(String(tpl || ''));
 /** Does a link use what only profile /3 and flow /2 have: a filter or {*}? */
 export const linkUsesFilters = (tpl) => [...String(tpl || '').matchAll(LINK_VAR)].some((m) => m[3] || m[2]);
+/** The named patterns a link uses ({name|re:pattern}): profile /4, flow /3. */
+export const linkPatterns = (tpl) => [...new Set([...String(tpl || '').matchAll(LINK_VAR)].flatMap((m) => (m[2] || '').split('|').slice(1).map(parseLinkFilter).filter((f) => f.name === 're').map((f) => f.arg)))];
+// The flow's named patterns, carried with a case's values (caseVars()) so that a link fills with them wherever it
+// is filled. A symbol: never a value's name, and not in Object.keys() or JSON.
+export const PATTERNS = Symbol('patterns');
 
 // A filter's text argument: up to 6 characters, letters and one - _ or . at the end (HH-), so it can't add a / ? # or %
 // to an address, or hold a case's value (an NI number, a reference).
 const FILTER_TEXT = /^(?=.{1,6}$)[A-Za-z]+[._-]?$/;
-/** Problems with a {name|…}'s filters (the text after the name), [] for none. */
-function linkFilterErrors(spec) {
+/** Problems with a {name|…}'s filters (the text after the name), [] for none. patterns: the named patterns there are, to check re:name against (undefined: not checked). */
+function linkFilterErrors(spec, patterns) {
   const out = [];
   for (const f of spec.split('|').slice(1)) {
     const { name, arg } = parseLinkFilter(f);
     if (!Object.hasOwn(LINK_FILTERS, name)) out.push(`“${name}” isn’t a link filter (${Object.keys(LINK_FILTERS).join(', ')})`);
+    else if (name === 're') {
+      if (!PATTERN_NAME.test(arg || '')) out.push('re needs the name of a pattern (re:niDigits)');
+      else if (patterns !== undefined && !Object.hasOwn(patterns || {}, arg)) out.push(`there is no pattern named ${arg}`);
+    }
     else if (name === 'pad' && !(/^\d{1,2}$/.test(arg || '') && Number(arg) >= 1 && Number(arg) <= 20)) out.push('pad needs a length from 1 to 20 (pad:7)');
     else if (['prefix', 'noprefix'].includes(name) && !FILTER_TEXT.test(arg || '')) out.push(`${name} needs up to 6 letters, and a - _ or . after them (${name}:HH-)`);
-    else if (!['pad', 'prefix', 'noprefix'].includes(name) && arg != null) out.push(`${name} takes nothing after a :`);
+    else if (!['pad', 'prefix', 'noprefix', 're'].includes(name) && arg != null) out.push(`${name} takes nothing after a :`);
   }
   return out;
 }
-/** A value through a link's filters, encoded for the address; null when it gives none. */
-
 /**
  * Problems with a link template: not a web address, a {name} in its scheme or host (a case value could send
- * the link to any site), or a {name} that is neither ref nor a field.
+ * the link to any site), or a {name} that is neither ref nor a field. patterns: the flow's named patterns, to check a
+ * re:name against (undefined: not checked).
  */
-export function templateErrors(tpl, fields) {
+export function templateErrors(tpl, fields, patterns) {
   const out = [];
   if (!/^https?:\/\/[^/\s{}]+/i.test(String(tpl || '').replace(LINK_VAR, 'x'))) out.push('must be a web address (http or https)');
   else if (!literalOrigin(tpl)) out.push('must have its site written out: a {name} can go in the path or query, not in https://… before the first /');
   const unknown = linkNames(tpl).filter((v) => v !== 'ref' && !fields[v]);
   if (unknown.length) out.push(`uses ${unknown.map((v) => `{${v}}`).join(', ')}, which ${unknown.length === 1 ? 'isn’t a field' : 'aren’t fields'}`);
   out.push(...listsIn(linkNames(tpl), fields, 'an address takes one value'));
-  return out.concat(linkFilterProblems(tpl));
+  return out.concat(linkFilterProblems(tpl, patterns));
 }
 
 /** Problems with a link's filters alone ({name|…}), [] for none: for a template's urlPattern too. */
-export const linkFilterProblems = (tpl) => [...String(tpl || '').matchAll(LINK_VAR)].flatMap((m) => (m[2] ? linkFilterErrors(m[2]).map((e) => `{${m[1]}${m[2]}}: ${e}`) : []));
+export const linkFilterProblems = (tpl, patterns) => [...String(tpl || '').matchAll(LINK_VAR)].flatMap((m) => (m[2] ? linkFilterErrors(m[2], patterns).map((e) => `{${m[1]}${m[2]}}: ${e}`) : []));
 
 // A list's value named where one value goes (lib/lists.js): in an address, or an email's address or subject.
 const listsIn = (names, fields, why) => {
@@ -170,7 +182,7 @@ export function textTemplateErrors(tpl, fields) {
  * (lib/lists.js) is a list, each row's (null for a row without a valid one), for an email's text: never in a link.
  */
 export function caseVars(c, lib, { text = false, lists = false } = {}) {
-  const vars = { ref: String(c.ref || '') };
+  const vars = { ref: String(c.ref || ''), [PATTERNS]: lib.patterns || {} };
   for (const k of Object.keys(lib.fields)) {
     const st = fieldState(c, lib, k);
     if (st.list) {
@@ -189,7 +201,8 @@ export function caseVars(c, lib, { text = false, lists = false } = {}) {
  */
 // unknown: the link has a part no value fills ({*}): no address, for the caseworker to open the page themselves.
 // A value its filters can't write (no digits for digits, a path part that is empty) is missing, as no value is.
-export function fillTemplate(tpl, vars) {
+// patterns: the named patterns for re:name, by default those the values came with (caseVars()).
+export function fillTemplate(tpl, vars, patterns = vars?.[PATTERNS] || {}) {
   const missing = [];
   if (linkNames(tpl).length && !literalOrigin(tpl)) return { url: null, missing: [] };
   if (linkUnknown(tpl)) return { url: null, missing: [], unknown: true };
@@ -197,7 +210,7 @@ export function fillTemplate(tpl, vars) {
     const v = vars[k];
     if (v == null || v === '') { missing.push(k); return m; }
     if (!spec) return encodeURIComponent(v);
-    const out = encodeLinkValue(v, spec);
+    const out = encodeLinkValue(v, spec, patterns);
     if (out == null) { missing.push(k); return m; }
     return out;
   });
@@ -209,8 +222,8 @@ export function fillTemplate(tpl, vars) {
  * site), with no user name. A value is encoded, so it can't add a /, ? or @; and a {name} can't be in the
  * scheme, host or port (templateErrors), so no value can change the site the request goes to.
  */
-export function fetchTemplateErrors(tpl, fields) {
-  const out = templateErrors(tpl, fields);
+export function fetchTemplateErrors(tpl, fields, patterns) {
+  const out = templateErrors(tpl, fields, patterns);
   if (out.length) return out;
   const m = /^https?:\/\/([^/?#]*)(.*)$/i.exec(String(tpl));
   if (m[1].includes('@')) out.push('can’t have a user name in it');
@@ -548,10 +561,18 @@ export function whenErrors(when, fields = {}, at = '"when"') {
 export const newerCondition = (w, fields = {}) => isCompare(w) || isAny(w) || (w?.is === 'equals' && w.field !== 'ref' && !(fields[w.field]?.options?.length));
 
 export function validateSteps(doc, fields = {}) {
-  if (!isObj(doc) || ![STEPS_SCHEMA, STEPS_SCHEMA_2].includes(doc.schema) || !Array.isArray(doc.steps)) return [`steps.json must be { schema: "${STEPS_SCHEMA}" or "${STEPS_SCHEMA_2}", steps: [...] }`];
+  if (!isObj(doc) || !STEPS_SCHEMAS.includes(doc.schema) || !Array.isArray(doc.steps)) return [`steps.json must be { schema: "${STEPS_SCHEMA}", "${STEPS_SCHEMA_2}" or "${STEPS_SCHEMA_3}", steps: [...] }`];
   const errors = [];
   const ids = new Set();
-  const graph = doc.schema === STEPS_SCHEMA_2;
+  // Version 3 is version 2 and patterns: a graph either way.
+  const graph = doc.schema === STEPS_SCHEMA_2 || doc.schema === STEPS_SCHEMA_3;
+  // The flow's named patterns, for its links' re:name (steps /3): checked as patterns, run on their examples.
+  const v3 = doc.schema === STEPS_SCHEMA_3;
+  if (doc.patterns !== undefined) {
+    if (!v3) errors.push(`"patterns" needs { schema: "${STEPS_SCHEMA_3}" }`);
+    else errors.push(...patternsErrors(doc.patterns));
+  }
+  const patterns = v3 && isObj(doc.patterns) ? doc.patterns : {};
   // A step a graph goes on to: one after it (at, its place).
   const later = (to, i) => { const t = doc.steps.findIndex((x) => isObj(x) && x.id === to); return t > i; };
   doc.steps.forEach((s, i) => {
@@ -625,7 +646,7 @@ export function validateSteps(doc, fields = {}) {
       if (!Array.isArray(s.links) || s.links.length > 12) { errors.push(`${at}: "links" must be a list of at most 12`); return; }
       s.links.forEach((l, j) => {
         if (!isObj(l) || !str(l.label, 80) || typeof l.url !== 'string') { errors.push(`${at}.links[${j}] must be { label, url }`); return; }
-        for (const e of templateErrors(l.url, fields)) errors.push(`${at}.links[${j}]: the address ${e}`);
+        for (const e of templateErrors(l.url, fields, patterns)) errors.push(`${at}.links[${j}]: the address ${e}`);
       });
     }
   });
@@ -1008,7 +1029,7 @@ export function currentStep(c, lib, url) {
   return i < 0 ? null : { step: steps[i], index: i, here: false };
 }
 
-const sameAddress = (a, b) => !!a && !!b && String(a).split('#')[0] === String(b).split('#')[0];
+export const sameAddress = (a, b) => !!a && !!b && String(a).split('#')[0] === String(b).split('#')[0];
 
 /**
  * The open step: the one the caseworker chose, else the one this page is, else the first not done.

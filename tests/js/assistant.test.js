@@ -270,7 +270,7 @@ test('instructions written into a procedure are only text: what the model does w
   assert.deepEqual(host.flowNow, (await makeHost({ flow }).flow()), 'the flow is as drafted');
   assert.match(told(gw, 1), /personal data in the note/);
   assert.match(told(gw, 1), /\/flow\/flow\.md is read-only/);
-  assert.match(told(gw, 1), /Only notes in \/memory\/, and the pages and fields in \/flow\/, can be written/);
+  assert.match(told(gw, 1), /Only notes in \/memory\/, and the pages, fields and patterns.md in \/flow\/, can be written/);
   assert.match(told(gw, 2), /Leave at least one step on `p-s1`/);
   assert.match(told(gw, 2), /Only the front matter can be changed/);
 });

@@ -328,21 +328,21 @@ test('a held JSON file is reused whatever it parsed to, even text', async () => 
 });
 
 test('a procedure or note too large to fetch is left out with its reason; any other file too large, or a missing one, still refuses the commit', async () => {
-  const huge = Buffer.alloc(2_000_001, 0x20);
+  const huge = Buffer.alloc(4_000_001, 0x20);
   const fetchFn = await changed({ 'procedures/huge.json': huge, 'context/huge.md': huge });
   const set = await fetchLibrary(cfg(), { fetchFn });
   assert.equal(set.files['procedures/huge.json'], null);
-  assert.deepEqual(set.skipped, { 'procedures/huge.json': 'The file is over 2000000 bytes', 'context/huge.md': 'The file is over 2000000 bytes' });
+  assert.deepEqual(set.skipped, { 'procedures/huge.json': 'The file is over 4000000 bytes', 'context/huge.md': 'The file is over 4000000 bytes' });
   const lib = indexLibrary(set);
   assert.deepEqual(lib.problems, []);
-  assert.deepEqual(lib.procedureProblems.map((p) => [p.path, p.errors[0]]), [['procedures/huge.json', 'The file is over 2000000 bytes'], ['context/huge.md', 'The file is over 2000000 bytes']]);
+  assert.deepEqual(lib.procedureProblems.map((p) => [p.path, p.errors[0]]), [['procedures/huge.json', 'The file is over 4000000 bytes'], ['context/huge.md', 'The file is over 4000000 bytes']]);
   // Left out for its size, it is fetched (and its hash checked) again at the next sync, never reused.
   requests = [];
   const next = await fetchLibrary(cfg(), { fetchFn, have: { ...set, commit: 'feedc0de' } });
   assert.equal(requests.filter((r) => /huge/.test(r.url)).length, 2);
   assert.deepEqual(next.skipped, set.skipped);
   // Its hash is checked though it isn't kept: a file that doesn't match refuses the commit, as any does.
-  const other = Buffer.alloc(2_000_001, 0x21);
+  const other = Buffer.alloc(4_000_001, 0x21);
   const files = manifest.files.concat({ path: 'procedures/huge.json', sha256: await sha(huge) });
   await assert.rejects(fetchLibrary(cfg(), { fetchFn: server({ files: { 'procedures/huge.json': other }, manifestOverride: { ...manifest, files } }) }), /procedures\/huge\.json doesn’t match the library manifest \(wrong hash\)/);
   // A library with nothing left out has no skipped at all.

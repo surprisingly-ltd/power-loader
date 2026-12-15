@@ -300,7 +300,7 @@ unchanged.
   a step already done. A grounded page to clip is clipped on arrival (`clipsByItself()`), as auto-clip would, so the
   step is done and *Next* follows.
 - **What never does**: a step not grounded yet (by hand), an unanswered decision (the step asks it), a form to fill
-  (the caseworker approves and submits), an instruction done on the page, an email, a wait, going back, a stop, a
+  (the caseworker approves and submits), an instruction done on the page, an email, a document to make, a wait, going back, a stop, a
   fetch's own button, and finishing. The case stops there and the step asks as it does today.
 - **Seen and stoppable**: the step shows "Grounded: *Next: …* by itself…" with *Stop* for 1.2 s (`CARRY_ON_MS`)
   before it runs. Only from the step the case is at (not one opened to look at), only on the Case tab in Casework.

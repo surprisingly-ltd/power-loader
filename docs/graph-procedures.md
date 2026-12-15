@@ -227,7 +227,7 @@ goes to the next grounded page it reads, and clips it as it loads. It stops wher
 - a step not grounded yet (done by hand);
 - a decision to answer;
 - a form to fill (the caseworker still checks and submits it);
-- an instruction done on the page, an email, a wait, going back, a stop, and finishing the case.
+- an instruction done on the page, an email, a document to make, a wait, going back, a stop, and finishing the case.
 
 Before each step it shows "Grounded: *Next: …* by itself…" with *Stop* for just over a second. *Stop* stops it for
 that case. If the same step comes round twice, it stops by itself. It only runs from the step the case is at, on

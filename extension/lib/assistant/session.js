@@ -15,7 +15,7 @@ import { escapeRe } from '../pii.js';
 import { leaksIn } from '../drafts.js';
 import { ROLES, externalSystems, isBackPage as goesBack, isWaitPage, keysOf, pageOf, patternLeaks, patternsOf, renamePage, testCurrent, validateFlow } from '../flows.js';
 import { canonical } from '../hash.js';
-import { CHARS_PER_TOKEN, START_SHARE, donePages, headOf, meteredFetch, trimReads } from './context.js';
+import { CHARS_PER_TOKEN, REQUEST_SHARE, START_SHARE, donePages, headOf, meteredFetch, trimReads } from './context.js';
 import { DESCRIBED, LIMITS, addressFromSystem, confirmVisits, externalWords, flattenSteps, groupOf, markExternal, useSystemAddress } from '../procedures.js';
 import { createLedger, checkRequest, placeholdersIn, Refused } from './ledger.js';
 import { LEVEL_WORD, addressShape, procedureText, libraryFiles } from './view.js';
@@ -146,6 +146,9 @@ export async function ensureToolCalling(host, config) {
  * systemPrompt: prompts/assistant.md. resumed: an earlier conversation on the flow ended unfinished (the
  * sidebar closed); the start says so, and that the draft holds what it changed. route: grounding one route with a
  * case (docs/plans/per-case-grounding.md), { answers: [{ field, value }], the case's answers so far, caseId }.
+ * request: what the person typed to start with (change a step, add steps): the start leads with it, and the
+ * conversation does that rather than ground the flow, so no route is grounded and no page is locked; Undo covers
+ * what it changes. Not with resumed or route.
  */
 // "4", "4 and 14", "4, 14 and 15".
 const listed = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
@@ -170,7 +173,11 @@ export function changeShown(plan) {
   };
 }
 
-export function createSession({ bundle, host, flowId, systemPrompt, resumed = false, route = null }) {
+// The start's first line when the person typed what they want: the prompt's "A request at the start" says the rest.
+const ASKED = 'I have something I’d like you to do on this flow, which may be built already. Do what I ask here, and only that, then end your turn; don’t go on to ground the rest of the flow unless I ask:';
+
+export function createSession({ bundle, host, flowId, systemPrompt, resumed = false, route = null, request = '' }) {
+  const asked = resumed || route ? '' : String(request || '').trim();
   const { Type, defineTool, text, configureAgent, resetAgent, runTurn } = bundle;
   const ledger = createLedger();
   const history = [];
@@ -1311,8 +1318,9 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     // answers are asked as each decision is met (ask_user with decision) and kept on the route only. Without a route
     // the start would hold the whole procedure and flow: on a large process, tens of thousands of tokens sent again
     // on every turn. Set before the first turn: the tools are pinned from it.
-    grounding.route ??= { answers: [], caseId: null };
-    for (const p of flow.pages) if (lockable(p)) grounding.locked.add(p.id);
+    // A request is the person's own work on the flow as it is: no route, and nothing locked (Undo covers it).
+    if (!asked) grounding.route ??= { answers: [], caseId: null };
+    if (!asked) for (const p of flow.pages) if (lockable(p)) grounding.locked.add(p.id);
     const notes = await host.notes.all();
     const l = host.library();
     const systemNotes = (proc.systems || []).flatMap((s) => {
@@ -1329,6 +1337,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const given = new Set(systemNotes.map((n) => n.path));
     const more = [...Object.keys(notes), ...Object.keys(l ? libraryFiles(l.lib, l.flows) : {})].filter((x) => !given.has(x)).sort();
     const parts = [
+      ...(asked ? [{ id: 'request', label: 'What you asked for', kind: 'text', text: asked }] : []),
       // A graph being grounded: only the stretch's steps (flowfiles.js graphScope()); a whole large process would be
       // tens of thousands of tokens.
       { id: 'procedure', label: 'The procedure', kind: 'text', text: procedureText(proc, { source, group, others, only: (startSteps = graphScope(flow, grounding)?.steps || null) }) },
@@ -1339,6 +1348,9 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     let sent = null;
     // A long procedure or draft: its first lines in the start, the rest read from its file. The person sees all of it.
     const context = Number(config.assistantContextTokens) || 200000;
+    // A request needs only the part it is about, which it finds in the files: a large graph, whole, would be tens of
+    // thousands of tokens sent again on every turn.
+    const shares = asked ? REQUEST_SHARE : START_SHARE;
     const part = (text, file, share, what) => {
       const head = headOf(text, Math.floor(context * share) * CHARS_PER_TOKEN, file);
       return head.more ? `${head.text}\n\n[${what} is long, ${head.more}.]` : text;
@@ -1348,12 +1360,13 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
       compose: (s) => {
         sent = s;
         return [{ role: 'user', content: [
-          resumed
+          asked ? `${ASKED}\n\n${s.request}\n\nHere is what I let you see.`
+          : resumed
             ? 'Help me carry on grounding this draft flow. An earlier conversation with you about it ended before we finished (the sidebar closed), and you don’t have it: the draft below is the flow as it is now, with what you changed then. Carry on from there, without redoing what is done. Here is what I let you see.'
             : grounding.route?.caseId ? 'Help me ground this draft flow along the route a case of mine takes: the pages on it that aren’t grounded yet. Pages grounded for earlier routes are locked. Here is what I let you see.'
               : 'Help me ground this draft flow one route at a time: no case is open, so ask me which answer to take at each decision as you meet it. Ground the pages on the route that aren’t grounded yet; pages grounded for earlier routes are locked. Here is what I let you see.',
-          `## /procedure/procedure.md\n\n${part(s.procedure, '/procedure/procedure.md', START_SHARE.procedure, 'The procedure')}`,
-          `## /flow/flow.md\n\n${part(s.draft, '/flow/flow.md', START_SHARE.flow, 'The draft')}`,
+          `## /procedure/procedure.md\n\n${part(s.procedure, '/procedure/procedure.md', shares.procedure, 'The procedure')}`,
+          `## /flow/flow.md\n\n${part(s.draft, '/flow/flow.md', shares.flow, 'The draft')}`,
           ...systemNotes.map((n, i) => `## ${n.path}\n\n${s[`note${i}`]}`),
           `## Other files you can read\n\n${s.files}`,
         ].join('\n\n') }];
@@ -1361,6 +1374,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     });
     if (!payload) return { ok: false, why: 'Cancelled. Nothing was sent.' };
     for (const p of parts) learn(p.text, sent[p.id]);
+    if (asked) told.push(asked);
     procedureSent = sent.procedure;
     flowSent = { [INDEX]: sent.draft };
     flowLines.set('', '');
@@ -1379,12 +1393,13 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     // Its steps are grounded one case at a time, as a procedure's are: this conversation grounds the route a case of
     // the person's takes, asked at each decision as it is met (ask_user with decision). No case is open while it
     // builds, so the answers are kept on the route only. Set before the first turn: the tools are pinned from it.
-    grounding.route = { answers: [], caseId: null };
+    if (!asked) grounding.route = { answers: [], caseId: null };
     const notes = await host.notes.all();
     const l = host.library();
     const more = [...Object.keys(notes), ...Object.keys(l ? libraryFiles(l.lib, l.flows) : {})].sort();
     const words = String(flow.guidance || '').trim();
     const parts = [
+      ...(asked ? [{ id: 'request', label: 'What you asked for', text: asked }] : []),
       { id: 'about', label: 'The flow’s name, and how the work is done in your words', text: `The flow is called “${flow.name || 'New flow'}”.${words ? `\n\nHow the work is done, in my words:\n${words}` : ''}` },
       { id: 'draft', label: 'The flow as it is', text: flowIndex(flow, grounding) },
       { id: 'files', label: 'Other files the assistant can read', text: [...(Object.keys(notes).length ? [] : ['- /memory/: no notes yet']), ...more.map((x) => `- ${x}`)].join('\n') || '- none' },
@@ -1395,7 +1410,8 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
       compose: (s) => {
         sent = s;
         return [{ role: 'user', content: [
-          resumed
+          asked ? `${ASKED}\n\n${s.request}\n\nHere is what I let you see.`
+          : resumed
             ? 'Help me carry on building this flow. An earlier conversation with you about it ended before we finished (the sidebar closed), and you don’t have it: the flow below is as it is now, with what you changed then. Carry on from there, without redoing what is done. Here is what I let you see.'
             : `Help me build this flow. It has no procedure${flow.pages.some((p) => p.draft) ? '' : ' and no steps yet'}: ${words ? 'I’ve said how the work is done, in my own words' : 'I haven’t said how the work is done yet'}. Ask me what you need to know, then write its steps with write_steps and ground them with me along the route a case of mine takes: the others are grounded later, with cases that take them. Here is what I let you see.`,
           `## About the flow\n\n${s.about}`,
@@ -1406,6 +1422,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     });
     if (!payload) return { ok: false, why: 'Cancelled. Nothing was sent.' };
     for (const p of parts) learn(p.text, sent[p.id]);
+    if (asked) told.push(asked);
     flowSent = { [INDEX]: sent.draft };
     flowLines.set('', '');
     letInLines(scrub(flowIndex(flow, grounding)), sent.draft);

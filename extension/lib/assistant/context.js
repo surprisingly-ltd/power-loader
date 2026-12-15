@@ -16,6 +16,8 @@ export const CHARS_PER_TOKEN = 4;
  * conversation. The person still sees all of each; the rest is read from its file.
  */
 export const START_SHARE = { procedure: 0.25, flow: 0.1 };
+// A start from the person's request: smaller, as the request is about a part of the flow (session.js).
+export const REQUEST_SHARE = { procedure: 0.04, flow: 0.04 };
 
 /**
  * The first lines of a long text that fit in max characters, as open_page and the start give a long page or file:

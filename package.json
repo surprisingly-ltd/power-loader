@@ -50,6 +50,7 @@
     "onnxruntime-web": "1.31.1",
     "pdfjs-dist": "4.10.38",
     "preact": "11.2.0",
+    "re2js": "2.10.0",
     "ses": "^2.3.0",
     "tesseract.js": "5.1.1",
     "tesseract.js-core": "5.1.1",

@@ -27,7 +27,9 @@ import { foreignIn, knownHosts } from '../lib/assistant/addresses.js';
 import { libraryFiles } from '../lib/assistant/view.js';
 import { noteProblem, notesStore, otherNotes, writeNote } from '../lib/assistant/notes.js';
 import { boundaryContext, scanStatus } from './privacy.js';
-import { forgetRedacted, libraryFlows, makePageHere, openFlowAt, pageToMakeHere, templateForAssistant } from './flows.js';
+import { forgetRedacted, libraryFlows, linkSamples, makePageHere, openFlowAt, pageToMakeHere, templateForAssistant } from './flows.js';
+import { linkWords } from '../lib/link-preview.js';
+import { effectiveSettings } from '../lib/privacy-detect.js';
 import { Button, Info, Paragraph } from '../ui/components.js';
 import { VIEWS_KEPT, lookCard, lookHeading, lookPresenter, onLookMessage } from './look.js';
 import { MAX_VIEWS } from '../lib/ai/tasks.js';
@@ -214,6 +216,12 @@ function hostFor(start, flowId) {
     },
     readAllowed: (url) => allowed(live().data.access, url, 'read').ok,
     askUser: ({ question, options, multiple, answerTo, change }) => ask({ kind: 'ask', question, options, multiple, answerTo, change }),
+    // Links the assistant writes: the format hints the placeholders carry (none: it writes no filters), the addresses
+    // seen here to try them on, and the person's approval on a card (linksCard()).
+    formatHints: async () => { const st = effectiveSettings((await getSettings()).privacy, (await getPolicy())?.values?.redaction); return { on: st.format !== 'off', locked: st.formatLocked }; },
+    linkSamples: async () => linkSamples(live(), flowId),
+    approveLinks: ({ page, name, links }) => ask({ kind: 'links', question: `Use these links on ${name}?`, page, name, links }),
+    approvePattern: ({ name, pattern, examples, links }) => ask({ kind: 'pattern', question: `Use the pattern ${name}?`, name, pattern, examples, links }),
     askOpen: ({ request, page, system, of = null }) => ask({ kind: 'open', request, page, system, of }).then((v) => v || null),
     // Its request is shown on the page too, the values in it drawn by their words; one exactly like a request
     // already let in isn't asked about again.
@@ -406,6 +414,7 @@ function pendingCard(context) {
   const here = context.ui.page && isWeb(context.ui.page.url);
   const card = (...children) => h('div', { class: 'as-ask stack', role: 'group', 'aria-labelledby': 'as-pending-title', 'data-key': 'as-pending' }, ...children);
   if (p.kind === 'look') return lookCard(context, p, { card, title, said: (text) => say('you', text) });
+  if (p.kind === 'links' || p.kind === 'pattern') return linksCard(context, p, { card, title, skip });
   if (p.kind === 'open') {
     // A page not made yet is made from the tab by the person's own "It's open", as Use the current page does.
     const make = here ? pageToMakeHere(context, asUi.flowId, p.page) : null;
@@ -446,6 +455,59 @@ function pendingCard(context) {
   return card(title, choices(context, p), h('div', { class: 'row' },
     Button({ variant: 'primary', size: 's', 'data-key': 'as-answer-send', onclick: () => sendChoice(p) }, 'Answer'),
     skip('Don’t answer')));
+}
+
+/**
+ * The links the assistant would write, for the person to approve: each one's address and what it does in words, and
+ * where it was tried here, with the real addresses (labelled: they stay on this computer). Use it; Edit (the person
+ * writes them in the flow builder, with its Preview); or what's wrong, or a made-up example, in their own words.
+ */
+export function linksCard(context, p, { card, title, skip }) {
+  const flow = (context.data.flows || []).find((f) => f.id === asUi.flowId);
+  const labels = Object.fromEntries(Object.entries(flow?.fields || {}).map(([k, f]) => [k, f.label]));
+  const reply = (v, said) => { answered(p, said); p.resolve(v); };
+  const words = (key) => String(p[key] || '').trim();
+  const send = (key) => {
+    const own = words(key);
+    if (!own) { announce(key === 'example' ? 'Type a made-up value and the address it should give' : 'Say what’s wrong', { error: true }); return; }
+    // A made-up example holds no value a case here has: checked before it goes anywhere.
+    const known = Object.values(linkSamples(context, asUi.flowId).reduce((all, x) => ({ ...all, ...x.vars }), {})).map(String).filter((v) => v.trim().length > 2);
+    const hit = known.find((v) => own.toLowerCase().includes(v.trim().toLowerCase()));
+    if (hit) { announce('That holds a value from a case on this computer. Make one up.', { error: true }); return; }
+    reply({ [key]: own }, own);
+  };
+  const row = (l, i) => h('div', { class: 'stack', style: 'gap:2px;border-top:1px solid var(--border);padding-top:6px', key: i, 'data-key': `as-link-${i}` },
+    h('b', {}, l.label || (l.to ? `Open ${flow?.pages.find((x) => x.id === l.to)?.name || 'the page'}` : 'A link')),
+    l.url ? h('code', { style: 'overflow-wrap:anywhere' }, l.url) : Paragraph({ muted: true, size: 's' }, 'The page’s own address'),
+    l.url && linkWords(l.url, labels).length ? Paragraph({ size: 's' }, `Puts in ${linkWords(l.url, labels).join('; ')}.`) : null,
+    l.tried?.rows.length ? h('details', { class: 'preview' }, h('summary', {}, l.tried.matched === l.tried.rows.length ? `✓ Matches ${l.tried.rows.length === 1 ? 'the address' : `all ${l.tried.rows.length} addresses`} seen here` : `Matches ${l.tried.matched} of ${l.tried.rows.length} addresses seen here`),
+      Paragraph({ size: 's', muted: true }, 'Only on this computer, not sent to the AI.'),
+      l.tried.rows.map((r, j) => Paragraph({ size: 's', key: j, style: 'overflow-wrap:anywhere' }, r.ok ? '✓ ' : '✕ ', r.filled || `missing ${r.missing.join(', ')}`, r.ok ? null : [h('br'), 'seen: ', r.seen])))
+      : l.url ? Paragraph({ size: 's', muted: true }, 'No address seen here to try it on.') : null);
+  // A pattern: its match and write, each made-up example as it comes out, then the links that use it, tried.
+  const pattern = p.kind === 'pattern' ? [
+    Paragraph({ class: 'as-ask-text' }, 'Pattern ', h('b', {}, p.name)),
+    Paragraph({ size: 's' }, 'Match ', h('code', { style: 'overflow-wrap:anywhere' }, p.pattern.match)),
+    p.pattern.write ? Paragraph({ size: 's' }, 'Write ', h('code', {}, p.pattern.write)) : null,
+    (p.examples || []).map((x, i) => Paragraph({ size: 's', key: `x${i}` }, x.ok ? '✓ ' : '✕ ', h('code', {}, x.value), ' → ', x.got === null ? 'nothing' : h('code', {}, x.got))),
+    Paragraph({ size: 's', muted: true }, 'Examples are made up by the AI.'),
+  ] : null;
+  return card(title,
+    pattern || Paragraph({ class: 'as-ask-text' }, `Links on ${p.name}`),
+    p.kind === 'pattern' ? (p.links || []).map(row) : (p.links || []).length ? p.links.map(row) : Paragraph({ muted: true }, 'No links: it takes them all away.'),
+    h('div', { class: 'row' },
+      Button({ variant: 'primary', size: 's', 'data-key': 'as-links-use', onclick: () => reply({ use: true }, p.kind === 'pattern' ? 'Use it.' : 'Use them.') }, 'Use it'),
+      Button({ size: 's', 'data-key': 'as-links-edit', onclick: async () => { reply({ edit: true }, p.kind === 'pattern' ? 'I’ll write it myself.' : 'I’ll write them myself.'); await openFlowAt(context, { flowId: asUi.flowId, pageId: p.page || null }); } }, 'Edit'),
+      skip('Not now')),
+    h('details', { class: 'preview', 'data-key': 'as-links-wrong' }, h('summary', {}, 'Tell it what’s wrong'),
+      h('label', { class: 'sr', for: 'as-links-wrong-text' }, 'What’s wrong'),
+      h('textarea', { id: 'as-links-wrong-text', rows: 2, value: p.wrong || '', oninput: (e) => { p.wrong = e.target.value; } }),
+      Button({ size: 's', 'data-key': 'as-links-wrong-send', onclick: () => send('wrong') }, 'Send')),
+    p.kind === 'pattern' ? null : h('details', { class: 'preview', 'data-key': 'as-links-example' }, h('summary', {}, 'Give it a made-up example'),
+      Paragraph({ size: 's', muted: true }, 'A made-up value and the address it should give. Never a real one.'),
+      h('label', { class: 'sr', for: 'as-links-example-text' }, 'A made-up example'),
+      h('textarea', { id: 'as-links-example-text', rows: 2, placeholder: 'QQ123456C → https://…/client-123456', value: p.example || '', oninput: (e) => { p.example = e.target.value; } }),
+      Button({ size: 's', 'data-key': 'as-links-example-send', onclick: () => send('example') }, 'Send')));
 }
 
 // What a yes to a change question does, worked out by Power Loader from the change itself (never the assistant's

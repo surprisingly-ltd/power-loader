@@ -540,7 +540,7 @@
    */
   function pickFor(el, { isPersonal = null, schema = null } = {}) {
     // powerloader-profile/2 (lib/locators.js): the same selectors as locators, the rows' item within its row.
-    const v2 = schema === 'powerloader-profile/2' || schema === 'powerloader-profile/3';
+    const v2 = ['powerloader-profile/2', 'powerloader-profile/3', 'powerloader-profile/4'].includes(schema);
     const lit = (css) => root.PowerLoaderLocators.str(css);
     const page = (css) => (v2 && css != null ? `page.locator(${lit(css)})` : css);
     const row = (css) => (v2 && css != null ? `row.locator(${lit(css)})` : css);

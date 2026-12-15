@@ -60,6 +60,8 @@ export function fillTargets(c, lib, profile) {
 export function buildFillPlan(c, lib, formId, profile, controls = [], resolved = {}, { files = [], present = null } = {}) {
   const byTarget = new Map(controls.map((ctl) => [ctl.selector, ctl]));
   const boxOf = (target) => byTarget.get(target) || byTarget.get(resolved?.[target]);
+  // Named patterns (/4): the template's own, or the flow's it was made in.
+  const patterns = { ...(lib.patterns || {}), ...(profile.patterns || {}) };
   const rows = fillItems(profile.fields).map((item) => {
     const { target, value: path } = item;
     const key = String(path).replace(/^CaseData\./, '');
@@ -76,11 +78,11 @@ export function buildFillPlan(c, lib, formId, profile, controls = [], resolved =
     const sources = st.status === 'manual' ? [st.worked ? 'changed by you' : 'typed by you'] : st.status === 'worked' ? ['worked out'] : st.status === 'set' ? ['set by the procedure'] : clips.map((id) => c.clips.find((cl) => cl.id === id)?.name).filter(Boolean);
     const row = { target, label, key, value: st.normalised, display: display(def, st.normalised), type: typeOf(def), field: def.label || key, here, sources: st.status === 'resolved' ? ['your choice', ...sources] : sources, clips, status: 'fill', ...(item.page ? { page: item.page } : {}) };
     // The template's own rule for this box: the value it puts, said, or why it is the person's.
-    const rule = ruleValue(item, row.value, row.type, row.display);
+    const rule = ruleValue(item, row.value, row.type, row.display, patterns);
     if (rule?.refuse) return { ...row, status: 'yourself', reason: rule.refuse };
     return rule ? { ...row, rule, put: rule.value, note: rule.note } : row;
   });
-  for (const l of listsOfProfile(profile)) rows.push(...listRows(c, lib, l, { boxOf, present }));
+  for (const l of listsOfProfile(profile)) rows.push(...listRows(c, lib, l, { boxOf, present, patterns }));
   const covered = new Set(rows.flatMap((r) => [r.target, resolved?.[r.target]].filter(Boolean)));
   const unmatched = controls.filter((ctl) => !covered.has(ctl.selector)).map((ctl) => ({ target: ctl.selector, label: ctl.label }));
   return {
@@ -91,7 +93,7 @@ export function buildFillPlan(c, lib, formId, profile, controls = [], resolved =
 
 // A list's rows as plan rows, one a box of each of the case's rows; all left to the caseworker when the form has fewer
 // rows than the case (its last row's boxes aren't on the page).
-function listRows(c, lib, l, { boxOf, present }) {
+function listRows(c, lib, l, { boxOf, present, patterns }) {
   const item = listItem(l);
   const rows = rowsOf(c, item);
   const items = fillItems(l.fields);
@@ -111,7 +113,7 @@ function listRows(c, lib, l, { boxOf, present }) {
     const clips = st.from && st.from !== 'typed' ? [st.from] : [];
     const sources = st.from === 'typed' ? ['typed by you'] : clips.map((id) => c.clips.find((cl) => cl.id === id)?.name || (c.rounds || []).flatMap((x) => x.clips || []).find((cl) => cl.id === id)?.name).filter(Boolean);
     const row = { ...base, value: st.normalised, display: display(def, st.normalised), type: typeOf(def), field: def.label || key, sources, clips, status: 'fill' };
-    const rule = ruleValue(f, row.value, row.type, row.display);
+    const rule = ruleValue(f, row.value, row.type, row.display, patterns);
     if (rule?.refuse) return { ...row, status: 'yourself', reason: rule.refuse };
     return rule ? { ...row, rule, put: rule.value, note: rule.note } : row;
   }));

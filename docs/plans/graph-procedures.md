@@ -132,7 +132,11 @@ these apart. No change in Power Loader.
 
 Procedure 3 is in library format 4 (`extension/lib/schemas.js`). Power Loader 1.6.0 reads up to format 3 and refuses
 format 4, so a library holding a graph procedure keeps format 3 under `older/3/` for it, as format 3 did for format 2.
-Flow 3 and steps 2 (the flows drafted from a graph, below) join format 4 before it is released.
+Flow 3 and steps 2 (the flows drafted from a graph, below) joined format 4 before it was released.
+
+Handover: format 4 is now released on an organisation's build and frozen. Named patterns are format 5 (flow 4 = flow
+3 and patterns, steps 3, profile 4), so a library keeps `older/4/` for that build, beside `older/3/` for 1.6.0. The
+one-model plan (branch `plan/one-model`) builds on flow 4 as flow 5.
 
 ## Flows: jumps, not conditions
 

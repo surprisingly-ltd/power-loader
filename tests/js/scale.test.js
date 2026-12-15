@@ -53,7 +53,7 @@ test('a flow drafted from it is checked, and its files for the assistant made, i
   for (const grounding of [{}, { route: { answers: [] } }]) {
     const files = timed(() => flowFiles(f, { grounding }));
     assert.ok(files.ms < 4000, `flowFiles took ${Math.round(files.ms)} ms`);
-    assert.equal(Object.keys(files.r).length, 1 + f.pages.length + Object.keys(f.fields).length);
+    assert.equal(Object.keys(files.r).length, 2 + f.pages.length + Object.keys(f.fields).length, 'the index, /flow/patterns.md, each page and field');
   }
 });
 

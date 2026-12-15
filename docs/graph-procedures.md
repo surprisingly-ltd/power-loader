@@ -22,7 +22,7 @@ otherwise. Notes for whatever generates procedure files, and for testing it agai
 | Stopping part way | Not possible | *Stop here for now* on a page |
 | Visit counts | Not counted | Opt-in counts of steps reached, by hand or by Power Loader |
 | Carrying on by itself | Not done | Through grounded steps, stopping where a person is needed |
-| Library format | 3 | 4 (keep format 3 under `older/3/` for Power Loader 1.6.0) |
+| Library format | 3 | 4 (keep format 3 under `older/3/` for Power Loader 1.6.0; with named patterns, format 5 keeps `older/4/` too) |
 
 A tree is still a valid procedure, and its flows work exactly as before. Nothing about tree flows has changed,
 apart from one thing they can now also have: a stop (*Stopping part way*, below).
@@ -171,6 +171,15 @@ A graph procedure can't be written in format 3, so `older/3/` holds the procedur
 the same process as linked tree procedures. The other way to try graphs is a separate branch of the library, used
 only by machines with a build of this branch. Flows drafted from graphs are `powerloader-flow/3`, and their compiled
 steps `powerloader-steps/2`; an older Power Loader refuses them on import rather than misreading them.
+
+Format 4 is released on an organisation's build, so it is frozen. Named patterns (a regex that writes a value
+another way, in a link or a form's box) came after it, as **library format 5**: `powerloader-flow/4` (flow 3 and its
+patterns, nothing else, so it reads every flow 3 file), `powerloader-steps/3` and `powerloader-profile/4`. A library
+in format 5 keeps `older/4/` for that build, beside `older/3/` for 1.6.0:
+
+```json
+{ "schema": "powerloader-library/1", "format": 5, "older": { "3": "older/3/", "4": "older/4/" }, "files": [ … ] }
+```
 
 ## Flows drafted from a graph
 

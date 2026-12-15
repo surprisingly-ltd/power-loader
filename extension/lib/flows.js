@@ -51,13 +51,14 @@ import { addressFromSystem, coverage, flattenSteps, flowRoutes, KINDS, kindOf, L
 import { allowed, globVerdict, isBackgroundRule } from './access.js';
 import { LIMITS as NOTE_LIMITS, annotationErrors, noteVars } from './annotations.js';
 import { newerMessage, unreadableSchemas } from './schemas.js';
-import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, MAX_WAIT, SHAPES, STEPS_SCHEMA, STEPS_SCHEMA_2, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, newerCondition, showErrors, emailErrors, documentErrors, documentKeys, cleanTemplate, FILENAME_MAX, externalErrors, EXTERNAL_MAX, SYSTEM_MAX, fetchTemplateErrors, scanErrors, templateErrors, templateVars, linkNames, linkUsesFilters, whenErrors } from './journey.js';
+import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, MAX_WAIT, SHAPES, STEPS_SCHEMA, STEPS_SCHEMA_2, STEPS_SCHEMA_3, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, newerCondition, showErrors, emailErrors, documentErrors, documentKeys, cleanTemplate, FILENAME_MAX, externalErrors, EXTERNAL_MAX, SYSTEM_MAX, fetchTemplateErrors, scanErrors, templateErrors, templateVars, linkNames, linkPatterns, linkUsesFilters, whenErrors } from './journey.js';
 import { COMPARE, LIST_KINDS, MAX_ANY, MAX_SUM, MAX_WAYS, conditionFields, deriveErrors, deriveSources, isAny, waysOf, wayKind } from './logic.js';
 import { ITEM, isList, itemWords } from './lists.js';
 import { MAX_TEMPLATE } from './docx.js';
 import { DEFAULT_COPY, isCopyFormat } from './copy.js';
+import { EXAMPLES_MAX, PATTERN_MAX, PATTERN_NAME, PATTERNS_MAX, patternErrors } from './value-rules.js';
 import {
-  editDraft, editPicks, exportBody, isV2, settleSchema, MAX_FORM_PAGES, newFillDraft, pageMarker, newPageDraft, picksOf, randomDraftId, rowPicksOf, SCHEMA as PROFILE_SCHEMA, SCHEMA_1, suggestPatterns,
+  editDraft, editPicks, exportBody, isV2, leaksIn, settleSchema, MAX_FORM_PAGES, newFillDraft, pageMarker, newPageDraft, picksOf, randomDraftId, rowPicksOf, SCHEMA as PROFILE_SCHEMA, SCHEMA_1, suggestPatterns,
   elsewhereBoxes,
 } from './drafts.js';
 
@@ -72,7 +73,10 @@ export const FLOW_SCHEMA_2 = 'powerloader-flow/2';
 // procedure (docs/plans/graph-procedures.md). A version that reads only /2 would take such a flow's pages in order,
 // every answer's pages one after another, so it refuses the file instead.
 export const FLOW_SCHEMA_3 = 'powerloader-flow/3';
-const FLOW_SCHEMAS = [FLOW_SCHEMA, FLOW_SCHEMA_2, FLOW_SCHEMA_3];
+// Version 4 is version 3 and named patterns (patterns: a regex that writes a value another way, in a link's
+// {key|re:name} or a form's box: lib/value-rules.js). Nothing else: it reads every version 3 file, graph or not.
+export const FLOW_SCHEMA_4 = 'powerloader-flow/4';
+const FLOW_SCHEMAS = [FLOW_SCHEMA, FLOW_SCHEMA_2, FLOW_SCHEMA_3, FLOW_SCHEMA_4];
 
 /**
  * The flow file's schema: the lowest version that holds what it uses. Version 2: a link, a page's address, a fetch's
@@ -81,6 +85,7 @@ const FLOW_SCHEMAS = [FLOW_SCHEMA, FLOW_SCHEMA_2, FLOW_SCHEMA_3];
  * value (`each`, lib/lists.js); or no form to fill (and no list of links), or no page to clip.
  */
 export function flowSchemaFor(flow) {
+  if (hasPatterns(flow)) return FLOW_SCHEMA_4;
   if (usesV3(flow)) return FLOW_SCHEMA_3;
   if (usesV2Content(flow)) return FLOW_SCHEMA_2;
   // A flow with no page to clip, or no form to fill and no list of links: 1.5.1 would add an empty one and refuse to
@@ -390,6 +395,9 @@ export function setCut(flow, pageId, on, today = new Date().toISOString().slice(
   else delete flow.procedure.cuts;
 }
 // Does the flow need version 3 (flow) and 2 (steps): pages that say where the case goes on to, or a stop.
+/** The flow's named patterns, { name: { match, write?, examples? } } (lib/value-rules.js). */
+export const patternsOf = (flow) => (isObj(flow?.patterns) ? flow.patterns : {});
+const hasPatterns = (flow) => Object.keys(patternsOf(flow)).length > 0;
 const usesV3 = (flow) => isGraphFlow(flow) || cutsOf(flow).size > 0 || (flow?.pages || []).some((p) => setsOfPage(p).length);
 /**
  * What a graph flow's page sets as a case passes it (a procedure's sets, version 3): [{ field, to, on? }], on: { field,
@@ -1126,6 +1134,20 @@ export function mapPick(page, key, target, { by = 'you', check = false, filter =
   if (page.role === 'output' && !(page.required || []).includes(key)) page.required = [...(page.required || []), key];
 }
 
+/**
+ * Write a form box's value with a named pattern (name), or as it is (null): its only rule, so a part, rounding or map
+ * the box had goes (lib/value-rules.js ruleValue() takes one).
+ */
+export function setPickPattern(page, key, name) {
+  if (!page.draft || page.role !== 'output') return;
+  editPicks(page.draft, (ps) => {
+    for (const x of ps) {
+      if (x.key !== key) continue;
+      if (name) { for (const k of ['part', 'round', 'map']) delete x[k]; x.pattern = name; } else delete x.pattern;
+    }
+  });
+}
+
 export function unmapKey(page, key) {
   if (!page.draft) return;
   editPicks(page.draft, (ps) => { for (let i = ps.length - 1; i >= 0; i--) if (ps[i].key === key) ps.splice(i, 1); });
@@ -1432,6 +1454,7 @@ export function validateFlow(flow, { access = null } = {}) {
   const strays = externalSystems(flow).filter((id) => !systemIds.has(id));
   if (strays.length && isObj(flow.procedure?.doc)) out.push(issue('error', 'external-system', `The flow treats ${strays.join(', ')} as ${strays.length === 1 ? 'an external application, but its procedure has no such system' : 'external applications, but its procedure has no such systems'}`));
   for (const p of flow.pages) for (const e of annotationErrors(notesOf(p), flow.fields)) out.push(issue('error', 'note-bad', `${p.name}: ${e}`, { pageId: p.id }));
+  patternIssues(flow, out);
   const lib = flowLib(flow);
   const defErrors = validateFieldDefs(flow.fields);
   const todo = unvisited(flow, routesOfFlow(flow));
@@ -1550,6 +1573,76 @@ export function validateFlow(flow, { access = null } = {}) {
 
 export const flowReady = (issues) => !issues.some((i) => i.level === 'error');
 
+// The flow's named patterns: each a pattern that compiles, writes what a link may hold, and gives its made-up examples;
+// and every form box or page address that names one, one the flow has.
+function patternIssues(flow, out) {
+  if (flow.patterns !== undefined && !isObj(flow.patterns)) { out.push(issue('error', 'pattern-bad', 'The flow’s patterns aren’t readable: delete them and make them again')); return; }
+  for (const [name, def] of Object.entries(patternsOf(flow))) for (const e of patternErrors(name, def)) out.push(issue('error', 'pattern-bad', e.replace(/^the pattern/, 'The pattern'), { pattern: name }));
+  if (Object.keys(patternsOf(flow)).length > PATTERNS_MAX) out.push(issue('error', 'pattern-bad', `The flow has more than ${PATTERNS_MAX} patterns`));
+  for (const p of flow.pages) {
+    if (p.role === 'output' && p.draft) {
+      for (const x of picksOf(p.draft)) if (x.pattern !== undefined && !Object.hasOwn(patternsOf(flow), x.pattern)) out.push(issue('error', 'pattern-missing', `${p.name}: ${flow.fields[x.key]?.label || x.key} uses the pattern ${x.pattern}, which the flow doesn’t have`, { pageId: p.id, key: x.key }));
+    }
+    for (const u of [p.url, p.draft?.profile?.urlPattern]) {
+      for (const n of linkPatterns(u)) if (!Object.hasOwn(patternsOf(flow), n)) out.push(issue('error', 'pattern-missing', `${p.name}: its address uses the pattern ${n}, which the flow doesn’t have`, { pageId: p.id }));
+    }
+  }
+}
+
+/** Where the flow uses a pattern: [{ pageId, what }], for the Patterns card and before one is deleted. */
+export function patternUses(flow, name) {
+  const out = [];
+  for (const p of flow.pages) {
+    for (const l of p.step?.links || []) if (linkPatterns(linkUrl(flow, l)).includes(name)) out.push({ pageId: p.id, what: `${p.name}: ${l.label || 'a link'}` });
+    for (const r of requestsOf(p)) if (linkPatterns(requestUrl(flow, r)).includes(name)) out.push({ pageId: p.id, what: `${p.name}: ${r.name || 'a page it fetches'}` });
+    if (linkPatterns(thenUrl(flow, p)).includes(name)) out.push({ pageId: p.id, what: `${p.name}: where it goes next` });
+    if ([p.url, p.draft?.profile?.urlPattern].some((u) => linkPatterns(u).includes(name))) out.push({ pageId: p.id, what: `${p.name}: its address` });
+    if (p.role === 'output' && p.draft) for (const x of picksOf(p.draft)) if (x.pattern === name) out.push({ pageId: p.id, what: `${p.name}: ${flow.fields[x.key]?.label || x.key}` });
+  }
+  return out;
+}
+
+/** Set (def) or delete (null) a named pattern. Its name is checked; its definition by the flow's checks. */
+export function setPattern(flow, name, def) {
+  if (!PATTERN_NAME.test(String(name))) throw new Error('A pattern’s name is letters and digits, starting with a letter');
+  const all = { ...patternsOf(flow) };
+  if (def == null) delete all[name];
+  else {
+    if (!Object.hasOwn(all, name) && Object.keys(all).length >= PATTERNS_MAX) throw new Error(`A flow has at most ${PATTERNS_MAX} patterns`);
+    all[name] = cleanPattern(def);
+  }
+  if (Object.keys(all).length) flow.patterns = all;
+  else delete flow.patterns;
+  return flow;
+}
+
+// A pattern as a flow keeps it: its match, write and examples, nothing else.
+function cleanPattern(def) {
+  const out = { match: String(def?.match ?? '').slice(0, PATTERN_MAX) };
+  if (typeof def?.write === 'string' && def.write !== '' && def.write !== '$0') out.write = def.write.slice(0, 60);
+  const xs = Array.isArray(def?.examples) ? def.examples.filter(isObj).slice(0, EXAMPLES_MAX).map((x) => ({ value: String(x.value ?? '').slice(0, PATTERN_MAX), out: x.out == null ? null : String(x.out).slice(0, PATTERN_MAX) })) : [];
+  if (xs.length) out.examples = xs;
+  return out;
+}
+
+/**
+ * What in the flow's patterns looks like a person's data: a value from a case or a page on this computer (values), in
+ * its match, write or examples, or what the privacy checks find (an NI number, a postcode) in its match or write.
+ * Examples are made up, so they look like the real thing by design: only a real value in one counts. [{ name, why }]
+ */
+export function patternLeaks(flow, values = [], detect = null) {
+  const out = [];
+  for (const [name, def] of Object.entries(patternsOf(flow))) {
+    const rule = `${def.match || ''}\n${def.write || ''}`;
+    const examples = (def.examples || []).flatMap((x) => [x.value, x.out]).filter(Boolean).join('\n');
+    const hits = leaksIn(`${rule}\n${examples}`, values);
+    if (hits.length) { out.push({ name, why: 'a value from a case' }); continue; }
+    const found = detect ? detect(rule) : [];
+    if (found.length) out.push({ name, why: found[0] });
+  }
+  return out;
+}
+
 const originOf = (tpl) => /^https?:\/\/[^/?#]*/i.exec(String(tpl || ''))?.[0].toLowerCase() || '';
 const sampleUrl = (tpl) => String(tpl).replace(/\{[A-Za-z][A-Za-z0-9_]*\}/g, 'sample1');
 
@@ -1572,7 +1665,7 @@ function fetchIssues(flow, p, out, access) {
     if (isListRequest(r)) { listIssues(flow, p, r, page, name, out, access); continue; }
     const url = requestUrl(flow, r);
     if (!url) { out.push(issue('error', 'fetch-address', `${name} has no address`, { pageId: p.id, requestId: r.id })); continue; }
-    const errs = fetchTemplateErrors(url, flow.fields);
+    const errs = fetchTemplateErrors(url, flow.fields, patternsOf(flow));
     for (const e of errs) out.push(issue('error', 'fetch-address', `${name}: the address ${e}`, { pageId: p.id, requestId: r.id }));
     if (errs.length) continue;
     const host = /^https?:\/\/([^/?#]+)/i.exec(url)[1].toLowerCase();
@@ -1593,7 +1686,7 @@ function fetchIssues(flow, p, out, access) {
     }
   }
   const then = thenUrl(flow, p);
-  if (then) for (const e of templateErrors(then, flow.fields)) out.push(issue('error', 'link-bad', `${what}: where it goes next ${e}`, { pageId: p.id }));
+  if (then) for (const e of templateErrors(then, flow.fields, patternsOf(flow))) out.push(issue('error', 'link-bad', `${what}: where it goes next ${e}`, { pageId: p.id }));
 }
 
 /** A list request's problems: its list's page and field, its maximum, and the site rules for its pages. */
@@ -1722,7 +1815,7 @@ function stepIssues(flow, p, out, first) {
     const url = linkUrl(flow, l);
     const name = l.label || (l.to ? `Open ${pageOf(flow, l.to)?.name || 'the page'}` : 'a link');
     if (!url) { out.push(issue('error', 'link-empty', `${p.name}: the link “${name}” has no address`, { pageId: p.id, linkId: l.id })); continue; }
-    for (const e of templateErrors(url, flow.fields)) out.push(issue('error', 'link-bad', `${p.name}: the link “${name}” ${e}`, { pageId: p.id, linkId: l.id }));
+    for (const e of templateErrors(url, flow.fields, patternsOf(flow))) out.push(issue('error', 'link-bad', `${p.name}: the link “${name}” ${e}`, { pageId: p.id, linkId: l.id }));
   }
 }
 
@@ -1842,7 +1935,7 @@ export function compileFlow(flow, { identifierTypes = null } = {}) {
       // A form that came from a library keeps its id, version, rules and confirmation page.
       const id = uniq(p.formId || slug(p.name), formIds);
       const keys = keysOf(p);
-      const body = exportBody(p.draft);
+      const body = exportBody(p.draft, patternsOf(flow));
       const meta = p.form || {};
       const version = /^v\d+$/.test(meta.version || '') ? meta.version : 'v1';
       // Rules on this form's fields, as the library's validateForm() accepts them: a date before or after a field
@@ -1856,7 +1949,7 @@ export function compileFlow(flow, { identifierTypes = null } = {}) {
       files[`profiles/fill/${id}.json`] = { ...body, id: `fill/${id}`, name: p.name, version: body.version || 'v1', form: { id, version } };
       compiled[p.id] = { formId: id };
     } else {
-      const body = exportBody(p.draft);
+      const body = exportBody(p.draft, patternsOf(flow));
       const host = String(body.id || 'page').split('/')[0];
       const id = uniq(p.profileId || `${host}/${slug(p.name)}`, pageIds);
       // Timeline series read on this page are lists in its profile, so a clip carries their rows.
@@ -1865,6 +1958,8 @@ export function compileFlow(flow, { identifierTypes = null } = {}) {
     }
   }
   files['steps.json'] = compileSteps(flow, compiled);
+  // The flow's patterns go with its steps (a link's re:name), and so the steps are version 3.
+  if (hasPatterns(flow)) Object.assign(files['steps.json'], { schema: STEPS_SCHEMA_3, patterns: structuredClone(patternsOf(flow)) });
   const timelines = compileTimelines(flow, compiled);
   if (timelines) files['timelines.json'] = timelines;
   return { files, hosts: flowHosts(flow) };
@@ -2099,6 +2194,7 @@ export function exportFlow(flow, issues = validateFlow(flow)) {
   const { files, hosts } = compileFlow(flow);
   return {
     schema: flowSchemaFor(flow), id: flow.id, name: flow.name, guidance: flow.guidance || '', hosts, ...(flow.procedure ? { procedure: procedureLink(flow.procedure) } : {}),
+    ...(hasPatterns(flow) ? { patterns: structuredClone(patternsOf(flow)) } : {}),
     ...(externalSystems(flow).length ? { external: externalSystems(flow) } : {}),
     fields: structuredClone(flow.fields), journey: journeyOf(flow).map((p) => p.id), timelines: structuredClone(flow.timelines || []),
     pages: flow.pages.map((p) => ({ id: p.id, role: p.role, name: p.name, url: p.url || '', required: [...(p.required || [])], ...pageExtras(p), ...(p.draft ? { kind: p.draft.kind, profile: settleSchema(structuredClone(p.draft.profile)), picks: structuredClone(picksOf(p.draft)) } : {}) })),
@@ -2126,6 +2222,11 @@ export function importFlow(doc, { keepIds = false } = {}) {
   const link = procedureLink(doc.procedure);
   if (link) flow.procedure = link;
   flow.fields = Object.fromEntries(Object.entries(doc.fields).map(([k, f]) => [k, cleanDef(f)]));
+  // Named patterns: kept as they are written (cleaned), checked by the flow's checks like any other part.
+  if (isObj(doc.patterns)) {
+    if (doc.schema !== FLOW_SCHEMA_4) throw new Error(`This flow file says ${doc.schema} but has patterns, which only ${FLOW_SCHEMA_4} holds: export it again from the Power Loader it was made in`);
+    for (const [name, def] of Object.entries(doc.patterns).slice(0, PATTERNS_MAX)) if (PATTERN_NAME.test(name) && isObj(def)) setPattern(flow, name, def);
+  }
   const ids = new Map();
   flow.pages = doc.pages.filter((p) => isObj(p) && ROLES[p.role]).map((p) => {
     const keep = keepIds && typeof p.id === 'string' && PAGE_ID.test(p.id) && ![...ids.values()].includes(p.id);
@@ -2194,7 +2295,7 @@ export function importFlow(doc, { keepIds = false } = {}) {
   // reads as it says.
   if (doc.schema === FLOW_SCHEMA && usesV2Content(flow)) throw new Error(`This flow file says ${FLOW_SCHEMA} but uses what only ${FLOW_SCHEMA_2} holds (a worked-out value, a list, a wait, a comparison or a link filter): export it again from the Power Loader it was made in`);
   // A graph (pages that say where the case goes on to) is only version 3: an older file is read as its version says.
-  if (doc.schema !== FLOW_SCHEMA_3 && usesV3(flow)) throw new Error(`This flow file says ${doc.schema} but has pages that say where the case goes on to or a stop, which only ${FLOW_SCHEMA_3} holds: export it again from the Power Loader it was made in`);
+  if (![FLOW_SCHEMA_3, FLOW_SCHEMA_4].includes(doc.schema) && usesV3(flow)) throw new Error(`This flow file says ${doc.schema} but has pages that say where the case goes on to or a stop, which only ${FLOW_SCHEMA_3} holds: export it again from the Power Loader it was made in`);
   return flow;
 }
 

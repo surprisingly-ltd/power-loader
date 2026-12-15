@@ -904,9 +904,13 @@
   // /3 is /2 and some keys more (lib/schemas.js FORMATS[3]): read by the same rules, the keys allowed only in it.
   const SCHEMA_2 = 'powerloader-profile/2';
   const SCHEMA_3 = 'powerloader-profile/3';
-  const LOCATOR_SCHEMAS = [SCHEMA_2, SCHEMA_3];
+  // /4 is /3 and named patterns (lib/value-rules.js): "patterns" on the template, a fill item's "pattern", and a
+  // link's {key|re:name}. A /3 reader would refuse the link's filter or fill the box without the pattern.
+  const SCHEMA_4 = 'powerloader-profile/4';
+  const LOCATOR_SCHEMAS = [SCHEMA_2, SCHEMA_3, SCHEMA_4];
   const isV2 = (p) => !!p && (LOCATOR_SCHEMAS.includes(p) || LOCATOR_SCHEMAS.includes(p.schema));
-  const isV3 = (p) => !!p && (p === SCHEMA_3 || p.schema === SCHEMA_3);
+  const isV3 = (p) => !!p && [SCHEMA_3, SCHEMA_4].includes(typeof p === 'string' ? p : p.schema);
+  const isV4 = (p) => !!p && (p === SCHEMA_4 || p.schema === SCHEMA_4);
   function Lc() {
     const L = root.PowerLoaderLocators;
     if (!L) throw new ExtractError('This template needs lib/locators.js, which isn’t loaded');
@@ -1162,6 +1166,8 @@
 
   // Set while a /3 template is checked: its fields may be read from parts ($parts).
   let checkingV3 = false;
+  // Set while a /4 fill template is checked: its items may name a pattern.
+  let checkingV4 = false;
   function validateParts(spec, path, errors, warnings, row) {
     const L = Lc();
     const parts = spec.$parts;
@@ -1218,7 +1224,8 @@
       if (!isObj(f)) return errors.push(`${at} must be { target, value }`);
       for (const k of Object.keys(f)) {
         if (k === 'target' || k === 'value') continue;
-        if ([...FILL_RULES, 'page'].includes(k) && !v3) errors.push(`${at}: "${k}" needs a powerloader-profile/3 template`);
+        if (k === 'pattern' && !checkingV4) errors.push(`${at}: "pattern" needs a powerloader-profile/4 template`);
+        else if ([...FILL_RULES, 'page'].includes(k) && !v3) errors.push(`${at}: "${k}" needs a powerloader-profile/3 template`);
         else if (![...FILL_RULES, 'page'].includes(k)) errors.push(`${at}: "${k}" isn’t part of a fill field`);
       }
       if (v3) {
@@ -1227,6 +1234,7 @@
         if (rules.length > 1) errors.push(`${at}: one of ${rules.join(', ')}, not ${rules.length}`);
         if (f.part !== undefined && !FILL_PARTS.includes(f.part)) errors.push(`${at}.part must be one of ${FILL_PARTS.join(', ')}`);
         if (f.round !== undefined && !ROUNDS.includes(f.round)) errors.push(`${at}.round must be one of ${ROUNDS.join(', ')}`);
+        if (f.pattern !== undefined && !PATTERN_NAME.test(String(f.pattern))) errors.push(`${at}.pattern must be the name of one of the template’s patterns`);
         if (f.map !== undefined) {
           const entries = isObj(f.map) ? Object.entries(f.map) : [];
           if (!entries.length || entries.length > 40 || entries.some(([k, v]) => !k.trim() || typeof v !== 'string' || !v.trim() || v.length > 200 || k.length > 200)) errors.push(`${at}.map must be { "case value": "box value" }: 1 to 40 of them, each words`);
@@ -1263,6 +1271,10 @@
   }
 
   function validateFillProfile2(profile, warnings) {
+    checkingV4 = isV4(profile);
+    try { return validateFillProfile2v(profile, warnings); } finally { checkingV4 = false; }
+  }
+  function validateFillProfile2v(profile, warnings) {
     const errors = [];
     const v3 = isV3(profile);
     let pages = 0;
@@ -1299,7 +1311,8 @@
 
   // How a fill item's value goes into its box, said by the template (/3): which part of the value, a rounding
   // rule, or a translation of the case's values into the box's words; and the page of the form the box is on.
-  const FILL_RULES = ['part', 'round', 'map'];
+  const FILL_RULES = ['part', 'round', 'map', 'pattern'];
+  const PATTERN_NAME = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
   const FILL_PARTS = ['first', 'last', 'day', 'month', 'year', 'pounds', 'pence'];
   const ROUNDS = ['down', 'nearest', 'up'];
 
@@ -1330,6 +1343,20 @@
       scan(profile.fields);
     }
     if (linkUsesV3(profile.urlPattern)) out.add('urlPattern');
+    return [...out];
+  }
+  // A link's named pattern ({key|re:name}), /4.
+  const linkUsesV4 = (pattern) => typeof pattern === 'string' && /\{[A-Za-z_][A-Za-z0-9_]*(?:\|[^{}|]*)*\|\s*re\s*:/.test(pattern);
+  /** What a template uses that /3 doesn't have: named patterns. [] when /3 holds it all. */
+  function v4Uses(profile) {
+    const out = new Set();
+    if (!isObj(profile)) return [];
+    if (profile.patterns !== undefined) out.add('patterns');
+    if (linkUsesV4(profile.urlPattern)) out.add('urlPattern');
+    if (profile.kind === 'fill') {
+      const items = (fields) => (Array.isArray(fields) ? fields.filter(isObj) : []);
+      for (const f of [...items(profile.fields), ...(Array.isArray(profile.lists) ? profile.lists.flatMap((l) => items(l && l.fields)) : [])]) if (f.pattern !== undefined) out.add('pattern');
+    }
     return [...out];
   }
 
@@ -1387,6 +1414,8 @@
     // A link that writes a value another way ({key|filter}) or leaves a part to the person ({*}) is /3: a version
     // that reads only /2 would open the pattern as it is written.
     if (profile.schema === SCHEMA_2 && linkUsesV3(profile.urlPattern)) return ['urlPattern: {key|filter} and {*} need a powerloader-profile/3 template'];
+    if (!isV4(profile) && v4Uses(profile).length) return [`${v4Uses(profile).join(', ')}: named patterns need a powerloader-profile/4 template`];
+    if (profile.patterns !== undefined && (!isObj(profile.patterns) || Object.values(profile.patterns).some((d) => !isObj(d) || typeof d.match !== 'string'))) return ['"patterns" must be { name: { match, write } }'];
     if (profile.kind === 'fill') return isV2(profile) ? validateFillProfile2(profile, warnings) : validateFillProfile(profile);
     if (profile.kind === 'map') return validateMapProfile(profile);
     if (profile.kind === 'casetype') return validateCaseType(profile);
@@ -1522,9 +1551,11 @@
     FILTER_NAMES: Object.keys(FILTERS),
     SCHEMA_2,
     SCHEMA_3,
+    SCHEMA_4,
     isV2,
     isV3,
     v3Uses,
+    v4Uses,
     FILL_PARTS,
     ROUNDS,
     checksPage,

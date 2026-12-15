@@ -53,13 +53,13 @@ test('a request: the start leads with it, shown first in the preview; a page mad
   assert.equal(session.changes.length, 1);
 });
 
-test('without a request, the same page is locked as before', async () => {
+test('without a request, the same page is refused as before', async () => {
   const flow = built();
   const { gw, host, session } = conversation(flow, '', [{ calls: [pageWrite('p-s15', { when: WHEN })] }, { text: 'It is locked.' }]);
   assert.equal((await session.start()).ok, true);
   assert.ok(!host.previews.find((p) => p.purpose === 'assistant-start').parts.some((p) => p.id === 'request'));
   assert.match(firstMessage(gw), /Help me ground this draft flow/);
-  assert.match(told(gw, 1), /is made and tested for an earlier route, so it is locked/);
+  assert.match(told(gw, 1), /is made and tested for an earlier route, so it is locked|isn’t in the stretch you are grounding/, 'refused');
   assert.equal(canonical(pageOf(host.flowNow, 'p-s15')), canonical(pageOf(flow, 'p-s15')));
 });
 

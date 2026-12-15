@@ -70,3 +70,9 @@ reviewed and released.
 - Today's procedures and flows work exactly as before.
 - The systems Power Loader works with don't need to change.
 - Caseworkers still check and submit every form themselves.
+
+## Added 2026-12-15: one way of working
+
+Procedures with joins and those without now work the same way for caseworkers and for whoever builds the flows, so
+there is no choice between the two to make. Caseworkers' own flows are brought up to date by themselves. Shared
+libraries have to be published again once the new version is out: until then it says the library needs updating.

@@ -5,7 +5,7 @@
 import { TYPES, ruleErrors, typeOf, validateValue } from './fields.js';
 import { BACK_NAME, EMAIL_PARTS as EMAIL_LIMITS, FLOW_SCHEMA, ROLES, cleanDef, externalSystems, fieldKey, guessType, journeyOf, libraryDef } from './flows.js';
 import { DEFAULT_COPY } from './copy.js';
-import { FILENAME_MAX, MAX_CONDITIONS, MAX_SOURCES, MAX_WAIT, conditionsOf, isAddress, templateVars } from './journey.js';
+import { FILENAME_MAX, MAX_CONDITIONS, MAX_SOURCES, MAX_WAIT, SET_TO_MAX, conditionsOf, isAddress, templateVars } from './journey.js';
 import { MARKDOWN_MAX } from './markdown-docx.js';
 import { TODAY } from './docx.js';
 import { COMPARE, LIST_KINDS, MAX_ANY, MAX_DAYS, MAX_SUM, MAX_WAYS, comparedAs, compare as compareValues, compareFits } from './logic.js';
@@ -16,7 +16,7 @@ export const SCHEMA = 'powerloader-procedure/1';
  * Version 2 (docs/plans/worked-out-logic.md): a step's `url` (read in version 1 too, after 1.5.1), an answer's `when`
  * (the decision worked out from the case's values), a value's `derive` (worked out from others), the kind `wait`, and
  * a value's `each` (one for each item, a list in the case: docs/plans/lists.md).
- * A file is written at the lowest version that holds what it uses (procedureSchemaFor()); a version 1 file is read
+ * Every file is written as version 3 (docs/plans/one-model.md); a version 1 file is read
  * exactly as before, its version 2 keys and kinds warned about and ignored.
  */
 export const SCHEMA_2 = 'powerloader-procedure/2';
@@ -44,18 +44,19 @@ const versionOf = (doc) => SCHEMAS.indexOf(doc.schema) + 1;
 
 // Lengths are in characters (code points), as JSON Schema counts them; bytes is the file's size in UTF-8.
 export const LIMITS = {
-  url: 2000, steps: 1000, depth: 10, answers: [2, 40], text: 5000, name: 120, values: 500, uses: 100, intro: 20000, systems: 50, bytes: 500_000,
-  // A graph's steps (version 3): a step reached from several places is written once, so a whole large process with
-  // its modules inlined fits. Trees keep 1000, which 1.6.0 checks: a tree is read by it, a graph never is.
-  graphSteps: 2000,
+  // Steps, counting nested ones: a step reached from several places is written once, so a whole large process with
+  // its modules inlined fits.
+  url: 2000, steps: 2000, depth: 10, answers: [2, 40], text: 5000, name: 120, values: 500, uses: 100, intro: 20000, systems: 50, bytes: 500_000,
 };
-/** The most steps a procedure may have, counting nested ones: more for a graph (version 3) than a tree. */
-export const stepLimit = (doc) => (isGraph(doc) ? LIMITS.graphSteps : LIMITS.steps);
 
-const ID = /^[A-Za-z0-9_-]{1,40}$/; // the procedure's, its steps' and its systems'
+// The procedure's, its steps' and its systems': never a name an object already has, as ids key maps (lib/counts.js).
+const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
+const RESERVED = new Set(['__proto__', 'constructor', 'prototype']);
+const ID = { test: (x) => ID_RE.test(x) && !RESERVED.has(x) };
 const VALUE_ID = /^[a-z][A-Za-z0-9]{0,39}$/; // a value's id becomes a flow field's key
 const ID_RULE = '1 to 40 letters, digits, - or _';
 const VALUE_ID_RULE = 'a lower-case letter, then up to 39 letters or digits';
+const idRule = (id) => (RESERVED.has(id) ? `${ID_RULE}, but not ${id}` : ID_RULE);
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isText = (v) => typeof v === 'string' && /\S/.test(v);
@@ -117,6 +118,7 @@ const setsOf = (v, at, c, on) => {
   v.forEach((x, i) => {
     const where = `${at}, set ${i + 1},`;
     if (!isObj(x) || typeof x.value !== 'string' || !('to' in x) || Object.keys(x).length !== 2) { c.errors.push(`${where} must be { value, to }`); return; }
+    if (typeof x.to === 'string' && x.to.length > SET_TO_MAX) { c.errors.push(`${where} sets a value of more than ${SET_TO_MAX} characters`); return; }
     c.use(x.value, at, 'sets');
     c.sets.push({ where, value: x.value, to: x.to, ...on });
   });
@@ -592,12 +594,11 @@ const v3Uses = (steps) => {
 // What only version 4 holds: a document step.
 const v4Uses = (steps) => (steps.some((st) => st.kind === 'document') ? ['a document step'] : []);
 
-/**
- * The lowest schema that holds what a procedure uses: powerloader-procedure/4 with a document step; /3 with a step's or an answer's next, a
- * step's end, a plain step's back, an answer going back to a decision, or sets (a graph); /2 with a step's url, a wait, an answer's when, a value's derive or each; else /1, which
- * Power Loader 1.5 and earlier read.
- */
-export function procedureSchemaFor(doc) {
+// The newest version a procedure uses something of: version 4 with a document step; version 3 with a step's or an
+// answer's next, a step's end, a plain step's back, an answer going back to a decision, or sets; version 2 with a
+// step's url, a wait, an answer's when, a value's derive or each; else version 1. Only to say what an older file
+// can't hold, and whether a file is written as version 4 (writtenSchema()).
+function newestUsed(doc) {
   const steps = isObj(doc) && Array.isArray(doc.steps) ? flattenSteps({ steps: doc.steps.filter(isObj) }).map((x) => x.step) : [];
   if (v4Uses(steps).length) return SCHEMA_4;
   if (v3Uses(steps).length) return SCHEMA_3;
@@ -625,6 +626,30 @@ const asRead = (doc) => {
   if (v1) for (const v of Array.isArray(out.values) ? out.values : []) if (isObj(v)) { delete v.derive; delete v.each; }
   return out;
 };
+
+/** A valid procedure of version 1 or 2 as version 3, read as it says (what a later version added is left out). */
+export function upgradeProcedure(doc) {
+  if (!isObj(doc) || isGraph(doc) || !SCHEMAS.includes(doc.schema)) return doc;
+  const out = { ...structuredClone(asRead(doc)), schema: SCHEMA_3 };
+  // A kind a later version added (a wait, a document) is one an older file doesn't know: other, without what only
+  // that kind has.
+  const version = SCHEMAS.indexOf(doc.schema) + 1;
+  const walk = (steps) => (Array.isArray(steps) ? steps : []).forEach((st) => {
+    if (!isObj(st)) return;
+    if (Object.hasOwn(KINDS, st.kind) && KINDS[st.kind].since > version) {
+      // Nothing under its answers was read either: a kind it doesn't know has none.
+      for (const k of [...Object.keys(KINDS[st.kind].keys || {}), 'answers']) delete st[k];
+      st.kind = 'other';
+      return;
+    }
+    if (st.kind === 'decide') for (const a of Array.isArray(st.answers) ? st.answers : []) walk(a?.steps);
+  });
+  walk(out.steps);
+  return out;
+}
+
+/** The version a procedure is written in: 3, or 4 when it has a document step (the one thing version 3 can't hold). */
+export const writtenSchema = (doc) => (newestUsed(doc) === SCHEMA_4 ? SCHEMA_4 : SCHEMA_3);
 
 // ------------------------------------------------------------------ validation
 
@@ -657,7 +682,21 @@ function backError({ where, target, decision, path, plain = false }, places, v3 
   if (!within(to.path, path)) return `${where} goes back to step ${target}, which is on another answer's branch: ${who} can only go back to a step at ${plain ? 'its own' : "its decision's"} level or one it is under`;
   if (to.kind === 'decide' && !v3) return `${where} goes back to step ${target}, a decision: go back to the step before it, and the decision is asked again`;
   if (plain && ![...places.values()].some((x) => x.kind === 'decide' && x.index >= to.index && x.index < from.index)) return `${where} goes back to step ${target} every time, with no decision from there to it: the case could never leave the loop`;
+  if (plain && ![...places.values()].some((x) => x.kind === 'decide' && x.index >= to.index && x.index < from.index && leavesLoop(x, from, places))) {
+    return `${where} goes back to step ${target} every time, and no answer from there to it leaves: the case could never leave the loop`;
+  }
   return '';
+}
+
+// Does one of a decision's answers leave a loop that goes back from `from` every time: an answer on another branch
+// than `from`'s, one going on past it (next), or one with a step that ends the route or goes on past it.
+function leavesLoop(decision, from, places) {
+  const past = (id) => typeof id === 'string' && (places.get(id)?.index ?? -1) > from.index;
+  const ends = (steps) => (Array.isArray(steps) ? steps : []).some((st) => isObj(st) && (st.end === true || past(st.next)
+    || (Array.isArray(st.answers) && st.answers.some((a) => isObj(a) && (past(a.next) || ends(a.steps))))));
+  const mine = from.path.find((p) => p.step === decision.step.id);
+  return (Array.isArray(decision.step.answers) ? decision.step.answers : []).some((a) => isObj(a)
+    && ((mine && (isText(a.answer) ? a.answer : '') !== mine.answer) || past(a.next) || ends(a.steps)));
 }
 
 // Version 3: an answer or a top-level step may go on to a later top-level step (docs/plans/graph-procedures.md). Only
@@ -686,7 +725,8 @@ export function unreachedSteps(doc) {
     const to = new Set();
     for (let k = 0; k < list.length; k++) {
       const st = list[k];
-      let on = st.end !== true && !(kindOf(st, doc) !== 'decide' && typeof st.back === 'string');
+      let on = !(kindOf(st, doc) !== 'decide' && typeof st.back === 'string');
+      // A decision's answers are walked even when it ends the route: an answer may still go on to a later step.
       if (on && kindOf(st, doc) === 'decide') {
         on = false;
         for (const a of st.answers) {
@@ -697,6 +737,7 @@ export function unreachedSteps(doc) {
           else on = true;
         }
       }
+      if (st.end === true) on = false;
       if (!on) { dead.push(...list.slice(k + 1).map((x) => x.id)); return { to, on: false }; }
     }
     return { to, on: true };
@@ -730,7 +771,7 @@ export function validateProcedure(doc) {
   const v3 = isGraph(doc);
   noteOlder(doc);
   if (doc.id === undefined) errors.push('The procedure has no id');
-  else if (typeof doc.id !== 'string' || !ID.test(doc.id)) errors.push(`The procedure's id ${typeof doc.id === 'string' ? `${show(doc.id)} isn't allowed` : `isn't allowed (it is ${typeName(doc.id)})`}: ${ID_RULE}`);
+  else if (typeof doc.id !== 'string' || !ID.test(doc.id)) errors.push(`The procedure's id ${typeof doc.id === 'string' ? `${show(doc.id)} isn't allowed` : `isn't allowed (it is ${typeName(doc.id)})`}: ${idRule(doc.id)}`);
   if (!isText(doc.name)) errors.push('The procedure has no name');
   else if (chars(doc.name) > LIMITS.name) errors.push(`The procedure's name is over ${LIMITS.name} characters`);
   for (const k of ['version', 'summary', 'intro']) if (doc[k] !== undefined && typeof doc[k] !== 'string') errors.push(`The procedure's ${k} must be text`);
@@ -755,7 +796,7 @@ export function validateProcedure(doc) {
         if (!isObj(s)) { errors.push(`systems[${i}] isn't an object`); return; }
         let at = `systems[${i}]`;
         if (s.id === undefined) errors.push(`${at} has no id`);
-        else if (typeof s.id !== 'string' || !ID.test(s.id)) errors.push(badId(at, s.id, ID_RULE));
+        else if (typeof s.id !== 'string' || !ID.test(s.id)) errors.push(badId(at, s.id, idRule(s.id)));
         else {
           if (systems.has(s.id)) errors.push(`The system id ${s.id} is used more than once`);
           systems.add(s.id);
@@ -822,10 +863,10 @@ export function validateProcedure(doc) {
         if (!isObj(step)) { errors.push(`${p} isn't an object`); return; }
         let at = p;
         if (step.id === undefined) errors.push(`${p} has no id`);
-        else if (typeof step.id !== 'string' || !ID.test(step.id)) errors.push(badId(p, step.id, ID_RULE));
+        else if (typeof step.id !== 'string' || !ID.test(step.id)) errors.push(badId(p, step.id, idRule(step.id)));
         else {
           if (stepIds.has(step.id)) errors.push(`The step id ${step.id} is used more than once`);
-          else places.set(step.id, { index: places.size, path, kind: step.kind });
+          else places.set(step.id, { index: places.size, path, kind: step.kind, step });
           stepIds.add(step.id);
           at = `Step ${step.id}`;
         }
@@ -884,7 +925,7 @@ export function validateProcedure(doc) {
   if (!Array.isArray(doc.steps) || !doc.steps.length) errors.push('The procedure has no steps');
   else {
     c.walk(doc.steps, [], 'steps');
-    if (count > stepLimit(doc)) errors.push(`The procedure has ${count} steps counting nested ones: at most ${stepLimit(doc)}${v3 ? '' : ` (${LIMITS.graphSteps} for a graph, version 3)`}`);
+    if (count > LIMITS.steps) errors.push(`The procedure has ${count} steps counting nested ones: at most ${LIMITS.steps}`);
     for (const b of c.backs) { const e = backError(b, places, v3); if (e) errors.push(e); }
     if (c.sets.length) {
       const gets = new Map();
@@ -910,22 +951,18 @@ export function validateProcedure(doc) {
     ...[...values.values()].flatMap((v) => [v.name, v.note]), ...(Array.isArray(doc.systems) ? doc.systems.flatMap((x) => (isObj(x) ? [x.name, x.hint] : [])) : [])]);
   if (about.length) warnings.push(personalWarning('The procedure’s name, summary, intro, tags, values or systems', about));
   if (!errors.length) warnings.push(...messWarnings(doc));
-  // The version a file is written in: the lowest that holds what it uses (procedureSchemaFor()).
-  const need = !errors.length && SCHEMAS.includes(doc.schema) ? procedureSchemaFor(doc) : doc.schema;
-  if (need !== doc.schema) {
+  // A version 1 or 2 file is read as it says: what a later version added is ignored, and said (version 3 is what is
+  // written: docs/plans/one-model.md).
+  const need = !errors.length && SCHEMAS.includes(doc.schema) ? newestUsed(doc) : doc.schema;
+  if (need !== doc.schema && SCHEMAS.indexOf(need) > SCHEMAS.indexOf(doc.schema)) {
     const n = (s) => SCHEMAS.indexOf(s) + 1;
-    // The last version of Power Loader that reads only up to each version: 1.5.1 reads version 1, 1.6.0 version 2.
-    // Version 3 is read by organisation builds since 1.6.0 and by the next public release.
-    const readBy = { [SCHEMA]: '1.5.1', [SCHEMA_2]: '1.6.0' };
-    if (n(doc.schema) > n(need)) warnings.push(`Nothing in this procedure needs version ${n(doc.schema)}: write it as ${show(need)}, which ${readBy[need] ? `Power Loader ${readBy[need]}` : 'more versions of Power Loader'} reads too`);
-    else {
+    {
       const steps = flattenSteps({ steps: doc.steps }).map((x) => x.step);
       const uses = [...(v2 ? [] : [steps.some((st) => st.url !== undefined) ? 'a step’s url' : null, steps.some((st) => st.kind === 'wait') ? 'a wait' : null,
         steps.some((st) => Array.isArray(st.answers) && st.answers.some((a) => isObj(a) && 'when' in a)) ? 'an answer’s when' : null,
         (doc.values || []).some((v) => isObj(v) && 'derive' in v) ? 'a value’s derive' : null,
         (doc.values || []).some((v) => isObj(v) && 'each' in v) ? 'a value’s each' : null]), ...(v3 ? [] : v3Uses(steps)), ...v4Uses(steps)].filter(Boolean);
-      const after = readBy[SCHEMAS[n(need) - 2]];
-      warnings.push(`Version ${n(doc.schema)} can’t hold ${uses.join(', ')}: make the schema ${show(need)} (read by ${after ? `Power Loader after ${after}` : 'a newer Power Loader'})`);
+      warnings.push(`Version ${n(doc.schema)} can’t hold ${uses.join(', ')}: make the schema ${show(need === SCHEMA_4 ? SCHEMA_4 : SCHEMA_3)}`);
     }
   }
   return { errors, warnings };
@@ -1198,10 +1235,9 @@ const addressFor = (role, system, systems) => (['guide', 'input', 'output'].incl
 export function draftFromProcedure(original, { fields: library = {}, systems = {}, from = 'library', id = `f-${original.id}`, at = '', external = [] } = {}) {
   const procedure = asRead(original);
   const flat = flattenSteps(procedure);
-  const graph = isGraph(procedure);
-  // Where steps share a page: a step's path, and in a graph its part of that path's list (graphParts()), so a step
-  // another goes on to starts a page of its own.
-  const keys = graph ? graphParts(procedure, flat) : flat.map(({ path }) => pathKey(path));
+  // Where steps share a page: a step's path, and its part of that path's list (graphParts()), so a step another
+  // goes on to, or the step after a decision, starts a page of its own.
+  const keys = graphParts(procedure, flat);
   const values = new Map((procedure.values || []).map((v) => [v.id, v]));
   const { uses, fillers } = usesOf(flat);
   const notes = [];
@@ -1255,11 +1291,11 @@ export function draftFromProcedure(original, { fields: library = {}, systems = {
   // can't depend on the case. Questions asked before any page are answered there.
   const firstPage = () => {
     const first = [...entries].sort((a, b) => a.index - b.index)[0];
-    // In a graph, a page of the first step's part: the steps the case starts with.
+    // A page of the first step's part: the steps the case starts with.
     if (first && first.key === keys[0]) return first.page;
     if (!start) {
       start = page('guide', 'Start', 'p-start', -1, []);
-      notes.push({ code: 'start', text: graph ? 'The first steps aren’t on a page, so the draft starts with a page to visit, “Start”, that goes on to where they lead' : 'The first page drafted is needed only for some answers, so the draft starts with a page to visit, “Start”: the first step can’t depend on the case' });
+      notes.push({ code: 'start', text: 'The first steps aren’t on a page, so the draft starts with a page to visit, “Start”, that goes on to where they lead' });
     }
     return start;
   };
@@ -1323,9 +1359,9 @@ export function draftFromProcedure(original, { fields: library = {}, systems = {
     notes.push({ code: 'no-fill', text: 'The procedure has no step that fills in a form, so the draft has an empty form to fill, “Form to fill”: a flow needs one' });
   }
   for (const fn of pending.lines) fn();
-  draftBacks(flat, keys, entries, { placed, held, page, notes, graph });
+  draftBacks(flat, keys, entries, { placed, held, page, notes });
   // Version 3: what a step or an answer sets goes on the page it is on, or the page asking the decision.
-  if (graph) {
+  {
     flat.forEach(({ step }, i) => {
       const own = kindOf(step) !== 'decide' && Array.isArray(step.sets) ? [{ sets: step.sets }] : [];
       const answers = kindOf(step) === 'decide' ? step.answers.filter((a) => Array.isArray(a.sets)).map((a) => ({ sets: a.sets, answer: a.answer })) : [];
@@ -1342,13 +1378,13 @@ export function draftFromProcedure(original, { fields: library = {}, systems = {
     });
   }
   firstPage();
-  if (graph) draftJumps(procedure, flat, keys, entries, { held, notes, field: (sid) => stepFieldFor(flow, procedure, sid) });
+  // Where each page goes on to: go, next and end, never a condition copied from a decision.
+  draftJumps(procedure, flat, keys, entries, { held, notes, field: (sid) => stepFieldFor(flow, procedure, sid) });
 
-  // Instructions in reading order, and a condition for each decision the page's steps are under.
-  const decisionKey = (sid) => stepFieldFor(flow, procedure, sid);
+  // Instructions in reading order.
   entries.sort((a, b) => a.index - b.index);
   const order = new Map(flat.map(({ step }, i) => [step.id, i]));
-  for (const { page: p, path } of entries) {
+  for (const { page: p } of entries) {
     let text = (lines.get(p) || []).sort((a, b) => a.index - b.index).map((l) => l.text).join('\n');
     if (text.length > TEXT) {
       text = cutTo(text, TEXT);
@@ -1356,9 +1392,6 @@ export function draftFromProcedure(original, { fields: library = {}, systems = {
     }
     p.step.text = text;
     p.procedure.sort((a, b) => order.get(a) - order.get(b));
-    // A graph's pages say where the case goes on to instead (draftJumps()).
-    const when = graph ? [] : path.map((x) => ({ field: decisionKey(x.step), is: 'equals', value: x.answer }));
-    if (when.length) p.step.when = when.length === 1 ? when[0] : when;
   }
   flow.pages = entries.map((e) => e.page);
   flow.journey = flow.pages.map((p) => p.id);
@@ -1373,7 +1406,7 @@ export function draftFromProcedure(original, { fields: library = {}, systems = {
  * decision at the target step's own path: the page the step is on or its words are a line on, else the first page
  * after it, else the last page before it; with none, a note says so and the page has no target.
  */
-function draftBacks(flat, keys, entries, { placed, held, page, notes, graph = false }) {
+function draftBacks(flat, keys, entries, { placed, held, page, notes }) {
   const index = new Map(flat.map(({ step }, i) => [step.id, i]));
   // The page a step at i goes back to step ti from: made before i at the target's own path (see below).
   const targetOf = (ti, i) => {
@@ -1389,7 +1422,7 @@ function draftBacks(flat, keys, entries, { placed, held, page, notes, graph = fa
   };
   flat.forEach(({ step, path }, i) => {
     // Version 3: a plain step that goes back, every time: its Go back page comes straight after it.
-    if (graph && kindOf(step) !== 'decide' && typeof step.back === 'string' && index.has(step.back)) {
+    if (kindOf(step) !== 'decide' && typeof step.back === 'string' && index.has(step.back)) {
       const target = targetOf(index.get(step.back), i);
       const p = page('guide', BACK_NAME, `p-back-${step.id}`, i + 0.5, path);
       delete p.match;
@@ -1528,26 +1561,12 @@ const stepFields = (flow, procedure) => {
   return (sid) => by.get(sid) ?? null;
 };
 
-// Is a step's own page conditioned as its path says, a condition on each decision's field it is under for its
-// answer? null when it is; 'lost' when a decision's field is gone; 'changed' when the field is there but the page's
-// condition isn't the procedure's answer (the person or the assistant changed it).
-const conditionOf = (flow, procedure, page, path) => {
-  // A graph's pages have no conditions: where the case goes is on the pages (go, next, end).
-  if (isGraph(procedure)) return null;
-  const when = [page.step?.when || []].flat();
-  const keys = path.map((x) => stepFieldFor(flow, procedure, x.step));
-  if (keys.some((k) => !k)) return 'lost';
-  return path.every((x, i) => when.some((w) => w?.field === keys[i] && w.value === x.answer)) ? null : 'changed';
-};
-
 /**
  * Where each step of the procedure is in the flow, and each value's field: worked out from the flow's
  * `procedure` keys and `flow.procedure.notNeeded`, never stored, so removing a page or field puts its steps back.
  * { steps: [{ id, kind, path, place }], values: [{ id, name, key, bound }], missing }: place is
- * { type: 'page' | 'instructions', pageId } | { type: 'field', key } | { type: 'rule', key, pageIds } |
- * { type: 'notNeeded' } | null (not in the flow yet); missing counts the nulls. A step's own page (type 'page') under
- * a decision has condition: 'lost' when a question's field it is under is gone (the page is always needed), or
- * 'changed' when the field is there but the page's condition isn't the procedure's answer.
+ * { type: 'page' | 'instructions', pageId, condition? } | { type: 'field', key } | { type: 'rule', key, pageIds } |
+ * { type: 'notNeeded' } | null (not in the flow yet); missing counts the nulls.
  */
 export function coverage(flow, procedure) {
   const notNeeded = flow.procedure?.notNeeded || [];
@@ -1561,8 +1580,8 @@ export function coverage(flow, procedure) {
     const key = kind === 'note' && typeof step.notes === 'string' ? fieldFor(flow, step.notes) : own(step.id);
     const rules = flow.pages.filter((p) => (p.form?.rules || []).some((r) => r?.procedure === step.id));
     let place = null;
-    const condition = page && PAGE_ROLE[kind] === page.role ? conditionOf(flow, procedure, page, path) : null;
-    if (page) place = { type: PAGE_ROLE[kind] === page.role ? 'page' : 'instructions', pageId: page.id, ...(condition ? { condition } : {}) };
+    // A page of its own under a decision whose field the flow no longer has: on every way (condition: 'lost').
+    if (page) place = { type: PAGE_ROLE[kind] === page.role ? 'page' : 'instructions', pageId: page.id, ...(PAGE_ROLE[kind] === page.role && path.some((x) => !own(x.step)) ? { condition: 'lost' } : {}) };
     else if (key) place = { type: 'field', key };
     else if (rules.length) place = { type: 'rule', key: rules[0].form.rules.find((r) => r?.procedure === step.id).field, pageIds: rules.map((p) => p.id) };
     else if (notNeeded.includes(step.id)) place = { type: 'notNeeded' };
@@ -1575,99 +1594,71 @@ export function coverage(flow, procedure) {
   return { steps, values, missing: steps.filter((s) => !s.place).length };
 }
 
-// ------------------------------------------------------------------ routes: grounded a case at a time
+// ------------------------------------------------------------------ grounding, a page at a time
 
 /**
- * The routes through a flow made from a procedure: one for each answer that has no further decision under it, as
- * the decisions and answers that lead there, outermost first: [{ step, answer, field }], field being the
- * decision's choice field (null if the flow no longer has it). A procedure with no decision has one route, [].
- * Decisions one after another are separate routes, each with the trunk; nested ones lead to one route each.
- */
-export function routesOf(procedure, flow) {
-  const out = [];
-  const hasDecision = (steps) => steps.some((st) => kindOf(st) === 'decide');
-  const walk = (steps, path) => {
-    for (const st of steps) {
-      if (kindOf(st) !== 'decide') continue;
-      for (const a of st.answers) {
-        const next = [...path, { step: st.id, answer: a.answer, field: stepFieldFor(flow, procedure, st.id) }];
-        if (hasDecision(a.steps || [])) walk(a.steps, next);
-        else out.push(next);
-      }
-    }
-  };
-  walk(procedure.steps, []);
-  return out.length ? out : [[]];
-}
-
-/** A route's key, as flow.procedure.grounded keeps it: "r5=Yes>r8=No", or "" for a procedure with no decision. */
-export const routeKey = (route) => route.map((x) => `${x.step}=${x.answer}`).join('>');
-
-/**
- * Is a page on a route? Each of its conditions on a decision's field must be that decision's answer on the route;
- * a condition on a decision the route doesn't go through puts the page on another route. Conditions on other
- * fields (a value missing or present) don't decide it.
- */
-export function onRoute(page, route, decisionFields) {
-  return conditionsOf(page.step?.when).every((w) => {
-    if (!decisionFields.has(w?.field)) return true;
-    const at = route.find((x) => x.field === w.field);
-    return !!at && w.is === 'equals' && w.value === at.answer;
-  });
-}
-
-/**
- * The routes of a flow made from a procedure, each with its pages and whether it is grounded: every page on it
- * grounded, as grounded(page) says (lib/flows.js pageGrounded()). [{ key, path, pages: [id], grounded, visited,
- * on }]: visited when it is grounded now or was once (flow.procedure.grounded keeps the date it first was, `on`),
- * so a page on it that is broken later is a problem, not a page not visited yet. null for a flow with no procedure.
+ * The pages of a flow made from a procedure, each as an entry of its own, and whether it is grounded (grounded(page),
+ * lib/flows.js pageGrounded()). Routes multiply at every decision and join, so each page is grounded on its own,
+ * wherever a case reaches it from. [{ key: 'page:<id>', page, path: [], pages: [id], grounded, visited, on }]: visited
+ * when it is grounded now or was once (flow.procedure.groundedPages keeps the date it first was, `on`), so a page
+ * broken later is a problem, not a page not visited yet. null for a flow with no procedure.
  */
 export function flowRoutes(flow, grounded) {
   const doc = flow.procedure?.doc;
   if (!isObj(doc)) return null;
-  // A graph's routes are as many as its paths, which multiply: each page is grounded on its own, wherever a case
-  // reaches it from, as an entry of its own ({ page, key: 'page:<id>', path: [] }). flow.procedure.groundedPages keeps
-  // the date each was first grounded.
-  if (isGraph(doc)) {
-    const dates = new Map((Array.isArray(flow.procedure.groundedPages) ? flow.procedure.groundedPages : []).filter((g) => isObj(g) && typeof g.page === 'string').map((g) => [g.page, g.on]));
-    return flow.pages.filter((p) => !p.parent).map((p) => {
-      const ok = !!grounded(p);
-      return { key: `page:${p.id}`, page: p.id, path: [], pages: [p.id], grounded: ok, visited: ok || dates.has(p.id), on: dates.get(p.id) ?? null };
-    });
-  }
-  const routes = routesOf(doc, flow);
-  const decisionFields = new Set(routes.flat().map((x) => x.field).filter(Boolean));
-  const dates = new Map((Array.isArray(flow.procedure.grounded) ? flow.procedure.grounded : []).filter((g) => isObj(g) && typeof g.route === 'string').map((g) => [g.route, g.on]));
-  return routes.map((path) => {
-    const pages = flow.pages.filter((p) => onRoute(p, path, decisionFields));
-    const key = routeKey(path);
-    const ok = pages.every(grounded);
-    return { key, path, pages: pages.map((p) => p.id), grounded: ok, visited: ok || dates.has(key), on: dates.get(key) ?? null };
+  const dates = new Map((Array.isArray(flow.procedure.groundedPages) ? flow.procedure.groundedPages : []).filter((g) => isObj(g) && typeof g.page === 'string').map((g) => [g.page, g.on]));
+  return flow.pages.filter((p) => !p.parent).map((p) => {
+    const ok = !!grounded(p);
+    return { key: `page:${p.id}`, page: p.id, path: [], pages: [p.id], grounded: ok, visited: ok || dates.has(p.id), on: dates.get(p.id) ?? null };
   });
 }
 
 /**
- * Keep the date each route was first grounded (flow.procedure.grounded: [{ route, on }]): a route grounded now and
- * not yet dated gets today's. A dated route keeps its date while the procedure still has it, grounded now or not:
- * it has been visited. Nothing about the case that grounded it. Returns whether anything changed.
+ * Keep the date each page was first grounded (flow.procedure.groundedPages: [{ page, on }]): a page grounded now and
+ * not yet dated gets today's. A dated page keeps its date while the flow still has it, grounded now or not: it has
+ * been visited. Nothing about the case that grounded it. Returns whether anything changed.
  */
 export function markGrounded(flow, routes, today) {
   if (!routes || !isObj(flow.procedure)) return false;
-  // A graph's pages, each on its own (flowRoutes()): flow.procedure.groundedPages: [{ page, on }].
-  if (isGraph(flow.procedure.doc)) {
-    const before = JSON.stringify(flow.procedure.groundedPages ?? []);
-    const kept = new Map((Array.isArray(flow.procedure.groundedPages) ? flow.procedure.groundedPages : []).filter((g) => isObj(g) && typeof g.page === 'string' && typeof g.on === 'string').map((g) => [g.page, g.on]));
-    const out = routes.filter((r) => r.page && (r.grounded || kept.has(r.page))).map((r) => ({ page: r.page, on: kept.get(r.page) ?? today }));
-    if (out.length) flow.procedure.groundedPages = out;
-    else delete flow.procedure.groundedPages;
-    return JSON.stringify(flow.procedure.groundedPages ?? []) !== before;
+  const before = JSON.stringify(flow.procedure.groundedPages ?? []);
+  const kept = new Map((Array.isArray(flow.procedure.groundedPages) ? flow.procedure.groundedPages : []).filter((g) => isObj(g) && typeof g.page === 'string' && typeof g.on === 'string').map((g) => [g.page, g.on]));
+  const out = routes.filter((r) => r.page && (r.grounded || kept.has(r.page))).map((r) => ({ page: r.page, on: kept.get(r.page) ?? today }));
+  if (out.length) flow.procedure.groundedPages = out;
+  else delete flow.procedure.groundedPages;
+  return JSON.stringify(flow.procedure.groundedPages ?? []) !== before;
+}
+
+/**
+ * A flow stored before every flow was grounded a page at a time (one-model.md, Phase 4): the dates its routes were
+ * first grounded (flow.procedure.grounded: [{ route: "r5=Yes>r8=No", on }]) become its pages' dates. A page grounded
+ * now (grounded(page)) is dated by the earliest grounded route it was on: one whose every condition on a decision's
+ * field is that decision's answer on the route. Then flow.procedure.grounded goes. Returns whether anything changed.
+ */
+export function groundedRoutesToPages(flow, grounded) {
+  const routes = flow?.procedure?.grounded;
+  if (!isObj(flow?.procedure) || routes === undefined) return false;
+  delete flow.procedure.grounded;
+  if (!Array.isArray(routes)) return true;
+  const dated = routes.filter((g) => isObj(g) && typeof g.route === 'string' && typeof g.on === 'string')
+    .map((g) => ({ on: g.on, path: g.route ? g.route.split('>').map((x) => { const at = x.indexOf('='); return { step: x.slice(0, at), answer: x.slice(at + 1) }; }) : [] }));
+  // A decision's field: the field the flow drafted for its step.
+  const fieldOf = (sid) => Object.keys(flow.fields || {}).find((k) => flow.fields[k]?.procedure === sid) || null;
+  const decisionFields = new Map();
+  for (const r of dated) for (const x of r.path) if (!decisionFields.has(x.step)) decisionFields.set(x.step, fieldOf(x.step));
+  const fields = new Set([...decisionFields.values()].filter(Boolean));
+  const onRoute = (page, path) => conditionsOf(page.step?.when).every((w) => {
+    if (!fields.has(w?.field)) return true;
+    const at = path.find((x) => decisionFields.get(x.step) === w.field);
+    return !!at && w.is === 'equals' && w.value === at.answer;
+  });
+  const kept = new Map((Array.isArray(flow.procedure.groundedPages) ? flow.procedure.groundedPages : []).filter((g) => isObj(g) && typeof g.page === 'string' && typeof g.on === 'string').map((g) => [g.page, g.on]));
+  for (const p of (flow.pages || []).filter((x) => !x.parent && grounded(x))) {
+    const dates = dated.filter((r) => onRoute(p, r.path)).map((r) => r.on);
+    if (kept.has(p.id)) dates.push(kept.get(p.id));
+    if (dates.length) kept.set(p.id, dates.sort()[0]);
   }
-  const before = JSON.stringify(flow.procedure.grounded ?? []);
-  const kept = new Map((Array.isArray(flow.procedure.grounded) ? flow.procedure.grounded : []).filter((g) => isObj(g) && typeof g.route === 'string' && typeof g.on === 'string').map((g) => [g.route, g.on]));
-  const out = routes.filter((r) => r.grounded || kept.has(r.key)).map((r) => ({ route: r.key, on: kept.get(r.key) ?? today }));
-  if (out.length) flow.procedure.grounded = out;
-  else delete flow.procedure.grounded;
-  return JSON.stringify(flow.procedure.grounded ?? []) !== before;
+  if (kept.size) flow.procedure.groundedPages = [...kept].map(([page, on]) => ({ page, on }));
+  return true;
 }
 
 // ------------------------------------------------------------------ the panel: changing where steps are
@@ -1823,13 +1814,6 @@ export function makeStep(flow, stepId, as, { fields: library = {}, systems = {},
   }
   if (as === 'email' && kind === 'email') { p.email = emailOf(step, new Set(values.keys())); notes.push(...emailNotes(step, p.email)); }
   if (as === 'document' && kind === 'document') { p.document = documentOf(step); notes.push(...documentNotes(step, p.document)); }
-  // A condition for each decision it is under, from the decision's field; one the flow no longer has can't be one,
-  // so the page is always needed, which the notes keep saying until the step is made again.
-  const when = path.map((x) => ({ field: stepFieldFor(flow, doc, x.step), is: 'equals', value: x.answer })).filter((w) => w.field);
-  if (when.length) p.step.when = when.length === 1 ? when[0] : when;
-  const lost = path.length - when.length;
-  const lostText = lost ? `the flow no longer has the field for ${lost === 1 ? 'a question' : `${lost} questions`} it is under` : '';
-  if (lost) notes.push({ code: 'condition-lost', step: step.id, text: `Step ${step.id}’s page, ${p.name}, is always needed: ${lostText}. Give the page a condition if it is only for some answers` });
   // In the caseworker's order after the last page with a step before it in the procedure.
   const order = journeyOf(flow).map((q) => q.id);
   const before = new Set(flat.slice(0, i).map((x) => x.step.id));
@@ -1838,10 +1822,46 @@ export function makeStep(flow, stepId, as, { fields: library = {}, systems = {},
   order.splice(at, 0, p.id);
   flow.pages.push(p);
   flow.journey = order;
+  // Where the case goes, as drafting has it: the page's own go, next or end, and the jumps that led to it.
+  rejoin(flow, doc, step.id, p);
+  // A decision it is under whose field the flow no longer has can't send a case past it: it is on every way, which
+  // the notes keep saying until the step is made again.
+  const lost = path.filter((x) => !stepFieldFor(flow, doc, x.step)).length;
+  const lostText = lost ? `the flow no longer has the field for ${lost === 1 ? 'a question' : `${lost} questions`} it is under` : '';
+  if (lost) notes.push({ code: 'condition-lost', step: step.id, text: `Step ${step.id}’s page, ${p.name}, is always needed: ${lostText}. Ask the question again on the page before it if it is only for some answers` });
   // On a system that is an external application here: made as it is done there.
   const sys = onSystem(step) && externalSystems(flow).includes(step.system) ? (doc.systems || []).find((x) => x?.id === step.system) : null;
   const ext = sys ? toExternal(flow, p, sys.name) : null;
   return finish({ text: `Step ${i + 1} is now ${(ext ? ROLES[ext] : ROLES[as]).toLowerCase()}, ${p.name}${lost ? `. It is always needed: ${lostText}` : ''}`, pageId: p.id });
+}
+
+/**
+ * A page made again for a step (makeStep()) put back on the way as drafting has it: from a fresh draft of the
+ * procedure, the page's own go, next or end, and each jump to it from a page the flow still has. Only when the fresh
+ * draft's page for the step is not a page the flow still has (a step drafted on a page with others, made again on its
+ * own, is reached from the page before it). A target or a field the flow no longer has is left out.
+ */
+function rejoin(flow, doc, sid, p) {
+  const fresh = draftFromProcedure(doc, {}).flow;
+  const fp = fresh.pages.find((q) => !q.parent && (q.procedure || []).includes(sid));
+  if (!fp || (fp.id !== p.id && flow.pages.some((q) => q.id === fp.id))) return;
+  const has = new Set(flow.pages.map((q) => q.id));
+  const id = (x) => (x === fp.id ? p.id : has.has(x) ? x : null);
+  const field = (k) => { const d = fresh.fields[k]?.procedure; return typeof d === 'string' ? stepFieldFor(flow, doc, d) : null; };
+  if (isObj(fp.go) && field(fp.go.field)) {
+    const to = Object.fromEntries(Object.entries(fp.go.to).map(([k, x]) => [k, id(x)]).filter(([, x]) => x));
+    if (Object.keys(to).length) p.go = { field: field(fp.go.field), to };
+  }
+  if (typeof fp.next === 'string' && id(fp.next)) p.next = id(fp.next);
+  else if (fp.end === true) p.end = true;
+  for (const fq of fresh.pages) {
+    const q = fq.id === fp.id ? null : flow.pages.find((x) => x.id === fq.id);
+    if (!q) continue;
+    if (fq.next === fp.id) { q.next = p.id; delete q.end; }
+    if (isObj(fq.go) && Object.values(fq.go.to).includes(fp.id) && isObj(q.go) && q.go.field === field(fq.go.field)) {
+      for (const [k, x] of Object.entries(fq.go.to)) if (x === fp.id) q.go.to[k] = p.id;
+    }
+  }
 }
 
 /** Mark a step that isn't in the flow as not needed, or (on false) as needed after all. */
@@ -2265,7 +2285,9 @@ export function addImported(list, files, at) {
       results.push({ file, ok: false, text: `${file} isn't kept: ${read.errors[0]}${read.errors.length > 1 ? ` (and ${read.errors.length - 1} more)` : ''}` });
       continue;
     }
-    const { doc, warnings } = read;
+    // Kept as version 3, as every procedure is written (docs/plans/one-model.md): read as it says first.
+    const doc = upgradeProcedure(read.doc);
+    const { warnings } = read;
     const i = next.findIndex((b) => b.id === doc.id);
     if (i < 0 && next.length >= MAX_IMPORTED) {
       results.push({ file, ok: false, text: `${file} isn't kept: this computer already has ${MAX_IMPORTED} imported procedures, the most it keeps. Remove one first, or ask for it to be put in the library.` });
@@ -2372,8 +2394,8 @@ export function procedureFromAnswer(answer, { name }) {
     ...(Array.isArray(a.values) && a.values.length ? { values: a.values } : {}),
     steps: Array.isArray(a.steps) ? a.steps : [],
   };
-  // At the lowest version that holds what the steps use (a wait, a decision worked out, a value worked out).
-  doc.schema = procedureSchemaFor(doc);
+  // Written at version 3, as every procedure is, or 4 with a document step.
+  doc.schema = writtenSchema(doc);
   const { errors, warnings } = validateProcedure(doc);
   return { doc, errors, warnings };
 }

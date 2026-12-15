@@ -35,19 +35,25 @@ export const FORMATS = Object.freeze({
     'powerloader-access': 1, 'powerloader-fields': 1, 'powerloader-flow': 3, 'powerloader-form': 1, 'powerloader-privacy': 1,
     'powerloader-procedure': 3, 'powerloader-profile': 3, 'powerloader-steps': 2, 'powerloader-timelines': 1,
   }),
-  // Named patterns, a regex that writes a value another way (lib/value-rules.js): flow 4 is flow 3 and its patterns,
-  // steps 3 is steps 2 and the flow's patterns (a link's {key|re:name}), profile 4 is profile 3 and its own copy of
-  // the patterns it uses (its address's re:name, a fill item's pattern). Each reads every file of the version before
-  // it. Documents written in markdown (lib/markdown-docx.js): procedure 4 is procedure 3 and the kind document; flow
-  // 4 and steps 3 hold a document step's words. Not yet released.
+  // One model (docs/plans/one-model.md): flow 5 and steps 4, every flow one model, its pages saying where the case
+  // goes on to, with the flow's named patterns (a regex that writes a value another way, lib/value-rules.js);
+  // profile 4 is profile 3 and its own copy of the patterns it uses (its address's re:name, a fill item's pattern).
+  // Documents written in markdown (lib/markdown-docx.js): procedure 4 is procedure 3 and the kind document, and flow 5
+  // and steps 4 hold a document step's words. Flow 4 and steps 3 (patterns and documents, before the one model) were never
+  // released.
   5: Object.freeze({
-    'powerloader-access': 1, 'powerloader-fields': 1, 'powerloader-flow': 4, 'powerloader-form': 1, 'powerloader-privacy': 1,
-    'powerloader-procedure': 4, 'powerloader-profile': 4, 'powerloader-steps': 3, 'powerloader-timelines': 1,
+    'powerloader-access': 1, 'powerloader-fields': 1, 'powerloader-flow': 5, 'powerloader-form': 1, 'powerloader-privacy': 1,
+    'powerloader-procedure': 4, 'powerloader-profile': 4, 'powerloader-steps': 4, 'powerloader-timelines': 1,
   }),
 });
 
 // The newest format this version reads.
 export const LIBRARY_FORMAT = Math.max(...Object.keys(FORMATS).map(Number));
+// The oldest format this version reads: a library publishing nothing this new needs updating. Each format before it
+// had a flow in two models, a tree or a graph; a library keeps them in older/<n>/ for the versions that read them.
+export const LOWEST_FORMAT = 5;
+// The oldest version of a type this version reads, where it isn't 1: a flow and its steps in one model.
+const LOWEST = Object.freeze({ 'powerloader-flow': 5, 'powerloader-steps': 4 });
 
 const SCHEMA_RE = /^(powerloader-[a-z-]+)\/(\d+)$/;
 
@@ -69,7 +75,13 @@ export function readsSchema(schema) {
   if (!s) return false;
   if (OWN_READER.has(s.type)) return true;
   const newest = FORMATS[LIBRARY_FORMAT][s.type];
-  return newest !== undefined && s.version <= newest;
+  return newest !== undefined && s.version <= newest && s.version >= (LOWEST[s.type] ?? 1);
+}
+
+/** Is the schema a version of its type older than any this version reads (a flow in two models)? */
+export function olderThanRead(schema) {
+  const s = parseSchema(schema);
+  return !!s && LOWEST[s.type] !== undefined && s.version < LOWEST[s.type];
 }
 
 /** Every `schema` named in a document, at any depth (a flow holds its templates, steps and timelines). */
@@ -89,7 +101,9 @@ export function unreadableSchemas(doc) {
   return [...schemasIn(doc)].filter((s) => parseSchema(s) && !readsSchema(s));
 }
 
-export const newerMessage = (schemas) => `It uses ${schemas.join(', ')}, which this version of Power Loader can’t read. Update Power Loader (Firefox: Add-ons, Check for updates).`;
+export const newerMessage = (schemas) => (schemas.every(olderThanRead)
+  ? `It uses ${schemas.join(', ')}, from an older version of Power Loader, which this version doesn’t read. It needs updating: whoever looks after it publishes it again from this version.`
+  : `It uses ${schemas.join(', ')}, which this version of Power Loader can’t read. Update Power Loader (Firefox: Add-ons, Check for updates).`);
 
 /**
  * The lowest format that holds every schema given, or null when no format this version knows does (a type's

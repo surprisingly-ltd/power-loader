@@ -282,7 +282,7 @@ test('with no library, a flow is authored: the form by hand, the page with the A
   await until(() => saved.length && flow().exported, 'exported');
   assert.equal(saved[0].filename, 'rent-arrears-help.flow.json');
   const file = JSON.parse(saved[0].text);
-  assert.equal(file.schema, 'powerloader-flow/1');
+  assert.equal(file.schema, 'powerloader-flow/5');
   assert.match(file.exported.contentHash, /^[0-9a-f]{64}$/);
   assert.deepEqual(indexLibrary({ files: file.files }, { approvedHosts: file.hosts }).problems, []);
   assert.doesNotMatch(saved[0].text, /Kowalska/);

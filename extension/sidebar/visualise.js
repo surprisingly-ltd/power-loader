@@ -8,14 +8,14 @@ import { tabList } from '../ui/tabs.js';
 import { graphView } from '../ui/visualise.js';
 import { saveSettings } from '../lib/ai/settings.js';
 import { flowGraph, flowItems, pathCounts, pathOf, pathOfFlow, procedureGraph, stepItems } from '../lib/visualise.js';
-import { ROLES, isGraphFlow, pageGrounded, routesOfFlow } from '../lib/flows.js';
+import { ROLES, pageGrounded, routesOfFlow } from '../lib/flows.js';
 import { countsAvailable, countsFileErrors, countsOnGraph } from '../lib/counts.js';
 import { flattenSteps, isStepUrl, pageSources } from '../lib/procedures.js';
 import { sourceButton, sourceLinks } from './sources.js';
 
 // What is chosen on each graph, the route shown on a flow and which cases' paths: by flow id.
 // counts: which visit counts are drawn on a graph flow ('', 'here' or 'file'); countsFile: a file loaded, by flow id.
-export const visUi = { selected: {}, route: {}, cases: {}, counts: {}, countsFile: {} };
+export const visUi = { selected: {}, cases: {}, counts: {}, countsFile: {} };
 
 // ------------------------------------------------------------------ a graph in a tab of its own, kept up to date
 
@@ -63,15 +63,7 @@ export function viewSwitch(context, key) {
 
 const day = (iso) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }); };
 
-// A route by the question that sets it apart and its answer, in the procedure's words.
-function routeName(flow, r) {
-  if (!r.path.length) return 'Every case';
-  const words = new Map(flattenSteps(flow.procedure.doc).map(({ step }) => [step.id, step.text]));
-  const last = r.path.at(-1);
-  return `${words.get(last.step) || last.step} ${last.answer}`;
-}
-
-// The look of a graph with one or more paths on it: a route (as a path every page on it took), one case, or all.
+// The look of a diagram with one or more paths on it: one case's, or all.
 function pathsLook(graph, paths, { many = false } = {}) {
   const counts = pathCounts(graph, paths);
   const most = Math.max(1, ...Object.values(counts.edges));
@@ -100,9 +92,10 @@ function countsLook(graph, flow, doc) {
   return { nodes, edges };
 }
 
-// The visit counts a graph flow can show: this computer's for its procedure, and a file loaded (tools/merge-counts.mjs).
+// The visit counts a flow made from a procedure can show: this computer's for its procedure, and a file loaded
+// (tools/merge-counts.mjs).
 function countsFor(context, flow) {
-  if (!isGraphFlow(flow) || typeof flow.procedure?.id !== 'string' || !countsAvailable(context.data.policy)) return null;
+  if (typeof flow.procedure?.id !== 'string' || !countsAvailable(context.data.policy)) return null;
   const here = context.data.visitCounts?.procedures?.[flow.procedure.id] || null;
   const file = visUi.countsFile[flow.id] || null;
   const which = visUi.counts[flow.id] || '';
@@ -119,8 +112,8 @@ const merge = (a, b) => {
 const STATE_WORDS = { grounded: 'Grounded', made: 'Made and tested', notVisited: 'Not visited yet', todo: 'Not made yet', warn: 'Has a warning', problem: 'Needs fixing' };
 
 /**
- * A flow in Build as a graph: each page's state (grounded, not visited yet, needing fixing), a route of a flow made
- * from a procedure, and the paths cases took. openPage(id) opens a page in the Flow builder.
+ * A flow in Build as a diagram: each page's state (grounded, not visited yet, needing fixing), and the paths cases
+ * took. openPage(id) opens a page in the Flow builder.
  */
 // status: false draws the steps plain, for a flow only looked at (a library's): whether its pages are made and tested
 // is about a copy on this computer, so it isn't shown.
@@ -133,11 +126,6 @@ export function flowShown(context, flow, issues, { status = true } = {}) {
   const stateOf = (p) => (todo.has(p.id) ? 'notVisited' : errors.has(p.id) ? 'problem' : warns.has(p.id) ? 'warn' : pageGrounded(flow, p) ? 'grounded' : 'todo');
   const states = Object.fromEntries(flow.pages.map((p) => [p.id, stateOf(p)]));
   let look = { nodes: status ? Object.fromEntries(Object.entries(states).map(([id, state]) => [id, { state }])) : {}, edges: {} };
-  // A route chosen: its pages, and the way through the questions it answers.
-  // A graph's pages are grounded one by one: no route to choose.
-  const byRoute = proc && routes.length > 1 && !routes.some((r) => r.page);
-  const route = byRoute ? routes.find((r) => r.key === visUi.route[flow.id]) : null;
-  if (route) look = merge(look, pathsLook(graph, [{ answers: route.path.map((x) => ({ field: x.field, value: x.answer })), steps: route.pages.map((id) => ({ id, how: 'done' })) }]));
   // Cases: every case's path kept on this computer for this flow, or one of them.
   const kept = (context.data.processLog || []).filter((l) => pathOfFlow(l.path, flow));
   const which = visUi.cases[flow.id] || '';
@@ -146,39 +134,32 @@ export function flowShown(context, flow, issues, { status = true } = {}) {
   const counts = countsFor(context, flow);
   if (counts?.doc) look = merge(look, countsLook(graph, flow, counts.doc));
   return {
-    graph, look, label: `${flow.name || 'The flow'} as a graph`, title: flow.name || 'Untitled flow',
+    graph, look, label: `${flow.name || 'The flow'} as a diagram`, title: flow.name || 'Untitled flow',
     describe: (x) => (status && x.type === 'page' ? STATE_WORDS[states[x.id]] || '' : ''),
     details: (x) => flow.pages.find((p) => p.id === x.id)?.step?.text || '',
     // What the colours mean: those the flow shows.
     legend: !status ? [] : [['grounded', proc ? 'Grounded' : 'Made'], ['notVisited', 'Not visited yet'], ['todo', 'Not made yet'], ['warn', 'Has a warning'], ['problem', 'Needs fixing']]
       .filter(([st]) => Object.values(states).includes(st)).map(([st, words]) => [`s-${st}`, words]),
-    states, routes, route, kept, which, counts,
+    states, kept, which, counts,
   };
 }
 
 /**
- * A flow in Build as a graph (flowShown()), with a route and the cases to show on it, and the step chosen under it.
+ * A flow in Build as a diagram (flowShown()), with the cases to show on it, and the step chosen under it.
  * status: false for a library's flow (see flowShown()).
  */
 export function flowVisual(context, flow, issues, { openPage, status = true }) {
   const { act } = context;
   const shown = flowShown(context, flow, issues, { status });
-  const { graph, states, routes, route, kept, which, counts } = shown;
-  const proc = !!routes;
+  const { graph, states, kept, which, counts } = shown;
   const selected = graph.nodes.some((x) => x.id === visUi.selected[flow.id]) ? visUi.selected[flow.id] : null;
   const select = (id) => { visUi.selected[flow.id] = id; act.render(); };
-  const grounded = proc ? routes.filter((r) => r.grounded).length : 0;
-  const byRoute = proc && routes.length > 1 && !routes.some((r) => r.page);
   return h('div', { class: 'stack', style: 'gap:8px', 'data-key': 'vis-flow' },
-    byRoute ? h('label', { class: 'field' }, `Routes: ${grounded} of ${routes.length} grounded`,
-      h('select', { 'data-key': 'vis-route', value: route?.key || '', onchange: (e) => { visUi.route[flow.id] = e.target.value || null; act.render(); } },
-        h('option', { value: '' }, 'Show every route'),
-        routes.map((r) => h('option', { value: r.key }, `${r.grounded ? '✓' : '○'} ${routeName(flow, r)}`)))) : null,
     kept.length ? h('label', { class: 'field' }, 'Cases that used it',
       h('select', { 'data-key': 'vis-cases', value: which, onchange: (e) => { visUi.cases[flow.id] = e.target.value; act.render(); } },
         h('option', { value: '' }, 'Don’t show cases'),
         h('option', { value: 'all' }, `All ${plural(kept.length, 'case')}`),
-        [...kept].reverse().map((l) => h('option', { value: l.case_id }, `${day(l.ended)} · ${l.outcome}${l.path.grounding ? ' · grounded a route' : ''}${l.path.steps.some((s) => s.how === 'byHand') ? ' · manually' : ''}`)))) : null,
+        [...kept].reverse().map((l) => h('option', { value: l.case_id }, `${day(l.ended)} · ${l.outcome}${l.path.grounding ? ' · grounding' : ''}${l.path.steps.some((s) => s.how === 'byHand') ? ' · manually' : ''}`)))) : null,
     counts ? countsChoice(context, flow, counts) : null,
     graphView({ key: `flow-${flow.id}`, ...shown, selected, onSelect: select, onOpen: () => openShown(status ? { kind: 'flow', id: flow.id } : { kind: 'libflow', id: flow.id }, shown) }),
     selected ? flowNodeCard(context, flow, graph, selected, status ? states : {}, { openPage }) : Paragraph({ muted: true }, 'Choose a step to see it whole.'));
@@ -255,7 +236,7 @@ export function caseShown(context, { steps, status, cur }) {
   const so = pathsLook(graph, [pathOf(c, lib, (s) => status[s.id])]);
   const look = { nodes, edges: Object.fromEntries(Object.entries(so.edges).filter(([, v]) => v.route).map(([k]) => [k, { route: true, width: 3 }])) };
   return {
-    graph, look, label: 'This case’s steps as a graph', title: 'This case’s steps',
+    graph, look, label: 'This case’s steps as a diagram', title: 'This case’s steps',
     describe: (x) => ({ done: 'done', byHand: 'done manually', notNeeded: 'not needed', notVisited: 'no automation yet' }[nodes[x.id]?.state] || (nodes[x.id] ? 'to do' : '')),
     details: (x) => steps.find((s) => s.id === x.id)?.text || '',
     legend: caseLegend(nodes),
@@ -295,7 +276,7 @@ function caseLegend(nodes) {
  * procedure's source offers it. key names it in the page.
  */
 export function procedureShown(doc) {
-  return { graph: procedureGraph(doc), look: {}, label: `${doc.name || 'The procedure'} as a graph`, title: doc.name || 'Procedure', legend: [] };
+  return { graph: procedureGraph(doc), look: {}, label: `${doc.name || 'The procedure'} as a diagram`, title: doc.name || 'Procedure', legend: [] };
 }
 
 /** source: { from, id } of the procedure, to follow it in a tab of its own. */

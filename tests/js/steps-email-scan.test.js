@@ -97,7 +97,7 @@ test('in a flow, a screenshot gathers its fields, an email uses them, and both c
 
 test('a flow’s email and scan steps are untrusted: bad ones are reported', () => {
   const set = { ...demoSet(), flow: { id: 'f-x', name: 'Imported' } };
-  set.files['steps.json'] = { schema: 'powerloader-steps/1', steps: [
+  set.files['steps.json'] = { schema: 'powerloader-steps/4', steps: [
     { id: 'm', name: 'Email', role: 'email', text: '', email: { to: '{nope}', subject: 'x' } },
     { id: 's', name: 'Shot', role: 'scan', text: '', scan: { fields: { ref: { pattern: '[' } } } },
   ] };
@@ -253,5 +253,5 @@ test('a page to clip can wait before auto-clip, for a page that loads its data: 
   assert.equal(autoClipDelay({ steps: files['steps.json'].steps }, step.profileId), 2000);
   assert.equal(autoClipDelay({ steps: [] }, step.profileId), 0, 'no step: clipped as soon as it loads');
   assert.equal(pagesOf(importFlow(JSON.parse(JSON.stringify(exportFlow(flow)))), 'input')[0].autoClipDelay, 2000);
-  assert.ok(validateSteps({ schema: 'powerloader-steps/1', steps: [{ ...step, autoClipDelay: 60000 }] }).some((e) => /autoClipDelay/.test(e)));
+  assert.ok(validateSteps({ schema: 'powerloader-steps/4', steps: [{ ...step, autoClipDelay: 60000 }] }).some((e) => /autoClipDelay/.test(e)));
 });

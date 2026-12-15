@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { checkRequest, createLedger, Refused } from '../../extension/lib/assistant/ledger.js';
 import { createSession, redactionsOf, scrubWith } from '../../extension/lib/assistant/session.js';
 import { scriptedGateway } from '../tools/fake-gateway.mjs';
-import { bundle, makeHost, PROMPT, draftOf, call, fieldWrite, pageWrite, bindWrite } from './helpers/assistant.js';
+import { bundle, makeHost, PROMPT, draftOf, call, fieldWrite, pageWrite, bindWrite, RSR_ROUTE } from './helpers/assistant.js';
 import { pageOf } from '../../extension/lib/flows.js';
 
 globalThis.fetch = () => { throw new Error('globalThis.fetch was used, not the assistant’s fetch'); };
@@ -26,7 +26,7 @@ function allLetIn(gw, ledger) {
 async function run(script, options = {}) {
   const gw = scriptedGateway(script);
   const host = makeHost({ gateway: gw.fetch, ...options });
-  const session = createSession({ bundle: options.bundle || bundle, host, flowId: 'f', systemPrompt: PROMPT });
+  const session = createSession({ bundle: options.bundle || bundle, host, flowId: 'f', systemPrompt: PROMPT, route: RSR_ROUTE });
   const result = await session.start();
   return { gw, host, session, result };
 }
@@ -138,7 +138,7 @@ test('a look at a tab: refused, the page never leaves; let in with a value redac
   const gw2 = scriptedGateway(look);
   const h2 = makeHost({ tab, gateway: gw2.fetch });
   h2.blocked = ['localhost:8787'];
-  await createSession({ bundle, host: h2, flowId: 'f', systemPrompt: PROMPT }).start();
+  await createSession({ bundle, host: h2, flowId: 'f', systemPrompt: PROMPT, route: RSR_ROUTE }).start();
   assert.match(JSON.stringify(gw2.requests[1].body.messages.at(-1)), /site rules don’t let Power Loader read this page/);
 });
 
@@ -247,7 +247,7 @@ test('without the on-device model, a note is shown to the person before it is ke
   const host = makeHost({ gateway: gw.fetch });
   host.modelReadyNow = false;
   host.keepNotes = false;
-  await createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT }).start();
+  await createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT, route: RSR_ROUTE }).start();
   assert.deepEqual(host.confirmed.map((c) => c.path), ['/memory/notes.md']);
   assert.deepEqual(host.notesData, {}, 'not kept');
   assert.match(lastTold(gw, 1), /The person didn’t keep the note/);
@@ -260,7 +260,7 @@ test('a note with words that read as an instruction to the assistant is shown to
     const gw = scriptedGateway([{ calls: [{ name: 'write_file', args: { file_path: '/memory/systems/cm.md', content } }] }, { text: 'ok' }]);
     const host = makeHost({ gateway: gw.fetch });
     host.keepNotes = false;
-    await createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT }).start();
+    await createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT, route: RSR_ROUTE }).start();
     assert.equal(host.confirmed.length, 1, content);
     assert.ok(host.confirmed[0].orders, content);
     assert.deepEqual(host.notesData, {}, `not kept: ${content}`);
@@ -269,7 +269,7 @@ test('a note with words that read as an instruction to the assistant is shown to
   // Kept when the person says it is a fact about their systems.
   const gw = scriptedGateway([{ calls: [{ name: 'write_file', args: { file_path: '/memory/notes.md', content: injected[1] } }] }, { text: 'ok' }]);
   const host = makeHost({ gateway: gw.fetch });
-  await createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT }).start();
+  await createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT, route: RSR_ROUTE }).start();
   assert.equal(host.notesData['/memory/notes.md'], injected[1]);
   // Facts about the systems go without asking, with the on-device model ready.
   for (const content of ['Cases are at /demo/cm/cases/{id}. The Contact tab loads its email a moment after it is clicked.', 'Labels: Monthly rent (£), Tenancy start. Letters are 5 a page, newest first.']) {
@@ -301,7 +301,7 @@ test('the flow re-read: what the person changed since the start is shown to them
   const script = [{ calls: [{ name: 'read_file', args: { file_path: '/flow/flow.md' } }] }, { text: 'ok' }];
   const gw = scriptedGateway(script);
   const host = makeHost({ gateway: gw.fetch, decide: (r) => (r.purpose === 'assistant-flow' ? 'refuse' : 'accept') });
-  const s = createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT });
+  const s = createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT, route: RSR_ROUTE });
   const update = host.updateFlow;
   // The person renames a page while the assistant works.
   host.onEvent = (e) => { if (e.type === 'delta' || e.type === 'message') return; };
@@ -360,7 +360,7 @@ test('while a case is open the assistant’s tools do nothing', async () => {
   const gw = scriptedGateway([{ calls: [fieldWrite('tenancyType', { bound: 'typed' }), { name: 'read_file', args: { file_path: '/flow/flow.md' } }] }, { text: 'ok' }]);
   const host = makeHost({ gateway: gw.fetch });
   host.caseOpenNow = true;
-  await createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT }).start();
+  await createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT, route: RSR_ROUTE }).start();
   assert.equal(host.flowNow.fields.tenancyType.bound, undefined);
   assert.equal((JSON.stringify(gw.requests[1].body.messages.slice(-2)).match(/A case is open/g) || []).length, 2);
 });
@@ -373,7 +373,7 @@ test('a start that is cancelled or fails ends the conversation: nothing can be s
   const g2 = scriptedGateway([]);
   const host = makeHost({ gateway: g2.fetch });
   host.config = async () => { throw new Error('Review and enable the remote AI in Settings'); };
-  const s2 = createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT });
+  const s2 = createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT, route: RSR_ROUTE });
   await assert.rejects(s2.start(), /Review and enable/);
   assert.equal(s2.closed, true);
 });
@@ -403,7 +403,7 @@ test('the policy, on every turn and every request: the assistant turned off, an 
   const h = makeHost({ gateway: mid.fetch });
   const turnOff = h.updateFlow;
   h.updateFlow = async (fn) => { h.policyNow = { values: { gateway: { assistant: false } }, locked: new Set() }; return turnOff(fn); };
-  const r = await createSession({ bundle, host: h, flowId: 'f', systemPrompt: PROMPT }).start();
+  const r = await createSession({ bundle, host: h, flowId: 'f', systemPrompt: PROMPT, route: RSR_ROUTE }).start();
   assert.equal(r.ok, false);
   assert.equal(mid.requests.length, 1);
   assert.ok(h.events.some((e) => e.type === 'refused' && /turned off the assistant/.test(e.why)));
@@ -437,7 +437,7 @@ async function runChanged(script, change, options = {}) {
   host.updateFlow = (fn) => update((f) => { if (started) change(f); return fn(f); });
   const preview = host.preview;
   host.preview = async (r, o) => { const out = await preview(r, o); if (r.purpose === 'assistant-start') started = true; return out; };
-  const session = createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT });
+  const session = createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT, route: RSR_ROUTE });
   await session.start();
   return { gw, host, session };
 }
@@ -469,11 +469,11 @@ test('N2: words the person redacted in the what’s-new preview stay a placehold
 
 test('the what’s-new check is by line: the same words in another order are shown first; refused, they never leave', async () => {
   const flow = draftOf();
-  const name = pageOf(flow, 'p-s4').name;
+  const name = pageOf(flow, 'p-s34').name;
   const reordered = name.split(' ').reverse().join(' ');
   assert.notEqual(reordered, name);
   const { gw, host } = await runChanged([{ calls: [{ name: 'read_file', args: { file_path: '/flow/flow.md' } }] }, { text: 'ok' }],
-    (f) => { pageOf(f, 'p-s4').name = reordered; },
+    (f) => { pageOf(f, 'p-s34').name = reordered; },
     { flow, decide: (r) => (r.purpose === 'assistant-flow' ? 'refuse' : 'accept') });
   const shown = host.previews.filter((p) => p.purpose === 'assistant-flow');
   assert.equal(shown.length, 1);
@@ -547,7 +547,7 @@ test('a note kept already is never replaced unread; replacing one the assistant 
   const gw = scriptedGateway([{ calls: [{ name: 'read_file', args: { file_path: '/memory/notes.md' } }] }, write, { text: 'ok' }]);
   const host = makeHost({ gateway: gw.fetch, notes });
   host.keepNotes = false;
-  await createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT }).start();
+  await createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT, route: RSR_ROUTE }).start();
   assert.deepEqual(host.notesData, notes);
   assert.match(lastTold(gw, 2), /The person didn’t keep the note/);
 });
@@ -565,7 +565,7 @@ test('make_template on a form: the test’s boxes are given as keys; a failed on
     return { found: 1, test: { ok: false, failed: failedKeys(host.flowNow, pageOf(host.flowNow, 'p-s36'), test) } };
   } });
   void failing;
-  await createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT }).start();
+  await createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT, route: RSR_ROUTE }).start();
   assert.match(lastTold(gw, 3), /The test failed for `monthlyRent`\. Unbound: `monthlyRent`\./);
   assert.equal(host.flowNow.fields.monthlyRent.bound, undefined);
   assert.ok(!sentText(gw).includes('#r-rent'), 'never a box');

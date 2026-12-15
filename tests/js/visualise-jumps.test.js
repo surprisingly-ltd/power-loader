@@ -60,7 +60,7 @@ test('a graph case’s path: its steps in the order walked, its route by the ans
   setManual(c, ask.go.field, answer);
   for (const s of lib.steps) if (stepStatus(c, s, lib) !== 'skipped') markStep(c, s.id, true, '2026-12-14T00:00:00.000Z');
   const path = pathOf(c, lib, (s) => stepStatus(c, s, lib));
-  assert.equal(path.route, `${ask.id}=${answer}`);
+  assert.deepEqual(path.route, [[ask.id, answer]]);
   assert.ok(path.steps.every((s) => s.how === 'done'));
   assert.equal(path.steps[0].id, lib.steps[0].id);
   assert.equal(path.cut, undefined);
@@ -103,7 +103,7 @@ test('a large process’s shape: generated, checked, drafted, drawn, checked as 
   time('validateFlow', () => validateFlow(flow));
   // 200 kept paths of 300 steps each, counted onto the graph.
   const ids = g.nodes.filter((x) => x.type === 'page').map((x) => x.id);
-  const paths = Array.from({ length: 200 }, (_, k) => ({ route: '', answers: [], steps: ids.filter((_, i) => (i + k) % 3 === 0).map((id) => ({ id, how: 'done' })) }));
+  const paths = Array.from({ length: 200 }, (_, k) => ({ route: [], answers: [], steps: ids.filter((_, i) => (i + k) % 3 === 0).map((id) => ({ id, how: 'done' })) }));
   time('pathCounts', () => pathCounts(g, paths));
   // Each a fraction of a second on a laptop; generous here, as CI machines vary.
   for (const [k, ms] of Object.entries(times)) assert.ok(ms < 3000, `${k} took ${ms} ms: ${JSON.stringify(times)}`);

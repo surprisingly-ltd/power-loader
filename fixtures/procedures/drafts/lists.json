@@ -2,7 +2,7 @@
   "about": "The flow draftFromProcedure() must give for valid/lists.json with the inputs below (fields: a library fields.json; systems: this computer’s addresses). flow.procedure.doc, the copy of the procedure, is left out here and checked by the test.",
   "input": {},
   "flow": {
-    "schema": "powerloader-flow/1",
+    "schema": "powerloader-flow/5",
     "id": "f-household-grant",
     "name": "Household grant",
     "guidance": "",
@@ -136,14 +136,21 @@
         "required": [],
         "draft": null,
         "step": {
-          "text": "On the case page, note the people in the household.\nOpen the next person in the household, and note their name, weekly income and date of birth.\n“Is there anyone else in the household you haven’t noted yet?” is worked out from the case’s values: check it, and change it if it’s wrong\n“Is the household’s weekly income, everyone added up, under £600?” is worked out from the case’s values: check it, and change it if it’s wrong\nNote the highest weekly income.\nNote the date of birth of the eldest.",
+          "text": "On the case page, note the people in the household.\nOpen the next person in the household, and note their name, weekly income and date of birth.\n“Is there anyone else in the household you haven’t noted yet?” is worked out from the case’s values: check it, and change it if it’s wrong",
           "links": []
         },
         "procedure": [
           "s1",
           "s2"
         ],
-        "drafted": true
+        "drafted": true,
+        "next": "p-s4",
+        "go": {
+          "field": "isThereAnyoneElseInTheHouseholdYouHavenT",
+          "to": {
+            "Yes": "p-back-s3-1"
+          }
+        }
       },
       {
         "id": "p-back-s3-1",
@@ -154,12 +161,7 @@
         "draft": null,
         "step": {
           "text": "",
-          "links": [],
-          "when": {
-            "field": "isThereAnyoneElseInTheHouseholdYouHavenT",
-            "is": "equals",
-            "value": "Yes"
-          }
+          "links": []
         },
         "procedure": [],
         "drafted": true,
@@ -168,6 +170,29 @@
           "procedure": {
             "step": "s3",
             "answer": "Yes"
+          }
+        },
+        "next": "p-s4"
+      },
+      {
+        "id": "p-s4",
+        "role": "guide",
+        "name": "Is the household’s weekly income, everyone added up, under £600?",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "“Is the household’s weekly income, everyone added up, under £600?” is worked out from the case’s values: check it, and change it if it’s wrong",
+          "links": []
+        },
+        "procedure": [],
+        "drafted": true,
+        "next": "p-s7",
+        "go": {
+          "field": "isTheHouseholdSWeeklyIncomeEveryoneAdded",
+          "to": {
+            "Under £600": "p-s5"
           }
         }
       },
@@ -183,12 +208,7 @@
         "draft": null,
         "step": {
           "text": "Fill in the grant application, with each person in the household.",
-          "links": [],
-          "when": {
-            "field": "isTheHouseholdSWeeklyIncomeEveryoneAdded",
-            "is": "equals",
-            "value": "Under £600"
-          }
+          "links": []
         },
         "procedure": [
           "s5"
@@ -210,24 +230,37 @@
         },
         "step": {
           "text": "Tell the Grants Team, with a line for each person.",
-          "links": [],
-          "when": {
-            "field": "isTheHouseholdSWeeklyIncomeEveryoneAdded",
-            "is": "equals",
-            "value": "Under £600"
-          }
+          "links": []
         },
         "procedure": [
           "s6"
         ],
         "drafted": true
+      },
+      {
+        "id": "p-s7",
+        "role": "guide",
+        "name": "Note the highest weekly income.",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Note the highest weekly income.\nNote the date of birth of the eldest.",
+          "links": []
+        },
+        "procedure": [],
+        "drafted": true,
+        "end": true
       }
     ],
     "journey": [
       "p-s1",
       "p-back-s3-1",
+      "p-s4",
       "p-s5",
-      "p-s6"
+      "p-s6",
+      "p-s7"
     ],
     "timelines": [],
     "procedure": {

@@ -7,11 +7,12 @@ import './lib/locators.js';
 import { mutateStorage, registerStorageWriter } from './lib/storage.js';
 import { clearCaseAtStart, clearExpiredCase, clearsAfter, clearsAt, completeTeardown } from './lib/teardown.js';
 import { registerPageRoutes } from './lib/pages.js';
-import { ask, caseLibrary, currentAccess, migrateFlows, pruneBlockedOrigins, updateCase } from './lib/core.js';
+import { ask, caseLibrary, currentAccess, migrateFlows, pruneBlockedOrigins, updateCase, upgradeFlows } from './lib/core.js';
 import { libraryConfig, libraryOrigin, syncLibrary } from './lib/library-sync.js';
 import { endpointPattern } from './lib/ai/settings.js';
 import { visitEvent } from './lib/visits.js';
 import { applyRetention, logEvent } from './lib/activity.js';
+import { countsAtEnd, monthOf } from './lib/counts.js';
 import { getPolicy } from './lib/policy.js';
 import { pruneBookmarks } from './lib/bookmarks.js';
 import { toolOn } from './lib/tools.js';
@@ -19,7 +20,8 @@ import { watchFilterScripts } from './lib/filter-scripts.js';
 
 registerStorageWriter();
 // Flows kept under the single key of versions before 1.6 move to a key each.
-migrateFlows().catch((e) => console.warn('Power Loader could not move the flows to their own keys', e.name));
+// Then flows kept before every flow was one model are brought up to it (docs/plans/one-model.md).
+migrateFlows().then(() => upgradeFlows()).catch((e) => console.warn('Power Loader could not move the flows to their own keys or bring them up to date', e.name));
 registerPageRoutes({ ask });
 watchFilterScripts();
 
@@ -52,13 +54,17 @@ browser.tabs.onActivated.addListener(({ tabId }) => {
   browser.tabs.get(tabId).then((tab) => logVisit(tab, 'switch'), () => {});
 });
 
-// Kept logs past the retention period are deleted.
+// Kept logs past the retention period are deleted. So are visit counts when counting is off (the caseworker's
+// choice, the organisation's or the build's), and a procedure's counts kept too long (lib/counts.js KEEP_MONTHS).
 async function retain() {
-  const days = (await getPolicy()).values.activityLog.retentionDays;
-  await mutateStorage(({ processLog = [] }) => {
+  const policy = await getPolicy();
+  const days = policy.values.activityLog.retentionDays;
+  await mutateStorage(({ processLog = [], visitCounts = null, settings }) => {
     const kept = applyRetention(processLog, days);
-    return kept.length === processLog.length ? { result: 0 } : { patch: { processLog: kept }, result: processLog.length - kept.length };
-  }, ['processLog']);
+    const counts = countsAtEnd(visitCounts, { policy, settings, month: monthOf() });
+    const patch = { ...(kept.length === processLog.length ? {} : { processLog: kept }), ...(counts === visitCounts ? {} : { visitCounts: counts }) };
+    return Object.keys(patch).length ? { patch, result: processLog.length - kept.length } : { result: 0 };
+  }, ['processLog', 'visitCounts', 'settings']);
 }
 
 // Host permissions for sites the rules block entirely are removed: at startup, when the rules change (the

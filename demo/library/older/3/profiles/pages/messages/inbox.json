@@ -1,0 +1,29 @@
+{
+  "schema": "powerloader-profile/2",
+  "id": "messages/inbox",
+  "kind": "extract",
+  "name": "Team inbox",
+  "version": "v1",
+  "fetchOnly": true,
+  "match": [
+    "http://localhost:8787/demo/messages/index*"
+  ],
+  "urlPattern": "http://localhost:8787/demo/messages/index.html",
+  "fields": {
+    "items": [
+      "page.locator('#inbox tbody tr')",
+      {
+        "@type": "inboxItem",
+        "href": "row.locator('a').getAttribute('href') | abs",
+        "messageId": "row.getAttribute('data-message')"
+      }
+    ]
+  },
+  "expect": [
+    {
+      "check": "expect(page.locator('#inbox')).not.toHaveCount(0)",
+      "kind": "page",
+      "message": "This isn’t the page this template reads"
+    }
+  ]
+}

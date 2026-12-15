@@ -1,0 +1,239 @@
+{
+  "schema": "powerloader-procedure/2",
+  "id": "tenancy-records-check",
+  "name": "Tenancy records check",
+  "version": "1",
+  "summary": "Gather a tenant's figures from Tenancy Records and send them to the income team",
+  "tags": [
+    "housing",
+    "records"
+  ],
+  "source": {
+    "updated": "2026-12-11"
+  },
+  "systems": [
+    {
+      "id": "records",
+      "name": "Tenancy Records",
+      "hint": "Find the record by the HH- reference"
+    }
+  ],
+  "intro": "Team leader's notes for checking a tenancy in Tenancy Records before the income team reviews it. Tenancy Records is fiddly: things are hidden behind tabs and buttons.",
+  "values": [
+    {
+      "id": "nino",
+      "name": "NI number",
+      "type": "nino"
+    },
+    {
+      "id": "email",
+      "name": "Email address",
+      "type": "email"
+    },
+    {
+      "id": "dob",
+      "name": "Date of birth",
+      "type": "date"
+    },
+    {
+      "id": "phone",
+      "name": "Phone number",
+      "type": "phone"
+    },
+    {
+      "id": "ucRef",
+      "name": "UC reference"
+    },
+    {
+      "id": "tenancyRef",
+      "name": "Tenancy reference"
+    },
+    {
+      "id": "tenancyType",
+      "name": "Tenancy type"
+    },
+    {
+      "id": "noticeServed",
+      "name": "Notice served",
+      "type": "date"
+    },
+    {
+      "id": "monthlyRent",
+      "name": "Monthly rent",
+      "type": "money"
+    },
+    {
+      "id": "housingElement",
+      "name": "UC housing element",
+      "type": "money"
+    },
+    {
+      "id": "employer",
+      "name": "Employer"
+    },
+    {
+      "id": "weeklyIncome",
+      "name": "Weekly income",
+      "type": "money"
+    },
+    {
+      "id": "arrears",
+      "name": "Arrears",
+      "type": "money"
+    },
+    {
+      "id": "agreementDate",
+      "name": "Tenancy agreement signed",
+      "type": "date"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "kind": "visit",
+      "system": "records",
+      "text": "open the tenant's record in Tenancy Records (All records, then their HH- reference)",
+      "url": "http://localhost:8787/demo/handbook/tenancy-records-check/s1.html"
+    },
+    {
+      "id": "s2",
+      "kind": "read",
+      "system": "records",
+      "text": "NI number - it's under the Identity tab",
+      "reads": [
+        "nino"
+      ],
+      "url": "http://localhost:8787/demo/handbook/tenancy-records-check/s2.html"
+    },
+    {
+      "id": "s3",
+      "kind": "read",
+      "system": "records",
+      "text": "email address - under the Contact tab (click it, it takes a moment)",
+      "reads": [
+        "email"
+      ],
+      "url": "http://localhost:8787/demo/handbook/tenancy-records-check/s3.html"
+    },
+    {
+      "id": "s4",
+      "kind": "read",
+      "system": "records",
+      "text": "date of birth - the record only shows their age, hover over it to see the date",
+      "reads": [
+        "dob"
+      ],
+      "url": "http://localhost:8787/demo/handbook/tenancy-records-check/s4.html"
+    },
+    {
+      "id": "s5",
+      "kind": "read",
+      "system": "records",
+      "text": "phone number - it's on the Call button at the top (hover over it)",
+      "reads": [
+        "phone"
+      ],
+      "url": "http://localhost:8787/demo/handbook/tenancy-records-check/s5.html"
+    },
+    {
+      "id": "s6",
+      "kind": "read",
+      "system": "records",
+      "text": "Universal Credit reference (UC-...) - the third card under Linked records",
+      "reads": [
+        "ucRef"
+      ],
+      "url": "http://localhost:8787/demo/handbook/tenancy-records-check/s6.html"
+    },
+    {
+      "id": "s7",
+      "kind": "read",
+      "system": "records",
+      "text": "tenancy reference and tenancy type (press Show more under Tenancy for the type)",
+      "reads": [
+        "tenancyRef",
+        "tenancyType"
+      ],
+      "url": "http://localhost:8787/demo/handbook/tenancy-records-check/s7.html"
+    },
+    {
+      "id": "s8",
+      "kind": "read",
+      "system": "records",
+      "text": "date the notice was served - the Date under Notice, NOT the one under Tenancy",
+      "reads": [
+        "noticeServed"
+      ],
+      "url": "http://localhost:8787/demo/handbook/tenancy-records-check/s8.html"
+    },
+    {
+      "id": "s9",
+      "kind": "read",
+      "system": "records",
+      "text": "monthly rent - Charges table, Rent row, Monthly column",
+      "reads": [
+        "monthlyRent"
+      ],
+      "url": "http://localhost:8787/demo/handbook/tenancy-records-check/s9.html"
+    },
+    {
+      "id": "s10",
+      "kind": "read",
+      "system": "records",
+      "text": "UC housing element (under Universal Credit, the pence are the small numbers)",
+      "reads": [
+        "housingElement"
+      ],
+      "url": "http://localhost:8787/demo/handbook/tenancy-records-check/s10.html"
+    },
+    {
+      "id": "s11",
+      "kind": "read",
+      "system": "records",
+      "text": "employer and weekly income under Income - these take a few seconds to come up, wait for them",
+      "reads": [
+        "employer",
+        "weeklyIncome"
+      ],
+      "url": "http://localhost:8787/demo/handbook/tenancy-records-check/s11.html"
+    },
+    {
+      "id": "s12",
+      "kind": "read",
+      "system": "records",
+      "text": "arrears - in the Rent account box at the bottom",
+      "reads": [
+        "arrears"
+      ],
+      "url": "http://localhost:8787/demo/handbook/tenancy-records-check/s12.html"
+    },
+    {
+      "id": "s13",
+      "kind": "visit",
+      "system": "records",
+      "text": "open Letters (link at the bottom of the record)",
+      "url": "http://localhost:8787/demo/handbook/tenancy-records-check/s13.html"
+    },
+    {
+      "id": "s14",
+      "kind": "read",
+      "system": "records",
+      "text": "date the tenancy agreement was signed - find the Tenancy agreement signed letter, it may be on page 2 or 3",
+      "reads": [
+        "agreementDate"
+      ],
+      "url": "http://localhost:8787/demo/handbook/tenancy-records-check/s14.html"
+    },
+    {
+      "id": "s15",
+      "kind": "email",
+      "text": "email the income team (income.team@example.org) with the figures",
+      "email": {
+        "to": "income.team@example.org",
+        "subject": "Records check {tenancyRef}",
+        "body": "Records check for {tenancyRef} (UC {ucRef}).\n\nMonthly rent {monthlyRent}, UC housing element {housingElement}, arrears {arrears}. Weekly income {weeklyIncome} from {employer}.\nNotice served {noticeServed}. Tenancy agreement signed {agreementDate}."
+      },
+      "url": "http://localhost:8787/demo/handbook/tenancy-records-check/s15.html"
+    }
+  ]
+}

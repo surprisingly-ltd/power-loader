@@ -82,17 +82,17 @@ test('a flow’s pages carry notes: checked, compiled to steps.json, exported an
   assert.deepEqual(notesOf(inp), []);
   // A team library's own steps.json isn't read at all: steps belong to a flow.
   const team = demoSet();
-  team.files['steps.json'] = { schema: 'powerloader-steps/1', steps: [] };
+  team.files['steps.json'] = { schema: 'powerloader-steps/4', steps: [] };
   const teamLib = indexLibrary(team, { approvedHosts: ['localhost:8787'] });
   assert.match(teamLib.problems.find((p) => p.path === 'steps.json').errors[0], /steps belong to a flow/);
   // The set a flow compiles to, with a bad note (an imported flow is untrusted too): reported and not used.
   const set = { ...demoSet(), flow: { id: 'f-x', name: 'Imported' } };
-  set.files['steps.json'] = { schema: 'powerloader-steps/1', steps: [{ id: 'g', name: 'Queue', role: 'guide', text: '', url: `${base}cases.html`, match: [`${base}cases.html*`], annotations: [{ id: 'x', selector: '#q', type: 'expanded', style: 'position:fixed', html: '<iframe src=x></iframe>' }] }] };
+  set.files['steps.json'] = { schema: 'powerloader-steps/4', steps: [{ id: 'g', name: 'Queue', role: 'guide', text: '', url: `${base}cases.html`, match: [`${base}cases.html*`], annotations: [{ id: 'x', selector: '#q', type: 'expanded', style: 'position:fixed', html: '<iframe src=x></iframe>' }] }] };
   const lib = indexLibrary(set, { approvedHosts: ['localhost:8787'] });
   const errs = lib.problems.find((p) => p.path === 'steps.json')?.errors || [];
   assert.ok(errs.some((e) => /position/.test(e)) && errs.some((e) => /<iframe>/.test(e)), errs.join('\n'));
   assert.deepEqual(lib.steps || [], [], 'its steps aren’t used');
-  assert.deepEqual(validateSteps({ schema: 'powerloader-steps/1', steps: [] }), []);
+  assert.deepEqual(validateSteps({ schema: 'powerloader-steps/4', steps: [] }), []);
   assert.ok(compileFlow(flow).files);
 });
 

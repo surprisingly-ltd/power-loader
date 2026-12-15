@@ -192,7 +192,7 @@ test('set_condition: proposed for review on a page or a step’s page; replaces 
   assert.deepEqual(pageOf(flow, 'p-s20').step.when, w);
   assert.equal(pageOf(flow, 'p-s20').step.whenBy, 'ai');
   assert.ok(pageOf(flow, 'p-s20').drafted, 'still as drafted');
-  // Its own proposal, and the draft's condition (p-s4's, from its path), can be replaced; by a procedure step too.
+  // Its own proposal can be replaced, and a drafted page given one; by a procedure step too.
   setCondition(flow, { step: 'p-s20', when: [w, { field: 'tenancyRef', is: 'present' }] });
   assert.equal(pageOf(flow, 'p-s20').step.when.length, 2);
   assert.match(setCondition(flow, { step: 's9', when: { field: 'tenancyRef', is: 'missing' } }), /`p-s9` is now/);
@@ -208,6 +208,7 @@ test('set_condition: proposed for review on a page or a step’s page; replaces 
   refused(() => setCondition(flow, { step: 'p-s20', when: { field: 'tenancyRef', is: 'missing' } }), /chosen by the person/);
   // A page the person changed: any condition on it that the assistant didn't propose is theirs.
   const other = draftOf();
+  pageOf(other, 'p-s4').step.when = { field: 'tenancyRef', is: 'present' };
   renamePage(pageOf(other, 'p-s4'), 'Urgent referrals');
   refused(() => setCondition(other, { step: 'p-s4', when: { field: 'tenancyRef', is: 'missing' } }), /chosen by the person/);
 });

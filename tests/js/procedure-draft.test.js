@@ -135,9 +135,8 @@ function checkDraft(bp, { fields: library = {}, systems = {} } = {}) {
   const lined = flat.filter((x) => lineOf(x) !== null);
   const cut = notes.some((n) => n.code === 'text-cut');
   const decisionKeyOf = (sid) => fieldsFrom(sid)[0];
-  // A graph's pages have no conditions: where the case goes is on them (go, next, end), checked by routes below.
-  const graph = ['powerloader-procedure/3', 'powerloader-procedure/4'].includes(bp.schema);
-  const whenOf = (path) => (graph ? [] : path.map((x) => ({ field: decisionKeyOf(x.step), is: 'equals', value: x.answer })));
+  // Pages have no conditions: where the case goes is on them (go, next, end), checked by routes below.
+  const whenOf = () => [];
   if (!cut) {
     for (const x of lined) {
       const on = flow.pages.filter((p) => p.step.text.split('\n').includes(lineOf(x)) && isDeepStrictEqual(conditionsOf(p.step.when), whenOf(x.path)));
@@ -192,15 +191,13 @@ function checkDraft(bp, { fields: library = {}, systems = {} } = {}) {
     // A page that goes back is under the answer it was drafted from.
     const back = p.back?.procedure ? [...pathOf.get(p.back.procedure.step), { step: p.back.procedure.step, answer: p.back.procedure.answer }] : null;
     const path = back || (p.procedure.length ? pathOf.get(p.procedure[0]) : holds ? holds.path : []);
-    const want = graph ? [] : path.map((x) => ({ field: decisionKey(x.step), is: 'equals', value: x.answer }));
-    assert.deepEqual(conditionsOf(p.step.when), want, `page ${p.id}'s condition is its path`);
-    if (want.length === 1) assert.ok(!Array.isArray(p.step.when), 'one condition is kept on its own');
+    assert.equal(p.step.when, undefined, `page ${p.id} has no condition: the pages before it say where the case goes`);
     if (p.role === 'output') for (const k of p.required) assert.ok(uses.get(k)?.has('reads'), `${p.id} requires only read values`);
     const on = p.procedure.map((sid) => flat.find((x) => x.step.id === sid).step).find((s) => ['visit', 'read', 'fill'].includes(kindOf(s)) && typeof s.system === 'string');
     assert.equal(p.url, on && Object.hasOwn(systems, on.system) ? systems[on.system] : '', `page ${p.id} has its system's address, if this computer has one`);
     assert.equal(p.drafted, true);
   }
-  if (graph) checkRoutes(bp, flow, fieldsFrom);
+  checkRoutes(bp, flow, fieldsFrom);
   assert.deepEqual(flow.journey, flow.pages.map((p) => p.id));
   assert.equal(new Set(flow.journey).size, flow.pages.length, 'page ids are unique');
   // A form to fill, unless the procedure ends with an email, a document or a note instead (a flow with no online form).
@@ -416,7 +413,7 @@ test('a check is a rule on every form at its path or under it that fills a gathe
   assert.deepEqual(branches.notes.filter((n) => n.code === 'check-not-rule'), [{ code: 'check-not-rule', step: 'c4', text: 'Step c4 checks amount, but no form that fills it is on the step’s branch, so the caseworker confirms it' }]);
 });
 
-test('a decision is a choice the caseworker types, asked on the page before it at its path, and every step under it has its condition', () => {
+test('a decision is a choice the caseworker types, asked on the page before it, its answers where the case goes on to', () => {
   const { flow } = draft(bp([
     { id: 'r', kind: 'read', system: 'a', text: 'Read', reads: ['x'] },
     { id: 'd', kind: 'decide', text: 'Which way?', answers: [
@@ -425,19 +422,21 @@ test('a decision is a choice the caseworker types, asked on the page before it a
   ], { ...sys, ...vals('x') }));
   assert.deepEqual(flow.fields.whichWay, { label: 'Which way?', type: 'choice', options: ['Left', 'Right'], manual: true, procedure: 'd', drafted: true });
   assert.equal(pageWith(flow, 'r').step.text, 'Read\nAnswer “Which way?”');
-  // A decision first in its branch is asked on a page of its own there, never on a page with another condition.
+  // The first answer goes on to the next page; another goes where its steps are. No page has a condition.
+  assert.deepEqual(pageWith(flow, 'r').go, { field: 'whichWay', to: { Right: 'p-o' } });
+  // A decision first in its branch is asked on a page of its own there.
   const asked = flow.pages.find((p) => p.step.text === 'Answer “And then?”');
-  assert.deepEqual([asked.id, asked.name, asked.procedure, asked.step.when], ['p-d2', 'And then?', [], { field: 'whichWay', is: 'equals', value: 'Left' }]);
+  assert.deepEqual([asked.id, asked.name, asked.procedure, asked.go, asked.end], ['p-d2', 'And then?', [], { field: 'andThen', to: { Up: 'p-f' } }, true]);
   assert.deepEqual(flow.journey.slice(0, 3), ['p-r', 'p-d2', 'p-f'], 'asked before the pages its answers lead to');
-  assert.deepEqual(pageWith(flow, 'f').step.when, [{ field: 'whichWay', is: 'equals', value: 'Left' }, { field: 'andThen', is: 'equals', value: 'Up' }]);
-  assert.deepEqual(pageWith(flow, 'o').step.when, { field: 'whichWay', is: 'equals', value: 'Right' }, 'a branch with only words gets a page of its own');
+  assert.ok(flow.pages.every((p) => p.step.when === undefined));
+  assert.deepEqual([pageWith(flow, 'o').role, pageWith(flow, 'o').end], ['guide', true], 'a branch with only words gets a page of its own');
   // A procedure that starts with a question starts with a page to visit for it.
   const first = draft(bp([{ id: 'd', kind: 'decide', text: 'Q?', answers: [{ answer: 'Yes', steps: [{ id: 'r', kind: 'read', system: 'a', text: 'R', reads: ['x'] }] }, { answer: 'No' }] }], { ...sys, ...vals('x') }));
   assert.deepEqual(first.flow.pages.map((p) => [p.id, p.name, p.step.text]), [['p-start', 'Start', 'Answer “Q?”'], ['p-r', 'R', 'R'], ['p-form', 'Form to fill', '']]);
   assert.ok(first.notes.some((n) => n.code === 'start'));
-  // With an always-needed first page, the question goes there.
+  // A question first is asked on the page before it, a start page, whatever comes after it.
   const empty = draft(bp([{ id: 'd', kind: 'decide', text: 'Q?', answers: [{ answer: 'Yes' }, { answer: 'No' }] }, { id: 'r', kind: 'read', system: 'a', text: 'R', reads: ['x'] }], { ...sys, ...vals('x') }));
-  assert.equal(pageWith(empty.flow, 'r').step.text, 'Answer “Q?”\nR');
+  assert.deepEqual(empty.flow.pages.slice(0, 2).map((p) => p.step.text), ['Answer “Q?”', 'R']);
   // A note in a branch: on the page before it there; with none, the first page there; never one outside.
   const notes = draft(bp([
     { id: 'r', kind: 'read', system: 'a', text: 'R', reads: ['x'] },
@@ -448,7 +447,8 @@ test('a decision is a choice the caseworker types, asked on the page before it a
   assert.equal(pageWith(notes, 'r').step.text, 'R\nAnswer “Q?”');
   assert.equal(pageWith(notes, 'v').step.text, 'Note first\nV\nNote after');
   const own = notes.pages.find((p) => p.step.text === 'Only a note');
-  assert.deepEqual([own.id, own.procedure, own.step.when], ['p-n3', [], { field: 'q', is: 'equals', value: 'No' }]);
+  assert.deepEqual([own.id, own.procedure, own.step.when], ['p-n3', [], undefined]);
+  assert.equal(pageWith(notes, 'r').go.to.No, 'p-n3', 'its answer goes to it');
 });
 
 test('an email copies its words and keeps only recipients that are email addresses, noting each kept one and each {name}', () => {
@@ -581,12 +581,12 @@ test('the demo’s Rent support review drafts its decisions, its monthly-rent ru
     ['the demo flow’s form has the same rule', () => formRule.below, RENT_LIMIT],
     ['what a higher rent means, on the Harbour Homes page', () => [byStep('s46').id, linesOf(byStep('s46')).includes(doc.steps.find((s) => s.id === 's46').text)], ['p-s15', true]],
     ['a choice for “Is there a landlord reference on the case?”', () => fieldFrom(flow, 's10').options, ['No', 'Yes']],
-    ['the email to the client only when there is no landlord reference', () => byStep('s11').step.when.value, 'No'],
+    ['the email to the client only when there is no landlord reference', () => [byStep('s9').go.to, byStep('s9').next, byStep('s11').id], [{ No: 'p-s11' }, 'p-s15', 'p-s11']],
     ['the email to the income team, with its address, noted', () => [byStep('s41').email.to, notes.some((n) => n.code === 'email-recipient' && n.step === 's41')], ['income.team@example.org', true]],
     ['the client’s address, a value of the procedure, kept', () => byStep('s11').email.to, '{email}'],
     ['the email’s subject and body copied', () => [byStep('s11').email.subject, byStep('s11').email.body.startsWith('Dear {firstName} {lastName},')], ['Your rent support review: case {caseRef}', true]],
-    ['a decision of three answers, each on its own page', () => ['s23', 's26', 's27'].map((sid) => byStep(sid).step.when.value), ['The date of birth or the NI number differs', 'Only the spelling of the name differs', 'Otherwise']],
-    ['an answer with no steps has no page', () => flow.pages.filter((p) => p.step.when?.field === fieldKeyOf(flow, 's3') && p.step.when.value === 'No'), []],
+    ['a decision of three answers, each on its own page', () => [byStep('s20').go.to, journeyOf(flow)[journeyOf(flow).indexOf(byStep('s20')) + 1].id, ['s23', 's26', 's27'].map((sid) => byStep(sid).id)], [{ 'Only the spelling of the name differs': 'p-s26', Otherwise: 'p-s27' }, 'p-s23', ['p-s23', 'p-s26', 'p-s27']]],
+    ['an answer with no steps has no page: it goes on past the others', () => [byStep('s1').go, byStep('s1').next], [{ field: fieldKeyOf(flow, 's3'), to: { Yes: 'p-s4' } }, 'p-s9']],
     ['visits on the case’s system join its page', () => ['s6', 's7', 's8'].map((sid) => byStep(sid).id), ['p-s9', 'p-s9', 'p-s9']],
     ['a visit to another system is a page to visit', () => [byStep('s20').role, byStep('s20').id], ['guide', 'p-s20']],
     ['the review form, filled with the library’s fields, requiring what is read', () => [byStep('s36').role, byStep('s36').required.includes('monthlyRent'), byStep('s36').required.includes('recommendation')], ['output', true, false]],
@@ -605,13 +605,11 @@ test('the demo’s Change of circumstances drafts its nested decision, its rules
   const doc = demoDoc('change-of-circumstances');
   const { flow, notes } = checkDraft(doc, { fields: demoFields });
   const byStep = (sid) => pageWith(flow, sid);
-  const income = { field: fieldKeyOf(flow, 's7'), is: 'equals', value: 'income' };
-  const caughtUp = (value) => ({ field: fieldKeyOf(flow, 's18'), is: 'equals', value });
   rows([
     ['a check equal to a constant, on a value never read: a yes/no, and the value typed', () => [fieldFrom(flow, 's2').type, flow.fields.caseType.manual, flow.pages.some((p) => p.form?.rules?.some((r) => r.procedure === 's2'))], ['boolean', true, false]],
     ['a check above a constant: a rule on the form that fills it', () => byStep('s15').form.rules, [{ field: 'weeklyIncome', above: 0, procedure: 's21' }]],
-    ['the nested decision asked on the page before it on its branch, the visit to BIV', () => [flow.pages.find((p) => linesOf(p).includes(`Answer “${fieldFrom(flow, 's18').label}”`)).id, byStep('s8').step.when, fieldFrom(flow, 's18').options], ['p-s8', income, ['Yes', 'No']]],
-    ['the pages under it need both answers', () => [byStep('s9').step.when, byStep('s10').step.when], [[income, caughtUp('Yes')], [income, caughtUp('No')]]],
+    ['the nested decision asked on the page before it on its branch, the visit to BIV', () => [flow.pages.find((p) => linesOf(p).includes(`Answer “${fieldFrom(flow, 's18').label}”`)).id, byStep('s6').go.to, fieldFrom(flow, 's18').options], ['p-s8', { moving: 'p-s11', 'anything else': 'p-s12' }, ['Yes', 'No']]],
+    ['the pages under it: one for each answer, both going on to the form', () => [byStep('s8').go.to, byStep('s9').next, byStep('s10').next], [{ No: 'p-s10' }, 'p-s15', 'p-s15']],
     ['an instruction on no system under it: a page to visit of its own, with no address', () => [byStep('s10').role, byStep('s10').procedure, byStep('s10').url], ['guide', ['s10'], '']],
     ['pages of words only need no address: no check asks for one', () => validateFlow(flow).filter((i) => i.code === 'guide-unbound').map((i) => i.pageId), ['p-s1', 'p-s4', 'p-s8']],
     ['a visit before a question is a page to visit of its own', () => [byStep('s8').role, byStep('s8').procedure], ['guide', ['s8']]],
@@ -622,7 +620,7 @@ test('the demo’s Change of circumstances drafts its nested decision, its rules
     ['the email: the address kept and noted, the cc in words left for the person', () => [byStep('s17').email.to, byStep('s17').email.cc, notes.some((n) => n.code === 'email-recipient' && n.step === 's17')], ['income.team@example.org', '', true]],
     ['submitting is a line on the form’s page; the reference after it a page to clip, on no system', () => [byStep('s23').id, byStep('s24').role, byStep('s24').url, flow.fields.cocRef.manual ?? false], ['p-s15', 'input', '', false]],
     ['the email’s {names} copied and noted, each a field: the reference from the confirmation screen', () => [byStep('s17').email.subject, byStep('s17').email.body, notes.find((n) => n.code === 'email-placeholder').step, validateFlow(flow).filter((i) => i.code === 'email-bad')], ['CoC in - {cocRef}', 'Change of circumstances {cocRef} is in for {firstName} {lastName}. Arrears are {arrears}.', 's17', []]],
-    ['the email only when the arrears are over £1000', () => byStep('s17').step.when.value, 'Yes'],
+    ['the email only when the arrears are over £1000', () => [byStep('s24').go.to, byStep('s24').end], [{ Yes: 'p-s17' }, true]],
   ]);
 });
 
@@ -700,7 +698,7 @@ function generate(seed) {
   return { schema: 'powerloader-procedure/1', id: `gen-${seed}`, name: `Generated ${seed}`, ...(r() < 0.5 ? { intro: words(20) } : {}), systems, values, steps };
 }
 
-test('500 generated procedures each keep every drafting rule (a failure names its seed)', () => {
+test('500 generated procedures each keep every drafting rule and take every route their procedure does: one model is enough (a failure names its seed)', () => {
   const first = Number(process.env.PROCEDURE_SEED || 1);
   const count = process.env.PROCEDURE_SEED ? 1 : 500;
   for (let seed = first; seed < first + count; seed++) {
@@ -821,7 +819,7 @@ test('what each kind can be made into: what it is drafted as first, then the oth
   assert.equal(makeOptions({ kind: 'check' })[0].label, 'A yes or no the caseworker answers');
 });
 
-test('a removed page’s step made again as its kind is the page drafting made, in its place, with its condition', () => {
+test('a removed page’s step made again as its kind is the page drafting made, in its place, the way to it and on from it as drafted', () => {
   const doc = fixture('claim-review.json');
   const systems = { cms: 'https://cms.example/cases' };
   for (const pid of ['p-s7', 'p-s8', 'p-s9', 'p-s10', 'p-s1']) {
@@ -839,6 +837,9 @@ test('a removed page’s step made again as its kind is the page drafting made, 
     if (pid === 'p-s9') { assert.ok(was.form.rules.length); delete was.form; }
     assert.deepEqual(flow.pages.find((p) => p.id === pid), was, pid);
     assert.deepEqual(journeyOf(flow).map((p) => p.id), order, `${pid} goes back where it was`);
+    const fresh = draftFromProcedure(doc, { systems }).flow;
+    const jumps = (f) => f.pages.map((p) => [p.id, p.go, p.next, p.end]).sort((a, b) => a[0].localeCompare(b[0]));
+    assert.deepEqual(jumps(flow), jumps(fresh), `${pid}: every jump as drafted`);
   }
 });
 
@@ -923,19 +924,17 @@ test('making a step refuses one already in the flow, one it can’t be, an unkno
   assert.deepEqual(flow.procedure.notNeeded, []);
 });
 
-test('a step under a decision whose field is gone is made always needed, and says so; the others keep their condition', () => {
+test('a step under a decision whose field is gone is made on every way, and says so', () => {
   const doc = fixture('nested-10-deep.json');
   const { flow } = draftFromProcedure(doc);
   const deepest = coverage(flow, doc).steps.filter((s) => s.place?.pageId).sort((a, b) => b.path.length - a.path.length)[0];
   const page = flow.pages.find((p) => p.id === deepest.place.pageId);
-  const was = structuredClone(page.step.when);
   drop(flow, page.id);
   const outerKey = Object.keys(flow.fields).find((k) => flow.fields[k].procedure === deepest.path[0].step);
   delete flow.fields[outerKey];
   const out = makeStep(flow, deepest.id, makeOptions(flattenSteps(doc).find((x) => x.step.id === deepest.id).step).find((o) => o.as !== 'line').as);
   assert.match(out.text, /always needed: the flow no longer has the field for a question it is under/);
-  const now = flow.pages.find((p) => p.id === out.pageId).step.when;
-  assert.deepEqual([now].flat(), [was].flat().slice(1));
+  assert.equal(flow.pages.find((p) => p.id === out.pageId).step.when, undefined, 'no condition: where it is in the way says who it is for');
 });
 
 test('not needed: only a step not in the flow; needed after all puts it back', () => {
@@ -1057,10 +1056,9 @@ test('a check can be made a rule on the form drafting would put it on, once that
   assert.ok(!makeOptions(s45, other).some((o) => o.as === 'rule'));
 });
 
-test('a page made under a question whose field is gone: noted until made again, and coverage says it is always needed', () => {
+test('a page made under a question whose field is gone: noted until made again', () => {
   const doc = demoDoc('rent-support-review');
   const { flow } = draftFromProcedure(doc);
-  assert.ok(coverage(flow, doc).steps.every((s) => !s.place?.condition), 'drafted pages have their conditions');
   const key = Object.keys(flow.fields).find((k) => flow.fields[k].procedure === 's10');
   const def = flow.fields[key];
   drop(flow, 'p-s11');
@@ -1069,18 +1067,14 @@ test('a page made under a question whose field is gone: noted until made again, 
   const notes = () => (flow.procedure.notes || []).filter((n) => n.step === 's11' && n.code === 'condition-lost');
   assert.deepEqual(notes().map((n) => n.code), ['condition-lost']);
   assert.match(notes()[0].text, /^Step s11’s page, .*, is always needed: the flow no longer has the field for a question it is under/);
-  assert.equal(coverage(flow, doc).steps.find((s) => s.id === 's11').place.condition, 'lost');
-  // Made again, with the field back: what was said about the step goes, and it has its condition.
+  // Made again, with the field back and asked again: what was said about the step goes, and the answer leads to it.
   drop(flow, 'p-s11');
   flow.fields[key] = def;
+  const asks = flow.pages.find((p) => p.id === 'p-s9');
+  asks.go = { field: key, to: {} };
   makeStep(flow, 's11', 'email');
   assert.deepEqual(notes(), []);
-  assert.equal(coverage(flow, doc).steps.find((s) => s.id === 's11').place.condition, undefined);
-  // The field there, but the page's condition changed from the procedure's answer: said apart from a lost one.
-  flow.pages.find((p) => p.id === 'p-s11').step.when = { field: key, is: 'equals', value: 'Yes' };
-  assert.equal(coverage(flow, doc).steps.find((s) => s.id === 's11').place.condition, 'changed');
-  delete flow.pages.find((p) => p.id === 'p-s11').step.when;
-  assert.equal(coverage(flow, doc).steps.find((s) => s.id === 's11').place.condition, 'changed', 'no condition, the field there');
+  assert.deepEqual(asks.go, { field: key, to: { No: 'p-s11' } });
 });
 
 test('the draft’s notes: one a code and step, gone with the step’s page, and dismissed one at a time', () => {

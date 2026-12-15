@@ -2,7 +2,7 @@
   "about": "The flow draftFromProcedure() must give for valid/when-in-version-1.json with the inputs below (fields: a library fields.json; systems: this computer’s addresses). flow.procedure.doc, the copy of the procedure, is left out here and checked by the test.",
   "input": {},
   "flow": {
-    "schema": "powerloader-flow/1",
+    "schema": "powerloader-flow/5",
     "id": "f-arrears-review",
     "name": "Arrears review",
     "guidance": "",
@@ -163,7 +163,13 @@
         "procedure": [
           "s2"
         ],
-        "drafted": true
+        "drafted": true,
+        "go": {
+          "field": "areTheArrearsMoreThanTheMonthlyChargeRen",
+          "to": {
+            "No": "p-s13"
+          }
+        }
       },
       {
         "id": "p-s4",
@@ -175,15 +181,16 @@
         "match": "",
         "step": {
           "text": "Answer “Is the client 66 or older?”",
-          "links": [],
-          "when": {
-            "field": "areTheArrearsMoreThanTheMonthlyChargeRen",
-            "is": "equals",
-            "value": "Yes"
-          }
+          "links": []
         },
         "procedure": [],
-        "drafted": true
+        "drafted": true,
+        "go": {
+          "field": "isTheClient66OrOlder",
+          "to": {
+            "Under 66": "p-s6"
+          }
+        }
       },
       {
         "id": "p-s5",
@@ -200,24 +207,13 @@
         },
         "step": {
           "text": "Pass the case to the Pension Support Team.",
-          "links": [],
-          "when": [
-            {
-              "field": "areTheArrearsMoreThanTheMonthlyChargeRen",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "isTheClient66OrOlder",
-              "is": "equals",
-              "value": "66 or older"
-            }
-          ]
+          "links": []
         },
         "procedure": [
           "s5"
         ],
-        "drafted": true
+        "drafted": true,
+        "end": true
       },
       {
         "id": "p-s6",
@@ -229,22 +225,17 @@
         "match": "",
         "step": {
           "text": "Answer “Is the client either not working, or getting Universal Credit?”",
-          "links": [],
-          "when": [
-            {
-              "field": "areTheArrearsMoreThanTheMonthlyChargeRen",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "isTheClient66OrOlder",
-              "is": "equals",
-              "value": "Under 66"
-            }
-          ]
+          "links": []
         },
         "procedure": [],
-        "drafted": true
+        "drafted": true,
+        "end": true,
+        "go": {
+          "field": "isTheClientEitherNotWorkingOrGettingUniv",
+          "to": {
+            "Yes": "p-s7"
+          }
+        }
       },
       {
         "id": "p-s7",
@@ -256,27 +247,17 @@
         "match": "",
         "step": {
           "text": "Answer “The arrears must be under £5,000. If they are £5,000 or more, the fund can't he…”",
-          "links": [],
-          "when": [
-            {
-              "field": "areTheArrearsMoreThanTheMonthlyChargeRen",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "isTheClient66OrOlder",
-              "is": "equals",
-              "value": "Under 66"
-            },
-            {
-              "field": "isTheClientEitherNotWorkingOrGettingUniv",
-              "is": "equals",
-              "value": "Yes"
-            }
-          ]
+          "links": []
         },
         "procedure": [],
-        "drafted": true
+        "drafted": true,
+        "end": true,
+        "go": {
+          "field": "theArrearsMustBeUnder5000IfTheyAre5000Or",
+          "to": {
+            "Under £5,000": "p-s9"
+          }
+        }
       },
       {
         "id": "p-s9",
@@ -289,29 +270,7 @@
         "draft": null,
         "step": {
           "text": "The review is due 28 days after the notice was served, or 28 days from today: write it down.\nFill in the hardship application.",
-          "links": [],
-          "when": [
-            {
-              "field": "areTheArrearsMoreThanTheMonthlyChargeRen",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "isTheClient66OrOlder",
-              "is": "equals",
-              "value": "Under 66"
-            },
-            {
-              "field": "isTheClientEitherNotWorkingOrGettingUniv",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "theArrearsMustBeUnder5000IfTheyAre5000Or",
-              "is": "equals",
-              "value": "Under £5,000"
-            }
-          ]
+          "links": []
         },
         "procedure": [
           "s9"
@@ -328,29 +287,7 @@
         "match": "",
         "step": {
           "text": "Wait 14 days.",
-          "links": [],
-          "when": [
-            {
-              "field": "areTheArrearsMoreThanTheMonthlyChargeRen",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "isTheClient66OrOlder",
-              "is": "equals",
-              "value": "Under 66"
-            },
-            {
-              "field": "isTheClientEitherNotWorkingOrGettingUniv",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "theArrearsMustBeUnder5000IfTheyAre5000Or",
-              "is": "equals",
-              "value": "Under £5,000"
-            }
-          ]
+          "links": []
         },
         "procedure": [
           "s10"
@@ -366,34 +303,19 @@
         "draft": null,
         "step": {
           "text": "Note the arrears now.\nAnswer “Are the arrears now less than when you applied?”",
-          "links": [],
-          "when": [
-            {
-              "field": "areTheArrearsMoreThanTheMonthlyChargeRen",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "isTheClient66OrOlder",
-              "is": "equals",
-              "value": "Under 66"
-            },
-            {
-              "field": "isTheClientEitherNotWorkingOrGettingUniv",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "theArrearsMustBeUnder5000IfTheyAre5000Or",
-              "is": "equals",
-              "value": "Under £5,000"
-            }
-          ]
+          "links": []
         },
         "procedure": [
           "s11"
         ],
-        "drafted": true
+        "drafted": true,
+        "end": true,
+        "go": {
+          "field": "areTheArrearsNowLessThanWhenYouApplied",
+          "to": {
+            "No": "p-back-s12-2"
+          }
+        }
       },
       {
         "id": "p-back-s12-2",
@@ -404,34 +326,7 @@
         "draft": null,
         "step": {
           "text": "",
-          "links": [],
-          "when": [
-            {
-              "field": "areTheArrearsMoreThanTheMonthlyChargeRen",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "isTheClient66OrOlder",
-              "is": "equals",
-              "value": "Under 66"
-            },
-            {
-              "field": "isTheClientEitherNotWorkingOrGettingUniv",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "theArrearsMustBeUnder5000IfTheyAre5000Or",
-              "is": "equals",
-              "value": "Under £5,000"
-            },
-            {
-              "field": "areTheArrearsNowLessThanWhenYouApplied",
-              "is": "equals",
-              "value": "No"
-            }
-          ]
+          "links": []
         },
         "procedure": [],
         "drafted": true,
@@ -441,7 +336,8 @@
             "step": "s12",
             "answer": "No"
           }
-        }
+        },
+        "end": true
       },
       {
         "id": "p-s13",
@@ -453,15 +349,11 @@
         "match": "",
         "step": {
           "text": "Give the client advice on paying, and write down what you told them.",
-          "links": [],
-          "when": {
-            "field": "areTheArrearsMoreThanTheMonthlyChargeRen",
-            "is": "equals",
-            "value": "No"
-          }
+          "links": []
         },
         "procedure": [],
-        "drafted": true
+        "drafted": true,
+        "end": true
       }
     ],
     "journey": [

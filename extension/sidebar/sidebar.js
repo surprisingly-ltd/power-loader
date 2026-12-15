@@ -41,7 +41,7 @@ import { fillProfileForCase } from '../lib/fill.js';
 import { arriveInBuild, fixInBuild, flowNotePreview, flowUi, forgetValuesBut, loadFlowEditing, onFlowDragPick, onFlowPicked, renderFlows, startFromFlow, syncFlowPicking } from './flows.js';
 import { clearNotes, syncNotes } from './annotate.js';
 import { autoClipDelay, clipsByItself, openStep, refOnArrival, stepForPage } from '../lib/journey.js';
-import { carryingOn, holdCarryOn } from './carry-on.js';
+import { beginDraw, carryingOn, endDraw, holdCarryOn, resetCarryOn, setCarryOnWhere } from './carry-on.js';
 import { display } from '../lib/fields.js';
 import { accessLayers, allowed, backgroundReading, blockedHere, originVerdict } from '../lib/access.js';
 import { cancelFetches, runAgain, syncLists } from './fetch-ui.js';
@@ -201,8 +201,10 @@ async function refreshPageOnce(seq) {
     try {
       // A page that fetches its data after it loads: its step says how long to wait. Still on it after
       // the wait, and not clipped meanwhile, it's clipped.
+      // Clipped by carrying on, Stop (or a warning that stops it) cancels a clip about to happen.
       const still = () => ui.page?.id === page.id && ui.page?.url === page.url && ui.info?.profile?.id === info.profile.id
-        && data.case && data.case.id === c.id && !data.case.clips.some((x) => x.source === source);
+        && data.case && data.case.id === c.id && !data.case.clips.some((x) => x.source === source)
+        && (data.settings?.autoClip || carryingOn(data));
       const wait = autoClipDelay(activeLib(), info.profile.id);
       if (wait) {
         announce(`Clipping ${info.profile.name} in ${wait / 1000} s, once its data has loaded`);
@@ -583,7 +585,9 @@ function render() {
   const tabs = MODES[mode].filter((key) => !HEAD_TABS.includes(key)).map((key) => ({ key, label: labels[key], ...(key === 'case' && n ? { badge: String(n) } : {}) }));
   if (!MODES[mode].includes(ui.tab)) ui.tab = MODES[mode][0];
   errorPlaced(); // the open step puts the last error in itself; anywhere else it goes at the top
-  // Carrying on by itself happens only on the Case tab, in Casework: elsewhere nothing runs (sidebar/carry-on.js).
+  // Carrying on by itself happens only on the Case tab, in Casework, with the steps card drawn: elsewhere nothing
+  // runs (sidebar/carry-on.js; endDraw() below holds it when the card didn't ask).
+  beginDraw();
   if (ui.tab !== 'case' || mode !== 'casework') holdCarryOn();
   let panel;
   if (ui.info?.kind === 'fullpage' && ui.tab !== 'settings') panel = fullPagePointer();
@@ -607,6 +611,7 @@ function render() {
       h('main', { class: 'sb-body', 'data-scroll': 'body' }, tabPanel('sb', ui.tab, errorPlaced() ? null : errorNotice(), panel)),
       footer()),
     welcome);
+  endDraw();
   // An action's focus that the steps didn't take (no case, another tab): forgotten, not used later.
   if (ui.focusMain === true) ui.focusMain = false;
   // Graphs open in a tab of their own follow what they show.
@@ -619,6 +624,7 @@ function render() {
 
 // Teardown: drop every view that held case data, including unsaved typing.
 function resetCaseViews() {
+  resetCarryOn();
   resetTools();
   resetFilter();
   cancelRunning();
@@ -631,6 +637,8 @@ function resetCaseViews() {
 }
 
 async function init() {
+  // Carrying on by itself runs only in the case, on the tab, it was scheduled in (sidebar/carry-on.js).
+  setCarryOnWhere(() => ({ caseId: data.case?.id ?? null, pageId: ui.page?.id ?? null, ended: !data.case || !!data.caseError }));
   ui.windowId = (await browser.windows.getCurrent()).id;
   // Focus is never lost after an action: when the control that had it goes, the next thing to do takes it.
   // Someone who has gone back to the web page meanwhile is left there.

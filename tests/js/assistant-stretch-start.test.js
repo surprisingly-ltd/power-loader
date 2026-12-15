@@ -33,7 +33,7 @@ test('with no case open, a graph flow is grounded along a route: the start is th
   const first = firstMessage(gw);
   assert.match(first, /one route at a time: no case is open, so ask me which answer to take at each decision/);
   assert.match(first, /## The stretch you are grounding, with a case/);
-  assert.match(first, /This flow is a graph of \d+ pages: you see only the stretch/);
+  assert.match(first, /This flow has \d+ pages: you see only the stretch/);
   assert.ok(first.length / CHARS_PER_TOKEN < 3000, `the start is ${Math.round(first.length / CHARS_PER_TOKEN)} tokens`);
   // What the person let in is the stretch too: the procedure's steps on it, not all 900.
   const parts = host.previews.find((p) => p.purpose === 'assistant-start').parts;

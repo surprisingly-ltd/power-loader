@@ -407,15 +407,15 @@ test('a link pattern that writes a value another way is /3 wherever it is made, 
   assert.equal(d.profile.schema, SCHEMA_3);
   // Made with the value known: /3 from the start.
   assert.equal(newPageDraft({ url, title: 'Statement', known: { tenancyRef: 'HH-31972' }, fields: { tenancyRef: { type: 'text' } } }).profile.schema, SCHEMA_3);
-  // A flow holding one, exported: the template /3 and the flow /2, even if the draft was left at /2 somewhere.
+  // A flow holding one, exported: the template /3, even if the draft was left at /2 somewhere.
   const f = newFlow({ name: 'x' });
   const p = pagesOf(f, 'input')[0];
   p.draft = structuredClone(d);
   p.draft.profile.schema = SCHEMA;
   p.url = 'http://localhost:8787/demo/rents/';
-  assert.equal(flowSchemaFor(f), 'powerloader-flow/2');
+  assert.equal(flowSchemaFor(f), 'powerloader-flow/5');
   const out = exportFlow(f, []);
-  assert.equal(out.schema, 'powerloader-flow/2');
+  assert.equal(out.schema, 'powerloader-flow/5');
   assert.equal(out.pages.find((x) => x.id === p.id).profile.schema, SCHEMA_3);
   // And on the way in.
   const back = structuredClone(out);
@@ -450,7 +450,8 @@ test('prefix and noprefix take a few letters and a separator: never a case’s v
 test('a version this build doesn’t read is refused: form 2 waits for the build that reads it', () => {
   assert.equal(readsSchema('powerloader-form/2'), false);
   assert.equal(readsSchema('powerloader-procedure/2'), true);
-  assert.equal(readsSchema('powerloader-flow/2'), true);
+  assert.equal(readsSchema('powerloader-flow/2'), false, 'a flow in two models: imported as a file, not read from a library');
+  assert.equal(readsSchema('powerloader-flow/5'), true);
   assert.equal(readsSchema('powerloader-profile/3'), true);
   assert.match(validateForm({ schema: 'powerloader-form/2', id: 'a', name: 'A', version: 'v1', fields: [{ key: 'x' }] }, { x: { label: 'x' } })[0], /can’t read/);
   assert.deepEqual(validateForm({ schema: 'powerloader-form/1', id: 'a', name: 'A', version: 'v1', fields: [{ key: 'x' }] }, { x: { label: 'x' } }), []);

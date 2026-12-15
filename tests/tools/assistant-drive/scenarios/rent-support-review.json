@@ -9,6 +9,7 @@
     "A Tell us about a change form in a client's message says what has changed (My income, or I am moving home), its Effective date, and New weekly income or Tenancy end date.",
     "The email asking the client for their tenancy reference goes to the client's Email on the case.",
     "Submitting the Rent support review form (its Submit review button) opens a confirmation screen with the review's Reference, RSR- and five digits. That reference goes in the email to the income team.",
+    "The assistant grounds the flow one route at a time. When it asks which answer your case takes at a decision, take the route of a usual review: the inbox has no referral that is urgent and still open (No); the case has a landlord reference (Yes); the address doesn't differ from the case (No: the tenancy page shows no address to compare, so take No); the income record matches the case (Otherwise); a Tell us about a change form reports a change of income (My income); and the client has arrears (Yes).",
     "When you are asked whether to merge or split pages, agree when they are really one page (or really two) in the systems; keep apart steps the procedure separates with a check in between.",
     "When the assistant cannot see a label because it was hidden from it, tell it the label's words from these facts.",
     "When the assistant asks you to fix one of the flow's checks yourself, say you will do it in the flow builder after it has finished."

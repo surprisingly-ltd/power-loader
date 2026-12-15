@@ -604,7 +604,7 @@ function placeLine(context, flow, stepId, place, text) {
     Button({ icon: 'external', variant: 'link', size: 's', 'data-key': `proc-go-${stepId}-${p.id}`, 'aria-label': `Open the page ${p.name}`, onclick: () => openFlowAt(context, { flowId: flow.id, pageId: p.id }) }, 'Open'),
   ];
   const label = (key) => flow.fields[key]?.label || key;
-  if (place.type === 'page') return [`${ROLES[page(place.pageId).role]}: `, open(page(place.pageId)), place.condition ? h('span', { class: 'pill warn', 'data-key': `proc-condition-${stepId}` }, place.condition === 'lost' ? 'Always needed: its question’s field is gone' : 'Its condition isn’t the procedure’s answer') : null];
+  if (place.type === 'page') return [`${ROLES[page(place.pageId).role]}: `, open(page(place.pageId)), place.condition ? h('span', { class: 'pill warn', 'data-key': `proc-condition-${stepId}` }, 'Always needed: its question’s field is gone') : null];
   if (place.type === 'instructions') return [drafted(page(place.pageId), text) ? 'In the instructions of its page ' : 'In the instructions of ', open(page(place.pageId))];
   if (place.type === 'field') return `Field: ${label(place.key)}`;
   if (place.type === 'rule') return `Rule on ${label(place.key)}, on ${place.pageIds.map((id) => page(id)?.name).filter(Boolean).join(', ')}`;

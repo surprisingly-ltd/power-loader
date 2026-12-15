@@ -164,6 +164,9 @@ test('✦ Ground it with the assistant: offered only with the remote AI on, allo
 test('a conversation: the check, the start preview, a system’s first page opened, a change, Undo, what it has seen, Close', async () => {
   gateway = scriptedGateway([
     { json: { choices: [{ finish_reason: 'tool_calls', message: { tool_calls: [{ id: 'c', type: 'function', function: { name: 'report', arguments: '{"word":"OK"}' } }] } }] } },
+    // The way to the tenancy page: the case's answers at the decisions before it, asked as they are met.
+    { calls: [{ name: 'ask_user', args: { question: 'Is there an urgent referral?', decision: 'doesTheInboxHaveAReferralThatIsUrgentAnd' } }] },
+    { calls: [{ name: 'ask_user', args: { question: 'Is there a landlord reference?', decision: 'isThereALandlordReferenceOnTheCase' } }] },
     { text: 'Step 14 is on the Harbour Homes partner portal.', calls: [{ name: 'open_page', args: { page: 'p-s15', request: 'Please open a tenancy from the partner portal.' } }] },
     { calls: [{ name: 'write_file', args: { file_path: '/flow/fields/tenancyType.md', content: '---\nbound: "typed"\n---\n' } }] },
     { text: 'Tenancy type is typed by the caseworker.' },
@@ -180,8 +183,15 @@ test('a conversation: the check, the start preview, a system’s first page open
   // The procedure, named by the library's source it comes from.
   assert.match(start, /# Rent support review \(procedure rent-support-review, version 2026-12-09, from Northshire Handbook\)/);
   assert.match(start, /Case management/, 'the system note, in the start');
+  // The case's answers: No urgent referral, a landlord reference.
+  for (const [n, want] of [[1, 'No'], [1, 'Yes']]) {
+    await until(() => byKey(`as-option-${n}`) && doc.querySelector(`label[for=as-option-${n}]`).textContent === want, `the decision, ${want}`);
+    byKey(`as-option-${n}`).click();
+    byKey('as-answer-send').click();
+    await until(() => !byKey(`as-option-${n}`) || doc.querySelector(`label[for=as-option-${n}]`).textContent !== want || byKey('as-open-done'), 'answered');
+  }
   // Harbour Homes' first page: the person opens it, and their tab says where the system is.
-  await until(() => byKey('as-pending'), 'the request');
+  await until(() => byKey('as-open-done'), 'the request');
   assert.equal(doc.activeElement, byKey('as-pending-title'), 'focus on the request');
   // The card says the tab's address is kept and its shape shared, so its shape goes without a preview.
   assert.match(byKey('as-open-system').textContent, /Power Loader keeps where Harbour Homes partner portal is on this computer, from this tab’s address\. The assistant only sees its shape\./);
@@ -199,7 +209,7 @@ test('a conversation: the check, the start preview, a system’s first page open
   assert.equal(doc.querySelector('[role=dialog]'), null, 'no other preview');
   // From a tenancy's page: the system, never the tenancy (its reference isn't kept, nor given to the flow's pages).
   assert.match(JSON.stringify(gateway.requests.map((r) => r.body)), /Harbour Homes partner portal is at http:\/\/localhost:8787\/demo\/\{part\}\/(?!\{)/);
-  assert.equal(gateway.requests.length, 4);
+  assert.equal(gateway.requests.length, 6);
   assert.equal(local.settings.toolCalling.ok, true, 'the check kept with its connection');
   assert.ok(!JSON.stringify(gateway.requests.slice(1).map((r) => r.body)).includes('tenancy-HH-10234'), 'the address’s shape only');
   assert.equal(flowNow().fields.tenancyType.bound, 'typed');

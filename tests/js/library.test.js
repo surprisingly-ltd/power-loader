@@ -22,11 +22,11 @@ test('the demo library is valid and complete', () => {
 test('a library’s own steps.json is reported as a file it shouldn’t have, and not read: steps belong to a flow', () => {
   const set = demoSet();
   const step = { id: 'g', name: 'Queue', role: 'guide', text: '', url: 'http://localhost:8787/demo/cases.html', match: ['http://localhost:8787/demo/cases.html*'] };
-  const lib = indexLibrary({ ...set, files: { ...set.files, 'steps.json': { schema: 'powerloader-steps/1', steps: [step] } } });
+  const lib = indexLibrary({ ...set, files: { ...set.files, 'steps.json': { schema: 'powerloader-steps/4', steps: [step] } } });
   assert.match(lib.problems.find((p) => p.path === 'steps.json').errors[0], /A library doesn’t have steps of its own: steps belong to a flow/);
   assert.deepEqual(lib.steps, []);
   // The set a flow compiles to keeps its steps: that is how a case's steps are stored.
-  const flowLib = indexLibrary({ ...set, commit: 'flow-abc-123', flow: { id: 'f-abc', name: 'Queue' }, files: { ...set.files, 'steps.json': { schema: 'powerloader-steps/1', steps: [step] } } });
+  const flowLib = indexLibrary({ ...set, commit: 'flow-abc-123', flow: { id: 'f-abc', name: 'Queue' }, files: { ...set.files, 'steps.json': { schema: 'powerloader-steps/4', steps: [step] } } });
   assert.equal(flowLib.problems.find((p) => p.path === 'steps.json'), undefined);
   assert.deepEqual(flowLib.steps.map((s) => s.id), ['g']);
 });

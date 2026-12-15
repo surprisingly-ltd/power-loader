@@ -187,7 +187,8 @@ function ownState(c, lib, key) {
   // Set by the procedure on the case's way (a graph's sets, version 3), status 'set': worked out from the way, never
   // kept, so a case resumed after a wait has it again. While the way is being walked, what is set so far (setOnWay).
   // Not set on the case's way, it is as any other value: typed, or missing.
-  if (setKeysOf(lib).has(key)) {
+  // A value the caseworker typed is theirs: never replaced by one the procedure sets.
+  if (setKeysOf(lib).has(key) && !(c.manual?.[key] != null && c.manual[key] !== '')) {
     const sets = c.setOnWay instanceof Map ? c.setOnWay : caseWay(c, lib).sets;
     if (sets?.has(key)) {
       const st = { status: 'set', value: sets.get(key), cands: [] };

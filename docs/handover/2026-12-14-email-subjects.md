@@ -100,4 +100,5 @@ means for the generating side and the organisation, beyond the section above:
   --out counts/total.json`, commits the total only, and deletes the file. Whatever writes `library.json` must leave
   `counts/` out, so sync never copies it to caseworkers' computers.
 - **Switching it off at build time**: `pnpm build:ext --no-visit-counts`, with or without `--policy`. Settings then
-  doesn't offer it and nothing is counted, whatever the policy says.
+  doesn't offer it and nothing is counted, whatever the policy says. The zip's name ends `-no-visit-counts`, and
+  the counting code is left out.

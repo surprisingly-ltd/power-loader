@@ -11,9 +11,9 @@ import '../../extension/lib/locators.js';
 import { registerStorageWriter } from '../../extension/lib/storage.js';
 import { demoLibrary } from './helpers/library.js';
 import { draftFromProcedure, flattenSteps } from '../../extension/lib/procedures.js';
-import { routesOfFlow } from '../../extension/lib/flows.js';
+import { flowWay, routesOfFlow } from '../../extension/lib/flows.js';
 import { canonical } from '../../extension/lib/hash.js';
-import { markStep, stepNeeded, stepStatus } from '../../extension/lib/journey.js';
+import { caseWay, markStep, stepNeeded, stepStatus } from '../../extension/lib/journey.js';
 import { setManual } from '../../extension/lib/case.js';
 import { flowsOf } from './helpers/stored-flows.js';
 
@@ -35,7 +35,10 @@ const ARREARS = JSON.parse(read('demo/library/procedures/northshire-handbook/arr
 const arrears = draftFromProcedure(ARREARS, lib).flow;
 arrears.name = 'Rent arrears recovery';
 {
-  const ids = routesOfFlow(arrears).find((r) => r.key.endsWith('r30=Yes')).pages;
+  const deepest = { r5: 'Yes', r8: 'Yes', r12: 'Yes', r17: 'Yes', r21: 'The claimant', r23: 'No', r26: 'No', r30: 'Yes' };
+  const fieldOf = (step) => Object.keys(arrears.fields).find((k) => arrears.fields[k].procedure === step);
+  const answers = new Map(Object.entries(deepest).map(([st, v]) => [fieldOf(st), v]));
+  const ids = [...flowWay(arrears, (f) => answers.get(f)).on];
   const reads = new Map(flattenSteps(ARREARS).map(({ step }) => [step.id, step.reads || []]));
   for (const p of arrears.pages.filter((x) => ids.includes(x.id))) {
     if (p.role === 'guide') p.url = `${B}cm/case-1035.html`;
@@ -180,12 +183,12 @@ test('a case that leaves the grounded route later: no automation from its first 
   for (const [step, value] of Object.entries({ r5: 'Yes', r8: 'Yes', r12: 'Yes', r17: 'Yes', r21: 'The claimant', r23: 'No', r26: 'Yes' })) setManual(c, fieldOf(step), value);
   const steps = (await import('../../extension/lib/flows.js')).compileFlow(flow).files['steps.json'].steps;
   const caseLib = { ...lib, steps, fields: { ...lib.fields, ...flow.fields } };
-  // Every step it needs done, in order, up to its first page not visited yet.
+  // Every step on its way done, in order, up to its first page not visited yet.
   let first = null;
   const passed = [];
+  const way = caseWay(c, caseLib);
   for (const s of steps) {
-    const need = stepNeeded(c, caseLib, s);
-    if (need === false) { if (s.notVisited) passed.push(s.id); continue; }
+    if (!way.on.has(s.id) || stepNeeded(c, caseLib, s) === false) { if (s.notVisited) passed.push(s.id); continue; }
     if (s.notVisited) { first = s; break; }
     markStep(c, s.id, true);
   }
@@ -225,7 +228,7 @@ test('a page that two steps clip, each with its own template: on it, the step no
 
 const all = (sel) => [...doc.querySelectorAll(sel)];
 
-test('Visualise on the Case tab: the case’s steps as a graph, a step chosen on it opens under it, the steps as text a switch away', async () => {
+test('Visualise on the Case tab: the case’s steps as a diagram, a step chosen on it opens under it, the steps as text a switch away', async () => {
   const c = structuredClone(fresh);
   (await import('../../extension/sidebar/sidebar.js')).ui.view.step = null;
   await browser.storage.local.set({ case: c });
@@ -236,8 +239,8 @@ test('Visualise on the Case tab: the case’s steps as a graph, a step chosen on
   const steps = (await import('../../extension/lib/flows.js')).compileFlow(flow).files['steps.json'].steps;
   const key = `case-${c.id}`;
   const buttons = all(`[data-key^="vis-node-${key}-"]`);
-  // A button for each step, and one for each of the procedure's 8 decisions: each says what it is.
-  assert.equal(buttons.length, steps.length + 8);
+  // A button for each step, each saying what it is: a decision is the edges out of the step before it.
+  assert.equal(buttons.length, steps.length);
   assert.match(byKey(`vis-node-${key}-${steps[0].id}`).textContent, /^1 · Visit: .*, to do$/);
   // The open step, under the graph, with its card: the first, as in the list.
   const title = () => doc.getElementById('vis-step-title')?.textContent || '';
@@ -248,10 +251,6 @@ test('Visualise on the Case tab: the case’s steps as a graph, a step chosen on
   byKey(`vis-node-${key}-${steps[2].id}`).click();
   await until(() => title().startsWith('3. '), 'the third step open');
   assert.equal(byKey(`vis-node-${key}-${steps[2].id}`).getAttribute('aria-current'), 'true');
-  // A question isn't a step: choosing it changes nothing.
-  all(`[data-key^="vis-node-${key}-q"]`)[0].click();
-  await tick();
-  assert.ok(title().startsWith('3. '));
   // The steps as text, a switch away, and kept.
   byKey('vw-case-tab-text').click();
   await until(() => byKey('steps-rail'), 'the list');
@@ -259,7 +258,7 @@ test('Visualise on the Case tab: the case’s steps as a graph, a step chosen on
   (await import('../../extension/sidebar/sidebar.js')).ui.view.step = null;
 });
 
-test('Visualise in Build: the flow’s pages grounded or not visited yet, a route, the cases that used it, and a page opened from it', async () => {
+test('Visualise in Build: the flow’s pages grounded or not visited yet, the cases that used it, and a page opened from it', async () => {
   await browser.storage.local.set({ case: null });
   // Two cases of this flow have ended: their paths, kept with their logs.
   const path = (how) => ({ schema: 'powerloader-path/1', flow: flow.id, grounding: how === 'byHand', answers: [], steps: [{ id: flow.pages[0].id, how }, { id: flow.pages[1].id, how: 'done' }] });
@@ -269,19 +268,18 @@ test('Visualise in Build: the flow’s pages grounded or not visited yet, a rout
   // The tab is on one of the flow's pages: Build opens the flow at it.
   (await until(() => byKey('fv-tab-visualise'), 'its Visualise tab')).click();
   await until(() => byKey('vis-flow'), 'the graph');
-  const routes = routesOfFlow(flowsOf(local)[0]);
-  assert.match(byKey('vis-route').closest('label').textContent, new RegExp(`^Routes: ${routes.filter((r) => r.grounded).length} of ${routes.length} grounded`));
+  // Pages are grounded one by one: no route to choose.
+  const pages = routesOfFlow(flowsOf(local)[0]);
+  assert.equal(byKey('vis-route'), null);
   // Each page's button says whether it is grounded or not visited yet.
   const key = `flow-${flow.id}`;
-  const notVisited = routes.find((r) => !r.grounded).pages.find((id) => !routes.some((r) => r.grounded && r.pages.includes(id)));
+  const notVisited = pages.find((r) => !r.grounded).page;
   assert.match(byKey(`vis-node-${key}-${notVisited}`).textContent, /, Not visited yet$/);
   assert.match(byKey(`vis-node-${key}-${flow.pages[0].id}`).textContent, /, Grounded$/);
-  // A route chosen, then the cases: only this flow's two.
+  // The cases: only this flow's two.
   const pick = (k, v) => { const el = byKey(k); el.value = v; el.dispatchEvent(new window.Event('change', { bubbles: true })); };
-  pick('vis-route', routes[0].key);
-  await until(() => byKey('vis-route').value === routes[0].key, 'a route chosen');
   await until(() => byKey('vis-cases'), 'the cases');
-  assert.deepEqual([...byKey('vis-cases').options].map((o) => o.textContent), ['Don’t show cases', 'All 2 cases', '10 Dec · finished · grounded a route · manually', '10 Dec · finished']);
+  assert.deepEqual([...byKey('vis-cases').options].map((o) => o.textContent), ['Don’t show cases', 'All 2 cases', '10 Dec · finished · grounding · manually', '10 Dec · finished']);
   pick('vis-cases', 'all');
   await until(() => byKey('vis-cases').value === 'all', 'every case');
   // A page chosen: its words whole, and the way to it in the Flow builder.

@@ -222,7 +222,7 @@ folder's. `indexLibrary()` gives each library procedure its `group` (`{ id, name
   3"): see [procedure-loops.md](procedure-loops.md). In version 3, a procedure may also be a **graph**: an answer
   or a top-level step may go on to a later top-level step (`next`: its id), and a step may end the route
   (`end: true`), so a step reached from several places is written once
-  ([graph-procedures.md](graph-procedures.md); for colleagues, [../graph-procedures.md](../graph-procedures.md)).
+  ([graph-procedures.md](graph-procedures.md); for colleagues, [../procedures-and-flows.md](../procedures-and-flows.md)).
   Version 3 also lets a plain step go back (every time, with a decision in the loop to leave it), lets `back` name a
   decision, and lets a plain step or an answer set values (`sets`) that later decisions are worked out from.
   `next` only ever goes forward, and only to a top-level step; an answer has `back` or `next`, not both; a step

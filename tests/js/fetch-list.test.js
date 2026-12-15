@@ -177,7 +177,7 @@ test('Stop part way leaves the step not done and offers the rest; teardown drops
 });
 
 test('validateSteps: a list over 25, required, a second list, or a show that isn’t exact matches is refused', () => {
-  const doc = (f) => ({ schema: 'powerloader-steps/1', steps: [{ ...step, fetch: { ...step.fetch, ...f } }] });
+  const doc = (f) => ({ schema: 'powerloader-steps/4', steps: [{ ...step, fetch: { ...step.fetch, ...f } }] });
   assert.deepEqual(validateSteps(doc({})), []);
   const req = step.fetch.requests[0];
   assert.match(validateSteps(doc({ requests: [{ ...req, each: { ...req.each, max: 26 } }] })).join(' '), /from 1 to 25/);

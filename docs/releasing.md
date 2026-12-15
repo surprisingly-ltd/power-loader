@@ -77,8 +77,15 @@ When a change needs a version of a type that released versions can't read:
    folder. Older versions of Power Loader are not supported after that.
 
 Formats kept now: `older/3/` for Power Loader 1.6.0, and `older/4/` for the organisation build that reads format 4
-(graph procedures) but not format 5 (named patterns: flow 4, steps 3, profile 4). Format 4 shipped in that build
-before any public release, so it is frozen like a released format.
+(graph procedures) but not format 5. Format 4 shipped in that build before any public release, so it is frozen like
+a released format. The demo library has no format 4 content, so it keeps `older/1/` to `older/3/` only.
+
+**Format 5 breaks library format.** It is the one model ([plans/one-model.md](plans/one-model.md)): flow 5, steps
+4 and profile 4 (with named patterns), and the release that reads it reads **no older format**
+(`LOWEST_FORMAT` in `schemas.js`). A library whose root is older, or has no format, says "This library needs
+updating" until whoever looks after it publishes it again from that release; `older/<n>/` is still served to the
+versions that read only `n`. Say this in the release notes. Flows kept on caseworkers' computers are brought up to
+date when the release first starts, and flow files people exported are brought up to date as they are imported.
 
 ## Publishing the library
 

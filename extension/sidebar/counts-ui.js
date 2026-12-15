@@ -6,12 +6,12 @@ import { openDialog } from '../ui/dialog.js';
 import { saveFile } from '../ui/download.js';
 import { saveSettings } from '../lib/core.js';
 import { mutateStorage } from '../lib/storage.js';
-import { MIN_COUNT, countsAvailable, countsOn, exportCounts, newCountsId, withoutSaved } from '../lib/counts.js';
+import { KEEP_MONTHS, MIN_COUNT, countsAvailable, countsOn, exportCounts, newCountsId, withoutSaved } from '../lib/counts.js';
 
 /** What counting is for, and what it never holds: said where the caseworker chooses, and in each export. */
 export const COUNTS_ABOUT = [
-  'For each graph procedure you work through, Power Loader counts how often each of its steps is reached, and whether it was done with Power Loader or by hand. Exported beside the flows you ground, and added up with other people’s, the counts show which routes, steps and systems are used most, and where automation would help most.',
-  `Never counted: any value, case reference, address, time or anything you type, or which case did what. Only finished cases are counted, only the month is kept, and anything counted fewer than ${MIN_COUNT} times is left out of what you export. Nothing is sent anywhere: you choose when to save a file, and you see all of it first. Each file has a random name, new each time.`,
+  'For each procedure you work through, Power Loader counts how often each of its steps is reached, and whether it was done with Power Loader or by hand. Exported beside the flows you ground, and added up with other people’s, the counts show which routes, steps and systems are used most, and where automation would help most.',
+  `Never counted: any value, case reference, address, time or anything you type, or which case did what. Only finished cases are counted, only the month is kept, and anything counted fewer than ${MIN_COUNT} times is left out of what you export. Nothing is sent anywhere: you choose when to save a file, and you see all of it first. Each file has a random name, new each time. Counts not saved within ${KEEP_MONTHS} months, and all of them when you stop counting, are deleted.`,
 ];
 
 /**
@@ -22,7 +22,7 @@ export function exportCountsDialog(counts) {
   const snapshot = structuredClone(counts || null);
   const id = newCountsId();
   const doc = exportCounts(snapshot, id);
-  if (!doc) { announce('Nothing counted yet'); return; }
+  if (!doc) { announce(`Nothing to save yet: a procedure needs ${MIN_COUNT} finished cases`); return; }
   const procs = Object.values(doc.procedures);
   const months = [...new Set(procs.flatMap((p) => p.months))].sort();
   const name = `power-loader-counts-${id}.json`;
@@ -59,7 +59,14 @@ export function countsSettings({ data, act }) {
   return h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'visit-counts' },
     h('label', { class: 'check' }, h('input', {
       type: 'checkbox', 'data-key': 'visit-counts-on', checked: on,
-      onchange: async (e) => { await saveSettings({ visitCounts: e.target.checked }); announce(e.target.checked ? 'Counting the steps you take' : 'Not counting the steps you take'); act.refresh(); },
+      onchange: async (e) => {
+        const on = e.target.checked;
+        await saveSettings({ visitCounts: on });
+        // Off: the counts kept on this computer go too.
+        if (!on) await mutateStorage(() => ({ patch: { visitCounts: null } }), ['visitCounts']);
+        announce(on ? 'Counting the steps you take' : 'Not counting the steps you take; counts kept are deleted');
+        act.refresh();
+      },
     }), h('span', {}, 'Count the steps I take, to help improve the process')),
     COUNTS_ABOUT.map((t) => Paragraph({ muted: true }, t)),
     procs.length ? h('ul', { class: 'plain stack', style: 'gap:4px', 'data-key': 'counts-kept' }, procs.map(([id, p]) => h('li', {}, `${p.name || id}: ${plural(p.cases, 'case')} since the last file`))) : null,

@@ -1,5 +1,5 @@
 {
-  "schema": "powerloader-flow/1",
+  "schema": "powerloader-flow/5",
   "id": "housing-support-referral",
   "name": "Housing support referral",
   "guidance": "1. Client record. Open the client’s record and clip it: the client’s details and how they like to be contacted.\n2. Tell the safeguarding lead. Only for a high-risk referral: set the risk level in the case, then open the email, check it and send it before the referral goes. Power Loader passes over this step for any other risk level.\n3. Housing support referral. Fill the form from the case, write the reason yourself, check every box and submit it.",
@@ -760,7 +760,7 @@
       }
     },
     "steps.json": {
-      "schema": "powerloader-steps/1",
+      "schema": "powerloader-steps/4",
       "steps": [
         {
           "id": "p-00000001",

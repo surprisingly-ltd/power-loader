@@ -510,8 +510,8 @@ The operations behind a write, by the front matter key it changes:
 | a page's `steps`, a step added (from a page with others on it, or none); a new page's file with steps on no page | `place_step`: Puts a step on a page (new or existing) | unknown step or page; the page's other steps are on a different path (a page can't mix branches); the page has a profile and the step's kind needs a different role |
 | a page's `steps`, every step of another drafted page added | `merge_pages`: Makes drafted pages one page, keeping the first's id (or the one made from the tab) | fewer than 2 pages; different systems or paths; any whose profile has found values, or two made from the tab; any changed by the person |
 | a new page's file (`/flow/pages/<any new id>.md`), its `steps` from one drafted page | `split_page`: Moves steps from a drafted page to a new page after it | unknown page or step; a step not on that page; the page's profile has found values; a page made from the tab left with no step it is for |
-| a page's `name` | `name_page`: Gives a drafted page a short name (2 to 60 characters) in place of the procedure's words it was named from; the page stays as drafted, so it can still be merged | unknown page; a placeholder in the name; the person named the page themselves (renaming it clears the assistant's mark); by a write, once its template is made (the template carries its name) |
-| a page's `values`, a value's label on it (several in one write; one refused is said and the rest still bound), or a field's `bound`: `{ "page", "label" }` | `bind_value`: Says which label on a page holds a value; the template request then finds its selector | unknown value or page; the label isn't in what the person let in from that page |
+| a page's `name` | `name_page`: Gives a drafted page a short name (2 to 60 characters) in place of the procedure's words it was named from, or the name drafting gave a page of its own (a graph's *Start*, a decision's page); the page stays as drafted, so it can still be merged | unknown page; a placeholder in the name; the person named the page themselves (a page not drafted, and not named from its steps' words; renaming it clears the assistant's mark); by a write, once its template is made (the template carries its name) |
+| a page's `values`, a value's label on it (several in one write; one refused is said and the rest still bound), or a field's `bound`: `{ "page", "label" }` | `bind_value`: Says which label on a page holds a value; the template request then finds its selector. On a page to clip, a key the procedure doesn't name (camelCase) adds a field for it, `added: 'ai'`, labelled with the page's words and typed by them: a procedure often names few of what a page shows. The procedure itself is never changed | a key that isn't a value, a field the assistant added, or one it can add; a field the person added; a new key on a page that isn't one to clip; the label isn't in what the person let in from that page |
 | a page's `values` or a field's `bound`: `"typed"` | `mark_typed`: The caseworker types this value | unknown value |
 | a field's `rules`, a check step's id added | `set_rule`: Makes a `check` step a rule, from the procedure's `check` | the step has no `check`; the value's field isn't `money`/`number` (for `below`/`above`) or isn't gathered by the flow |
 | a page's `when` | `set_condition`: Proposes a step's condition (`missing`, `present`, `equals`, or a list of them), shown to the person as the assistant's change for them to review | unknown step; a condition `whenErrors()` refuses; the step already has a condition the person set |
@@ -584,6 +584,10 @@ The assistant uses the remote AI already set in Settings (or fixed by policy), t
 - The model needs tool calling. *Test the connection* in Settings gains a tool-calling check when the assistant
   is on; a gateway without it says so and the assistant is not offered.
 - Policy `gateway.assistant: false` turns the assistant off for an organisation; the rest of procedures works.
+- A request the endpoint turns away as busy (HTTP 429, such as a gateway's limit on tokens a minute) is sent once more
+  after the wait its `Retry-After` asks for (20 s when it gives none, 60 s at most), and the conversation says
+  "The AI endpoint is busy … trying again in 20 s". Stop ends the wait. A second 429 stops the turn as before
+  (`meteredFetch()` in `lib/assistant/context.js`).
 
 ### Privacy
 
@@ -740,6 +744,9 @@ Flow.procedure?   { id, version, name, from: 'library' | 'file', doc, notNeeded:
 Page.procedure?   [stepId]   the steps this page came from, or that the person or assistant placed on it
 Page.drafted?     true until the person changes the page (its name, step or profile)
 Field.procedure?  valueId | stepId   the value (or, for a decide or a check with no value, the step) it came from
+Field.added?      'ai'   added by the assistant while grounding, for a value a page shows that the procedure doesn't
+                  name (bind_value). A field with no procedure on a flow made from one is added (isAddedField()):
+                  the Flow builder shows *Added: not from the procedure*. Never in a library's fields.json
 Field.bound?      { page, label, by?: 'ai' } | 'typed'   set by bind_value, mark_typed or the person; cleared by a failed
                   test; by 'ai' until the page's test passes for it or the person edits the field
 Step.whenBy?      'ai' | 'person'   who chose when a page's step is needed (an AI proposal to check, or the person's)

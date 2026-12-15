@@ -934,6 +934,43 @@ const laterIn = (text) => {
 };
 const listIds = (ids) => (ids.length === 1 ? ids[0] : `${ids.slice(0, -1).join(', ')} and ${ids.at(-1)}`);
 
+// ------------------------------------------------------------------ warnings, as shown
+
+// Kinds of warning that repeat across a large procedure, with words for many of them (n > 1). A kind not here is
+// grouped all the same, under the first warning of its kind.
+const WARNING_KINDS = [
+  [/^Step \S+ is a fill step that fills no values$/, (n) => `${n} fill steps don’t name their values yet: they’re named while grounding`],
+  [/^Step \S+ is a read step that reads no values$/, (n) => `${n} read steps don’t name their values yet: they’re named while grounding`],
+  [/^Step \S+ is on no route: no step or answer goes on to it$/, (n) => `${n} steps are on no route: no step or answer goes on to them`],
+  [/^Step \S+ is a decision whose answers all have no steps$/, (n) => `${n} decisions have no steps on any of their answers`],
+  [/^Value \S+ isn't used by any step$/, (n) => `${n} values aren’t used by any step`],
+];
+// A warning's kind: its words with the step, answer, value and quoted words it names taken out.
+const warningKind = (w) => String(w)
+  .replace(/\bStep [A-Za-z0-9_-]+(?:, answer \d+,)?(?:’s)?/g, 'Step #')
+  .replace(/\bValue [A-Za-z0-9_-]+/g, 'Value #')
+  .replace(/“[^”]*”/g, '“…”');
+
+/**
+ * A procedure's warnings as the sidebar shows them (display only: validateProcedure() reports each one): those of a
+ * kind, differing only in the step, value or quoted words they name, are one group, in the order the kinds first
+ * appear. [{ text, warnings }]: a group of one has its warning as its text; a larger one, a line with its count
+ * ("206 fill steps don’t name their values yet: …"), and every warning under it.
+ */
+export function groupWarnings(warnings) {
+  const groups = new Map();
+  for (const w of Array.isArray(warnings) ? warnings : []) {
+    const k = warningKind(w);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(String(w));
+  }
+  return [...groups.values()].map((list) => {
+    if (list.length === 1) return { text: list[0], warnings: list };
+    const known = WARNING_KINDS.find(([re]) => re.test(list[0]));
+    return { text: known ? known[1](list.length) : `${list.length} warnings like this one: ${list[0]}`, warnings: list };
+  });
+}
+
 /**
  * Warnings for what written procedures often get wrong, on a valid procedure: a value used (filled, checked or put
  * in an email) before any step reads it or writes it down; two values that are one under different names ("NI

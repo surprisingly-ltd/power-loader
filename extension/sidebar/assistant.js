@@ -36,7 +36,7 @@ export const asUi = {
   flowId: null, // the flow the conversation is about
   session: null,
   starting: false,
-  log: [], // [{ n, who: 'assistant' | 'you' | 'tool' | 'refused' | 'error', text }]
+  log: [], // [{ n, who: 'assistant' | 'you' | 'tool' | 'refused' | 'error' | 'wait', text }]
   message: '', // what the person is typing
   pending: null, // a question for the person: { kind: 'ask' | 'open' | 'look', …, resolve }
   approved: new Set(), // what has been let in from the tab, exactly, in this conversation: not asked about again (look.js)
@@ -236,6 +236,7 @@ function hostFor(start, flowId) {
       else if (e.type === 'refused') say('refused', e.why);
       else if (e.type === 'failure') say('error', `${e.name} didn’t work: ${describeError(e.error)}`);
       else if (e.type === 'error') say('error', `The assistant stopped: ${e.error}`);
+      else if (e.type === 'wait') say('wait', `The AI endpoint is busy (its limit on how much it takes a minute): trying again in ${e.seconds} s`);
       if (e.type !== 'delta' && e.type !== 'call') live().act.render();
     },
   };
@@ -569,7 +570,7 @@ function logEntries(context, busy) {
   });
 }
 
-const WHO = { assistant: 'Assistant', you: 'You', tool: 'Assistant’s change', couldnt: 'The assistant couldn’t', refused: 'Refused', error: 'Problem' };
+const WHO = { assistant: 'Assistant', you: 'You', tool: 'Assistant’s change', couldnt: 'The assistant couldn’t', refused: 'Refused', error: 'Problem', wait: 'Waiting' };
 
 // How long the conversation is, as the AI measured it, as a ring filling towards the limit at which old page reads are
 // trimmed (Settings' assistantContextTokens), beside Close. Its words are its label and tooltip.

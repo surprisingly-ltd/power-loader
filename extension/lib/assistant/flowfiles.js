@@ -153,7 +153,8 @@ export function pageValues(flow, p) {
   const finds = new Set(p.draft ? keysOf(p) : []);
   for (const k of pageFields(flow, p)) {
     const f = flow.fields[k];
-    if (!ids.has(k) || f.procedure !== k) continue;
+    // A procedure value's field, or one the assistant added for a value the page shows.
+    if (!(ids.has(k) && f.procedure === k) && f.added !== 'ai') continue;
     // A value its template finds stays found when the field is bound elsewhere since (a form fills it): not null,
     // which reads as not bound.
     out[k] = isObj(f.bound) && f.bound.page === p.id ? f.bound.label : f.bound === 'typed' ? 'typed' : finds.has(k) ? FOUND : null;
@@ -337,7 +338,7 @@ export function fieldFile(flow, key, facts = pageFacts(flow)) {
     front([['bound', bound], ['sometimes', !!f.sometimes], ['rules', rulesOn(flow, key)]]),
     `# Field ${key}: ${quote(f.label)}${f.type ? ` (${f.type})` : ''}`,
     '',
-    `- ${f.procedure ? `From the procedure’s ${f.procedure}` : 'Not from the procedure: the person’s, read-only'}`,
+    `- ${f.procedure ? `From the procedure’s ${f.procedure}` : f.added === 'ai' ? 'Added by you while grounding, for a value a page shows: not from the procedure, which is unchanged' : 'Not from the procedure: the person’s, read-only'}`,
     `- ${boundText(f)[0].toUpperCase()}${boundText(f).slice(1)}`,
   ];
   if (f.options?.length) lines.push(`- Options: ${f.options.map(quote).join(', ')}`);
@@ -485,10 +486,12 @@ function fieldChanges(flow, key, now, was, changed) {
   const f = flow.fields[key];
   if (!f || !was) refuse('There is no field with that key in the flow: the fields are in /flow/flow.md');
   const values = new Set((docOf(flow)?.values || []).map((v) => v.id));
-  if (!(values.has(key) && f.procedure === key)) {
-    if (changed('bound') || changed('sometimes') || changed('rules')) refuse(`${tag(key)} isn’t a procedure value’s field: only those can be changed`);
+  if (!(values.has(key) && f.procedure === key) && f.added !== 'ai') {
+    if (changed('bound') || changed('sometimes') || changed('rules')) refuse(`${tag(key)} isn’t a procedure value’s field or one you added: only those can be changed`);
     return [];
   }
+  // A field the assistant added has no rules of the procedure's to set.
+  if (f.added === 'ai' && changed('rules')) refuse(`${tag(key)} isn’t from the procedure, so it has no rules of the procedure’s to set`);
   const ops = [];
   if (changed('bound')) {
     const b = now.bound;

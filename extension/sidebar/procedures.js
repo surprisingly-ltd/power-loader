@@ -9,7 +9,7 @@ import { confirmDialog } from '../ui/dialog.js';
 import { allowed } from '../lib/access.js';
 import {
   DESCRIBED, KINDS, LIMITS, PROCEDURES, procedureChanges, procedureMatches, byGroup, bySource, coverage, groupOf, dismissNote, draftFromProcedure, flattenSteps, kindOf, makeOptions,
-  makeStep, setNotNeeded, setSystemAddress, systemAddress, systemAddressFromTab, tabName, useSystemAddress, validateProcedure, isStepUrl,
+  makeStep, setNotNeeded, setSystemAddress, systemAddress, systemAddressFromTab, tabName, useSystemAddress, validateProcedure, isStepUrl, groupWarnings,
 } from '../lib/procedures.js';
 import { ROLES, keysOf, pageOf, readsOf } from '../lib/flows.js';
 import { importProcedures, removeProcedure, setProcedureSystem, updateFlow, updateFlows } from '../lib/core.js';
@@ -260,11 +260,24 @@ function skippedNotice(context) {
     problems.length > 20 ? Paragraph({}, `and ${problems.length - 20} more`) : null);
 }
 
+/**
+ * A procedure's warnings, one line a kind (groupWarnings()): a kind met once as it is; one met more often as its
+ * count, folded, with each of its warnings under it. key: the data-key's start, then -<n> for each line.
+ */
+export function warningList(warnings, key) {
+  return h('ul', { class: 'plain stack', style: 'gap:2px' }, groupWarnings(warnings).map((g, i) => (g.warnings.length === 1
+    ? h('li', { 'data-key': `${key}-${i}` }, g.text)
+    : h('li', { 'data-key': `${key}-${i}` }, h('details', {},
+      h('summary', {}, g.text),
+      h('ul', { class: 'plain', style: 'margin:4px 0 0 16px' }, g.warnings.map((w) => h('li', {}, w))))))));
+}
+
 function importedNotice() {
   if (!procUi.imported?.length) return null;
   return h('div', { class: 'stack', style: 'gap:4px', 'data-key': 'proc-import-results' },
-    procUi.imported.map((r) => Paragraph({ class: `notice ${r.ok ? '' : 'bad'} small` }, r.text,
-      r.ok && r.warnings?.length ? ` (${plural(r.warnings.length, 'warning')}: open it to read ${r.warnings.length === 1 ? 'it' : 'them'})` : '')));
+    procUi.imported.map((r, i) => h('div', { class: `notice ${r.ok ? '' : 'bad'} small stack`, style: 'gap:4px' },
+      Paragraph({}, r.text, r.ok && r.warnings?.length ? ` ${plural(r.warnings.length, 'warning')}; it can still be used:` : ''),
+      r.ok && r.warnings?.length ? warningList(r.warnings, `proc-import-warning-${i}`) : null)));
 }
 
 // How many a search found, said once typing pauses: the line on screen changes with every key.
@@ -409,7 +422,7 @@ function detail(context, item) {
       typeof doc.intro === 'string' && doc.intro ? Paragraph({ style: 'white-space:pre-wrap', 'data-key': 'proc-intro' }, doc.intro) : null,
       item.warnings.length ? h('div', { class: 'notice warn stack', style: 'gap:4px', 'data-key': 'proc-warnings' },
         Paragraph({}, h('b', {}, `${plural(item.warnings.length, 'warning')}. `), 'It can still be used.'),
-        h('ul', { class: 'plain' }, item.warnings.map((w) => h('li', {}, w)))) : null,
+        warningList(item.warnings, 'proc-warning')) : null,
       alreadyLine(context, item.id, flowsByProcedure(context).get(item.id)),
       makeButton(context, item),
       src ? Paragraph({ 'data-key': 'proc-source' }, 'Written procedure: ', url ? h('code', { style: 'overflow-wrap:anywhere' }, url) : null,

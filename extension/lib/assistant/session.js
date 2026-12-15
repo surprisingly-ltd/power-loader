@@ -12,7 +12,7 @@ import { WHOLE_AFTER, WHOLE_BEFORE, detect, effectiveSettings } from '../privacy
 import { isAddress } from '../journey.js';
 import { escapeRe } from '../pii.js';
 import { leaksIn } from '../drafts.js';
-import { ROLES, isBackPage as goesBack, isWaitPage, keysOf, pageOf, renamePage, testCurrent, validateFlow } from '../flows.js';
+import { ROLES, isBackPage as goesBack, isGraphFlow, isWaitPage, keysOf, pageOf, renamePage, testCurrent, validateFlow } from '../flows.js';
 import { canonical } from '../hash.js';
 import { CHARS_PER_TOKEN, START_SHARE, donePages, headOf, meteredFetch, trimReads } from './context.js';
 import { DESCRIBED, LIMITS, addressFromSystem, confirmVisits, flattenSteps, groupOf, useSystemAddress } from '../procedures.js';
@@ -141,7 +141,7 @@ export async function ensureToolCalling(host, config) {
  *   caseOpen()            whether a case is open: the assistant does nothing while one runs, unless it is
  *                         grounding a route with that case (route.caseId, as caseOpen() returns its id)
  *   setCaseValue(k, v)    grounding with a case: the answer the person gave at a decision, put into the case
- *   onEvent(event)        what to show: { type: 'message' | 'tool' | 'change' | 'call' | 'usage' | 'refused' | 'failure' | 'error' | 'done', … }
+ *   onEvent(event)        what to show: { type: 'message' | 'tool' | 'change' | 'call' | 'usage' | 'refused' | 'failure' | 'error' | 'wait' | 'done', … } (wait: { seconds }, the endpoint was busy and the request is sent again after)
  * systemPrompt: prompts/assistant.md. resumed: an earlier conversation on the flow ended unfinished (the
  * sidebar closed); the start says so, and that the draft holds what it changed. route: grounding one route with a
  * case (docs/plans/per-case-grounding.md), { answers: [{ field, value }], the case's answers so far, caseId }.
@@ -356,7 +356,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
       Type.Object({ summary: Type.Optional(Type.String()), intro: Type.Optional(Type.String()), systems: Type.Optional(Type.Array(Type.Any())), values: Type.Optional(Type.Array(Type.Any())), steps: Type.Array(Type.Any()) }, { additionalProperties: false }), writeStepsTool),
     tool('open_page', 'Ask the person to open a page in their tab, and wait until they say it is open; then you see it. Use it for every page you need, rather than asking in a message: you never open, click or type into a page yourself. page: the drafted page it is (its id). request: what to open and how to reach it, in a sentence or two. On the first page of a system, the person’s tab also tells you where the system is (its address’s shape). A page not made yet is made from their tab. What you see is kept as /tab/<page>.txt.',
       Type.Object({ page: Type.String({ description: 'The drafted page’s id' }), request: Type.String() }, { additionalProperties: false }), openPage),
-    tool('make_template', 'Make a page that is open in the tab, in one call: give it a name, bind its values, and make its template (the person checks the request, and the page is tested). name: a short, plain name in your own words. values: each value the procedure names that the page shows, by its key, with the page’s words next to it, exactly as you saw them (a value refused is said, and the others are still bound). You are told what was done, how many fields the template found and whether the test passed.',
+    tool('make_template', 'Make a page that is open in the tab, in one call: give it a name, bind its values, and make its template (the person checks the request, and the page is tested). name: a short, plain name in your own words. values: each value the procedure names that the page shows, by its key, with the page’s words next to it, exactly as you saw them (a value refused is said, and the others are still bound). On a page to clip, a value the page shows that the procedure doesn’t name is bound by a new key in camelCase (such as nationalInsuranceNumber): it is added to the flow as a field not from the procedure, which is unchanged. You are told what was done, how many fields the template found and whether the test passed.',
       Type.Object({ page: Type.String(), name: Type.Optional(Type.String()), values: Type.Optional(Type.Record(Type.String(), Type.String())) }, { additionalProperties: false }), makePage),
     tool('ask_user', `Ask the person something the procedure leaves out. options: answers to choose from (the person can always answer in their own words too). multiple: true when they may choose more than one. answerTo: where an email’s recipient goes, { page: an email page’s id, part: "to" or "cc" }, for a part the draft left empty: the person types the address, it stays on this computer and you are told only that it was set (no options with answerTo). change: to ask the person's yes to take steps out of the flow's pages, { steps: step ids, to: "manually" (work away from the computer, or on a system with no page: its page becomes one the caseworker does manually and marks done) or "notNeeded" (left out: off their pages, which go when empty, and their fields) }: ask in one plain question naming the steps (give no options: the person answers yes or no; under it Power Loader shows them which steps, pages and fields a yes changes), and on yes it is done.${grounding.route ? ' decision: when grounding a route with a case, the key of a decision’s field, to ask which answer this case takes there: the person chooses one of its answers (give no options), it goes into the case, and the pages on the route follow from it.' : ''}`,
 
@@ -485,7 +485,9 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   // A page's name as drafted: from its step's words (cut), or its kind's name. Only those, or a name the assistant
   // gave, are the assistant's to change: never one the person typed.
   function draftedName(flow, p) {
-    if (p.nameBy === 'ai') return true;
+    // Named by drafting and not changed by the person since (flows.js changed() clears drafted on their change): a
+    // graph's own pages (Start, a decision's, a Go back) have no step whose words their name begins.
+    if (p.nameBy === 'ai' || p.drafted === true) return true;
     const name = String(p.name || '').replace(/…$/, '').trim();
     const steps = doc(flow) ? flattenSteps(doc(flow)) : [];
     const ids = Array.isArray(p.procedure) ? p.procedure : [];
@@ -1112,7 +1114,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     limits = { context: Number(config.assistantContextTokens) || 200000, page: Number(config.assistantPageTokens) || 8000 };
     resetAgent();
     configureAgent({
-      model: config.model, api: config.agentApi || config.api, apiBase: config.apiBase, apiKey: config.apiKey || undefined, fetch: meteredFetch(config.fetch, measured),
+      model: config.model, api: config.agentApi || config.api, apiBase: config.apiBase, apiKey: config.apiKey || undefined, fetch: meteredFetch(config.fetch, measured, { onWait: (seconds) => emit({ type: 'wait', seconds }) }),
       ...(config.maxTokens ? { maxTokens: config.maxTokens } : {}),
       builtinTools: BUILTINS, systemPrompt, tools: tools(), mounts, upperBackend: upper,
       beforeRequest, beforeToolCall, afterToolCall, aroundToolCall,
@@ -1220,6 +1222,11 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const flow = await host.flow();
     const proc = doc(flow);
     if (!proc) return beginWithout(flow);
+    // A graph is grounded one route at a time, a stretch at a time (graphScope()), even with no case open: its
+    // answers are asked as each decision is met (ask_user with decision) and kept on the route only. Without a route
+    // the start would hold the whole procedure and flow: on a large process, tens of thousands of tokens sent again
+    // on every turn. Set before the first turn: the tools are pinned from it.
+    if (!grounding.route && isGraphFlow(flow)) grounding.route = { answers: [], caseId: null };
     for (const p of flow.pages) if (lockable(p)) grounding.locked.add(p.id);
     const notes = await host.notes.all();
     const l = host.library();
@@ -1258,7 +1265,9 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
         return [{ role: 'user', content: [
           resumed
             ? 'Help me carry on grounding this draft flow. An earlier conversation with you about it ended before we finished (the sidebar closed), and you don’t have it: the draft below is the flow as it is now, with what you changed then. Carry on from there, without redoing what is done. Here is what I let you see.'
-            : grounding.route ? 'Help me ground this draft flow along the route a case of mine takes: the pages on it that aren’t grounded yet. Pages grounded for earlier routes are locked. Here is what I let you see.' : 'Help me ground this draft flow. Here is what I let you see.',
+            : grounding.route?.caseId ? 'Help me ground this draft flow along the route a case of mine takes: the pages on it that aren’t grounded yet. Pages grounded for earlier routes are locked. Here is what I let you see.'
+              : grounding.route ? 'Help me ground this draft flow one route at a time: no case is open, so ask me which answer to take at each decision as you meet it. Ground the pages on the route that aren’t grounded yet; pages grounded for earlier routes are locked. Here is what I let you see.'
+                : 'Help me ground this draft flow. Here is what I let you see.',
           `## /procedure/procedure.md\n\n${part(s.procedure, '/procedure/procedure.md', START_SHARE.procedure, 'The procedure')}`,
           `## /flow/flow.md\n\n${part(s.draft, '/flow/flow.md', START_SHARE.flow, 'The draft')}`,
           ...systemNotes.map((n, i) => `## ${n.path}\n\n${s[`note${i}`]}`),

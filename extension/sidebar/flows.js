@@ -18,7 +18,7 @@ import { zipFiles } from '../lib/zip.js';
 import { TYPES, validateValue } from '../lib/fields.js';
 import { addRowField, addressNeeds, addressPattern, guessKey, carryPassed, formPageOf, judgeFillTest, pageProbes, testAddress, judgeTest, leaksIn, notePassed, passedFor, picksOf, probeTarget, readdress, recordTest, removeRowField, rowPicksOf, SCHEMA as PROFILE_SCHEMA, settleSchema, testedNow } from '../lib/drafts.js';
 import {
-  addField, addLink, addPage, addSeries, addTimeline, applyFormAnswer, applyPageAnswer, applyStepsAnswer, bindPage, contract, exportBlocked, exportedNow, exportFlow, flowFileName, flowLib,
+  addField, isAddedField, addLink, addPage, addSeries, addTimeline, applyFormAnswer, applyPageAnswer, applyStepsAnswer, bindPage, contract, exportBlocked, exportedNow, exportFlow, flowFileName, flowLib,
   choosesFrom, setChoose, copyLibraryFlow, libraryFlow, flowFromLibrary, flowReady, flowSnapshot, guessType, importFlow, journeyOf, startable, keysOf, linkUrl, linkVars, mapPick, moveStep, newFlow, pageAddress, pageMatches, pageOf, pagesOf,
   boundChecked, failedKeys, keepEmailPart, removeCondition, removeField, removeLink, removePage, removeSeries, removeTimeline, renamePage, ROLES, SERIES_KINDS, seriesSpec, setField, setLink, setRequired, setSeries, setStepText, setStepWhen,
   addRead, readsOf, removeRead, setDocument, setEmail, setRead, addNote, notable, notesOf, removeNote, setNote, setAutoClipDelay,
@@ -1191,7 +1191,8 @@ function fieldRows(context, flow, page) {
     const elsewhere = page.role === 'input' && !p ? pagesOf(flow, 'input').filter((x) => x.id !== page.id && keysOf(x).includes(key)).map((x) => x.name) : [];
     return h('div', { class: `stack drop${flowUi.target === key ? ' notice magic' : ''}`, 'data-field': key, style: 'gap:3px;border-top:1px solid var(--border);padding-top:6px', ...dropZone(context, key) },
       h('div', { class: 'row between', style: 'flex-wrap:nowrap' },
-        h('b', {}, f.label, (page.required || []).includes(key) ? h('span', { class: 'muted', title: 'Required' }, ' *') : null),
+        h('b', {}, f.label, (page.required || []).includes(key) ? h('span', { class: 'muted', title: 'Required' }, ' *') : null,
+          isAddedField(flow, key) ? h('span', { class: 'pill', style: 'margin-left:6px;font-weight:normal', 'data-key': `${id}-added`, title: f.added === 'ai' ? 'The assistant added it while grounding, for a value this page shows. The procedure is unchanged.' : 'You added it. The procedure is unchanged.' }, 'Added: not from the procedure') : null),
         h('span', { class: 'row', style: 'gap:8px;flex-wrap:nowrap' },
           Button({ variant: 'link', size: 's', 'data-key': `${id}-map`, disabled: !flowUi.picking, onclick: () => { flowUi.target = key; flowUi.selected = null; announce(`Click ${page.role === 'output' ? 'the box' : 'the value'} for ${f.label} on the page`); context.act.render(); } }, p ? 'Change' : page.role === 'output' ? 'Choose its box' : 'Find it'),
           p ? Button({ variant: 'link', size: 's', 'data-key': `${id}-rm`, onclick: () => changePage(context, (fl, pg) => unmapKey(pg, key), `${f.label} removed from this page`) }, 'Not this') : null)),

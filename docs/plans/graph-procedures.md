@@ -333,9 +333,17 @@ A whole process can be up to 90k tokens. On a graph flow being grounded with a c
 
 Measured on the large synthetic procedure: the index went from about 249,000 characters (about 62,000 tokens) to
 about 3,000; every file the assistant can read from about 615,000 to about 6,400; the procedure at the start from
-155,000 to under 2,000. Building the files takes about 150 ms, most of it the flow's checks. A tree, or a graph not
-being grounded with a case, is shown whole as before. The prompts are unchanged, so the gateway's `maxTokens` (#60)
-needs no change for this. Tests: `tests/js/graph-assistant.test.js`.
+155,000 to under 2,000. Building the files takes about 150 ms, most of it the flow's checks. A tree is shown whole as
+before. The prompts are unchanged, so the gateway's `maxTokens` (#60) needs no change for this. Tests:
+`tests/js/graph-assistant.test.js`.
+
+**With no case open** (fixed 2026-12-15): a graph flow was then shown whole, as a tree is: on a 1300-step process
+the start was about 70,000 tokens (the procedure cut to 50,000 and `/flow/flow.md` to 20,000 by `START_SHARE`), sent
+again on every turn, which a gateway's limit on tokens a minute stopped ("token limit exceeded"). A graph is now
+always grounded along a route: with no case, an empty one, its decisions asked as they are met and kept on the
+route only, as a flow with no procedure already is. Measured on synthetic graphs, the start with no case is now
+about 1,200 tokens (900 and 700 steps) and 1,600 (1300 steps), against about 58,700, 46,000 and 70,000 before; the
+system prompt adds about 7,400 either way. Tests: `tests/js/assistant-graph-start.test.js`.
 
 ## The Flow builder and the procedures tab
 

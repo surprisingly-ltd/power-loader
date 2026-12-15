@@ -37,6 +37,16 @@ test('answered, the stretch goes on along the way; grounded pages before it are 
   assert.deepEqual(graphScope(joins, grounding(['Yes'], ['p-s8'])).stretch, ['p-s1', 'p-s5']);
 });
 
+test('a page grounded as it is but never locked (an email, a look at a page, a visit) doesn’t start the stretch', () => {
+  // Case B of the arrears drive: the way's first pages were grounded by an earlier case, some of them not locked, and
+  // the stretch began at the first of those, short of the page the case was doing by hand.
+  const flow = structuredClone(joins);
+  flow.pages.find((p) => p.id === 'p-s1').url = 'https://cm.example/case';
+  const s = graphScope(flow, grounding(['Yes']));
+  assert.deepEqual(s.stretch, ['p-s5', 'p-s8', 'p-s9']);
+  assert.equal(s.before, 1);
+});
+
 test('the files are the stretch’s only: its pages with their steps’ words, its fields, and the index says so', () => {
   const files = flowFiles(joins, { grounding: grounding() });
   assert.deepEqual(Object.keys(files).filter((k) => k.includes('/pages/')).sort(), ['/flow/pages/p-s1.md', '/flow/pages/p-s3.md', '/flow/pages/p-s5.md']);

@@ -5,7 +5,7 @@
 // the tools ran them, with their refusals. Like the flow's view (view.js), the files hold the flow's structure
 // only, never an address's ids, an email's words or a template's selectors. Pure functions.
 import { DESCRIBED, coverage, flattenSteps } from '../procedures.js';
-import { cutsOf, externalKeys, flowWay, patternUses, patternsOf, isBackPage, isWaitPage, journeyOf, keysOf, pageOf, reachOf, roleName, testCurrent } from '../flows.js';
+import { cutsOf, externalKeys, flowWay, patternUses, patternsOf, isBackPage, isWaitPage, journeyOf, keysOf, pageGrounded, pageOf, reachOf, roleName, testCurrent } from '../flows.js';
 import { conditionText as inWords } from '../logic.js';
 import { conditionsOf, documentWords } from '../journey.js';
 import { addressShape, checksView } from './view.js';
@@ -160,7 +160,9 @@ export function graphScope(flow, grounding = {}) {
   const locked = grounding.locked instanceof Set ? grounding.locked : new Set();
   const way = flowWay(flow, (f) => answers.get(f));
   const order = [...way.on];
-  const first = order.findIndex((id) => !locked.has(id));
+  // It starts at the first page on the way not grounded (an email or a look at a page is grounded as it is, though
+  // never locked), and runs to the next locked page: the pages it may change.
+  const first = order.findIndex((id) => !locked.has(id) && !pageGrounded(flow, pageOf(flow, id)));
   const stretch = [];
   if (first >= 0) for (const id of order.slice(first)) { if (locked.has(id)) break; stretch.push(id); }
   const shown = stretch.slice(0, STRETCH_MAX);

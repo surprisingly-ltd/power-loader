@@ -12,6 +12,10 @@ import { indexLibrary } from '../../extension/lib/library.js';
 import { exportPlaywright } from '../../extension/lib/playwright-export.js';
 import { convertProfile } from '../../extension/lib/convert-profile.js';
 import { FORMAT_OFF, linkShape, setLinks, tryLink } from '../../extension/lib/assistant/tools.js';
+import { regexReady } from '../../extension/lib/regex.js';
+
+// The engine loads as the modules do, without holding them up (lib/regex.js).
+await regexReady;
 import { changesOf, pageFile } from '../../extension/lib/assistant/flowfiles.js';
 
 const NI = { niDigits: { match: '^[A-Z]{2}(\\d{6})[A-D]$', write: '$1', examples: [{ value: 'QQ123456C', out: '123456' }, { value: 'QQ12', out: null }] } };

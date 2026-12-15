@@ -306,7 +306,7 @@ export function valueRules(parseDate = null, regex = null) {
   };
 }
 
-const rules = valueRules((s) => globalThis.PowerLoaderExtract?.parseDate?.(s) ?? null, RE2JS);
+const rules = valueRules((s) => globalThis.PowerLoaderExtract?.parseDate?.(s) ?? null, () => RE2JS);
 export const {
   money, isoDate, yesNo, asKept, partFits, ruleValue, LINK_FILTERS, parseLinkFilter, DOTS, encodeLinkValue, filterSteps,
   PATTERN_NAME, PATTERN_MAX, PATTERNS_MAX, EXAMPLES_MAX, applyPattern, patternErrors, patternsErrors, writeParts,

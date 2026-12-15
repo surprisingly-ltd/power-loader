@@ -1027,7 +1027,7 @@ depend on it.
 
    **As built (phase 4, 2026-12-04).** A set keeps `procedures/` and `context/` files as text, not parsed
    (`isTextPath()` in `lib/library.js`): the sync decodes them as UTF-8, keeping `null` for a file that isn't
-   or that is over `MAX_FILE` (2 MB; any other file that large, or a missing file, still refuses the commit),
+   or that is over `MAX_FILE` (4 MB; any other file that large, or a missing file, still refuses the commit),
    with why in the set's `skipped: { path: reason }` (only when there is one; an oversized one is still checked
    against its hash, and fetched again at every sync rather than reused), and `indexLibrary()` reads each procedure with `readProcedure()`, so its 100 000-byte limit is checked before
    it is parsed. **A bad procedure or context file never stops the library** ("the rest of the library is used

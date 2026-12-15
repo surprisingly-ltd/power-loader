@@ -1,5 +1,5 @@
 {
-  "schema": "powerloader-procedure/4",
+  "schema": "powerloader-procedure/5",
   "id": "rent-check",
   "name": "Rent check",
   "systems": [

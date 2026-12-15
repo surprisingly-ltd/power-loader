@@ -20,7 +20,7 @@ import { addRowField, addressNeeds, addressPattern, guessKey, carryPassed, formP
 import {
   addField, isAddedField, addLink, addPage, addSeries, addTimeline, applyFormAnswer, applyPageAnswer, applyStepsAnswer, bindPage, contract, exportBlocked, exportedNow, exportFlow, flowFileName, flowLib,
   choosesFrom, setChoose, copyLibraryFlow, libraryFlow, flowFromLibrary, flowReady, flowSnapshot, guessType, importFlow, journeyOf, startable, keysOf, linkUrl, linkVars, mapPick, moveStep, newFlow, pageAddress, pageMatches, pageOf, pagesOf,
-  boundChecked, failedKeys, keepEmailPart, removeCondition, removeField, removeLink, removePage, removeSeries, removeTimeline, renamePage, ROLES, SERIES_KINDS, seriesSpec, setField, setLink, setRequired, setSeries, setStepText, setStepWhen,
+  boundChecked, failedKeys, keepDocumentWords, keepEmailPart, removeCondition, removeField, removeLink, removePage, removeSeries, removeTimeline, renamePage, ROLES, SERIES_KINDS, seriesSpec, setField, setLink, setRequired, setSeries, setStepText, setStepWhen,
   addRead, readsOf, removeRead, setDocument, setEmail, setRead, addNote, notable, notesOf, removeNote, setNote, setAutoClipDelay,
   splitRowSelector, testCurrent, timelineOf, unmapKey, validateFlow, routesOfFlow, cutsOf, setCut,
   addRequest, addListRequest, isListRequest, linkLists, setShow, fetchedNow, recordFetchedTest, removeRequest, requestPreview, requestUrl, requestsOf, setRequest, setThen, stepPagesOf, thenUrl,
@@ -35,10 +35,11 @@ import { FETCH_LIMITS, FORMATS, failureText, formatOf, judgeDocument, judgeFetch
 import { jsonTree } from './json-tree.js';
 import { hostsLayer } from '../lib/access.js';
 import { DESCRIBED, addressFromSystem, confirmVisits, flattenSteps, pageSources, procedureGuidance } from '../lib/procedures.js';
-import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_REQUESTS, MAX_WAIT, SHAPES, WHEN_IS, caseVars, colourOf, conditionsOf, documentUnknown, REF_LABEL, linkNames, PATTERNS } from '../lib/journey.js';
+import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_REQUESTS, MAX_WAIT, SHAPES, WHEN_IS, caseVars, colourOf, conditionsOf, documentUnknown, documentWords, REF_LABEL, linkNames, PATTERNS } from '../lib/journey.js';
 import { conditionText, deriveText, isAny, isCompare } from '../lib/logic.js';
 import { itemWords } from '../lib/lists.js';
-import { MAX_TEMPLATE, TODAY, mergeKey, templateFields, toBase64 } from '../lib/docx.js';
+import { DOCX_TYPE, MAX_TEMPLATE, TODAY, mergeKey, templateFields, toBase64 } from '../lib/docx.js';
+import { markdownDocx } from '../lib/markdown-docx.js';
 import { ANNOTATION_TYPES, STYLE_PRESETS } from '../lib/annotations.js';
 import { noteState } from './annotate.js';
 import { parseSnapshot } from '../lib/ai/snapshot.js';
@@ -877,7 +878,7 @@ function pageStatus(flow, page, issues) {
   const mine = issues.filter((i) => i.pageId === page.id && i.level === 'error');
   if (page.role === 'fetch') return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : requestsOf(page).length ? h('span', { class: 'pill ok' }, `✓ Fetches ${plural(requestsOf(page).length, 'page')}`) : h('span', { class: 'pill warn' }, 'Fetches nothing yet');
   if (page.role === 'email') return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : h('span', { class: 'pill ok' }, '✓ Written');
-  if (page.role === 'document') return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : h('span', { class: 'pill ok' }, '✓ Template set');
+  if (page.role === 'document') return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : h('span', { class: 'pill ok' }, page.document?.template ? '✓ Template set' : '✓ Written');
   if (page.role === 'external') return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : h('span', { class: 'pill ok' }, '✓ Ready');
   if (page.role === 'scan') return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : h('span', { class: 'pill ok' }, `✓ Reads ${plural(readsOf(page).length, 'value')}`);
   if (isBackPage(page)) return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : h('span', { class: 'pill ok' }, `✓ Goes back to ${backTarget(flow, page)?.name}`);
@@ -901,7 +902,7 @@ function pageList(context, flow, role, issues) {
   return h('div', { class: 'stack', style: 'gap:6px' },
     pages.map((p) => h('div', { class: 'fcard flow' },
       h('span', { class: 'nm' }, p.name),
-      h('span', { class: 'meta' }, isBackPage(p) ? `${roleName(p)} · to ${backTarget(flow, p)?.name || 'no step yet'}` : isWaitPage(p) ? `${roleName(p)} · ${plural(p.wait.days, 'day')}, then check again` : p.role === 'fetch' ? `${requestsOf(p).map((r) => r.name).join(', ') || 'No pages yet'}${p.url ? ` · from ${p.url.replace(/^https?:\/\//, '')}` : ''}` : p.role === 'email' ? (p.email?.subject ? `Subject: ${p.email.subject}` : 'No subject yet') : p.role === 'document' ? (p.document?.template ? `Template: ${p.document.template.name}` : 'No template yet') : p.role === 'external' ? externalMeta(p) : p.role === 'scan' ? (readsOf(p).map((r) => (r.key === 'ref' ? REF_LABEL : flow.fields[r.key]?.label || r.key)).join(', ') || 'Reads nothing yet') : p.url ? p.url.replace(/^https?:\/\//, '') : 'No page chosen yet', p.draft ? ` · ${plural(keysOf(p).length, 'field')}` : '', p.step?.links?.length ? ` · ${plural(p.step.links.length, 'link')}` : ''),
+      h('span', { class: 'meta' }, isBackPage(p) ? `${roleName(p)} · to ${backTarget(flow, p)?.name || 'no step yet'}` : isWaitPage(p) ? `${roleName(p)} · ${plural(p.wait.days, 'day')}, then check again` : p.role === 'fetch' ? `${requestsOf(p).map((r) => r.name).join(', ') || 'No pages yet'}${p.url ? ` · from ${p.url.replace(/^https?:\/\//, '')}` : ''}` : p.role === 'email' ? (p.email?.subject ? `Subject: ${p.email.subject}` : 'No subject yet') : p.role === 'document' ? (p.document?.template ? `Template: ${p.document.template.name}` : documentWords(p.document).trim() ? (p.documentBy === 'ai' ? 'Written by the assistant' : 'Written here') : 'Not written yet') : p.role === 'external' ? externalMeta(p) : p.role === 'scan' ? (readsOf(p).map((r) => (r.key === 'ref' ? REF_LABEL : flow.fields[r.key]?.label || r.key)).join(', ') || 'Reads nothing yet') : p.url ? p.url.replace(/^https?:\/\//, '') : 'No page chosen yet', p.draft ? ` · ${plural(keysOf(p).length, 'field')}` : '', p.step?.links?.length ? ` · ${plural(p.step.links.length, 'link')}` : ''),
       h('span', { class: 'acts' }, pageStatus(flow, p, issues),
         ['input', 'output'].includes(p.role) ? Button({ variant: 'link', size: 's', 'data-key': `fl-tpl-${p.id}`, 'aria-label': `The template for ${p.name}`, onclick: () => openTemplate(context, { flow, page: p }) }, 'Template') : null,
         Button({ icon: 'edit', variant: 'primary', size: 's', 'data-key': `fl-page-${p.id}`, 'aria-label': `Edit ${p.name}`, onclick: async () => { await openAt(flow.id, p.id); context.act.refresh(); } }, 'Edit')))),
@@ -1050,7 +1051,7 @@ function overview(context, flow, issues, { back = true, add = null, facts = fact
     Paragraph({ muted: true }, 'Pages the caseworker doesn’t need to open: when they press the step’s button on its page, Power Loader fetches them from the same system, reads each with its page’s template and adds the values to the case.'),
     pageList(context, flow, 'fetch', issues),
     h('div', { class: 'sec-title' }, h('span', {}, '7. Documents to make'), h('span', {}, 'optional')),
-    Paragraph({ muted: true }, 'A Word document, such as a letter, filled in from the case’s values from a template you give. The caseworker saves it on their computer, to check and send.'),
+    Paragraph({ muted: true }, 'A Word document, such as a letter, filled in from the case. Write its words here, or give a Word template. The caseworker saves it on their computer, to check and send.'),
     pageList(context, flow, 'document', issues),
     h('div', { class: 'sec-title' }, h('span', {}, '8. External applications'), h('span', {}, 'optional')),
     Paragraph({ muted: true }, EXTERNAL_LINE),
@@ -2076,31 +2077,97 @@ async function attachTemplate(context, file) {
 function documentCard(context, flow, page) {
   const d = page.document || {};
   const t = d.template;
-  const inputId = `fl-doc-file-${page.id}`;
   const nameId = `fl-doc-name-${page.id}`;
+  const fileName = h('div', { class: 'field' },
+    h('label', { for: nameId }, 'File name'),
+    h('span', { class: 'hint', id: `${nameId}-hint` }, `With {field} for a value. Leave it empty for ${t ? 'the template’s name' : 'the step’s name'} and the case reference. Names it can use: ${VAR_HINT(flow)}, and {today} for the day, as 2026-03-03.`),
+    draftInput(nameId, { id: nameId, type: 'text', 'aria-describedby': `${nameId}-hint`, value: d.filename || '', placeholder: 'e.g. {ref} {lastName} letter', onchange: (ev) => changePage(context, (f, p) => setDocument(p, { filename: ev.target.value }), 'File name saved') }));
+  return h('div', { class: 'stack', style: 'gap:6px' },
+    t ? templatePart(context, flow, page) : wordsPart(context, flow, page),
+    fileName,
+    Paragraph({ muted: true }, 'On the Case tab the caseworker makes it from the case and saves it on their computer. Power Loader doesn’t send it.'));
+}
+
+// A document's words, in markdown: written here (or by the ✦ assistant), made into a Word document from each case.
+function wordsPart(context, flow, page) {
+  const d = page.document || {};
+  const id = `fl-doc-words-${page.id}`;
+  const inputId = `fl-doc-file-${page.id}`;
+  const words = documentWords(d);
+  const unknown = documentUnknown({ markdown: words }, flow.fields).names;
+  const typed = () => document.querySelector(`[data-key="${id}"]`)?.value ?? words;
+  return h('div', { class: 'stack', style: 'gap:6px' },
+    h('div', { class: 'field' },
+      h('div', { class: 'row', style: 'gap:6px' }, h('label', { for: id }, 'Its words'),
+        Info({ label: 'How to write it', 'data-key': 'fl-doc-words-info' },
+          Paragraph({}, 'Markdown: # Heading, **bold**, *italic*, - a list, 1. a numbered list, | a | table |, and [a link](https://…).'),
+          Paragraph({}, 'Write {field} where a value goes, such as Dear {title} {lastName}. {today} is the day it’s made. Dates and amounts are written as a person reads them, and a value is written as it is, never as markdown.'),
+          Paragraph({}, 'A line with a value there is one of for each person or item, such as a table row | {memberName} | {memberIncome} |, is written once for each.'))),
+      page.documentBy === 'ai' ? h('div', { class: 'row', style: 'gap:6px' },
+        h('span', { class: 'pill warn', 'data-key': 'fl-doc-by-ai' }, 'Written by the assistant · check this'),
+        Button({ variant: 'link', size: 's', 'data-key': 'fl-doc-keep', onclick: () => changePage(context, (f, p) => keepDocumentWords(p), 'Kept as it is').then(() => document.getElementById(id)?.focus()) }, 'Keep it')) : null,
+      h('span', { class: 'hint', id: `${id}-hint` }, 'In markdown, with {field} for a value.'),
+      draftInput(id, { id, rows: 12, 'aria-describedby': `${id}-hint`, value: words, placeholder: 'e.g. # Your rent support\n\nDear {title} {lastName},\n\nWe have decided your claim {ref}…', onchange: (ev) => changePage(context, (f, p) => setDocument(p, { markdown: ev.target.value }), 'Words saved') }, 'textarea')),
+    unknown.length ? Paragraph({ class: 'notice warn', 'data-key': 'fl-doc-unknown' }, `${unknown.map((n) => `{${n}}`).join(', ')} ${unknown.length === 1 ? 'isn’t a field' : 'aren’t fields'} of this flow, so ${unknown.length === 1 ? 'it is' : 'they are'} left as written.`) : null,
+    h('div', { class: 'row', style: 'gap:10px' },
+      h('label', { class: 'sr', for: `fl-doc-ins-${page.id}` }, 'Put a value in the words'),
+      h('select', {
+        id: `fl-doc-ins-${page.id}`, 'data-key': 'fl-doc-ins', class: 'sm', style: 'width:auto',
+        onchange: (ev) => {
+          const k = ev.target.value;
+          if (!k) return;
+          const now = typed();
+          clearDraft(id);
+          changePage(context, (f, p) => setDocument(p, { markdown: `${now}{${k}}` }), `Added {${k}} to the words`);
+        },
+      }, h('option', { value: '' }, 'Put a value in…'), [...fieldChoices(flow), [TODAY, 'The day it’s made']].map(([k, lbl]) => h('option', { value: k }, `${lbl} {${k}}`))),
+      Button({ size: 's', 'data-key': 'fl-doc-sample', disabled: !words.trim(), onclick: () => sampleDocument(flow, page, typed()) }, 'Make a sample'),
+      Button({ variant: 'link', size: 's', 'data-key': 'fl-doc-choose', onclick: () => document.getElementById(inputId)?.click() }, 'Use a Word template instead…'),
+      h('input', { type: 'file', id: inputId, accept: '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document', hidden: true, 'aria-label': 'Word template', onchange: async (e) => {
+        const f = e.target.files?.[0];
+        e.target.value = '';
+        if (f && words.trim() && !(await confirmDialog({ title: 'Use a Word template instead?', text: 'The words written here go, and the template is used.', confirm: 'Use the template' }))) return;
+        attachTemplate(context, f);
+      } })));
+}
+
+// A sample of a written document, with each value its field's name in brackets: to see it in Word without a case.
+async function sampleDocument(flow, page, words) {
+  try {
+    const names = Object.fromEntries([...linkVars(flow), TODAY].map((k) => [k, `[${k === 'ref' ? REF_LABEL : k === TODAY ? 'Today' : flow.fields[k]?.label || k}]`]));
+    const { bytes } = await markdownDocx(words, names, { title: page.name });
+    await saveFile(`${(page.name || 'Document').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Document'} (sample).docx`, bytes, DOCX_TYPE, { saveAs: true });
+  } catch (e) {
+    if (/cancel/i.test(describeError(e))) return;
+    announce(`Couldn’t make a sample: ${describeError(e)}`, { error: true });
+  }
+}
+
+// A document's Word template: the names it fills in, Replace and Remove.
+function templatePart(context, flow, page) {
+  const d = page.document || {};
+  const t = d.template;
+  const inputId = `fl-doc-file-${page.id}`;
   const unknown = documentUnknown(d, flow.fields);
   const label = (k) => (k === 'ref' ? REF_LABEL : flow.fields[k]?.label || (k === TODAY ? 'The day it’s made' : k));
-  const used = t ? [...t.uses.map((n) => ({ text: `{${n}}`, key: n === 'ref' || n === TODAY || flow.fields[n] ? n : null })), ...t.merge.map((n) => ({ text: `«${n}»`, key: mergeKey(n, flow.fields) }))] : [];
+  const used = [...t.uses.map((n) => ({ text: `{${n}}`, key: n === 'ref' || n === TODAY || flow.fields[n] ? n : null })), ...t.merge.map((n) => ({ text: `«${n}»`, key: mergeKey(n, flow.fields) }))];
   return h('div', { class: 'stack', style: 'gap:6px' },
-    Paragraph({ muted: true }, 'In Word, write {field} where a value goes, such as Dear {title} {lastName}, or use Mailings › Insert Merge Field with a field’s name. {today}, or a merge field called Today, is the day the document is made. Dates are written as 3 Mar 2026; to write one another way, give its merge field a date format, such as MERGEFIELD Today \\@ "d MMMM yyyy" for 3 March 2026. On the Case tab the caseworker makes the document from the case and saves it on their computer. Power Loader doesn’t send it.'),
     h('div', { class: 'field' },
-      h('span', {}, 'Template'),
-      t ? h('div', { class: 'row', style: 'gap:8px' },
+      h('div', { class: 'row', style: 'gap:6px' }, h('span', {}, 'Word template'),
+        Info({ label: 'How to write the template', 'data-key': 'fl-doc-template-info' },
+          Paragraph({}, 'In Word, write {field} where a value goes, such as Dear {title} {lastName}, or use Mailings › Insert Merge Field with a field’s name. {today}, or a merge field called Today, is the day the document is made.'),
+          Paragraph({}, 'Dates are written as 3 Mar 2026; to write one another way, give its merge field a date format, such as MERGEFIELD Today \\@ "d MMMM yyyy" for 3 March 2026.'))),
+      h('div', { class: 'row', style: 'gap:8px' },
         h('b', { 'data-key': 'fl-doc-template' }, t.name), h('span', { class: 'muted' }, `${Math.max(1, Math.round(t.size / 1000))} KB`),
         Button({ size: 's', 'data-key': 'fl-doc-replace', onclick: () => document.getElementById(inputId)?.click() }, 'Replace…'),
-        Button({ variant: 'link', size: 's', 'data-key': 'fl-doc-remove', onclick: () => changePage(context, (f, p) => setDocument(p, { template: null }), 'Template taken off') }, 'Remove'))
-        : Button({ icon: 'upload', 'data-key': 'fl-doc-choose', style: 'align-self:flex-start', onclick: () => document.getElementById(inputId)?.click() }, 'Choose a Word template…'),
+        Button({ variant: 'link', size: 's', 'data-key': 'fl-doc-remove', onclick: () => changePage(context, (f, p) => setDocument(p, { template: null }), 'Template taken off: write its words here, or choose another') }, 'Remove')),
       h('input', { type: 'file', id: inputId, accept: '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document', hidden: true, 'aria-label': 'Word template', onchange: (e) => { const f = e.target.files?.[0]; e.target.value = ''; attachTemplate(context, f); } })),
-    t ? (used.length
+    used.length
       ? h('div', { class: 'stack', style: 'gap:2px', 'data-key': 'fl-doc-uses' },
         h('span', { class: 'muted' }, 'It fills in:'),
         h('ul', { style: 'margin:0;padding-left:18px' }, used.map((u) => h('li', {}, u.text, ' ', u.key ? h('span', { class: 'muted' }, `· ${label(u.key)}`) : h('span', { class: 'pill bad' }, 'not a field')))))
-      : Paragraph({ class: 'notice warn', 'data-key': 'fl-doc-none' }, 'The template has no {field} or merge field in it, so every document will be the same. Put {field} where each value goes.')) : null,
-    unknown.merge.length || unknown.names.length ? Paragraph({ muted: true }, 'A name that isn’t a field is left in the document as it is. Add the field to the flow, or correct the name in the template and choose it again.') : null,
-    h('div', { class: 'field' },
-      h('label', { for: nameId }, 'File name'),
-      h('span', { class: 'hint', id: `${nameId}-hint` }, `What the document is called when it is saved, with {field} for a value. Leave it empty for the template’s name and the case reference. Names it can use: ${VAR_HINT(flow)}, and {today} for the day, as 2026-03-03.`),
-      draftInput(nameId, { id: nameId, type: 'text', 'aria-describedby': `${nameId}-hint`, value: d.filename || '', placeholder: 'e.g. {ref} {lastName} letter', onchange: (ev) => changePage(context, (f, p) => setDocument(p, { filename: ev.target.value }), 'File name saved') })));
+      : Paragraph({ class: 'notice warn', 'data-key': 'fl-doc-none' }, 'The template has no {field} or merge field in it, so every document will be the same. Put {field} where each value goes.'),
+    unknown.merge.length || unknown.names.length ? Paragraph({ muted: true }, 'A name that isn’t a field is left in the document as it is. Add the field to the flow, or correct the name in the template and choose it again.') : null);
 }
 
 // What a screenshot step reads: each value is the text after its label, or the first text with its shape.

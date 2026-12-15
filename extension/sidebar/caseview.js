@@ -11,9 +11,10 @@ import { logEvent } from '../lib/activity.js';
 import { pageLogInfo } from '../lib/core.js';
 import { confirmDialog } from '../ui/dialog.js';
 import { aiReady } from '../lib/ai/settings.js';
-import { MAILTO_SAFE, caseVars, documentFor, documentKeys, documentUnknown, emailFor, enteredLabel, markStep, stepAddress } from '../lib/journey.js';
+import { MAILTO_SAFE, caseVars, documentFor, documentKeys, documentUnknown, documentWords, isWritten, emailFor, enteredLabel, markStep, stepAddress } from '../lib/journey.js';
 import { COPY_FORMATS, DEFAULT_COPY, copyText as copyValues, isCopyFormat } from '../lib/copy.js';
 import { DOCX_TYPE, MAX_PICKED, fromBase64, mergeDocx, templateFields } from '../lib/docx.js';
+import { markValues, markdownDocx } from '../lib/markdown-docx.js';
 import { saveFile } from '../ui/download.js';
 import { stepReader } from './tools/reader-ui.js';
 import { SOURCE_TEXT, allowed, globVerdict } from '../lib/access.js';
@@ -172,14 +173,25 @@ export function externalBlock(context, s, done, { main = !done } = {}) {
 // is open, by step id, and never stored. { name, bytes, uses, merge } or { name, error }.
 const picked = new Map();
 
-/** The document a step makes for this case: the template it uses (the flow's, or one picked), what it needs. */
+/**
+ * The document a step makes for this case: the template it uses (the flow's, or one picked), or the words the flow
+ * gives it (written: markdown, lib/markdown-docx.js), and what it needs.
+ */
 function documentPlan(context, s) {
   const { data, lib } = context;
   const vars = caseVars(data.case, lib, { text: true });
+  const mine = picked.get(s.id);
+  if (isWritten(s.document) && !(mine && !mine.error)) {
+    // Words: a line with a list's value is written for each row, so the lists' values are given too.
+    const all = caseVars(data.case, lib, { text: true, lists: true });
+    const markdown = documentWords(s.document);
+    const missing = markValues(markdown, all).missing.concat(documentFor(s.document, vars, s.name).missing)
+      .filter((k, i, a) => a.indexOf(k) === i && (k === 'ref' || Object.hasOwn(lib.fields, k)));
+    return { vars: all, written: markdown, template: null, picked: mine || null, missing, unknown: documentUnknown(s.document, lib.fields), filename: documentFor(s.document, vars, s.name).filename };
+  }
   // The case's dates as YYYY-MM-DD, for a merge field that says how to write a date (\@ "d MMMM yyyy").
   const raw = caseVars(data.case, lib);
   const dates = Object.fromEntries(Object.keys(raw).filter((k) => lib.fields[k]?.type === 'date').map((k) => [k, raw[k]]));
-  const mine = picked.get(s.id);
   const template = mine && !mine.error ? mine : s.document?.template || null;
   const doc = { ...s.document, template };
   // A name the template uses that isn't a field can't be given a value: it is left in, and said, not asked for.
@@ -217,8 +229,8 @@ export function documentBlock(context, s, done, { main = !done } = {}) {
   const inputId = `doc-pick-${s.id}`;
   const make = async () => {
     try {
-      const bytes = plan.picked && !plan.picked.error ? plan.picked.bytes : fromBase64(template.data);
-      const out = await mergeDocx(bytes, plan.vars, lib.fields, { dates: plan.dates });
+      const out = plan.written ? await markdownDocx(plan.written, plan.vars, { title: s.name })
+        : await mergeDocx(plan.picked && !plan.picked.error ? plan.picked.bytes : fromBase64(template.data), plan.vars, lib.fields, { dates: plan.dates });
       await saveFile(filename, out.bytes, DOCX_TYPE, { saveAs: true });
       await act.update((cs) => {
         logEvent(cs, 'make_document', { detail: s.name });
@@ -233,17 +245,18 @@ export function documentBlock(context, s, done, { main = !done } = {}) {
   const names = [...unknown.names.map((n) => `{${n}}`), ...unknown.merge];
   return h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'step-document' },
     h('div', { class: 'stack', style: 'gap:3px;border:1px solid var(--border);border-radius:6px;padding:8px' },
-      h('div', {}, h('span', { class: 'muted' }, 'Template '), template ? h('b', { 'data-key': 'step-document-template' }, template.name) : h('i', { class: 'muted' }, 'none'),
+      plan.written ? null : h('div', {}, h('span', { class: 'muted' }, 'Template '), template ? h('b', { 'data-key': 'step-document-template' }, template.name) : h('i', { class: 'muted' }, 'none'),
         plan.picked && !plan.picked.error ? h('span', { class: 'muted' }, ' (yours, for this document only)') : null),
       h('div', {}, h('span', { class: 'muted' }, 'Saves as '), h('span', { 'data-key': 'step-document-name', style: 'overflow-wrap:anywhere' }, filename))),
     plan.picked?.error ? Paragraph({ class: 'notice warn', role: 'alert' }, `${plan.picked.name} can’t be used: ${plan.picked.error}.`) : null,
-    names.length ? Paragraph({ class: 'notice warn', 'data-key': 'step-document-unknown' }, `The template has ${names.join(', ')}, which ${names.length === 1 ? 'isn’t a field' : 'aren’t fields'} of this flow: ${names.length === 1 ? 'it is' : 'they are'} left as written.`) : null,
+    names.length ? Paragraph({ class: 'notice warn', 'data-key': 'step-document-unknown' }, `The ${plan.written ? 'document' : 'template'} has ${names.join(', ')}, which ${names.length === 1 ? 'isn’t a field' : 'aren’t fields'} of this flow: ${names.length === 1 ? 'it is' : 'they are'} left as written.`) : null,
     h('div', { class: 'row' },
       Button({
-        class: main ? 'primary big' : 'sm', 'data-key': 'step-document-make', disabled: !template || missing.length > 0,
-        title: !template ? 'The step has no template' : missing.length ? `Needs ${missing.map((k) => varLabel(lib, k)).join(', ')}` : undefined, onclick: make,
+        class: main ? 'primary big' : 'sm', 'data-key': 'step-document-make', disabled: !(template || plan.written) || missing.length > 0,
+        title: !(template || plan.written) ? 'The step has no template' : missing.length ? `Needs ${missing.map((k) => varLabel(lib, k)).join(', ')}` : undefined, onclick: make,
       }, 'Make the document'),
-      Button({ icon: 'upload', size: 's', 'data-key': 'step-document-pick', onclick: () => document.getElementById(inputId)?.click() }, 'Use a different template…'),
+      // Written words are the flow's: there is no template to swap for this one document.
+      plan.written ? null : Button({ icon: 'upload', size: 's', 'data-key': 'step-document-pick', onclick: () => document.getElementById(inputId)?.click() }, 'Use a different template…'),
       plan.picked ? Button({ variant: 'link', size: 's', 'data-key': 'step-document-unpick', onclick: () => { picked.delete(s.id); act.render(); } }, 'Back to the flow’s template') : null,
       h('input', { type: 'file', id: inputId, accept: '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document', hidden: true, 'aria-label': 'Word template to use', onchange: (e) => { const f = e.target.files?.[0]; e.target.value = ''; pickTemplate(context, s, f); } })),
     h('span', { class: 'muted' }, 'Power Loader saves the document on this computer, where you choose. It sends it nowhere.'));

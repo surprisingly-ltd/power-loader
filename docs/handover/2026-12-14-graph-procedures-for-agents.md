@@ -94,7 +94,8 @@ answer's `when`, a value's `derive` and `each`, a step's `url`); see `../plans/p
 8. Decisions nest at most 10 deep. A converter that writes every node at top level and makes answers jump (`next`)
    nests at most 1 deep; prefer that.
 9. A top-level step that nothing reaches is a **warning** ("Step s4 is on no route"). Check it isn't a lost branch.
-10. Write `powerloader-procedure/3` for every file (updated 2026-12-15: it was the lowest version that holds it).
+10. Write `powerloader-procedure/3` for every file, or `/4` with a `document` step (updated 2026-12-15: it was the
+    lowest version that holds it).
     Version 1 and 2 files are still read.
 12. **`sets`** (added 2026-12-15, version 3): on a plain step or an answer, 1 to 20 `{ "value": <value id>, "to":
     <fixed value> }`, for the source system's value-setting nodes. `to` must be valid for the value's `type` (a
@@ -243,7 +244,8 @@ intended.
 Every procedure and every flow is now one model ([../plans/one-model.md](../plans/one-model.md)). This replaces what
 is said above about trees, the step limits and library format 4:
 
-- **Write `powerloader-procedure/3` for every procedure**, with or without `next` and `end`. Version 1 and 2 files
+- **Write `powerloader-procedure/3` for every procedure**, with or without `next` and `end` (`/4` when it has a
+  `document` step). Version 1 and 2 files
   are still read, and kept as version 3 when imported. The step limit is **2000 for every procedure**: there is no
   separate tree limit (`LIMITS.steps`).
 - A tree procedure is drafted exactly as a procedure with joins: one page per step, each saying where it goes on to,

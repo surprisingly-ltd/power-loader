@@ -257,3 +257,6 @@ plan above:
 - **The demo library** keeps `older/1/` to `older/3/`: it had no format 4 content, so there is no `older/4/`.
 - `isGraphFlow()`, `isGraphSteps()`, `procedureSchemaFor()` and `LIMITS.graphSteps` are gone; the pages grounded
   are counted the same way in the Flow builder, Visualise and the assistant.
+- **Procedure 4** (#68, a `document` step, merged in while this was built) is in format 5 too. A procedure is written as
+  version 3, or 4 when it has a document step, the one thing version 3 can't hold (`writtenSchema()`). Flow 4 and
+  steps 3 from #68 (markdown documents) were never released, and are read as flow 5 and steps 4.

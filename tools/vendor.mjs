@@ -1,7 +1,8 @@
 // Copies third-party runtime code into extension/vendor/ at build time. Manifest V3 forbids remotely hosted
 // code, so nothing is loaded from a CDN: Transformers.js and the ONNX Runtime WASM it loads (privacy model),
 // pdf.js (document text), tesseract.js with its WASM core and English data (OCR on this computer), Preact
-// (the pages' rendering: ui/dom.js) and re2js (named patterns' regex: lib/regex.js). It also
+// (the pages' rendering: ui/dom.js), re2js (named patterns' regex: lib/regex.js), and marked and docx (a document
+// step's markdown made into a Word document: lib/markdown-docx.js). It also
 // bundles aquarium, the agent harness in vendor/aquarium (tools/aquarium-bundle.mjs), into aquarium.js.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -32,6 +33,8 @@ const preact = packageRoot('preact', here);
 const cytoscape = packageRoot('cytoscape', here);
 const cyDagre = packageRoot('cytoscape-dagre', here);
 const re2js = packageRoot('re2js', here);
+const marked = packageRoot('marked', here);
+const docx = packageRoot('docx', here);
 
 const files = [
   [path.join(ort, 'dist/ort-wasm-simd-threaded.asyncify.mjs'), 'ort-wasm-simd-threaded.asyncify.mjs'],
@@ -51,11 +54,15 @@ const files = [
   [path.join(cyDagre, 'dist/cytoscape-dagre.min.mjs'), 'cytoscape/cytoscape-dagre.min.mjs'],
   // re2js's ES module build: RE2's linear-time regex, for named patterns (lib/regex.js) and the Playwright export.
   [path.join(re2js, 'build/index.js'), 're2js/re2js.mjs'],
+  // marked's ES module build reads a document step's markdown; docx's writes the Word document (its build has its
+  // own dependencies, fflate and nanoid, in it). Loaded only when a document is made (lib/markdown-docx.js).
+  [path.join(marked, 'lib/marked.esm.js'), 'marked/marked.esm.js'],
+  [path.join(docx, 'dist/index.mjs'), 'docx/docx.mjs'],
 ];
 
 const { version: manifestVersion } = JSON.parse(await fs.readFile(fileURLToPath(new URL('../extension/manifest.json', import.meta.url)), 'utf8'));
 const version = async (root) => JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8')).version;
-const roots = [transformers, ort, pdfjs, tesseract, core, eng, preact, cytoscape, cyDagre, re2js];
+const roots = [transformers, ort, pdfjs, tesseract, core, eng, preact, cytoscape, cyDagre, re2js, marked, docx];
 await fs.rm(out, { recursive: true, force: true });
 await fs.mkdir(out, { recursive: true });
 const bundle = await build({
@@ -104,8 +111,9 @@ for (const root of licensed) {
 // ONNX Runtime's; pi's (github.com/earendil-works/pi LICENSE, for pi-agent-core, pi-ai and pi-telemetry); and
 // standardwebhooks' (github.com/standard-webhooks/standard-webhooks libraries/javascript/LICENSE: the package's
 // own folder, MIT, where the repository root is Apache-2.0). dagre's (github.com/dagrejs/dagre LICENSE, the same
-// for graphlib): cytoscape-dagre's build bundles both, and keeps only its own notice.
-for (const file of ['onnxruntime-LICENSE.txt', 'pi-LICENSE.txt', 'standardwebhooks-LICENSE.txt', 'dagre-LICENSE.txt']) {
+// for graphlib): cytoscape-dagre's build bundles both, and keeps only its own notice. fflate's and nanoid's (each
+// package's own LICENSE, MIT): docx's build bundles both, and keeps only its own notice.
+for (const file of ['onnxruntime-LICENSE.txt', 'pi-LICENSE.txt', 'standardwebhooks-LICENSE.txt', 'dagre-LICENSE.txt', 'fflate-LICENSE.txt', 'nanoid-LICENSE.txt']) {
   await fs.copyFile(fileURLToPath(new URL(`licenses/${file}`, import.meta.url)), path.join(out, 'licenses', file));
 }
 await fs.writeFile(path.join(out, 'licenses/PACKAGES.json'), JSON.stringify(await Promise.all(licensed.map(async (root) => {
@@ -127,6 +135,7 @@ await fs.writeFile(path.join(out, 'VERSION'), [
   `@huggingface/transformers ${await version(transformers)}`, `onnxruntime-web ${await version(ort)}`, `pdfjs-dist ${await version(pdfjs)}`,
   `tesseract.js ${await version(tesseract)}`, `tesseract.js-core ${await version(core)}`, `@tesseract.js-data/eng ${await version(eng)} (4.0.0_best_int)`, `preact ${await version(preact)}`,
   `cytoscape ${await version(cytoscape)}`, `cytoscape-dagre ${await version(cyDagre)} (with @dagrejs/dagre and @dagrejs/graphlib)`,
+  `re2js ${await version(re2js)}`, `marked ${await version(marked)}`, `docx ${await version(docx)} (with fflate and nanoid)`,
   `aquarium (vendor/aquarium) with ${(await Promise.all(aquariumPackages.map(async (p) => `${p.name} ${await version(p.root)}`))).join(', ')}`, '',
 ].join('\n'));
 

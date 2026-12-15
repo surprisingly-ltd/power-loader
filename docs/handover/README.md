@@ -13,4 +13,4 @@ what it asks; a later addition is appended as a section with its date.
 | [2026-12-14-graph-procedures-for-people-summary.md](2026-12-14-graph-procedures-for-people-summary.md) | **People** (non-technical): colleagues deciding | What changed and why, what caseworkers would see, the visit counts' privacy rules, what happens next |
 | [2026-12-15-handover-questions-2000steps.md](2026-12-15-handover-questions-2000steps.md) | **People** deciding (technical), and agents on either side | Choose an option for each: `back` on a plain step and to a decision; a step setting a value on a route; when to write a `wait` |
 
-The three graph procedures notes have a section added 2026-12-15: every procedure is one model, written as version 3, and libraries move to format 5 (keep `older/3/` and `older/4/`).
+The three graph procedures notes have a section added 2026-12-15: every procedure is one model, written as version 3 (4 with a document step), and libraries move to format 5 (keep `older/3/` and `older/4/`).

@@ -19,7 +19,7 @@ const read = (p) => readFileSync(new URL(`../../demo/library/${p}`, import.meta.
 test('this version reads every version of a type up to the newest it knows, and no type it has never heard of', () => {
   assert.equal(LIBRARY_FORMAT, 5);
   assert.ok(readsSchema('powerloader-profile/1') && readsSchema('powerloader-profile/2') && readsSchema('powerloader-profile/3') && readsSchema('powerloader-profile/4'));
-  assert.ok(readsSchema('powerloader-procedure/1') && readsSchema('powerloader-procedure/2') && readsSchema('powerloader-procedure/3'));
+  assert.ok(readsSchema('powerloader-procedure/1') && readsSchema('powerloader-procedure/2') && readsSchema('powerloader-procedure/3') && readsSchema('powerloader-procedure/4'));
   assert.ok(readsSchema('powerloader-flow/5') && readsSchema('powerloader-steps/4'));
   // A flow and its steps from before the one model aren't read from a library: it needs publishing again.
   for (const s of ['powerloader-flow/1', 'powerloader-flow/2', 'powerloader-flow/3', 'powerloader-flow/4', 'powerloader-steps/1', 'powerloader-steps/2', 'powerloader-steps/3']) {
@@ -27,7 +27,7 @@ test('this version reads every version of a type up to the newest it knows, and 
     assert.match(newerMessage([s]), /needs updating/, s);
   }
   assert.match(newerMessage(['powerloader-flow/6']), /Update Power Loader/);
-  assert.ok(!readsSchema('powerloader-procedure/4') && !readsSchema('powerloader-flow/6') && !readsSchema('powerloader-steps/5'));
+  assert.ok(!readsSchema('powerloader-procedure/5') && !readsSchema('powerloader-flow/6') && !readsSchema('powerloader-steps/5'));
   assert.ok(!readsSchema('powerloader-profile/5'));
   assert.ok(!readsSchema('powerloader-widget/1'));
   // The library's own manifest and the other files with a reader of their own are theirs to judge.
@@ -49,9 +49,10 @@ test('a library’s format is the lowest that holds every file', () => {
   assert.equal(formatOf(['powerloader-flow/3', 'powerloader-steps/2', 'powerloader-profile/3']), 4);
   assert.deepEqual([FORMATS[4]['powerloader-flow'], FORMATS[4]['powerloader-steps'], FORMATS[4]['powerloader-profile']], [3, 2, 3]);
   assert.equal(formatOf(['powerloader-profile/5']), null);
-  // A graph procedure (procedure 3) is format 4; nothing reads procedure 4 yet.
+  // A graph procedure (procedure 3) is format 4; one with a document step (procedure 4) is format 5.
   assert.equal(formatOf(['powerloader-procedure/3', 'powerloader-profile/3']), 4);
-  assert.equal(formatOf(['powerloader-procedure/4']), null);
+  assert.equal(formatOf(['powerloader-procedure/4']), 5);
+  assert.equal(formatOf(['powerloader-procedure/5']), null);
   // A released format is never changed: format 1 is what 1.4.1 reads, format 2 what 1.5.1 reads, format 3 what 1.6.0 reads.
   assert.equal(FORMATS[1]['powerloader-profile'], 1);
   assert.deepEqual([FORMATS[2]['powerloader-procedure'], FORMATS[2]['powerloader-flow'], FORMATS[2]['powerloader-profile']], [1, 1, 2]);

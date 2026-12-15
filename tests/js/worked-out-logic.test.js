@@ -312,7 +312,7 @@ test('Visualise: a comparison is a question with its words on the edges, an eith
 });
 
 test('a library file a version can’t read is refused, and a version 1 procedure in a library reads as before', () => {
-  assert.equal(readProcedure(JSON.stringify({ ...HARDSHIP, schema: 'powerloader-procedure/4' })).errors[0], 'schema must be "powerloader-procedure/1", "powerloader-procedure/2" or "powerloader-procedure/3"');
+  assert.equal(readProcedure(JSON.stringify({ ...HARDSHIP, schema: 'powerloader-procedure/5' })).errors[0], 'schema must be "powerloader-procedure/1", "powerloader-procedure/2", "powerloader-procedure/3" or "powerloader-procedure/4"');
   const older = JSON.parse(read('demo/library/older/2/procedures/northshire-handbook/rent-support-review.json'));
   assert.equal(older.schema, SCHEMA);
   assert.deepEqual(validateProcedure(older).errors, []);

@@ -79,7 +79,8 @@ The rules, each an error unless it says otherwise:
   a file, decisions 2 to 40 answers and nested at most 10 deep. A procedure whose decisions' answers all jump nests
   only 1 deep. At 2000 steps a flow file is about 1.2 MB before grounding, against 2 MB for a file in a library, and
   checking it in the Flow builder takes about half a second.
-- Every file is written as version 3. A version 1 or 2 file is still read as it says (what a later version added is
+- Every file is written as version 3, or version 4 when it has a `document` step (the one thing version 3 can't
+  hold). A version 1 or 2 file is still read as it says (what a later version added is
   a key it doesn't use, and said so), and *Import a procedure* keeps it as version 3.
 
 ### Going back

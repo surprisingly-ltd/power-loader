@@ -1,0 +1,143 @@
+{
+  "about": "The flow draftFromProcedure() must give for valid/letters.json with the inputs below (fields: a library fields.json; systems: this computer’s addresses). flow.procedure.doc, the copy of the procedure, is left out here and checked by the test.",
+  "input": {},
+  "flow": {
+    "schema": "powerloader-flow/5",
+    "id": "f-rent-decision-letters",
+    "name": "Rent support decision letters",
+    "guidance": "",
+    "created": "",
+    "updated": "",
+    "fields": {
+      "lastName": {
+        "label": "Last name",
+        "procedure": "lastName",
+        "drafted": true
+      },
+      "weeklyRent": {
+        "label": "Weekly rent",
+        "type": "money",
+        "procedure": "weeklyRent",
+        "drafted": true
+      },
+      "memberName": {
+        "label": "Household member",
+        "privacy": "person_name",
+        "procedure": "memberName",
+        "drafted": true,
+        "each": "householdMember"
+      },
+      "memberIncome": {
+        "label": "Member's weekly income",
+        "type": "money",
+        "procedure": "memberIncome",
+        "drafted": true,
+        "each": "householdMember"
+      },
+      "isTheClaimApproved": {
+        "label": "Is the claim approved?",
+        "type": "choice",
+        "options": [
+          "Approved",
+          "Refused"
+        ],
+        "manual": true,
+        "procedure": "s3",
+        "drafted": true
+      }
+    },
+    "pages": [
+      {
+        "id": "p-s1",
+        "role": "input",
+        "name": "Open the claim in Case Manager and read the claimant's last name and weekly ren…",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "Open the claim in Case Manager and read the claimant's last name and weekly rent.\nRead each household member's name and weekly income.\nAnswer “Is the claim approved?”",
+          "links": []
+        },
+        "procedure": [
+          "s1",
+          "s2"
+        ],
+        "drafted": true,
+        "go": {
+          "field": "isTheClaimApproved",
+          "to": {
+            "Refused": "p-s5"
+          }
+        }
+      },
+      {
+        "id": "p-s4",
+        "role": "document",
+        "name": "Send the approval letter.",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "document": {
+          "template": null,
+          "filename": "{ref} approval letter",
+          "markdown": "# Your rent support is approved\n\nDear {lastName},\n\nWe will pay towards your weekly rent of **{weeklyRent}** from {today}.\n\n| Household member | Weekly income |\n|---|--:|\n| {memberName} | {memberIncome} |\n\nYours sincerely,  \nHousing team"
+        },
+        "step": {
+          "text": "Send the approval letter.",
+          "links": []
+        },
+        "procedure": [
+          "s4"
+        ],
+        "drafted": true,
+        "end": true
+      },
+      {
+        "id": "p-s5",
+        "role": "document",
+        "name": "Send the refusal letter (letter RL2), giving the reason.",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "document": {
+          "template": null,
+          "filename": ""
+        },
+        "step": {
+          "text": "Send the refusal letter (letter RL2), giving the reason.",
+          "links": []
+        },
+        "procedure": [
+          "s5"
+        ],
+        "drafted": true,
+        "end": true
+      }
+    ],
+    "journey": [
+      "p-s1",
+      "p-s4",
+      "p-s5"
+    ],
+    "timelines": [],
+    "procedure": {
+      "id": "rent-decision-letters",
+      "version": "",
+      "name": "Rent support decision letters",
+      "from": "library",
+      "notNeeded": []
+    }
+  },
+  "notes": [
+    {
+      "code": "document-placeholder",
+      "step": "s4",
+      "text": "Step s4’s document has {lastName}, {weeklyRent}, {today}, {memberName}, {memberIncome}, {ref} from the procedure: check each is the case reference or one of the flow’s fields"
+    },
+    {
+      "code": "document-no-words",
+      "step": "s5",
+      "text": "Step s5 makes a document the procedure gives no words for: write them, or choose a Word template, in the Flow builder"
+    }
+  ]
+}

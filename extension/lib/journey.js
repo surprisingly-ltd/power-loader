@@ -9,7 +9,8 @@
 //                   address, url, a template with {ref} in it once, gives the case reference),
 //                   fetch? { requests: [Request], then?: { url, to?, open: 'ask' } } (fetch),
 //                   email? { to, cc?, subject, body } (email), scan? { fields: { key: { anchor?, pattern? } } } (scan),
-//                   document? { template: Template, filename? } (document),
+//                   document? { template: Template, filename? } or { markdown, filename? } (document; markdown
+//                   is powerloader-steps/3 only),
 //                   external? { system?, fields: [key], copy?: { format, header? } } (external; formId too, its form),
 //                   annotations? [Annotation] (notes drawn on the step's page; see lib/annotations.js),
 //                   sources? [{ text, url }] (where the procedure steps it came from are written, to refer back to),
@@ -42,7 +43,10 @@
 //   Template      { name, data (the .docx, base64, at most 2 MB), size, uses: [name], merge: [name] }: a Word
 //                 document whose {fieldKey}s (uses) and merge fields (merge, matched to fields by key or label)
 //                 are filled in from the case; filename, a text template, names the document it makes. The
-//                 caseworker saves it on their computer; Power Loader sends it nowhere (lib/docx.js).
+//                 caseworker saves it on their computer; Power Loader sends it nowhere (lib/docx.js). Or the
+//                 document's words, markdown (at most MARKDOWN_MAX characters) with {fieldKey}s, written by the
+//                 ✦ assistant or the flow's author and made into a .docx when the caseworker makes it
+//                 (lib/markdown-docx.js); a line with a list's value is written once for each row.
 //   A scan step reads a screenshot or document with OCR on this computer: each field (or ref) is the text
 //   after its anchor, or the first text that matches its pattern, else what follows the field's label.
 //   An external step is a form in an application outside the browser (system, its name): the caseworker copies its
@@ -57,6 +61,7 @@ import { COMPARE, addDays, isAny, isCompare, listCompared, logicErrors, todayIso
 import { annotationErrors } from './annotations.js';
 import { literalOrigin } from './access.js';
 import { MAX_TEMPLATE, isBase64, mergeKey, TODAY, isoDay } from './docx.js';
+import { MARKDOWN_MAX } from './markdown-docx.js';
 import { DOTS, encodeLinkValue, LINK_FILTERS, PATTERN_NAME, parseLinkFilter, patternsErrors } from './value-rules.js';
 import { closeRows, eachLine, isList, itemOf, itemWords, listsShort } from './lists.js';
 import { isCopyFormat } from './copy.js';
@@ -70,8 +75,9 @@ const ISO = /^\d{4}-\d{2}-\d{2}$/;
 // on to, go { field, to: { option: stepId } } (by the answer to a choice field), next (a step) or end; each goes to a
 // later step, so the file's order stays one the routes can be walked in, and a step with none goes on to the step
 // after it. The flow's named patterns (patterns, for a link's {name|re:pattern}: lib/value-rules.js) are beside
-// them. Versions 1 to 3 (one in a tree, the jumps of version 2, the patterns of version 3) aren't read: a library
-// keeps them in older/<n>/ for the versions of Power Loader that read them.
+// them, and a document step may hold its words (document.markdown). Versions 1 to 3 (one in a tree, the jumps of
+// version 2, the patterns and words of version 3) aren't read: a library keeps them in older/<n>/ for the versions of
+// Power Loader that read them.
 export const STEPS_SCHEMA = 'powerloader-steps/4';
 /** The longest value a step sets (a procedure's sets, version 3). */
 export const SET_TO_MAX = 500;
@@ -426,10 +432,15 @@ export function cleanTemplate(t) {
   };
 }
 
+/** A document step's words, when it is written in markdown rather than from a Word template; else ''. */
+export const documentWords = (doc) => (typeof doc?.markdown === 'string' ? doc.markdown : '');
+/** Is a document step written in markdown (lib/markdown-docx.js), not a Word template? */
+export const isWritten = (doc) => !doc?.template && documentWords(doc).trim() !== '';
+
 /** The names a document uses that aren't the case reference, today or a field: its {name}s and merge fields. */
 export function documentUnknown(doc, fields) {
   const t = doc?.template;
-  const names = [...(t?.uses || []), ...templateVars(doc?.filename)].filter((v) => v !== 'ref' && v !== TODAY && !Object.hasOwn(fields, v));
+  const names = [...(t?.uses || []), ...templateVars(documentWords(doc)), ...templateVars(doc?.filename)].filter((v) => v !== 'ref' && v !== TODAY && !Object.hasOwn(fields, v));
   const merge = (t?.merge || []).filter((n) => !mergeKey(n, fields));
   return { names: [...new Set(names)], merge: [...new Set(merge)] };
 }
@@ -437,15 +448,22 @@ export function documentUnknown(doc, fields) {
 /** The fields a document fills in: its {name}s, its merge fields matched to fields, and its file name's. */
 export function documentKeys(doc, fields) {
   const t = doc?.template;
-  return [...new Set([...(t?.uses || []), ...templateVars(doc?.filename), ...(t?.merge || []).map((n) => mergeKey(n, fields)).filter(Boolean)])];
+  return [...new Set([...(t?.uses || []), ...templateVars(documentWords(doc)), ...templateVars(doc?.filename), ...(t?.merge || []).map((n) => mergeKey(n, fields)).filter(Boolean)])];
 }
 
-/** Problems with a document step: no template, one that is too large, names that aren't fields. */
+/**
+ * Problems with a document step: neither words nor a template, both, words too long, a template that is too
+ * large, names that aren't fields.
+ */
 export function documentErrors(doc, fields) {
   const out = [];
-  if (!isObj(doc)) return ['needs a Word template'];
-  if (!doc.template) out.push('needs a Word template');
-  else if (!cleanTemplate(doc.template)) out.push(`template must be a .docx of at most ${MAX_TEMPLATE / 1_000_000} MB`);
+  if (!isObj(doc)) return ['needs its words, or a Word template'];
+  const words = doc.markdown !== undefined && doc.markdown !== '';
+  if (doc.markdown !== undefined && (typeof doc.markdown !== 'string' || doc.markdown.length > MARKDOWN_MAX)) out.push(`words must be text of at most ${MARKDOWN_MAX.toLocaleString('en-GB')} characters`);
+  else if (words && !doc.markdown.trim()) out.push('needs its words, or a Word template');
+  if (words && doc.template) out.push('has both its own words and a Word template: keep one');
+  else if (!doc.template && !words) out.push('needs its words, or a Word template');
+  else if (doc.template && !cleanTemplate(doc.template)) out.push(`template must be a .docx of at most ${MAX_TEMPLATE / 1_000_000} MB`);
   if (doc.filename !== undefined && (typeof doc.filename !== 'string' || doc.filename.length > FILENAME_MAX)) out.push(`file name must be text of at most ${FILENAME_MAX} characters`);
   const { names, merge } = documentUnknown(doc, fields);
   if (names.length) out.push(`uses ${names.map((v) => `{${v}}`).join(', ')}, which ${names.length === 1 ? 'isn’t a field' : 'aren’t fields'}`);

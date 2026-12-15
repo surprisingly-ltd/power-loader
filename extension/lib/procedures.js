@@ -5,7 +5,9 @@
 import { TYPES, ruleErrors, typeOf, validateValue } from './fields.js';
 import { BACK_NAME, EMAIL_PARTS as EMAIL_LIMITS, FLOW_SCHEMA, ROLES, cleanDef, externalSystems, fieldKey, guessType, journeyOf, libraryDef } from './flows.js';
 import { DEFAULT_COPY } from './copy.js';
-import { MAX_CONDITIONS, MAX_SOURCES, MAX_WAIT, SET_TO_MAX, conditionsOf, isAddress, templateVars } from './journey.js';
+import { FILENAME_MAX, MAX_CONDITIONS, MAX_SOURCES, MAX_WAIT, SET_TO_MAX, conditionsOf, isAddress, templateVars } from './journey.js';
+import { MARKDOWN_MAX } from './markdown-docx.js';
+import { TODAY } from './docx.js';
 import { COMPARE, LIST_KINDS, MAX_ANY, MAX_DAYS, MAX_SUM, MAX_WAYS, comparedAs, compare as compareValues, compareFits } from './logic.js';
 import { ITEM, itemWords } from './lists.js';
 
@@ -25,11 +27,20 @@ export const SCHEMA_2 = 'powerloader-procedure/2';
  * version 3 keys warned about and ignored.
  */
 export const SCHEMA_3 = 'powerloader-procedure/3';
-export const SCHEMAS = [SCHEMA, SCHEMA_2, SCHEMA_3];
-/** Does the procedure have what version 2 added (worked-out decisions and values, the wait, lists)? Version 3 does too. */
-export const hasV2 = (doc) => doc?.schema === SCHEMA_2 || doc?.schema === SCHEMA_3;
-/** Is the procedure one that may be a graph (version 3)? */
-export const isGraph = (doc) => doc?.schema === SCHEMA_3;
+/**
+ * Version 4: version 3, and the kind `document`, a document the caseworker makes from the case (a letter), its
+ * words in markdown (`document.markdown`, with {valueId} for a value) or none, for the flow's author to write or give
+ * as a Word template. A version 1 to 3 file is read exactly as before; there a document step is a kind it doesn't
+ * know, so other.
+ */
+export const SCHEMA_4 = 'powerloader-procedure/4';
+export const SCHEMAS = [SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4];
+/** Does the procedure have what version 2 added (worked-out decisions and values, the wait, lists)? Later versions do too. */
+export const hasV2 = (doc) => [SCHEMA_2, SCHEMA_3, SCHEMA_4].includes(doc?.schema);
+/** Is the procedure one that may be a graph (version 3, and 4)? */
+export const isGraph = (doc) => doc?.schema === SCHEMA_3 || doc?.schema === SCHEMA_4;
+// A procedure's version, 1 to 4.
+const versionOf = (doc) => SCHEMAS.indexOf(doc.schema) + 1;
 
 // Lengths are in characters (code points), as JSON Schema counts them; bytes is the file's size in UTF-8.
 export const LIMITS = {
@@ -367,6 +378,21 @@ const email = (v, at, c) => {
   }
 };
 
+const DOCUMENT_PARTS = ['markdown', 'filename'];
+const documentPart = (v, at, c) => {
+  if (!isObj(v) || DOCUMENT_PARTS.some((k) => k in v && typeof v[k] !== 'string')) { c.errors.push(`${at}: document must be an object of text (${DOCUMENT_PARTS.join(', ')})`); return; }
+  c.unused(v, DOCUMENT_PARTS, `${at}'s document`);
+  if (typeof v.markdown === 'string' && chars(v.markdown) > MARKDOWN_MAX) c.errors.push(`${at}'s document is over ${MARKDOWN_MAX} characters`);
+  if (typeof v.filename === 'string' && chars(v.filename) > FILENAME_MAX) c.errors.push(`${at}'s document's filename is over ${FILENAME_MAX} characters`);
+  const lists = templateVars(v.filename || '').filter((id) => isEach(c.values.get(id)));
+  if (lists.length) c.errors.push(`${at}'s document has ${lists.map((id) => `{${id}}`).join(', ')} in its filename: a value for each item goes in its words, where its line is written once for each`);
+  // A line is written once for each row of one list, as an email's body is.
+  for (const line of String(v.markdown || '').split('\n')) {
+    const items = [...new Set(templateVars(line).map((id) => c.values.get(id)).filter(isEach).map((x) => x.each))];
+    if (items.length > 1) c.errors.push(`${at}'s document has a line with values of ${items.join(' and ')}: a line is written once for each row of one list, so put each list's values on lines of their own`);
+  }
+};
+
 // The drafting rules (*Drafting by rule*), one a kind. Each gets the step and its drafting context (`d`, made by
 // draftFromProcedure()) and puts the step in exactly one place: a page (d.join), a field (d.value, d.field) or
 // rules (d.rule). Work that needs every page made first waits for its phase (d.later).
@@ -465,6 +491,23 @@ const draftEmail = (step, d) => {
   d.join(page);
   for (const n of emailNotes(step, page.email)) d.note(n.code, n.text);
 };
+// A document step's words and file name as a page keeps them: the procedure's, or none for the author to write.
+const documentOf = (step) => {
+  const doc = isObj(step.document) ? step.document : {};
+  return { template: null, filename: typeof doc.filename === 'string' ? cutTo(doc.filename.trim(), FILENAME_MAX) : '', ...(isText(doc.markdown) ? { markdown: cutTo(doc.markdown, MARKDOWN_MAX) } : {}) };
+};
+// What the person must check about a document drafted from a step: words to write, and {names} copied.
+const documentNotes = (step, doc) => {
+  if (!doc.markdown) return [{ code: 'document-no-words', step: step.id, text: `Step ${step.id} makes a document the procedure gives no words for: write them, or choose a Word template, in the Flow builder` }];
+  const names = [...new Set([doc.markdown, doc.filename].flatMap((t) => templateVars(t)))];
+  return names.length ? [{ code: 'document-placeholder', step: step.id, text: `Step ${step.id}’s document has ${names.map((k) => `{${k}}`).join(', ')} from the procedure: check each is the case reference or one of the flow’s fields` }] : [];
+};
+const draftDocument = (step, d) => {
+  const page = d.newPage('document');
+  page.document = documentOf(step);
+  d.join(page);
+  for (const n of documentNotes(step, page.document)) d.note(n.code, n.text);
+};
 // A line in the instructions of the page of the nearest step before it at its path, or after it, with no decision
 // at its path between (its answers' pages come between); with neither, a page to visit of its own, so a branch's
 // words show only on that branch. A step an answer goes back to ("Wait 14 days", then check again) is a line on the
@@ -496,6 +539,8 @@ export const KINDS = {
   other: { label: 'Other', keys: {}, draft: draftOther, prompt: 'other: a step the conversion did not place; the person decides what it becomes' },
   // Procedure 2: in a version 1 file a wait is a kind this version doesn't know, treated as other.
   wait: { label: 'Wait', keys: { days }, draft: draftWait, since: 2, prompt: 'wait: wait `days` days before the steps after it (a reminder, then check again; work weeks later); the case shows the date to check again' },
+  // Procedure 4: in a version 1 to 3 file a document is a kind that version doesn't know, treated as other.
+  document: { label: 'Document', keys: { document: documentPart }, draft: draftDocument, since: 4, prompt: 'document: make a document from the case, such as a letter, for the caseworker to check and send; `document.markdown` is its words in markdown, with {valueId} for a value; leave it out when the procedure gives no words' },
 };
 // A step on a system: of a kind with a system, naming one.
 const onSystem = (step) => Object.hasOwn(KINDS[kindOf(step)].keys, 'system') && isText(step.system);
@@ -504,26 +549,30 @@ const STEP_KEYS = ['id', 'kind', 'text', 'url'];
 const TOP_KEYS = ['schema', 'id', 'name', 'version', 'summary', 'tags', 'source', 'group', 'systems', 'intro', 'values', 'steps'];
 
 /**
- * The kind a step is treated as: its own when this version knows it, otherwise `other`. A kind version 2 added (a
- * wait) is other in a version 1 procedure: given the procedure (doc), by its schema, whatever copy of it the step is
- * from; without it, as recorded when the procedure's steps were walked (flattenSteps(), validateProcedure()).
+ * The kind a step is treated as: its own when this version knows it, otherwise `other`. A kind a later version added
+ * (a wait, version 2; a document, version 4) is other in an earlier version's procedure: given the procedure (doc),
+ * by its schema, whatever copy of it the step is from; without it, as recorded when the procedure's steps were walked
+ * (flattenSteps(), validateProcedure()).
  */
 export const kindOf = (step, doc) => {
   if (!Object.hasOwn(KINDS, step.kind)) return 'other';
-  if (!KINDS[step.kind].since) return step.kind;
-  if (isObj(doc) && SCHEMAS.includes(doc.schema)) return doc.schema === SCHEMA ? 'other' : step.kind;
-  return OLDER.has(step) ? 'other' : step.kind;
+  const since = KINDS[step.kind].since;
+  if (!since) return step.kind;
+  if (isObj(doc) && SCHEMAS.includes(doc.schema)) return versionOf(doc) < since ? 'other' : step.kind;
+  return (READ_AS.get(step) ?? Infinity) < since ? 'other' : step.kind;
 };
-// The steps of a version 1 procedure of a kind version 2 added (a wait): a kind that version doesn't know, so other,
-// as it was read before. Recorded when its steps are first walked (flattenSteps(), validateProcedure()).
-const OLDER = new WeakSet();
-// Only a document that says it is version 1 is read so; one read again as version 2 (the same steps) is a wait again.
+// The version of the procedure each step of a kind a later version added was read in: in an earlier one it is a kind
+// that version doesn't know, so other, as it was read before. Recorded when its steps are first walked
+// (flattenSteps(), validateProcedure()).
+const READ_AS = new WeakMap();
+// A step is read as the version its document says, each time: one read again as a later version (the same steps) is
+// its kind again.
 const noteOlder = (doc) => {
   if (!isObj(doc) || !SCHEMAS.includes(doc.schema)) return;
-  const older = doc.schema === SCHEMA;
+  const version = versionOf(doc);
   const walk = (steps) => (Array.isArray(steps) ? steps : []).forEach((st) => {
     if (!isObj(st)) return;
-    if (Object.hasOwn(KINDS, st.kind) && KINDS[st.kind].since) { if (older) OLDER.add(st); else OLDER.delete(st); } else if (st.kind === 'decide') for (const a of Array.isArray(st.answers) ? st.answers : []) walk(a?.steps);
+    if (Object.hasOwn(KINDS, st.kind) && KINDS[st.kind].since) READ_AS.set(st, version); else if (st.kind === 'decide') for (const a of Array.isArray(st.answers) ? st.answers : []) walk(a?.steps);
   });
   walk(doc.steps);
 };
@@ -542,12 +591,16 @@ const v3Uses = (steps) => {
   ].filter(Boolean);
 };
 
-// The newest version a procedure uses something of: version 3 with a step's or an answer's next, a step's end, a plain
-// step's back, an answer going back to a decision, or sets; version 2 with a step's url, a wait, an answer's when, a
-// value's derive or each; else version 1. Only to say what a version 1 or 2 file can't hold: every file is written
-// as version 3.
+// What only version 4 holds: a document step.
+const v4Uses = (steps) => (steps.some((st) => st.kind === 'document') ? ['a document step'] : []);
+
+// The newest version a procedure uses something of: version 4 with a document step; version 3 with a step's or an
+// answer's next, a step's end, a plain step's back, an answer going back to a decision, or sets; version 2 with a
+// step's url, a wait, an answer's when, a value's derive or each; else version 1. Only to say what an older file
+// can't hold, and whether a file is written as version 4 (writtenSchema()).
 function newestUsed(doc) {
   const steps = isObj(doc) && Array.isArray(doc.steps) ? flattenSteps({ steps: doc.steps.filter(isObj) }).map((x) => x.step) : [];
+  if (v4Uses(steps).length) return SCHEMA_4;
   if (v3Uses(steps).length) return SCHEMA_3;
   const v2 = steps.some((st) => st.url !== undefined || st.kind === 'wait' || (Array.isArray(st.answers) && st.answers.some((a) => isObj(a) && 'when' in a)))
     || (Array.isArray(doc?.values) && doc.values.some((v) => isObj(v) && ('derive' in v || 'each' in v)));
@@ -578,11 +631,12 @@ const asRead = (doc) => {
 export function upgradeProcedure(doc) {
   if (!isObj(doc) || isGraph(doc) || !SCHEMAS.includes(doc.schema)) return doc;
   const out = { ...structuredClone(asRead(doc)), schema: SCHEMA_3 };
-  // A kind a later version added (a wait) is one version 1 doesn't know: other, without what only that kind has.
-  const older = doc.schema === SCHEMA;
+  // A kind a later version added (a wait, a document) is one an older file doesn't know: other, without what only
+  // that kind has.
+  const version = SCHEMAS.indexOf(doc.schema) + 1;
   const walk = (steps) => (Array.isArray(steps) ? steps : []).forEach((st) => {
     if (!isObj(st)) return;
-    if (older && Object.hasOwn(KINDS, st.kind) && KINDS[st.kind].since) {
+    if (Object.hasOwn(KINDS, st.kind) && KINDS[st.kind].since > version) {
       // Nothing under its answers was read either: a kind it doesn't know has none.
       for (const k of [...Object.keys(KINDS[st.kind].keys || {}), 'answers']) delete st[k];
       st.kind = 'other';
@@ -593,6 +647,9 @@ export function upgradeProcedure(doc) {
   walk(out.steps);
   return out;
 }
+
+/** The version a procedure is written in: 3, or 4 when it has a document step (the one thing version 3 can't hold). */
+export const writtenSchema = (doc) => (newestUsed(doc) === SCHEMA_4 ? SCHEMA_4 : SCHEMA_3);
 
 // ------------------------------------------------------------------ validation
 
@@ -709,7 +766,7 @@ export function validateProcedure(doc) {
   const unused = (obj, keys, at, who = 'this version') => {
     for (const k of Object.keys(obj)) if (!keys.includes(k)) warnings.push(`${at} has a key ${who} doesn't use, ${show(k)}: it is ignored`);
   };
-  if (!SCHEMAS.includes(doc.schema)) errors.push(`schema must be ${show(SCHEMA)}${doc.schema === undefined || typeof doc.schema !== 'string' || !/^powerloader-procedure\//.test(doc.schema) ? '' : `, ${show(SCHEMA_2)} or ${show(SCHEMA_3)}`}`);
+  if (!SCHEMAS.includes(doc.schema)) errors.push(`schema must be ${show(SCHEMA)}${doc.schema === undefined || typeof doc.schema !== 'string' || !/^powerloader-procedure\//.test(doc.schema) ? '' : `, ${show(SCHEMA_2)}, ${show(SCHEMA_3)} or ${show(SCHEMA_4)}`}`);
   const v2 = hasV2(doc);
   const v3 = isGraph(doc);
   noteOlder(doc);
@@ -853,7 +910,8 @@ export function validateProcedure(doc) {
         // A wait is its days: it has nothing else to say how long.
         for (const [k, fn] of Object.entries(own)) if (k in step || k === 'answers' || (k === 'days' && step.kind === 'wait')) fn(step[k], at, c, step, path, p);
         const email = step.kind === 'email' && isObj(step.email) ? Object.values(step.email) : [];
-        const found = personalIn([step.text, ...email, ...(step.kind === 'decide' && Array.isArray(step.answers) ? step.answers.map((a) => a?.answer) : [])]);
+        const words = step.kind === 'document' && isObj(step.document) ? Object.values(step.document).filter((x) => typeof x === 'string') : [];
+        const found = personalIn([step.text, ...email, ...words, ...(step.kind === 'decide' && Array.isArray(step.answers) ? step.answers.map((a) => a?.answer) : [])]);
         if (found.length) warnings.push(personalWarning(at, found));
         if (step.kind === 'read' && !(step.reads?.length)) warnings.push(`${at} is a read step that reads no values`);
         if (step.kind === 'fill' && !(step.fills?.length)) warnings.push(`${at} is a fill step that fills no values`);
@@ -895,7 +953,7 @@ export function validateProcedure(doc) {
   if (!errors.length) warnings.push(...messWarnings(doc));
   // A version 1 or 2 file is read as it says: what a later version added is ignored, and said (version 3 is what is
   // written: docs/plans/one-model.md).
-  const need = !errors.length && SCHEMAS.includes(doc.schema) && doc.schema !== SCHEMA_3 ? newestUsed(doc) : doc.schema;
+  const need = !errors.length && SCHEMAS.includes(doc.schema) ? newestUsed(doc) : doc.schema;
   if (need !== doc.schema && SCHEMAS.indexOf(need) > SCHEMAS.indexOf(doc.schema)) {
     const n = (s) => SCHEMAS.indexOf(s) + 1;
     {
@@ -903,8 +961,8 @@ export function validateProcedure(doc) {
       const uses = [...(v2 ? [] : [steps.some((st) => st.url !== undefined) ? 'a step’s url' : null, steps.some((st) => st.kind === 'wait') ? 'a wait' : null,
         steps.some((st) => Array.isArray(st.answers) && st.answers.some((a) => isObj(a) && 'when' in a)) ? 'an answer’s when' : null,
         (doc.values || []).some((v) => isObj(v) && 'derive' in v) ? 'a value’s derive' : null,
-        (doc.values || []).some((v) => isObj(v) && 'each' in v) ? 'a value’s each' : null]), ...v3Uses(steps)].filter(Boolean);
-      warnings.push(`Version ${n(doc.schema)} can’t hold ${uses.join(', ')}: make the schema ${show(SCHEMA_3)}`);
+        (doc.values || []).some((v) => isObj(v) && 'each' in v) ? 'a value’s each' : null]), ...(v3 ? [] : v3Uses(steps)), ...v4Uses(steps)].filter(Boolean);
+      warnings.push(`Version ${n(doc.schema)} can’t hold ${uses.join(', ')}: make the schema ${show(need === SCHEMA_4 ? SCHEMA_4 : SCHEMA_3)}`);
     }
   }
   return { errors, warnings };
@@ -1037,12 +1095,13 @@ export function messWarnings(doc) {
     const uses = [];
     if (kind === 'fill' && Array.isArray(step.fills)) uses.push(...step.fills);
     if (kind === 'check' && isObj(step.check)) uses.push(step.check.value);
-    const named = kind === 'email' && isObj(step.email) ? [step.email.subject, step.email.body, step.email.to, step.email.cc].flatMap((t) => templateVars(typeof t === 'string' ? t : '')) : [];
+    const named = kind === 'email' && isObj(step.email) ? [step.email.subject, step.email.body, step.email.to, step.email.cc].flatMap((t) => templateVars(typeof t === 'string' ? t : ''))
+      : kind === 'document' && isObj(step.document) ? [step.document.markdown, step.document.filename].flatMap((t) => templateVars(typeof t === 'string' ? t : '')) : [];
     uses.push(...named.filter((k) => ids.has(k)));
     const early = [...new Set(uses)].filter((vid) => gotAt.has(vid) && !seen.has(gotAt.get(vid)));
     if (early.length) out.push(`Step ${step.id} uses ${listIds(early)} before any step reads ${early.length === 1 ? 'it' : 'them'} (step ${listIds([...new Set(early.map((v) => gotAt.get(v)))])}, later): put the steps in the order they are done`);
-    const unknown = [...new Set(named.filter((k) => !ids.has(k) && k !== 'ref'))];
-    if (unknown.length) out.push(`Step ${step.id}’s email has ${unknown.map((k) => `{${k}}`).join(', ')}, which ${unknown.length === 1 ? 'isn’t one' : 'aren’t'} of the procedure’s values: it is sent as it is`);
+    const unknown = [...new Set(named.filter((k) => !ids.has(k) && k !== 'ref' && !(kind === 'document' && k === TODAY)))];
+    if (unknown.length) out.push(`Step ${step.id}’s ${kind} has ${unknown.map((k) => `{${k}}`).join(', ')}, which ${unknown.length === 1 ? 'isn’t one' : 'aren’t'} of the procedure’s values: it is ${kind === 'email' ? 'sent' : 'written'} as it is`);
     const away = (kind === 'visit' ? isText(step.system) : ['read', 'fill'].includes(kind)) && typeof step.text === 'string' ? AWAY.exec(step.text) : null;
     if (away) out.push(`Step ${step.id} reads like work away from the computer (“${away[0].replace(/^[.;:!?\s]*(?:(?:then|and)\s+)?/i, '')}”): as a ${kind} step it waits for a page on a system, so make it other if no system has a page for it`);
     const later = typeof step.text === 'string' && !inLoop(step.id) && kind !== 'wait' && !afterWait(i) ? laterIn(step.text) : null;
@@ -1156,7 +1215,8 @@ const valueField = (v, how = new Set(), library = {}, v2 = false) => {
 // A page as drafting makes it: no template, no instructions yet, marked as drafted.
 const blankPage = (role, name, id, url) => ({
   id, role, name, url, required: [], draft: null, ...(role === 'guide' ? { match: '', ...(url ? { fromSystem: url } : {}) } : {}),
-  ...(role === 'email' ? { email: { to: '', cc: '', subject: '', body: '' } } : {}), step: { text: '', links: [] }, procedure: [], drafted: true,
+  ...(role === 'email' ? { email: { to: '', cc: '', subject: '', body: '' } } : {}), ...(role === 'document' ? { document: { template: null, filename: '' } } : {}),
+  step: { text: '', links: [] }, procedure: [], drafted: true,
 });
 // The address this computer has for a page's system, for the roles that have one. A page to visit keeps it as
 // fromSystem too: it isn't grounded until a case goes through it (addressFromSystem()).
@@ -1292,9 +1352,9 @@ export function draftFromProcedure(original, { fields: library = {}, systems = {
     page('input', 'Page to clip', 'p-clip', Infinity, []);
     notes.push({ code: 'no-read', text: 'The procedure has no step that reads values from a page, so the draft has an empty page to clip, “Page to clip”: a flow needs one' });
   }
-  // A procedure that fills no form but sends an email or has the caseworker write a note ends with those: it needs no
-  // form (lib/flows.js startable()).
-  if (!entries.some((e) => e.page.role === 'output') && !entries.some((e) => e.page.role === 'email') && !flat.some(({ step }) => kindOf(step) === 'note')) {
+  // A procedure that fills no form but sends an email, makes a document or has the caseworker write a note ends with
+  // those: it needs no form (lib/flows.js startable()).
+  if (!entries.some((e) => ['output', 'email', 'document'].includes(e.page.role)) && !flat.some(({ step }) => kindOf(step) === 'note')) {
     page('output', 'Form to fill', 'p-form', Infinity, []);
     notes.push({ code: 'no-fill', text: 'The procedure has no step that fills in a form, so the draft has an empty form to fill, “Form to fill”: a flow needs one' });
   }
@@ -1487,7 +1547,7 @@ function draftJumps(procedure, flat, keys, entries, { held, notes, field }) {
 const goneBackIds =(procedure) => new Set(flattenSteps(procedure).flatMap(({ step }) => (kindOf(step) === 'decide' ? (step.answers || []).map((a) => a?.back) : [step.back])).filter((x) => typeof x === 'string'));
 
 // The kinds whose step is a page of a role of its own; any other step on a page is a line in its instructions.
-const PAGE_ROLE = { visit: 'guide', read: 'input', fill: 'output', email: 'email', wait: 'guide' };
+const PAGE_ROLE = { visit: 'guide', read: 'input', fill: 'output', email: 'email', document: 'document', wait: 'guide' };
 // The field drafted for a value, if the flow still has it: keyed by the value's id, with that id as its procedure.
 const fieldFor = (flow, vid) => (Object.hasOwn(flow.fields, vid) && flow.fields[vid].procedure === vid ? vid : null);
 // The field drafted for a step (a decision, a yes/no), if the flow still has it. A step and a value may share an
@@ -1615,10 +1675,11 @@ const MAKE = {
   decide: ['field'],
   fill: ['output', 'line'],
   email: ['email', 'line'],
+  document: ['document', 'line'],
   other: ['line', 'guide', 'field'],
   wait: ['guide', 'line'],
 };
-const MAKE_LABELS = { guide: 'A page to visit', input: 'A page to clip', output: 'A form to fill', email: 'An email to send', line: 'A line in a page’s instructions', rule: 'A rule on the form that fills its value' };
+const MAKE_LABELS = { guide: 'A page to visit', input: 'A page to clip', output: 'A form to fill', email: 'An email to send', document: 'A document to make', line: 'A line in a page’s instructions', rule: 'A rule on the form that fills its value' };
 const FIELD_LABELS = { note: 'A field the caseworker fills in', check: 'A yes or no the caseworker answers', decide: 'A choice the caseworker makes', other: 'A field the caseworker fills in' };
 
 const stepAt = (flow, stepId) => {
@@ -1752,6 +1813,7 @@ export function makeStep(flow, stepId, as, { fields: library = {}, systems = {},
     p.required = [...new Set((step.fills || []).filter((vid) => uses.get(vid)?.has('reads') && Object.hasOwn(flow.fields, vid)))];
   }
   if (as === 'email' && kind === 'email') { p.email = emailOf(step, new Set(values.keys())); notes.push(...emailNotes(step, p.email)); }
+  if (as === 'document' && kind === 'document') { p.document = documentOf(step); notes.push(...documentNotes(step, p.document)); }
   // In the caseworker's order after the last page with a step before it in the procedure.
   const order = journeyOf(flow).map((q) => q.id);
   const before = new Set(flat.slice(0, i).map((x) => x.step.id));
@@ -1966,7 +2028,7 @@ export function confirmVisits(flow, pageIds) {
 // Text for comparing: the same whatever order an object's keys were written in.
 const canon = (v) => (Array.isArray(v) ? `[${v.map(canon).join(',')}]` : isObj(v) ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon(v[k])}`).join(',')}}` : String(JSON.stringify(v)));
 // The parts of a step What changed names, besides where it is ('place') and anything else ('other').
-const ASPECTS = ['kind', 'text', 'answers', 'check', 'system', 'reads', 'fills', 'notes', 'email'];
+const ASPECTS = ['kind', 'text', 'answers', 'check', 'system', 'reads', 'fills', 'notes', 'email', 'document'];
 const answerWords = (step) => (Array.isArray(step.answers) ? step.answers.map((a) => (isObj(a) ? a.answer : a)) : []);
 // A step as What changed compares it: its own keys, a decision's answers as their words in any order (the steps
 // under them are compared as steps of their own).
@@ -2332,8 +2394,8 @@ export function procedureFromAnswer(answer, { name }) {
     ...(Array.isArray(a.values) && a.values.length ? { values: a.values } : {}),
     steps: Array.isArray(a.steps) ? a.steps : [],
   };
-  // Written at version 3, as every procedure is.
-  doc.schema = SCHEMA_3;
+  // Written at version 3, as every procedure is, or 4 with a document step.
+  doc.schema = writtenSchema(doc);
   const { errors, warnings } = validateProcedure(doc);
   return { doc, errors, warnings };
 }

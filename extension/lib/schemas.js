@@ -38,10 +38,12 @@ export const FORMATS = Object.freeze({
   // One model (docs/plans/one-model.md): flow 5 and steps 4, every flow one model, its pages saying where the case
   // goes on to, with the flow's named patterns (a regex that writes a value another way, lib/value-rules.js);
   // profile 4 is profile 3 and its own copy of the patterns it uses (its address's re:name, a fill item's pattern).
-  // Flow 4 and steps 3, patterns on the graph of format 4, were never released.
+  // Documents written in markdown (lib/markdown-docx.js): procedure 4 is procedure 3 and the kind document, and flow 5
+  // and steps 4 hold a document step's words. Flow 4 and steps 3 (patterns and documents, before the one model) were never
+  // released.
   5: Object.freeze({
     'powerloader-access': 1, 'powerloader-fields': 1, 'powerloader-flow': 5, 'powerloader-form': 1, 'powerloader-privacy': 1,
-    'powerloader-procedure': 3, 'powerloader-profile': 4, 'powerloader-steps': 4, 'powerloader-timelines': 1,
+    'powerloader-procedure': 4, 'powerloader-profile': 4, 'powerloader-steps': 4, 'powerloader-timelines': 1,
   }),
 });
 

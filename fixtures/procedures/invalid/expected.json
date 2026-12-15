@@ -554,7 +554,7 @@
   },
   "wrong-schema.json": {
     "errors": [
-      "schema must be \"powerloader-procedure/1\", \"powerloader-procedure/2\" or \"powerloader-procedure/3\""
+      "schema must be \"powerloader-procedure/1\", \"powerloader-procedure/2\", \"powerloader-procedure/3\" or \"powerloader-procedure/4\""
     ]
   }
 }

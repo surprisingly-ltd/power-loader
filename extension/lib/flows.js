@@ -51,10 +51,11 @@ import { addressFromSystem, coverage, flattenSteps, flowRoutes, groundedRoutesTo
 import { allowed, globVerdict, isBackgroundRule } from './access.js';
 import { LIMITS as NOTE_LIMITS, annotationErrors, noteVars } from './annotations.js';
 import { newerMessage, unreadableSchemas } from './schemas.js';
-import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, MAX_WAIT, SET_TO_MAX, SHAPES, STEPS_SCHEMA, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, showErrors, emailErrors, documentErrors, documentKeys, cleanTemplate, FILENAME_MAX, externalErrors, EXTERNAL_MAX, SYSTEM_MAX, fetchTemplateErrors, scanErrors, templateErrors, templateVars, linkNames, linkPatterns, whenErrors } from './journey.js';
+import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, MAX_WAIT, SET_TO_MAX, SHAPES, STEPS_SCHEMA, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, showErrors, emailErrors, documentErrors, documentKeys, documentWords, isWritten, cleanTemplate, FILENAME_MAX, externalErrors, EXTERNAL_MAX, SYSTEM_MAX, fetchTemplateErrors, scanErrors, templateErrors, templateVars, linkNames, linkPatterns, whenErrors } from './journey.js';
 import { COMPARE, LIST_KINDS, MAX_ANY, MAX_SUM, MAX_WAYS, conditionFields, deriveErrors, deriveSources, isAny, waysOf, wayKind } from './logic.js';
 import { ITEM, isList, itemWords } from './lists.js';
 import { MAX_TEMPLATE } from './docx.js';
+import { MARKDOWN_MAX } from './markdown-docx.js';
 import { DEFAULT_COPY, isCopyFormat } from './copy.js';
 import { EXAMPLES_MAX, PATTERN_MAX, PATTERN_NAME, PATTERNS_MAX, patternErrors } from './value-rules.js';
 import {
@@ -65,10 +66,11 @@ import {
 // Version 5 (library format 5, docs/plans/one-model.md): every flow is one model. Its pages say where the case goes
 // on to (go, next, end, a stop), a page with none going on to the page after it, and a page's condition is a reason
 // to pass it over; its named patterns (a regex that writes a value another way, in a link's {key|re:name} or a form's
-// box: lib/value-rules.js) are beside them. A flow file of an older version, exported by a person, is read and
+// box: lib/value-rules.js) are beside them, and a document step may be written in markdown (document.markdown:
+// lib/markdown-docx.js). A flow file of an older version, exported by a person, is read and
 // brought up to date as it is imported (OLD_FLOW_SCHEMAS); a library's flows are read in version 5 only.
 export const FLOW_SCHEMA = 'powerloader-flow/5';
-// Versions 1 to 4: a tree (1), with worked-out logic (2), a graph (3), with patterns (4). Each is read as version 5.
+// Versions 1 to 4: a tree (1), with worked-out logic (2), a graph (3), with patterns and markdown documents (4). Each is read as version 5.
 const OLD_FLOW_SCHEMAS = ['powerloader-flow/1', 'powerloader-flow/2', 'powerloader-flow/3', 'powerloader-flow/4'];
 const OLD_STEPS = /^powerloader-steps\/[123]$/;
 
@@ -99,11 +101,11 @@ export const hasListRequest = (flow) => flow.pages.some((p) => p.role === 'fetch
 // What a flow ends with: a form it fills, or, with no online form, an email it sends or a note the caseworker writes
 // (a page to visit with instructions), or a list of links it fetches (an inbox triage, whose results are rows). A
 // flow made from a procedure ends with what the procedure does.
-const endsInWords = (flow) => flow.pages.some((p) => p.role === 'email' || (p.role === 'guide' && !isBackPage(p) && !isWaitPage(p) && String(p.step?.text || '').trim()));
+const endsInWords = (flow) => flow.pages.some((p) => p.role === 'email' || p.role === 'document' || (p.role === 'guide' && !isBackPage(p) && !isWaitPage(p) && String(p.step?.text || '').trim()));
 // A form in an external application is a form the flow fills too, by hand.
 const endsOffForm = (flow) => hasListRequest(flow) || isObj(flow.procedure) || endsInWords(flow) || flow.pages.some((p) => p.role === 'external');
 /** Whether a flow needs a page of this role: a form to fill unless it ends off a form; a page to clip unless it ends
- *  with an email or a note (all its work done manually, say). */
+ *  with an email, a document or a note (all its work done manually, say). */
 export const needed = (flow, role) => (role === 'input' ? !endsInWords(flow) : !endsOffForm(flow));
 const now = () => new Date().toISOString();
 const rid = (p) => `${p}-${randomDraftId().slice(2)}`;
@@ -636,17 +638,32 @@ export function setEmail(page, change) {
 
 /**
  * Set a document step's template, { name, data (base64), uses, merge } from lib/docx.js templateFields(), or
- * null to take it off; and its file name, a text template. Throws when the template is too large to keep.
+ * null to take it off; its words, markdown (lib/markdown-docx.js), instead of a template; and its file name, a text
+ * template. A template takes the place of the words, and words of the template. Throws when the template is too
+ * large to keep. The words or file name changed here are the person's (documentBy goes: the assistant's are marked).
  */
-export function setDocument(page, { template, filename } = {}) {
+export function setDocument(page, { template, markdown, filename } = {}) {
   page.document = { template: null, filename: '', ...(page.document || {}) };
   if (template === null) page.document.template = null;
   else if (template !== undefined) {
     const t = cleanTemplate(template);
     if (!t) throw new Error(`The template must be a Word document (.docx) of at most ${MAX_TEMPLATE / 1_000_000} MB`);
     page.document.template = t;
+    delete page.document.markdown;
+    delete page.documentBy;
+  }
+  if (typeof markdown === 'string') {
+    page.document.markdown = markdown.replace(/\r\n?/g, '\n').slice(0, MARKDOWN_MAX);
+    if (page.document.markdown) page.document.template = null;
+    else delete page.document.markdown;
   }
   if (typeof filename === 'string') page.document.filename = filename.slice(0, FILENAME_MAX);
+  if (typeof markdown === 'string' || typeof filename === 'string') delete page.documentBy;
+}
+
+/** Keep the words the assistant wrote for a document step as they are: the person has checked them. */
+export function keepDocumentWords(page) {
+  delete page.documentBy;
 }
 
 /** The values a scan step reads: { key, anchor, pattern }, key a field of the flow or ref. */
@@ -2043,8 +2060,12 @@ function fetchSpec(flow, p, compiled) {
 
 // An email step as steps.json has it: only the parts that are set.
 const emailSpec = (p) => Object.fromEntries(Object.keys(EMAIL_PARTS).map((k) => [k, String(p.email?.[k] || '')]).filter(([k, v]) => v || k === 'to'));
-// A document step as steps.json has it: its template, and its file name when it has one.
-const documentSpec = (p) => ({ template: cleanTemplate(p.document?.template), ...(String(p.document?.filename || '').trim() ? { filename: p.document.filename.trim() } : {}) });
+// A document step as steps.json has it: its template, or its words when it has no template, and its file name when
+// it has one.
+const documentSpec = (p) => ({
+  ...(isWritten(p.document) ? { markdown: documentWords(p.document) } : { template: cleanTemplate(p.document?.template) }),
+  ...(String(p.document?.filename || '').trim() ? { filename: p.document.filename.trim() } : {}),
+});
 /**
  * An external step as steps.json has it: { system?, fields, copy? }, system left out when empty and copy when it is
  * the default (tab-separated, no header). whole: every part, for the flow's own checks.
@@ -2122,7 +2143,12 @@ function pageExtras(p) {
   }
   if (p.role === 'document') {
     const d = isObj(p.document) ? p.document : {};
-    out.document = { template: cleanTemplate(d.template), filename: typeof d.filename === 'string' ? d.filename.slice(0, FILENAME_MAX) : '' };
+    out.document = {
+      template: cleanTemplate(d.template), ...(typeof d.markdown === 'string' && d.markdown ? { markdown: d.markdown.slice(0, MARKDOWN_MAX) } : {}),
+      filename: typeof d.filename === 'string' ? d.filename.slice(0, FILENAME_MAX) : '',
+    };
+    // Words the assistant wrote, for the person to check.
+    if (p.documentBy === 'ai') out.documentBy = 'ai';
   }
   if (p.role === 'external') out.external = cleanExternal(p.external);
   if (typeof p.fromExternal === 'string' && ROLES[p.fromExternal]) out.fromExternal = p.fromExternal;

@@ -7,9 +7,9 @@
 import { DESCRIBED, coverage, flattenSteps } from '../procedures.js';
 import { cutsOf, externalKeys, flowWay, patternUses, patternsOf, isBackPage, isWaitPage, journeyOf, keysOf, pageOf, reachOf, roleName, testCurrent } from '../flows.js';
 import { conditionText as inWords } from '../logic.js';
-import { conditionsOf } from '../journey.js';
+import { conditionsOf, documentWords } from '../journey.js';
 import { addressShape, checksView } from './view.js';
-import { Refusal, linkShape, systemOf, tag, wordlessEmail } from './tools.js';
+import { Refusal, linkShape, systemOf, tag, wordlessDocument, wordlessEmail } from './tools.js';
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const quote = (s) => `“${String(s ?? '').replace(/\s+/g, ' ').trim()}”`;
@@ -264,6 +264,9 @@ export function flowIndex(flow, grounding = {}) {
 
 // An email whose words the assistant writes (write_email). Its subject and body are the assistant's: on a flow whose steps it wrote, or an email its procedure gives no words.
 const emailWritable = (flow, p) => p.role === 'email' && (flow.procedure?.from === DESCRIBED || wordlessEmail(flow, p));
+// A document whose words the assistant writes (write_document): on a flow whose steps it wrote, or one its procedure
+// gives no words; never one made from the person's Word template.
+const documentWritable = (flow, p) => p.role === 'document' && !p.document?.template && (flow.procedure?.from === DESCRIBED || wordlessDocument(flow, p));
 const front = (pairs) => ['---', ...pairs.map(([k, v]) => `${k}: ${JSON.stringify(v ?? null)}`), '---'].join('\n');
 
 /** /flow/pages/<id>.md: its name, condition and steps to change; then what it is, read-only. */
@@ -274,7 +277,7 @@ export function pageFile(flow, p, { snapshot = false, grounding = {}, decisions 
   const system = sys ? (doc.systems || []).find((s) => s.id === sys) : null;
   const steps = stepsOf(flow);
   const lines = [
-    front([['name', p.name], ['when', when.length ? p.step.when : null], ['steps', Array.isArray(p.procedure) ? p.procedure : []], ['values', pageValues(flow, p)], ...(emailWritable(flow, p) ? [['email', { subject: p.email?.subject || '', body: p.email?.body || '' }]] : []), ...(p.role === 'external' ? [['fields', externalKeys(p)]] : []), ...((p.step?.links || []).length ? [['links', p.step.links.map((l) => ({ label: l.label, to: l.to || '', url: linkShape(l.url) }))]] : [])]),
+    front([['name', p.name], ['when', when.length ? p.step.when : null], ['steps', Array.isArray(p.procedure) ? p.procedure : []], ['values', pageValues(flow, p)], ...(emailWritable(flow, p) ? [['email', { subject: p.email?.subject || '', body: p.email?.body || '' }]] : []), ...(documentWritable(flow, p) ? [['document', { markdown: documentWords(p.document), filename: p.document?.filename || '' }]] : []), ...(p.role === 'external' ? [['fields', externalKeys(p)]] : []), ...((p.step?.links || []).length ? [['links', p.step.links.map((l) => ({ label: l.label, to: l.to || '', url: linkShape(l.url) }))]] : [])]),
     `# Page ${p.id} · ${roleName(p) || p.role}`,
     '',
   ];
@@ -297,6 +300,9 @@ export function pageFile(flow, p, { snapshot = false, grounding = {}, decisions 
   }
   // Who it goes to is never said, only whether it is set: the person types the addresses.
   if (p.role === 'email') lines.push(`- Recipient: ${String(p.email?.to || '').trim() ? 'set' : 'not set'}${String(p.email?.cc || '').trim() ? '; a copy is set' : ''}${emailWritable(flow, p) ? '; subject and body are in its front matter' : String(p.email?.subject || p.email?.body || '').trim() ? '; subject and body are written (the procedure’s, or the person’s): not yours to change' : ''}`);
+  // A document: whose words it has, and whether they are the assistant's to write; never the words themselves
+  // when they aren't (the procedure's or the person's can hold anything).
+  if (p.role === 'document') lines.push(`- A document the caseworker makes from the case and saves: ${p.document?.template ? 'from a Word template the person gave: not yours to change' : documentWritable(flow, p) ? `its words (markdown) and file name are in its front matter${p.documentBy === 'ai' ? ', written by you' : ''}` : documentWords(p.document).trim() ? 'its words are written (the procedure’s, or the person’s): not yours to change' : 'it has no words yet: the person writes them or gives a Word template'}`);
   // A form in an external application: its values in the order the caseworker copies them, in its front matter.
   if (p.role === 'external') lines.push(`- A form in ${String(p.external?.system || '').trim() || 'an external application'}, outside the browser: the caseworker copies its values across, in the order of its front matter's fields`);
   if (snapshot) lines.push(`- What you saw of it: /tab/${p.id}.txt`);
@@ -403,7 +409,7 @@ export function changesOf(flow, path, text, given) {
     return next.keys.filter((k) => !same(next.front[k], before[k] ?? null)).map((k) => ({ name: 'set_pattern', args: { name: k, pattern: next.front[k] } }));
   }
   if (was && squash(next.body) && squash(next.body) !== squash(was.body)) refuse('Only the front matter can be changed: the rest of the file is read-only');
-  const allowed = at.kind === 'page' ? ['name', 'when', 'steps', 'values', 'email', 'fields', 'links'] : ['bound', 'sometimes', 'rules'];
+  const allowed = at.kind === 'page' ? ['name', 'when', 'steps', 'values', 'email', 'document', 'fields', 'links'] : ['bound', 'sometimes', 'rules'];
   for (const k of next.keys) if (!allowed.includes(k)) refuse(`${k} isn’t a key you can set: a ${at.kind}’s are ${allowed.join(', ')}`);
   const changed = (k) => next.keys.includes(k) && (!was || !same(next.front[k], was.front[k]));
   return at.kind === 'page' ? (was ? pageChanges(flow, at.id, next.front, was.front, changed) : newPage(flow, next.front)) : fieldChanges(flow, at.id, next.front, was, changed);
@@ -442,6 +448,13 @@ function pageChanges(flow, id, now, was, changed) {
     const before = isObj(was.email) ? was.email : {};
     const args = Object.fromEntries(['to', 'cc', 'subject', 'body'].filter((k) => k in now.email && !same(now.email[k], before[k])).map((k) => [k, now.email[k]]));
     if (Object.keys(args).length) ops.push({ name: 'write_email', args: { page: id, ...args } });
+  }
+  // document: { markdown?, filename? } of a document whose words the assistant writes (write_document).
+  if (changed('document')) {
+    if (!isObj(now.document) || Object.keys(now.document).some((k) => !['markdown', 'filename'].includes(k))) refuse('document is { "markdown": "…", "filename": "…" }: its words in markdown, and what it is saved as, with {key} for a value from the case, {ref} for the case reference and {today} for the day it is made');
+    const before = isObj(was.document) ? was.document : {};
+    const args = Object.fromEntries(['markdown', 'filename'].filter((k) => k in now.document && !same(now.document[k], before[k])).map((k) => [k, now.document[k]]));
+    if (Object.keys(args).length) ops.push({ name: 'write_document', args: { page: id, ...args } });
   }
   // fields: an external application step's values, in a new order (order_fields).
   if (changed('fields')) ops.push({ name: 'order_fields', args: { page: id, fields: now.fields } });

@@ -210,6 +210,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   const lockedWhy = (id) => `${tag(id)} is made and tested for an earlier route, so it is locked: leave it as it is`;
   let scrub = (t) => t;
   let procedureSent = '';
+  let startSteps = null; // the procedure steps of the stretch the conversation started with: what /procedure/procedure.md holds
   let flowSent = {}; // the files of /flow/ as the person has let them in
   let controller = null;
   let closed = false;
@@ -435,7 +436,11 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   const procedureFile = async () => {
     const f = await host.flow().catch(() => null);
     if (f?.procedure?.from === DESCRIBED && doc(f)) return scrub(procedureText(doc(f)));
-    return procedureSent || 'No steps yet: the flow has no procedure. Ask the person what you need to know, then write the steps with write_steps.';
+    if (!procedureSent) return 'No steps yet: the flow has no procedure. Ask the person what you need to know, then write the steps with write_steps.';
+    // Grounding a stretch at a time: what was let in at the start is the first stretch's steps. Once the stretch has
+    // moved on, its pages' files hold their steps' words.
+    const now = f && startSteps ? graphScope(f, grounding)?.steps : null;
+    return now && [...now].some((id) => !startSteps.has(id)) ? `${procedureSent}\n\n[These are the steps of the first stretch, as the conversation started. The stretch has moved on since: each of its pages’ files under /flow/pages/ has its procedure steps’ words.]` : procedureSent;
   };
 
   // Where a system is, from the person's tab as they opened its first page: kept on this computer (the sidebar
@@ -952,7 +957,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const into = !grounding.route.caseId ? '' : worked ? ', for this route only: the flow works it out on the case from its values once its pages are clipped, so it isn’t put into the case' : ', put into the case';
     // A graph: the stretch it goes on to (graphScope()), not every page the way could still reach.
     const scope = graphScope(now, grounding);
-    if (scope) return `The case answers “${value}” for ${tag(said)}${into}. The stretch now: ${scope.stretch.map(tag).join(', ') || 'no page that isn’t grounded'}${scope.more ? `, and ${scope.more} more after them` : ''}${scope.stopped ? `; the way stops at ${tag(scope.stopped.id)}, which asks another decision` : ''}. ${INDEX} shows them.`;
+    if (scope) return `The case answers “${value}” for ${tag(said)}${into}. The stretch now: ${scope.stretch.map(tag).join(', ') || 'no page that isn’t grounded'}${scope.more ? `, and ${scope.more} more after them` : ''}${scope.stopped ? `; the way stops at ${tag(scope.stopped.id)}, which asks another decision` : ''}. ${INDEX} shows them${scope.stretch.length ? ', and each page’s file under /flow/pages/ has its procedure steps’ words (/procedure/procedure.md holds only the first stretch’s): ground them as you did the pages before' : ''}.`;
     const decisions = grounding.route ? decisionFieldsOf(now) : null;
     const on = now.pages.filter((p) => ['on', 'if'].includes(routeMark(now, p, grounding, decisions)?.mark) && !grounding.locked.has(p.id)).map((p) => tag(p.id));
     return `The case answers “${value}” for ${tag(said)}${into}. Pages on this route not locked now: ${on.join(', ') || 'none'}.`;
@@ -1326,7 +1331,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const parts = [
       // A graph being grounded: only the stretch's steps (flowfiles.js graphScope()); a whole large process would be
       // tens of thousands of tokens.
-      { id: 'procedure', label: 'The procedure', kind: 'text', text: procedureText(proc, { source, group, others, only: graphScope(flow, grounding)?.steps || null }) },
+      { id: 'procedure', label: 'The procedure', kind: 'text', text: procedureText(proc, { source, group, others, only: (startSteps = graphScope(flow, grounding)?.steps || null) }) },
       { id: 'draft', label: 'The draft flow', kind: 'text', text: flowIndex(flow, grounding) },
       ...systemNotes.map((n, i) => ({ id: `note${i}`, label: `Notes: ${n.path}`, kind: 'text', text: n.text })),
       { id: 'files', label: 'Other files the assistant can read', kind: 'text', text: [...(Object.keys(notes).length ? [] : ['- /memory/: no notes yet']), ...more.map((x) => `- ${x}`)].join('\n') || '- none' },

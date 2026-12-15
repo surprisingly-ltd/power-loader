@@ -51,6 +51,7 @@ test('a route to ground: said at the start, pages marked, locks on what earlier 
     { calls: [call('open_page', { page: 'p-r24e', request: 'Open the application.' })] },
     { calls: [call('ask_user', { question: 'Again?', decision: k17 })] },
     { calls: [call('read_file', { file_path: '/flow/flow.md' })] },
+    { calls: [call('read_file', { file_path: '/procedure/procedure.md' })] },
     { text: 'Done for now.' },
   ];
   const gw = scriptedGateway(script);
@@ -75,6 +76,8 @@ test('a route to ground: said at the start, pages marked, locks on what earlier 
   assert.deepEqual(host.asked[0].options, flow.fields[k17].options);
   assert.deepEqual(caseValues, [[k17, 'No']]);
   assert.match(told(gw, 1), new RegExp(`The case answers “No” for \`${k17}\`, put into the case\\. The stretch now: [^"]*\`p-r18e\``));
+  // The procedure let in at the start is the first stretch's steps: the reply, and the file, say where the rest are.
+  assert.match(told(gw, 1), /each page’s file under \/flow\/pages\/ has its procedure steps’ words/);
   // Locks: a template refused, and a page or field before the stretch isn't the assistant's to change: the flow as it was.
   assert.match(told(gw, 2), new RegExp(`\`${locked}\` is made and tested for an earlier route, so it is locked`));
   assert.match(told(gw, 3), new RegExp(`\`${locked}\` isn’t in the stretch you are grounding`));
@@ -87,6 +90,7 @@ test('a route to ground: said at the start, pages marked, locks on what earlier 
   assert.ok(!/p-r24e/.test(JSON.stringify(gw.requests[7].body.messages.at(-1)).split('## Fields')[0]), 'another route’s page isn’t in the stretch');
   assert.match(told(gw, 7), /p-r18e/);
   assert.equal(host.asked.length, 1, 'the person was asked once');
+  assert.match(told(gw, 8), /The stretch has moved on since: each of its pages’ files under \/flow\/pages\/ has its procedure steps’ words/);
 });
 
 test('visits given only their system’s address aren’t locked, and those on the case’s route are confirmed as it is answered', async () => {

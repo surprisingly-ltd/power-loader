@@ -60,7 +60,9 @@ test('answer A goes on in order, then by next to the join; the other branch and 
   setManual(c, 'route', 'A');
   assert.deepEqual(casePath(c, l), ['start', 'ask', 'a', 'join', 'check', 'done']);
   assert.deepEqual(statuses(c, l), { start: 'done', ask: 'done', a: 'todo', b: 'skipped', join: 'todo', check: 'todo', after: 'skipped', done: 'todo' });
-  assert.equal(notNeededWhy(c, l, at(l, 'b'), (k) => k), NOT_ON_WAY);
+  assert.equal(notNeededWhy(c, l, at(l, 'b'), (k) => k), 'This case answered A at “ask”.');
+  assert.equal(notNeededWhy(c, l, at(l, 'start'), (k) => k), '', 'on the way: no reason');
+  assert.equal(notNeededWhy(blank(), { ...l, steps: [guide('x', { end: true }), guide('y')] }, guide('y'), (k) => k), NOT_ON_WAY, 'past an end: no answer to name');
   assert.equal(wayQuestion(c, l, at(l, 'ask')), null);
   assert.equal(nextStepAfter(c, l, at(l, 'ask')).id, 'a');
   doneAll(c, 'a');
@@ -132,9 +134,9 @@ test('a bookmark keeps the way (step ids only); resumed with no values, the case
   assert.equal(wayQuestion(r, l, at(l, 'ask')), 'route');
 });
 
-test('a bookmark of steps that are not a graph has no path', () => {
+test('a bookmark of steps with no jumps keeps the way too: every step, in order', () => {
   const l = { fields: {}, profiles: [], forms: {}, fill: [], steps: [guide('x'), guide('w', { wait: { days: 1 } })] };
-  assert.equal('path' in bookmarkOf(blank(), l, l.steps[1], '2026-12-14', 'b-2'), false);
+  assert.deepEqual(bookmarkOf(blank(), l, l.steps[1], '2026-12-14', 'b-2').path, ['x', 'w']);
 });
 
 test('a flow drafted from a graph procedure: a case answers its first decision, and only that answer’s way is to do', async () => {

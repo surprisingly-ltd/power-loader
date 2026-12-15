@@ -7,7 +7,7 @@
 // the case open, as the case's own date, and any bookmark kept is deleted.
 import { mutateStorage } from './storage.js';
 import { addDays, todayIso } from './logic.js';
-import { casePath, isGraphSteps, stepStatus, wayAnswers } from './journey.js';
+import { casePath, stepStatus, wayAnswers } from './journey.js';
 import { canonical } from './hash.js';
 
 /** Days a bookmark is kept after the date to check again, unopened. */
@@ -65,10 +65,10 @@ export function bookmarkOf(c, lib, step, today = todayIso(), id = `b-${Math.rand
     ref: String(c.ref || ''), step: step.id, stepName: step.name || '', days: step.wait.days, until: addDays(today, step.wait.days), made: today,
     done: doneSteps.map((s) => s.id), names: Object.fromEntries(doneSteps.map((s) => [s.id, s.name || ''])),
     ...(Object.keys(rounds).length ? { rounds } : {}),
-    // In a graph, the case's way to here (step ids), and each decision's answer on it by its place among the
+    // The case's way to here (step ids), and each decision's answer on it by its place among the
     // decision's answers (numbers only): its values go with the case, so on Resume the way it went is followed to the
     // same place, with what each answer set.
-    ...(isGraphSteps(lib) ? { path: casePath(c, lib), answers: wayAnswers(c, lib) } : {}),
+    path: casePath(c, lib), answers: wayAnswers(c, lib),
     // How many rows each list had (lib/lists.js), numbers only: after a Resume, what is worked out from a list waits
     // until it has as many again.
     ...(Object.keys(lists).length ? { lists } : {}),

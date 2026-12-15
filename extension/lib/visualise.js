@@ -3,7 +3,7 @@
 // values: which steps were done and how, and the answers at its decisions, from the decisions' own answers.
 // Pure functions, no browser APIs.
 
-import { casePath, caseWay, conditionsOf, isGraphSteps } from './journey.js';
+import { casePath, caseWay, conditionsOf } from './journey.js';
 import { addDays, compare, compareText, conditionText, isAny, isCompare } from './logic.js';
 import { fieldState, settled } from './case.js';
 import { flattenSteps, kindOf } from './procedures.js';
@@ -316,7 +316,7 @@ export function pathOf(c, lib, status, { grounding = false } = {}) {
   const flow = c.library?.flow || {};
   // A graph: its steps in the order of the case's way (those off it left out), the route by the answers at the
   // decisions it met, in that order, and the stop it ended at, if it did.
-  const graph = isGraphSteps(lib) ? graphPath(c, lib, steps) : null;
+  const graph = graphPath(c, lib, steps);
   return {
     schema: PATH_SCHEMA,
     flow: typeof flow.id === 'string' ? flow.id : '',
@@ -388,14 +388,16 @@ export function pathCounts(graph, paths) {
     }
     // An edge back is counted once for each time the case went back along it.
     const back = Array.isArray(path.back) ? path.back : [];
-    // A graph's path is in the order walked: an edge counts when the case went from one end straight to the other.
-    const went = path.route !== undefined ? path.steps.filter((s) => s.how === 'done' || s.how === 'byHand') : [];
-    const finished = went.length && went.at(-1).id === path.steps.at(-1)?.id && !path.cut;
-    const walked = path.route !== undefined ? new Set(['start', ...went.map((s) => s.id), ...(finished ? ['end'] : [])].flatMap((id, i, all) => (i ? [`${all[i - 1]}\u0000${id}`] : []))) : null;
+    // A path is in the order walked: an edge between two pages counts when the case went from one straight to the
+    // other. One to or from a question (a page's condition) counts when both its ends were passed.
+    const went = path.steps.filter((s) => s.how === 'done' || s.how === 'byHand');
+    const finished = went.length && went.at(-1).id === path.steps.filter((s) => s.how !== 'notNeeded').at(-1)?.id && !path.cut;
+    const walked = new Set(['start', ...went.map((s) => s.id), ...(finished ? ['end'] : [])].flatMap((id, i, all) => (i ? [`${all[i - 1]}\u0000${id}`] : [])));
+    const question = (id) => type.get(id) === 'question';
     for (const e of graph.edges) {
       if (e.back) edges[e.id] += back.filter((b) => b?.from === e.source && b?.to === e.target).length;
-      else if (walked) edges[e.id] += walked.has(`${e.source}\u0000${e.target}`) && takes(path, e.when) ? 1 : 0;
-      else if (seen.has(e.source) && seen.has(e.target) && takes(path, e.when)) edges[e.id] += 1;
+      else if (question(e.source) || question(e.target)) edges[e.id] += seen.has(e.source) && seen.has(e.target) && takes(path, e.when) ? 1 : 0;
+      else edges[e.id] += walked.has(`${e.source}\u0000${e.target}`) && takes(path, e.when) ? 1 : 0;
     }
   }
   return { cases: paths.length, nodes, edges };

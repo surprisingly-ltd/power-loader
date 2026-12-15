@@ -17,10 +17,10 @@ export const CARRY_ON_MS = 1200;
 const state = { ran: new Set(), stopped: new Set(), timer: null, key: null, run: null, drawn: false, where: () => ({}) };
 
 /**
- * Is carrying on by itself on for this case: the setting (on unless turned off), not stopped in this case (saved
+ * Is carrying on by itself on for this case: the setting (off unless turned on), not stopped in this case (saved
  * with it, so it holds across a reload or another case), and no "This may be a different person" unconfirmed.
  */
-export const carryingOn = (data) => data.settings?.autoAdvance !== false && !!data.case && !stoppedIn(data.case)
+export const carryingOn = (data) => data.settings?.autoAdvance === true && !!data.case && !stoppedIn(data.case)
   && !identityWarnings(data.case).length;
 
 const stoppedIn = (c) => c.carryOnStopped === true || state.stopped.has(c.id);
@@ -118,7 +118,7 @@ export function carryOnNotice(context, a, { soon }) {
 
 /** Settings: the switch, on unless turned off; for graph flows only. */
 export function carryOnSetting({ data, act }) {
-  const on = data.settings?.autoAdvance !== false;
+  const on = data.settings?.autoAdvance === true;
   return h('label', { class: 'check' }, h('input', {
     type: 'checkbox', 'data-key': 'auto-advance', checked: on,
     onchange: async (e) => { await saveSettings({ autoAdvance: e.target.checked }); announce(e.target.checked ? 'Graph flows carry on by themselves where they are grounded' : 'Graph flows wait for you at every step'); act.refresh(); },

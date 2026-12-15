@@ -87,6 +87,7 @@ test('a case’s path keeps how each step went and its answers from the options,
     schema: 'powerloader-path/1', flow: 'f-1', libraryPath: 'flows/arrears.json', grounding: false,
     answers: [{ field: 'kind', value: 'Council tax' }, { field: 'nino', present: true }],
     steps: [{ id: 's1', how: 'done' }, { id: 's2', how: 'notNeeded' }, { id: 's3', how: 'byHand' }, { id: 's4', how: 'done' }, { id: 's5', how: 'done' }],
+    route: [],
   });
   const text = JSON.stringify(path);
   for (const held of ['QQ123456C', 'Mrs Example', 'CASE-123', 'Arrears', c.id]) assert.ok(!text.includes(held), held);

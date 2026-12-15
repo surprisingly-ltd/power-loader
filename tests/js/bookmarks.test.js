@@ -41,7 +41,10 @@ const aCase = () => {
 };
 
 test('a bookmark keeps the flow, the case reference, the step, its days and the date, and the steps done by id: no value', () => {
-  const b = bookmarkOf(aCase(), lib, wait, '2026-12-12', 'b-1');
+  const { path, answers, ...b } = bookmarkOf(aCase(), lib, wait, '2026-12-12', 'b-1');
+  // Every flow keeps the way to here, by step ids, and its decisions' answers by number.
+  assert.ok(path.includes(wait.id) && path.every((id) => lib.steps.some((s) => s.id === id)));
+  assert.ok(Object.values(answers).every(Number.isInteger));
   assert.deepEqual(b, {
     id: 'b-1', flow: { id: flow.id, name: 'Hardship fund award', version: flowVersion(lib) }, ref: 'HSG/2026/1015', step: wait.id, stepName: wait.name, days: 14,
     until: '2026-12-26', made: '2026-12-12', done: before.map((s) => s.id), names: Object.fromEntries(before.map((s) => [s.id, s.name])),

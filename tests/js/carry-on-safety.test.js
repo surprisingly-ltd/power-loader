@@ -34,11 +34,11 @@ test('8. Stop is saved with the case: it holds after a reload and when another c
   carryOn(kase('case-2'), action('x'));
   mock.timers.tick(CARRY_ON_MS);
   assert.deepEqual(ran, ['a', 'x']);
-  assert.equal(carryingOn({ settings: {}, case: c1 }), false);
+  assert.equal(carryingOn({ settings: { autoAdvance: true }, case: c1 }), false);
   // The sidebar reloads: only the case's own mark is left, and it is enough.
   resetCarryOn();
-  assert.equal(carryingOn({ settings: {}, case: c1 }), true, 'nothing saved: carries on');
-  assert.equal(carryingOn({ settings: {}, case: kase('case-1', { carryOnStopped: true }) }), false, 'saved with the case: stopped');
+  assert.equal(carryingOn({ settings: { autoAdvance: true }, case: c1 }), true, 'nothing saved: carries on');
+  assert.equal(carryingOn({ settings: { autoAdvance: true }, case: kase('case-1', { carryOnStopped: true }) }), false, 'saved with the case: stopped');
   // Stop and its way back are saved by the sidebar's notice.
   const src = readFileSync(new URL('../../extension/sidebar/carry-on.js', import.meta.url), 'utf8');
   assert.match(src, /cs\.carryOnStopped = true/);
@@ -93,12 +93,12 @@ test('11. Stop cancels an auto-clip about to happen: the clip’s wait asks agai
   const still = /const still = \(\) => ([\s\S]*?);\n/.exec(sidebar)[1];
   assert.match(still, /data\.settings\?\.autoClip \|\| carryingOn\(data\)/);
   // What it asks: stopped in this case, not carrying on.
-  assert.equal(carryingOn({ settings: {}, case: kase('case-1', { carryOnStopped: true }) }), false);
+  assert.equal(carryingOn({ settings: { autoAdvance: true }, case: kase('case-1', { carryOnStopped: true }) }), false);
 });
 
 test('12. an unconfirmed “This may be a different person” stops it until it is confirmed', () => {
   const warned = kase('case-1', { clips: [{ id: 'k1', identity: { mismatched: ['dob'] } }] });
-  assert.equal(carryingOn({ settings: {}, case: warned }), false);
+  assert.equal(carryingOn({ settings: { autoAdvance: true }, case: warned }), false);
   const confirmed = kase('case-1', { clips: [{ id: 'k1', identity: { mismatched: ['dob'], confirmed: true } }] });
-  assert.equal(carryingOn({ settings: {}, case: confirmed }), true);
+  assert.equal(carryingOn({ settings: { autoAdvance: true }, case: confirmed }), true);
 });

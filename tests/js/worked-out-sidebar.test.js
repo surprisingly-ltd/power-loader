@@ -210,7 +210,8 @@ test('a bookmark: Set aside deletes the case and keeps only the flow, the refere
   await until(() => !local.case && local.bookmarks?.length === 1, 'set aside');
   const [b] = local.bookmarks;
   assert.match(b.flow.version, /^v-[0-9a-f]{8}$/, 'the flow’s version: a hash of its steps and fields');
-  assert.deepEqual({ ...b, id: '', made: '', flow: { ...b.flow, version: '' } }, { id: '', made: '', flow: { id: hf.id, name: 'Hardship', version: '' }, ref: 'HSG/2026/1015', step: wait.id, stepName: wait.name, days: 14, until: due, done: [account.id, apply.id], names: { [account.id]: 'Account', [apply.id]: 'Apply' } });
+  assert.ok(b.path.includes(wait.id) && Object.values(b.answers).every(Number.isInteger), 'the way to the wait: step ids and numbers only');
+  assert.deepEqual({ ...b, id: '', made: '', flow: { ...b.flow, version: '' }, path: undefined, answers: undefined }, { id: '', made: '', flow: { id: hf.id, name: 'Hardship', version: '' }, ref: 'HSG/2026/1015', step: wait.id, stepName: wait.name, days: 14, until: due, done: [account.id, apply.id], names: { [account.id]: 'Account', [apply.id]: 'Apply' }, path: undefined, answers: undefined });
   assert.doesNotMatch(JSON.stringify(local.bookmarks), /1623|1983/, 'no value of the case');
   assert.equal(local.processLog.at(-1).outcome, 'waiting');
   // The start screen: what happened, and the waiting case.

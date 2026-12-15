@@ -50,22 +50,23 @@ test('Go to runs by itself to a page Power Loader then reads, or one already don
   assert.equal(runsByItself(c, graph, go('look')), true, 'done already: only passing through');
 });
 
-test('nothing else runs by itself, and nothing at all in a tree flow', () => {
+test('nothing else runs by itself; a flow with no jumps carries on the same way', () => {
   const c = blank();
   for (const kind of ['fill', 'clip', 'email', 'wait', 'back', 'carry-on', 'finish', 'fetch', 'on-page', 'needs', 'blocked']) {
     assert.equal(runsByItself(c, graph, { kind, stepId: 'read', nextId: 'fetch' }), false, kind);
   }
   assert.equal(runsByItself(c, graph, null), false);
-  assert.equal(runsByItself(c, tree, next('read')), false, 'a tree flow is unchanged');
-  assert.equal(runsByItself(c, tree, go('read')), false);
+  assert.equal(runsByItself(c, tree, next('read')), true, 'one model: a flow with no jumps too');
+  assert.equal(runsByItself(c, tree, go('read')), true);
+  assert.equal(runsByItself(c, tree, next('hand')), false, 'never onto a step not grounded yet');
 });
 
-test('a grounded page to read is clipped by itself in a graph flow; not one not grounded yet, nor in a tree', () => {
+test('a grounded page to read is clipped by itself, in any flow; not one not grounded yet', () => {
   const by = (lib, id) => clipsByItself(lib, lib.steps.find((s) => s.id === id));
   assert.equal(by(graph, 'read'), true);
   assert.equal(by(graph, 'hand'), false);
   assert.equal(by(graph, 'look'), false, 'not a page to read');
-  assert.equal(by(tree, 'read'), false);
+  assert.equal(by(tree, 'read'), true);
   assert.equal(clipsByItself(graph, null), false);
 });
 
@@ -79,8 +80,9 @@ test('the sidebar runs a scheduled step once after a pause, holds it when the st
     const action = (id) => ({ kind: 'next', stepId: id, nextId: `${id}-next`, label: `Next: ${id}`, run: () => ran.push(id) });
     const case1 = { id: 'case-1', clips: [] };
     const case2 = { id: 'case-2', clips: [] };
-    const data = { settings: {}, case: case1 };
-    assert.equal(carryingOn(data), true, 'on unless turned off');
+    const data = { settings: { autoAdvance: true }, case: case1 };
+    assert.equal(carryingOn(data), true, 'on when turned on');
+    assert.equal(carryingOn({ ...data, settings: {} }), false, 'off by default');
     assert.equal(carryingOn({ ...data, settings: { autoAdvance: false } }), false);
     // Scheduled, and rendered again with the same action: runs once, after the pause.
     assert.equal(carryOn(case1, action('a')), 'soon');

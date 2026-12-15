@@ -888,14 +888,13 @@ export function caseWay(c, lib) {
  * the way stops at a decision before it, not answered yet). Always true for steps that aren't a graph.
  */
 export function onCaseWay(c, lib, step) {
-  if (!isGraphSteps(lib)) return true;
   const way = caseWay(c, lib);
   if (way.on.has(step.id)) return true;
   return way.stopped >= 0 && (lib.steps || []).indexOf(step) > way.stopped ? null : false;
 }
 
 /** The ids of the steps on the case's way so far, in order: what a bookmark keeps (c.path) for a graph. */
-export const casePath = (c, lib) => (isGraphSteps(lib) ? (lib.steps || []).filter((s) => caseWay(c, lib).on.has(s.id)).map((s) => s.id) : []);
+export const casePath = (c, lib) => (lib?.steps || []).filter((s) => caseWay(c, lib).on.has(s.id)).map((s) => s.id);
 
 /**
  * The answer each decision on the case's way was taken by, as a bookmark keeps it (c.pathAnswers): step id → its
@@ -903,7 +902,6 @@ export const casePath = (c, lib) => (isGraphSteps(lib) ? (lib.steps || []).filte
  * no words of the case's, and on Resume the sets of the answer given are set again.
  */
 export function wayAnswers(c, lib) {
-  if (!isGraphSteps(lib)) return {};
   const byId = new Map((lib.steps || []).map((s) => [s.id, s]));
   const out = {};
   for (const [id, taken] of caseWay(c, lib).answers) {
@@ -918,7 +916,7 @@ export function wayAnswers(c, lib) {
  * which the case has no answer for yet), else null. Asked on the step, done or not.
  */
 export function wayQuestion(c, lib, step) {
-  if (!isGraphSteps(lib) || !isObj(step?.go)) return null;
+  if (!isObj(step?.go)) return null;
   return caseWay(c, lib).stopped === (lib.steps || []).indexOf(step) ? step.go.field : null;
 }
 
@@ -927,15 +925,30 @@ export const CUT_TEXT = 'This flow stops here for now. Carry on with the procedu
 /** Is the step one where the flow stops for now (steps.json `cut: true`)? */
 export const isCutStep = (s) => s?.cut === true;
 
-/** What a step not on the case's way says. */
-export const NOT_ON_WAY = 'Not on this case’s way: the case’s answers go another way.';
+/** What a step not on the case's way says, when no answer of the case's can be named. */
+export const NOT_ON_WAY = 'The case’s answers go another way.';
 
 /**
- * Why a step isn't needed, for the caseworker: the first of its conditions that doesn't hold, and what the case
- * has; in a graph, that the step isn't on the case's way. label(key) names a field or ref.
+ * Why a step the case's answers went past isn't needed: the last answer before it that took the case another way,
+ * "This case answered No at “Eligible?”".
+ */
+function offWayWhy(c, lib, step) {
+  const steps = lib?.steps || [];
+  const way = caseWay(c, lib);
+  const i = steps.indexOf(step);
+  const decision = steps.slice(0, Math.max(0, i)).reverse().find((s) => way.answers.has(s.id));
+  if (!decision) return NOT_ON_WAY;
+  const answer = way.answers.get(decision.id);
+  const name = decision.name || 'a question';
+  return answer ? `This case answered ${answer} at “${name}”.` : `This case’s answer at “${name}” goes another way.`;
+}
+
+/**
+ * Why a step isn't needed, for the caseworker: that the case's answers went another way (the answer, and where), or
+ * the first of its conditions that doesn't hold, and what the case has. label(key) names a field or ref.
  */
 export function notNeededWhy(c, lib, step, label) {
-  if (onCaseWay(c, lib, step) === false) return NOT_ON_WAY;
+  if (onCaseWay(c, lib, step) === false) return offWayWhy(c, lib, step);
   const w = conditionsOf(step?.when).find((x) => conditionHolds(c, lib, x) === false);
   if (!w) return '';
   const what = label(w.field);
@@ -989,10 +1002,9 @@ export function currentStep(c, lib, url) {
   const steps = lib.steps || [];
   const here = stepForPage(lib, url, c);
   if (here) return { step: here, index: steps.indexOf(here), here: true };
-  // In a graph, the first step on the case's way not done; past a decision not answered yet, that decision's step.
-  const graph = isGraphSteps(lib);
-  let i = steps.findIndex((s) => !['done', 'skipped'].includes(stepStatus(c, s, lib)) && (!graph || onCaseWay(c, lib, s) === true));
-  if (i < 0 && graph) i = caseWay(c, lib).stopped;
+  // The first step on the case's way not done; past a decision not answered yet, that decision's step.
+  let i = steps.findIndex((s) => !['done', 'skipped'].includes(stepStatus(c, s, lib)) && onCaseWay(c, lib, s) === true);
+  if (i < 0) i = caseWay(c, lib).stopped;
   return i < 0 ? null : { step: steps[i], index: i, here: false };
 }
 
@@ -1023,9 +1035,8 @@ export function stepUrl(c, lib, step, vars = caseVars(c, lib)) {
 export function nextStepAfter(c, lib, step) {
   const steps = lib.steps || [];
   const i = steps.indexOf(step);
-  const graph = isGraphSteps(lib);
-  // In a graph, only a step known to be on the case's way: one past a decision not answered yet isn't next.
-  const open = (x) => !['done', 'skipped'].includes(stepStatus(c, x, lib)) && (!graph || onCaseWay(c, lib, x) === true);
+  // Only a step known to be on the case's way: one past a decision not answered yet isn't next.
+  const open = (x) => !['done', 'skipped'].includes(stepStatus(c, x, lib)) && onCaseWay(c, lib, x) === true;
   return steps.slice(i + 1).find(open) || steps.find((x) => open(x) && x.id !== step.id) || null;
 }
 
@@ -1115,17 +1126,17 @@ export const enteredLabel = (s) => (String(s?.external?.system || '').trim() ? `
 
 // ------------------------------------------------------------------ carrying on by itself (graph flows only)
 
-/** What Power Loader does by itself in a graph flow (docs/plans/graph-procedures.md, "Auto-advance"). */
+/** What Power Loader does by itself (docs/plans/graph-procedures.md, "Auto-advance"). */
 export const AUTO_KINDS = ['next', 'go'];
 
 /**
- * May the open step's main action (nextStepAction()) run by itself, with no one pressing it? Only in a graph flow,
- * only Next and Go to, and only onto a step that is grounded: one not visited yet (by hand) is the caseworker's, as
- * are a decision, a form to fill, an email, a document to make, a wait, going back, a stop and finishing, which
- * are never run by themselves. Tree flows are unchanged: false.
+ * May the open step's main action (nextStepAction()) run by itself, with no one pressing it? Only Next and Go to,
+ * and only onto a step that is grounded: one not visited yet (by hand) is the caseworker's, as are a decision, a
+ * form to fill, an email, a document to make, an external application, a wait, going back, a stop and finishing,
+ * which are never run by themselves. A page made by hand counts as grounded.
  */
 export function runsByItself(c, lib, a) {
-  if (!a || !AUTO_KINDS.includes(a.kind) || !isGraphSteps(lib)) return false;
+  if (!a || !AUTO_KINDS.includes(a.kind)) return false;
   const byId = new Map((lib.steps || []).map((s) => [s.id, s]));
   const to = byId.get(a.kind === 'next' ? a.nextId : a.stepId);
   if (!to || to.notVisited === true || isCutStep(to) || isWaitStep(to) || isBackStep(to)) return false;
@@ -1135,11 +1146,11 @@ export function runsByItself(c, lib, a) {
 }
 
 /**
- * Is the step one whose page Power Loader clips by itself on arrival, in a graph flow, when it carries on by itself:
- * a page to read that is grounded. (Auto-clip, a setting of its own, clips any recognised page, in any flow.)
+ * Is the step one whose page Power Loader clips by itself on arrival, when it carries on by itself: a page to read
+ * that is grounded. (Auto-clip, a setting of its own, clips any recognised page.)
  */
 export function clipsByItself(lib, s) {
-  return !!s && isGraphSteps(lib) && s.role === 'input' && s.notVisited !== true;
+  return !!s && s.role === 'input' && s.notVisited !== true;
 }
 
 // ------------------------------------------------------------------ going back: rounds (docs/plans/procedure-loops.md)

@@ -136,10 +136,12 @@ test('a system’s address from the tab stops before the part of its path that n
   assert.equal(systemAddressFromTab('https://cm.example.gov.uk'), 'https://cm.example.gov.uk/');
 });
 
-test('a system called __proto__ is only ever a key', () => {
-  const map = setSystemAddress({}, '__proto__', 'https://x.example/');
+test('a system called __proto__ is never an id, and is only ever a key', () => {
+  assert.throws(() => setSystemAddress({}, '__proto__', 'https://x.example/'), /isn't|is 1 to 40/);
+  assert.throws(() => setSystemAddress({}, 'constructor', 'https://x.example/'));
+  const map = setSystemAddress({}, 'cm', 'https://x.example/');
   assert.equal(Object.getPrototypeOf(map), Object.prototype);
-  assert.equal(systemAddress(map, '__proto__'), 'https://x.example/');
+  assert.equal(systemAddress(JSON.parse('{"__proto__":"https://x.example/"}'), '__proto__'), 'https://x.example/');
   assert.equal(systemAddress({}, '__proto__'), null);
   assert.equal(systemAddress({}, 'constructor'), null);
   assert.equal(systemAddress(undefined, 'cm'), null);

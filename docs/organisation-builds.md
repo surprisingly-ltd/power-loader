@@ -109,7 +109,8 @@ These behaviours are on in every build, the public one too:
   flows they ground. Counts only, by the procedure's step ids; months only; anything counted fewer than 5 times is
   left out of an export. Off until the caseworker turns it on, and the organisation can't turn it on for them.
   `false` switches it off: not offered, nothing counted. A build can switch it off as well, whatever the policy:
-  `pnpm build:ext --no-visit-counts` (with or without `--policy`). See `docs/plans/graph-procedures.md`.
+  `pnpm build:ext --no-visit-counts` (with or without `--policy`): the zip's name ends `-no-visit-counts`, and the
+  counting code is left out of it. See `docs/plans/graph-procedures.md`.
 
 ### Tools
 

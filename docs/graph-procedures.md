@@ -250,7 +250,8 @@ New, for graph flows only, and **off unless a caseworker turns it on** in Settin
   not needed, not done or stopped; how often cases went from one step to the next; and how many took each route.
 - Never: values, case references, addresses, times, anything typed, or which case did what. Months only.
 - **Saving**: one file for every procedure, with a random name, shown whole before it is saved. Anything counted
-  fewer than 5 times is left out. Once saved, those counts are taken off the computer, so the next file has only the
+  fewer than 5 times is left out: a procedure with fewer than 5 cases, a month with fewer than 5, and a step's own
+  counts (by hand, stopped, …) under 5. Once saved, those counts are taken off the computer, so the next file has only the
   cases after it. Saving once a month keeps more than saving once a week.
 - **Adding up**: `node tools/merge-counts.mjs total.json new.json [--procedure procedure.json] --out total.json`
   adds files to a total, refuses one already added, and reports the most walked routes, the steps most often done by
@@ -265,8 +266,12 @@ New, for graph flows only, and **off unless a caseworker turns it on** in Settin
       "steps": { "s2": { "reached": 12, "byHand": 12 }, "s5": { "reached": 7, "auto": 7 } },
       "edges": { "s2>s5": 7 }, "routes": { "s2=Yes>s6=No": 5 } } } }
   ```
+- **Deleting**: counts go when the caseworker stops counting, when the organisation switches counting off, with
+  *Delete kept logs* in Settings, and 12 months after a procedure's first count unless saved before. Counting
+  needs the policy read: without it nothing is counted.
 - **Switching off**: an organisation's policy (`activityLog.visitCounts: false`), or a build
-  (`pnpm build:ext --no-visit-counts`). No policy can turn it on for a caseworker.
+  (`pnpm build:ext --no-visit-counts`, named `…-no-visit-counts.zip`, with the counting code left out). No policy
+  can turn it on for a caseworker.
 - *Planned*: collecting files through the team's review of flows before they are committed to the library repo,
   keeping only a total under `counts/`, which `library.json` leaves out so it is never synced to caseworkers.
 

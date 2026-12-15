@@ -41,10 +41,14 @@ export const LIMITS = {
 /** The most steps a procedure may have, counting nested ones: more for a graph (version 3) than a tree. */
 export const stepLimit = (doc) => (isGraph(doc) ? LIMITS.graphSteps : LIMITS.steps);
 
-const ID = /^[A-Za-z0-9_-]{1,40}$/; // the procedure's, its steps' and its systems'
+// The procedure's, its steps' and its systems': never a name an object already has, as ids key maps (lib/counts.js).
+const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
+const RESERVED = new Set(['__proto__', 'constructor', 'prototype']);
+const ID = { test: (x) => ID_RE.test(x) && !RESERVED.has(x) };
 const VALUE_ID = /^[a-z][A-Za-z0-9]{0,39}$/; // a value's id becomes a flow field's key
 const ID_RULE = '1 to 40 letters, digits, - or _';
 const VALUE_ID_RULE = 'a lower-case letter, then up to 39 letters or digits';
+const idRule = (id) => (RESERVED.has(id) ? `${ID_RULE}, but not ${id}` : ID_RULE);
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isText = (v) => typeof v === 'string' && /\S/.test(v);
@@ -677,7 +681,7 @@ export function validateProcedure(doc) {
   const v3 = isGraph(doc);
   noteOlder(doc);
   if (doc.id === undefined) errors.push('The procedure has no id');
-  else if (typeof doc.id !== 'string' || !ID.test(doc.id)) errors.push(`The procedure's id ${typeof doc.id === 'string' ? `${show(doc.id)} isn't allowed` : `isn't allowed (it is ${typeName(doc.id)})`}: ${ID_RULE}`);
+  else if (typeof doc.id !== 'string' || !ID.test(doc.id)) errors.push(`The procedure's id ${typeof doc.id === 'string' ? `${show(doc.id)} isn't allowed` : `isn't allowed (it is ${typeName(doc.id)})`}: ${idRule(doc.id)}`);
   if (!isText(doc.name)) errors.push('The procedure has no name');
   else if (chars(doc.name) > LIMITS.name) errors.push(`The procedure's name is over ${LIMITS.name} characters`);
   for (const k of ['version', 'summary', 'intro']) if (doc[k] !== undefined && typeof doc[k] !== 'string') errors.push(`The procedure's ${k} must be text`);
@@ -702,7 +706,7 @@ export function validateProcedure(doc) {
         if (!isObj(s)) { errors.push(`systems[${i}] isn't an object`); return; }
         let at = `systems[${i}]`;
         if (s.id === undefined) errors.push(`${at} has no id`);
-        else if (typeof s.id !== 'string' || !ID.test(s.id)) errors.push(badId(at, s.id, ID_RULE));
+        else if (typeof s.id !== 'string' || !ID.test(s.id)) errors.push(badId(at, s.id, idRule(s.id)));
         else {
           if (systems.has(s.id)) errors.push(`The system id ${s.id} is used more than once`);
           systems.add(s.id);
@@ -769,7 +773,7 @@ export function validateProcedure(doc) {
         if (!isObj(step)) { errors.push(`${p} isn't an object`); return; }
         let at = p;
         if (step.id === undefined) errors.push(`${p} has no id`);
-        else if (typeof step.id !== 'string' || !ID.test(step.id)) errors.push(badId(p, step.id, ID_RULE));
+        else if (typeof step.id !== 'string' || !ID.test(step.id)) errors.push(badId(p, step.id, idRule(step.id)));
         else {
           if (stepIds.has(step.id)) errors.push(`The step id ${step.id} is used more than once`);
           else places.set(step.id, { index: places.size, path, kind: step.kind });

@@ -187,6 +187,7 @@ function logCard(context) {
   const { data, act } = context;
   const kept = data.processLog || [];
   const events = kept.reduce((n, l) => n + l.events.length, 0);
+  const counted = Object.keys(data.visitCounts?.procedures || {}).length > 0;
   return section(context, 'activity-log', 'Activity log', Tag({}, kept.length ? `${kept.length} kept` : 'Empty'),
     h('div', { class: 'with-info' },
       Paragraph({ muted: true }, 'What you do in a case, to improve the process.'),
@@ -194,11 +195,13 @@ function logCard(context) {
     Paragraph({}, `${kept.length ? `${plural(kept.length, 'ended case')} · ${plural(events, 'event')} kept` : 'No ended cases yet.'}${data.case ? ` · open case: ${plural(data.case.log.length, 'event')}` : ''}`),
     h('div', { class: 'row' },
       Button({ icon: 'file', 'aria-label': 'Open the activity log', size: 's', 'data-key': 'open-log', onclick: () => act.openPage('log') }, 'Activity log'),
-      kept.length ? Button({
+      kept.length || counted ? Button({
         size: 's', 'data-key': 'clear-logs',
         onclick: async () => {
-          if (!await confirmDialog({ title: 'Delete the kept logs?', text: `${plural(events, 'event')} from ${plural(kept.length, 'ended case')} are deleted from this browser.`, confirm: 'Delete kept logs', danger: true })) return;
-          await mutateStorage(() => ({ patch: { processLog: [] } }), ['processLog']);
+          const what = [kept.length ? `${plural(events, 'event')} from ${plural(kept.length, 'ended case')}` : '', counted ? 'the visit counts not saved yet' : ''].filter(Boolean).join(' and ');
+          if (!await confirmDialog({ title: 'Delete the kept logs?', text: `${what} are deleted from this browser.`, confirm: 'Delete kept logs', danger: true })) return;
+          // Visit counts are made from the same cases: they go with the logs.
+          await mutateStorage(() => ({ patch: { processLog: [], visitCounts: null } }), ['processLog', 'visitCounts']);
           announce('Kept logs deleted');
           act.refresh();
         },

@@ -40,7 +40,7 @@ export async function completeTeardown() {
   const coarse = !!policy?.values.activityLog.coarseTimestamps;
   // The path the case took through its flow, kept with its log (lib/visualise.js): loaded here, not at the top,
   // as the library's modules are large and the background loads this one.
-  const [{ indexLibrary }, { pathOf }, { stepStatus }, { addPath, countingOf, countsOn, monthOf }] = await Promise.all([import('./library.js'), import('./visualise.js'), import('./journey.js'), import('./counts.js')]);
+  const [{ indexLibrary }, { pathOf }, { stepStatus }, { countingOf, countsAtEnd, monthOf }] = await Promise.all([import('./library.js'), import('./visualise.js'), import('./journey.js'), import('./counts.js')]);
   // The case's flow on this computer, for visit counts: what its pages are made from (lib/counts.js countingOf()).
   const { case: ending } = await browser.storage.local.get('case');
   const fkey = typeof ending?.library?.flow?.id === 'string' ? flowKey(ending.library.flow.id) : null;
@@ -57,8 +57,9 @@ export async function completeTeardown() {
     // Visit counts (lib/counts.js): a graph's case, for a caseworker who chose to count; counts only, by the month.
     // Only a case finished: one set aside at a wait is counted when it is finished after its Resume, and one closed,
     // left without use or discarded didn't go its way.
-    const counting = found && countsOn(settings, policy) && t.outcome === 'finished' && fkey && c.library.flow.id === ending.library.flow.id ? countingOf(rest[fkey]) : null;
-    const counted = counting ? addPath(visitCounts, found.path, counting, monthOf(at)) : visitCounts;
+    // Fails closed (countsAtEnd()): with the policy unread nothing is counted; with counting off, counts kept go.
+    const counting = found && t.outcome === 'finished' && fkey && c.library.flow.id === ending.library.flow.id ? countingOf(rest[fkey]) : null;
+    const counted = countsAtEnd(visitCounts, { policy, settings, counting, path: found?.path, month: monthOf(at) });
     return { patch: { case: null, processLog: [...processLog, kept], teardown: { ...t, receipt: r }, ...(counted !== visitCounts ? { visitCounts: counted } : {}) }, result: r };
   }, ['case', 'processLog', 'teardown', 'library', 'settings', 'visitCounts', ...(fkey ? [fkey] : [])]);
   // Keep the durable checkpoint if transient deletion fails; recovery must retry it too.

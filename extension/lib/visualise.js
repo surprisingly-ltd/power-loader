@@ -333,7 +333,8 @@ function graphPath(c, lib, steps) {
   const way = casePath(c, lib);
   const answers = new Map(caseAnswers(c, lib).filter((a) => 'value' in a).map((a) => [a.field, a.value]));
   const byId = new Map((lib.steps || []).map((s) => [s.id, s]));
-  const route = way.map((id) => byId.get(id)).filter((s) => isObj(s?.go) && answers.has(s.go.field)).map((s) => `${s.id}=${answers.get(s.go.field)}`).join('>');
+  // The route as [step, answer] pairs: an answer's words may hold any character.
+  const route = way.map((id) => byId.get(id)).filter((s) => isObj(s?.go) && answers.has(s.go.field)).map((s) => [s.id, String(answers.get(s.go.field))]);
   const last = byId.get(way.at(-1));
   return { steps: way.map((id) => ({ id, how: how.get(id) || 'notDone' })), route, cut: last?.cut === true && caseWay(c, lib).on.has(last.id) ? last.id : null };
 }
@@ -386,9 +387,9 @@ export function pathCounts(graph, paths) {
     // An edge back is counted once for each time the case went back along it.
     const back = Array.isArray(path.back) ? path.back : [];
     // A graph's path is in the order walked: an edge counts when the case went from one end straight to the other.
-    const went = typeof path.route === 'string' ? path.steps.filter((s) => s.how === 'done' || s.how === 'byHand') : [];
+    const went = path.route !== undefined ? path.steps.filter((s) => s.how === 'done' || s.how === 'byHand') : [];
     const finished = went.length && went.at(-1).id === path.steps.at(-1)?.id && !path.cut;
-    const walked = typeof path.route === 'string' ? new Set(['start', ...went.map((s) => s.id), ...(finished ? ['end'] : [])].flatMap((id, i, all) => (i ? [`${all[i - 1]}\u0000${id}`] : []))) : null;
+    const walked = path.route !== undefined ? new Set(['start', ...went.map((s) => s.id), ...(finished ? ['end'] : [])].flatMap((id, i, all) => (i ? [`${all[i - 1]}\u0000${id}`] : []))) : null;
     for (const e of graph.edges) {
       if (e.back) edges[e.id] += back.filter((b) => b?.from === e.source && b?.to === e.target).length;
       else if (walked) edges[e.id] += walked.has(`${e.source}\u0000${e.target}`) && takes(path, e.when) ? 1 : 0;

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { DESCRIBED, KINDS, LIMITS, PROCEDURES, SCHEMA, SCHEMA_2, SCHEMA_3, procedureSchemaFor, unreachedSteps, describedId, procedureFromAnswer, procedureMatches, byGroup, bySource, draftFromProcedure, groupOf, isGroupId, MAX_GROUP_NAME, flattenSteps, kindOf, readProcedure, searchText, startLabel, stepLimit, tabName, validateProcedure } from '../../extension/lib/procedures.js';
+import { DESCRIBED, KINDS, LIMITS, PROCEDURES, SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, procedureSchemaFor, unreachedSteps, describedId, procedureFromAnswer, procedureMatches, byGroup, bySource, draftFromProcedure, groupOf, isGroupId, MAX_GROUP_NAME, flattenSteps, kindOf, readProcedure, searchText, startLabel, stepLimit, tabName, validateProcedure } from '../../extension/lib/procedures.js';
 import { procedureLink } from '../../extension/lib/flows.js';
 import { TYPES } from '../../extension/lib/fields.js';
 
@@ -19,17 +19,18 @@ const expected = JSON.parse(text('invalid', 'expected.json'));
 const schema = JSON.parse(readFileSync(new URL('powerloader-procedure-1.schema.json', dir), 'utf8'));
 const schema2 = JSON.parse(readFileSync(new URL('powerloader-procedure-2.schema.json', dir), 'utf8'));
 const schema3 = JSON.parse(readFileSync(new URL('powerloader-procedure-3.schema.json', dir), 'utf8'));
+const schema4 = JSON.parse(readFileSync(new URL('powerloader-procedure-4.schema.json', dir), 'utf8'));
 // The JSON Schema for a file's own version.
-const schemaOf = (doc) => (doc?.schema === SCHEMA_3 ? schema3 : doc?.schema === SCHEMA_2 ? schema2 : schema);
+const schemaOf = (doc) => (doc?.schema === SCHEMA_4 ? schema4 : doc?.schema === SCHEMA_3 ? schema3 : doc?.schema === SCHEMA_2 ? schema2 : schema);
 
 // ------------------------------------------------------------------ the kinds
 
-test('KINDS holds the nine kinds, each with its words, its own keys and their checks, its drafting rule and its line for the assistant', () => {
-  assert.deepEqual(Object.keys(KINDS), ['visit', 'read', 'note', 'check', 'decide', 'fill', 'email', 'other', 'wait']);
+test('KINDS holds the ten kinds, each with its words, its own keys and their checks, its drafting rule and its line for the assistant', () => {
+  assert.deepEqual(Object.keys(KINDS), ['visit', 'read', 'note', 'check', 'decide', 'fill', 'email', 'other', 'wait', 'document']);
   const keys = Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, Object.keys(v.keys)]));
-  assert.deepEqual(keys, { visit: ['system'], read: ['system', 'reads'], note: ['notes'], check: ['check'], decide: ['answers'], fill: ['system', 'fills'], email: ['email'], other: [], wait: ['days'] });
-  // Procedure 2 added the wait: a version 1 file doesn't know it.
-  assert.deepEqual(Object.keys(KINDS).filter((k) => KINDS[k].since), ['wait']);
+  assert.deepEqual(keys, { visit: ['system'], read: ['system', 'reads'], note: ['notes'], check: ['check'], decide: ['answers'], fill: ['system', 'fills'], email: ['email'], other: [], wait: ['days'], document: ['document'] });
+  // Procedure 2 added the wait: a version 1 file doesn't know it; procedure 4 the document.
+  assert.deepEqual(Object.fromEntries(Object.keys(KINDS).filter((k) => KINDS[k].since).map((k) => [k, KINDS[k].since])), { wait: 2, document: 4 });
   for (const [kind, k] of Object.entries(KINDS)) {
     assert.ok(typeof k.label === 'string' && k.label, kind);
     assert.ok(Object.values(k.keys).every((fn) => typeof fn === 'function'), kind);
@@ -77,6 +78,7 @@ const VALID_WARNINGS = {
   'joins-and-back.json': [],
   // Version 3: a step both of s2's answers jump past is kept, and is on no route.
   'joins.json': ['Step s4 is on no route: no step or answer goes on to it'],
+  'letters.json': [],
   'lists.json': [],
   'loops-and-sets.json': [],
   'loops.json': [],
@@ -385,7 +387,7 @@ test('the schema and validateProcedure() agree: the same schema id, types, kinds
   assert.ok(schema2.$defs.step.allOf.at(-1).then.properties.answers.items.properties.when && !schema.$defs.step.allOf.at(-1).then.properties.answers.items.properties.when);
   assert.equal(schema2.$defs.step.allOf.find((x) => x.if.properties.kind.const === 'wait').then.properties.days.maximum, 365);
   assert.deepEqual(schema.properties.values.items.properties.type.enum, TYPES);
-  const known = schema2.$defs.step.allOf[0].if.properties.kind.enum;
+  const known = schema4.$defs.step.allOf[0].if.properties.kind.enum;
   assert.deepEqual([...known, 'decide'].sort(), Object.keys(KINDS).sort(), 'the kinds that may not have answers are every kind but decide');
   assert.equal(schema.properties.systems.maxItems, LIMITS.systems);
   assert.equal(schema.properties.values.maxItems, LIMITS.values);
@@ -722,4 +724,63 @@ test('a graph (version 3) may have 2000 steps; a tree keeps 1000, as 1.6.0 check
   assert.match(validateProcedure(steps(LIMITS.steps + 1, SCHEMA_2)).errors.join(), /1001 steps counting nested ones: at most 1000 \(2000 for a graph, version 3\)/);
   assert.equal(stepLimit(steps(5, SCHEMA_2)), 1000);
   assert.equal(stepLimit(steps(5, SCHEMA_3)), 2000);
+});
+
+// ------------------------------------------------------------------ version 4: documents
+
+test('version 4: a document step, its words in markdown or none; in an earlier version it is other', () => {
+  const doc = {
+    schema: SCHEMA_4, id: 'letters', name: 'Letters', values: [{ id: 'lastName', name: 'Last name' }, { id: 'memberName', name: 'Member', each: 'householdMember' }, { id: 'memberIncome', name: 'Income', type: 'money', each: 'householdMember' }],
+    steps: [
+      { id: 's1', kind: 'note', text: 'Write down the last name', notes: 'lastName' },
+      { id: 's2', kind: 'note', text: 'Write down each member', notes: 'memberName' },
+      { id: 's3', kind: 'note', text: 'Write down each income', notes: 'memberIncome' },
+      { id: 's4', kind: 'document', text: 'Send the decision letter', document: { markdown: '# Decision\n\nDear {lastName},\n\n| {memberName} | {memberIncome} |', filename: '{ref} decision' } },
+      { id: 's5', kind: 'document', text: 'Send letter DL3' },
+    ],
+  };
+  assert.deepEqual(validateProcedure(doc), { errors: [], warnings: [] });
+  assert.equal(procedureSchemaFor(doc), SCHEMA_4);
+  assert.equal(kindOf(doc.steps[3], doc), 'document');
+  // Written as version 3, the checker says it needs 4; read as 3, a document is a kind it doesn't know.
+  const as3 = { ...structuredClone(doc), schema: SCHEMA_3 };
+  assert.ok(validateProcedure(as3).warnings.some((w) => /Version 3 can’t hold a document step: make the schema "powerloader-procedure\/4" \(read by a newer Power Loader\)/.test(w)), validateProcedure(as3).warnings.join('\n'));
+  assert.equal(kindOf(as3.steps[3], as3), 'other');
+  // Its document is checked.
+  const bad = structuredClone(doc);
+  bad.steps[3].document = { markdown: 5, extra: 'x' };
+  assert.match(validateProcedure(bad).errors.join('\n'), /document must be an object of text \(markdown, filename\)/);
+  bad.steps[3].document = { markdown: 'x'.repeat(20_001), filename: '{memberName}' };
+  const errs = validateProcedure(bad).errors.join('\n');
+  assert.match(errs, /document is over 20000 characters/);
+  assert.match(errs, /\{memberName\} in its filename/);
+  bad.steps[3].document = { markdown: '{memberName} and {lastName}', other: 1 };
+  assert.match(validateProcedure(bad).warnings.join('\n'), /document has a key/);
+  assert.deepEqual(validateProcedure({ ...structuredClone(doc), values: [...doc.values, { id: 'pet', name: 'Pet', each: 'pet' }], steps: [...doc.steps.slice(0, 3), { id: 's6', kind: 'note', text: 'Pets', notes: 'pet' }, { id: 's4', kind: 'document', text: 'x', document: { markdown: '{memberName} {pet}' } }] }).errors.filter((e) => /a line with values of/.test(e)).length, 1);
+  // The JSON Schema for version 4 is version 3 and the document.
+  assert.equal(schema4.properties.schema.const, SCHEMA_4);
+  const less = structuredClone(schema4);
+  less.$id = schema3.$id; less.title = schema3.title; less.properties.schema.const = SCHEMA_3;
+  less.$defs.step.allOf[0].if.properties.kind.enum = less.$defs.step.allOf[0].if.properties.kind.enum.filter((k) => k !== 'document');
+  less.$defs.step.allOf = less.$defs.step.allOf.filter((x) => x.if?.properties?.kind?.const !== 'document');
+  assert.deepEqual(less, schema3);
+});
+
+test('version 4: a document step drafts a document page, its words the procedure’s, or a note to write them', () => {
+  const doc = {
+    schema: SCHEMA_4, id: 'letters', name: 'Letters', values: [{ id: 'lastName', name: 'Last name' }],
+    steps: [
+      { id: 's1', kind: 'note', text: 'Write down the last name', notes: 'lastName' },
+      { id: 's2', kind: 'document', text: 'Send the decision letter', document: { markdown: 'Dear {lastName}, on {today}', filename: '{ref} decision' } },
+      { id: 's3', kind: 'document', text: 'Send letter DL3' },
+    ],
+  };
+  const { flow, notes } = draftFromProcedure(doc);
+  const pages = flow.pages.filter((p) => p.role === 'document');
+  assert.equal(pages.length, 2);
+  assert.deepEqual(pages[0].document, { template: null, filename: '{ref} decision', markdown: 'Dear {lastName}, on {today}' });
+  assert.deepEqual(pages[0].procedure, ['s2']);
+  assert.deepEqual(pages[1].document, { template: null, filename: '' });
+  assert.ok(notes.some((n) => n.code === 'document-no-words' && /s3/.test(n.text)));
+  assert.ok(!flow.pages.some((p) => p.role === 'output'), 'a procedure that ends with a document needs no empty form');
 });

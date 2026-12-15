@@ -38,10 +38,11 @@ export const FORMATS = Object.freeze({
   // Named patterns, a regex that writes a value another way (lib/value-rules.js): flow 4 is flow 3 and its patterns,
   // steps 3 is steps 2 and the flow's patterns (a link's {key|re:name}), profile 4 is profile 3 and its own copy of
   // the patterns it uses (its address's re:name, a fill item's pattern). Each reads every file of the version before
-  // it. Not yet released.
+  // it. Documents written in markdown (lib/markdown-docx.js): procedure 4 is procedure 3 and the kind document; flow
+  // 4 and steps 3 hold a document step's words. Not yet released.
   5: Object.freeze({
     'powerloader-access': 1, 'powerloader-fields': 1, 'powerloader-flow': 4, 'powerloader-form': 1, 'powerloader-privacy': 1,
-    'powerloader-procedure': 3, 'powerloader-profile': 4, 'powerloader-steps': 3, 'powerloader-timelines': 1,
+    'powerloader-procedure': 4, 'powerloader-profile': 4, 'powerloader-steps': 3, 'powerloader-timelines': 1,
   }),
 });
 

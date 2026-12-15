@@ -8,8 +8,10 @@
 // the case's values, that the person approves on this computer, where it is tried on the values known here.
 import { addressesIn, foreignIn } from './addresses.js';
 import { DESCRIBED, coverage, draftFromProcedure, flattenSteps, kindOf, makeStep, markExternal, messWarnings, pageNameFrom, procedureFromAnswer } from '../procedures.js';
-import { EMAIL_PARTS, ROLES, addLink, cleanDef, patternUses, patternsOf, setPattern as putPattern, externalKeys, externalSystems, guessType, isBackPage, isWaitPage, journeyOf, keysOf, needed, pageOf, pagesOf, removePage, setEmail, validateFlow } from '../flows.js';
-import { LINK_VAR, MAX_CONDITIONS, conditionsOf, fillTemplate, sameAddress, templateErrors, templateVars, whenErrors } from '../journey.js';
+import { EMAIL_PARTS, ROLES, addLink, cleanDef, patternUses, patternsOf, setPattern as putPattern, externalKeys, externalSystems, guessType, isBackPage, isWaitPage, journeyOf, keysOf, needed, pageOf, pagesOf, removePage, setDocument, setEmail, validateFlow } from '../flows.js';
+import { FILENAME_MAX, LINK_VAR, MAX_CONDITIONS, conditionsOf, documentKeys, documentWords, fillTemplate, sameAddress, templateErrors, templateVars, whenErrors } from '../journey.js';
+import { MARKDOWN_MAX } from '../markdown-docx.js';
+import { TODAY } from '../docx.js';
 import { exampleResults, linkWords } from '../link-preview.js';
 import { PATTERN_NAME, patternErrors } from '../value-rules.js';
 import { typeOf } from '../fields.js';
@@ -29,7 +31,7 @@ const an = (label) => `${/^[aeiou]/i.test(label) ? 'an' : 'a'} ${label.toLowerCa
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
 // The kinds whose step is a page of a role of its own (as drafting and coverage() have them).
-const PAGE_ROLE = { visit: 'guide', read: 'input', fill: 'output', email: 'email' };
+const PAGE_ROLE = { visit: 'guide', read: 'input', fill: 'output', email: 'email', document: 'document' };
 const SYSTEM_KINDS = ['visit', 'read', 'fill'];
 const TEXT = 5000;
 const pathKey = (path) => JSON.stringify(path.map((p) => [p.step, p.answer]));
@@ -184,13 +186,12 @@ const foundOn = (p) => !!p.draft && keysOf(p).length > 0;
 // that went. A page made from the person's tab keeps its role.
 function settle(flow, p, gone) {
   const left = (p.procedure || []).map((x) => stepInfo(flow, x));
-  if (['input', 'output', 'email'].includes(p.role) && !p.draft && !left.some((s) => PAGE_ROLE[s.kind] === p.role)) {
+  if (['input', 'output', 'email', 'document'].includes(p.role) && !p.draft && !left.some((s) => PAGE_ROLE[s.kind] === p.role)) {
     const other = [...new Set(left.map((s) => PAGE_ROLE[s.kind]).filter((r) => r === 'input' || r === 'output'))];
     p.role = other.length === 1 ? other[0] : 'guide';
     if (p.role === 'guide') p.match = '';
     if (p.role !== 'output') p.required = [];
-    delete p.email;
-    delete p.emailBy;
+    for (const k of ['email', 'emailBy', 'document', 'documentBy']) delete p[k];
   }
   if (left.length && gone.some((st) => pageName(st.text) === p.name)) p.name = pageName(left[0].step.text);
 }
@@ -282,9 +283,12 @@ export function splitPage(flow, { page, steps }) {
     addLine(next, s.step.text);
     next.procedure.push(s.step.id);
   }
-  // The email goes with its step: its recipients and words are that step's.
+  // The email goes with its step: its recipients and words are that step's. So does a document's words.
   if (p.role === 'email' && next.role === 'email') {
     for (const k of ['email', 'emailBy']) if (Object.hasOwn(p, k)) { next[k] = p[k]; delete p[k]; }
+  }
+  if (p.role === 'document' && next.role === 'document') {
+    for (const k of ['document', 'documentBy']) if (Object.hasOwn(p, k)) { next[k] = p[k]; delete p[k]; }
   }
   settle(flow, p, sorted.map((s) => s.step));
   flow.pages.push(next);
@@ -415,8 +419,9 @@ export function setCondition(flow, { step, when }) {
   return `${tag(page.id)} is now needed only when ${list.map((w) => `${tag(w.field)} ${w.is === 'equals' ? 'equals the value you gave' : `is ${w.is}`}`).join(' and ')}. The person reviews it`;
 }
 
-// A page as New flow makes it, with nothing in it yet: no template, address, instructions, email or rule.
-const blank = (p) => !p.draft && !p.url && !String(p.step?.text || '').trim() && !Object.values(p.email || {}).some((v) => String(v || '').trim()) && !p.form?.rules?.length && !p.parent;
+// A page as New flow makes it, with nothing in it yet: no template, address, instructions, email, document or rule.
+const blank = (p) => !p.draft && !p.url && !String(p.step?.text || '').trim() && !Object.values(p.email || {}).some((v) => String(v || '').trim())
+  && !p.document?.template && !documentWords(p.document).trim() && !p.form?.rules?.length && !p.parent;
 // A page as the steps drafted it, not made yet, or a blank one: written over when the steps are written again.
 const unmade = (p) => (p.drafted ? !p.draft : blank(p));
 // What of the steps written before a later write must keep: each step, by id, of the same kind with the same words
@@ -518,7 +523,7 @@ export function writeSteps(flow, args, { systems = {}, fields = {}, known = [], 
   if (!errors.length) {
     // The words a decision compares with ({ equals: "…" }) are words too: a value of a case's never goes in them.
     const whenWords = (w) => (Array.isArray(w) ? w.flatMap(whenWords) : !isObj(w) ? [] : Array.isArray(w.any) ? w.any.flatMap(whenWords) : typeof w.equals === 'string' ? [w.equals] : []);
-    const words = flattenSteps(doc).flatMap(({ step }) => [step.text, step.notes, ...(isObj(step.email) ? [step.email.subject, step.email.body] : []), ...(Array.isArray(step.answers) ? step.answers.flatMap((a) => [a?.answer, ...whenWords(a?.when)]) : [])]);
+    const words = flattenSteps(doc).flatMap(({ step }) => [step.text, step.notes, ...(isObj(step.email) ? [step.email.subject, step.email.body] : []), ...(isObj(step.document) ? [step.document.markdown, step.document.filename] : []), ...(Array.isArray(step.answers) ? step.answers.flatMap((a) => [a?.answer, ...whenWords(a?.when)]) : [])]);
     noPersonal([doc.summary, doc.intro, ...words, ...(doc.values || []).map((v) => v?.name)], 'The steps', known);
     // A step's address, or one in its words, is a site of the person's: the flow's pages, its systems' addresses they
     // set, the organisation's words, or one they named. Words on a page may ask for any other.
@@ -627,11 +632,57 @@ export function writeEmail(flow, { page, to, cc, subject, body }, { known = [] }
   return `${tag(p.id)}’s ${parts.map(([k]) => ({ to: 'recipient', cc: 'copy' }[k] || k)).join(' and ')} ${parts.length === 1 ? 'is' : 'are'} written${names.length ? `, with ${names.map((n) => `{${n}}`).join(', ')} filled in from each case` : ', with no value from the case in it'}. The person checks it`;
 }
 
-// The values a step uses: reads, fills, notes, checks, or names in its email.
+/**
+ * Is p a document of a procedure's flow whose step gives it no words (“send the decision letter”), with no Word
+ * template, and the person hasn't written its words either (empty, or the assistant's)? Its words are then the
+ * assistant's to write with the person, as a wordless email's are.
+ */
+export function wordlessDocument(flow, p) {
+  if (p?.role !== 'document' || p.document?.template || !isObj(flow.procedure?.doc) || flow.procedure.from === DESCRIBED) return false;
+  const steps = flattenSteps(flow.procedure.doc).filter(({ step }) => (p.procedure || []).includes(step.id) && kindOf(step) === 'document').map(({ step }) => step);
+  return steps.length > 0 && steps.every((st) => !(typeof st.document?.markdown === 'string' && st.document.markdown.trim()))
+    && (!documentWords(p.document).trim() || p.documentBy === 'ai');
+}
+
+/**
+ * write_document(page, markdown?, filename?): the words of a document the flow makes, in markdown, and what it is
+ * saved as, on a flow whose steps the assistant wrote or a document its procedure gives no words: {ref}, {today} and
+ * {key} for a field's value, filled in from each case. Marked for the person to check. Refused for a document with a
+ * Word template (the person's); words the person wrote; a {name} that isn't the case reference, today or a field; a
+ * web or email address (the person's to write); words too long, or nothing given.
+ */
+export function writeDocument(flow, { page, markdown, filename }, { known = [] } = {}) {
+  const p = pageNamed(flow, page);
+  if (p.role !== 'document') refuse(`${tag(p.id)} isn’t a document to make`);
+  if (p.document?.template) refuse(`${tag(p.id)} is made from a Word template the person gave: they change it in the Flow builder`);
+  const fromProcedure = flow.procedure?.from !== DESCRIBED;
+  if (fromProcedure && !wordlessDocument(flow, p)) refuse(`${tag(p.id)}’s words are written already, the procedure’s or the person’s: the flow makes it as written, and only the person changes them, in the Flow builder`);
+  const parts = Object.entries({ markdown, filename }).filter(([, v]) => v !== undefined);
+  if (!parts.length) refuse('Give the document’s markdown, its filename, or both');
+  for (const [k, v] of parts) {
+    if (typeof v !== 'string' || (k === 'markdown' && !v.trim())) refuse(`${k} is ${k === 'markdown' ? 'the document’s words, in markdown' : 'what it is saved as, in words'}`);
+    if (v.length > (k === 'markdown' ? MARKDOWN_MAX : FILENAME_MAX)) refuse(`The ${k} is over ${k === 'markdown' ? MARKDOWN_MAX : FILENAME_MAX} characters`);
+    if (placeholdersIn(v).length || /redacted:/i.test(v)) refuse('A document’s words hold no redacted value: use {key} for a value from the case');
+    // A web or email address in a letter is the person's to write, as an address to send to is.
+    if (/\b(?:https?:\/\/|www\.|mailto:)|[\w.+-]+@[\w-]+\.[\w.]+/i.test(v)) refuse('A document’s words hold no web or email address: the person adds those in the Flow builder. Write the rest, and tell them where one goes');
+    noPersonal([v], `The document’s ${k}`, known);
+    const unknown = [...new Set([...v.matchAll(/\{([^{}\s]{1,60})\}/g)].map((m) => m[1]).filter((n) => n !== 'ref' && n !== TODAY && !Object.hasOwn(flow.fields, n)))];
+    if (unknown.length) refuse(`${unknown.map((n) => `{${n}}`).join(', ')} ${unknown.length === 1 ? 'isn’t' : 'aren’t'} the case reference ({ref}), today ({today}) or a field of the flow: use the fields’ keys in /flow/flow.md`);
+  }
+  const mine = !documentWords(p.document).trim() || (!fromProcedure && p.drafted) || p.documentBy === 'ai';
+  if (!mine) refuse(`The person wrote ${tag(p.id)}’s words: they change them in the Flow builder`);
+  setDocument(p, Object.fromEntries(parts));
+  p.documentBy = 'ai';
+  const names = [...new Set(parts.flatMap(([, v]) => [...v.matchAll(/\{([^{}\s]{1,60})\}/g)].map((m) => m[1])))];
+  return `${tag(p.id)}’s ${parts.map(([k]) => (k === 'markdown' ? 'words' : 'file name')).join(' and ')} ${parts.length === 1 && parts[0][0] === 'filename' ? 'is' : 'are'} written${names.length ? `, with ${names.map((n) => `{${n}}`).join(', ')} filled in from each case` : ', with no value from the case in it'}. The person checks it, and can make a sample in the Flow builder`;
+}
+
+// The values a step uses: reads, fills, notes, checks, or names in its email or document.
 const valuesOfStep = (step) => [
   ...(Array.isArray(step.reads) ? step.reads : []), ...(Array.isArray(step.fills) ? step.fills : []), ...(typeof step.notes === 'string' ? [step.notes] : []),
   ...(isObj(step.check) && typeof step.check.value === 'string' ? [step.check.value] : []),
   ...(isObj(step.email) ? ['to', 'cc', 'subject', 'body'].flatMap((k) => templateVars(typeof step.email[k] === 'string' ? step.email[k] : '')) : []),
+  ...(isObj(step.document) ? ['markdown', 'filename'].flatMap((k) => templateVars(typeof step.document[k] === 'string' ? step.document[k] : '')) : []),
 ];
 export const OFF = { manually: 'manually', notNeeded: 'notNeeded' };
 
@@ -732,7 +783,7 @@ function takeOff(flow, { steps, to }) {
         const key = fieldOfValue(flow, vid);
         if (key && !elsewhere.has(key) && !(isObj(flow.fields[key].bound) && flow.fields[key].bound.page !== p.id)) flow.fields[key] = cleanDef({ ...flow.fields[key], manual: true, bound: 'typed' });
       }
-      for (const k of ['email', 'emailBy', 'form', 'fromSystem', 'choose', 'annotations', 'autoClipDelay', 'formId', 'profileId', 'drafted']) delete p[k];
+      for (const k of ['email', 'emailBy', 'document', 'documentBy', 'form', 'fromSystem', 'choose', 'annotations', 'autoClipDelay', 'formId', 'profileId', 'drafted']) delete p[k];
       Object.assign(p, { role: 'guide', url: '', match: '', required: [], draft: null });
       done.add(p.id);
       shown.pages.push(p.name);
@@ -780,10 +831,10 @@ function takeOff(flow, { steps, to }) {
     const p = pageOf(flow, id);
     if (!(p.procedure || []).length && !String(p.step?.text || '').trim()) gone.add(id);
     else {
-      const was = { name: p.name, role: p.role, email: !!p.email };
+      const was = { name: p.name, role: p.role, email: !!p.email, document: !!p.document };
       settle(flow, p, went);
       // A page that stays but changes: said too.
-      if (p.role !== was.role) shown.changed.push(`${was.name}: now ${an(ROLES[p.role])}${was.email && !p.email ? ', and its email goes' : ''}`);
+      if (p.role !== was.role) shown.changed.push(`${was.name}: now ${an(ROLES[p.role])}${was.email && !p.email ? ', and its email goes' : was.document && !p.document ? ', and its document goes' : ''}`);
     }
   }
   for (const id of gone) {
@@ -804,7 +855,7 @@ function takeOff(flow, { steps, to }) {
     const key = fieldOfValue(flow, vid);
     const f = key ? flow.fields[key] : null;
     if (!key || used.has(vid) || !f.drafted || (isObj(f.bound) && pageOf(flow, f.bound.page))) continue;
-    if (flow.pages.some((q) => keysOf(q).includes(key) || Object.values(isObj(q.email) ? q.email : {}).some((t) => templateVars(t).includes(key)))) continue;
+    if (flow.pages.some((q) => keysOf(q).includes(key) || Object.values(isObj(q.email) ? q.email : {}).some((t) => templateVars(t).includes(key)) || (q.role === 'document' && documentKeys(q.document, flow.fields).includes(key)))) continue;
     if (worksOut.has(key)) {
       if (!f.manual) { flow.fields[key] = cleanDef({ ...f, manual: true, bound: 'typed' }); shown.changed.push(`${f.label || key}: typed by the caseworker, as a value worked out from it is still needed`); }
       continue;
@@ -828,7 +879,7 @@ function takeOff(flow, { steps, to }) {
 }
 
 /** The operations the tools run on a copy of the flow, by tool name. */
-export const OPERATIONS = { set_links: setLinks, set_pattern: setPatternOp, write_steps: writeSteps, write_email: writeEmail, order_fields: orderFields, place_step: placeStep, merge_pages: mergePages, split_page: splitPage, bind_value: bindValue, mark_typed: markTyped, mark_sometimes: markSometimes, set_rule: setRule, set_condition: setCondition };
+export const OPERATIONS = { set_links: setLinks, set_pattern: setPatternOp, write_steps: writeSteps, write_email: writeEmail, write_document: writeDocument, order_fields: orderFields, place_step: placeStep, merge_pages: mergePages, split_page: splitPage, bind_value: bindValue, mark_typed: markTyped, mark_sometimes: markSometimes, set_rule: setRule, set_condition: setCondition };
 
 // ------------------------------------------------------------------ a step's links (set_links)
 

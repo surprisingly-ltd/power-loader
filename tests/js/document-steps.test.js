@@ -1,5 +1,6 @@
-// A document step: a Word template kept in the flow, filled in from the case on the Case tab and saved where
-// the caseworker chooses. Compiled to steps.json, exported and imported, and checked like an email.
+// A document step: a Word template kept in the flow, or its words written in markdown, filled in from the case on
+// the Case tab and saved where the caseworker chooses. Compiled to steps.json, exported and imported, and checked
+// like an email.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveObjectURL } from 'node:buffer';
@@ -9,7 +10,7 @@ import '../../extension/lib/locators.js';
 import { demoLibrary, demoSet } from './helpers/library.js';
 import { addClip, newCase, setManual } from '../../extension/lib/case.js';
 import { indexLibrary } from '../../extension/lib/library.js';
-import { addField, addPage, compileFlow, exportFlow, importFlow, newFlow, pagesOf, setDocument, validateFlow } from '../../extension/lib/flows.js';
+import { addField, addPage, compileFlow, exportFlow, flowSchemaFor, importFlow, keepDocumentWords, newFlow, pagesOf, setDocument, validateFlow } from '../../extension/lib/flows.js';
 import { documentErrors, documentFor, nextStepAction, stepStatus, validateSteps } from '../../extension/lib/journey.js';
 import { readZip, templateFields, toBase64 } from '../../extension/lib/docx.js';
 import { zipFiles } from '../../extension/lib/zip.js';
@@ -33,7 +34,7 @@ test('in a flow, a document step keeps its template, checks its names, compiles 
   addField(flow, { label: 'Postcode', type: 'postcode' });
   const page = addPage(flow, 'document');
   assert.equal(page.name, 'Document to make 1');
-  assert.ok(validateFlow(flow).some((i) => i.code === 'document-bad' && /needs a Word template/.test(i.text)), 'a step with no template is a problem');
+  assert.ok(validateFlow(flow).some((i) => i.code === 'document-bad' && /needs its words, or a Word template/.test(i.text)), 'a step with no template is a problem');
   setDocument(page, { template: await template('Dear {lastName}, about {shoeSize}'), filename: '{ref} {lastName} letter' });
   assert.ok(validateFlow(flow).some((i) => i.code === 'document-bad' && /\{shoeSize\}/.test(i.text)), 'a name that isn’t a field is a problem');
   setDocument(page, { template: await template('Dear {lastName},') });
@@ -75,7 +76,7 @@ test('a flow’s document step is untrusted: a bad one is reported', () => {
   const errs = lib.problems.find((p) => p.path === 'steps.json')?.errors || [];
   assert.ok(errs.some((e) => /the document template must be a \.docx/.test(e)), errs.join('\n'));
   assert.ok(errs.some((e) => /\{nope\}/.test(e)), errs.join('\n'));
-  assert.deepEqual(documentErrors(null, {}), ['needs a Word template']);
+  assert.deepEqual(documentErrors(null, {}), ['needs its words, or a Word template']);
 });
 
 test('on the Case tab a document step makes the document from the case and saves it, once it has every value', async () => {
@@ -115,4 +116,85 @@ test('on the Case tab a document step makes the document from the case and saves
   assert.equal(stepStatus(c, step), 'done', 'making it completes the step');
   assert.ok(c.log.some((e) => e.activity === 'make_document' && e.detail === 'Write to the client'));
   assert.ok(!JSON.stringify(c.log).includes('Kowalska'), 'the log has no values');
+});
+
+test('a document step written in markdown: checked, compiled to steps /3 in a flow /4, exported and imported', async () => {
+  const flow = newFlow({ name: 'Letters' });
+  addField(flow, { label: 'Last name' });
+  const page = addPage(flow, 'document');
+  const before = flowSchemaFor(flow);
+  setDocument(page, { markdown: '# Your claim\r\n\r\nDear {lastName}, about {shoeSize}' });
+  assert.equal(page.document.markdown, '# Your claim\n\nDear {lastName}, about {shoeSize}', 'kept with plain new lines');
+  assert.ok(validateFlow(flow).some((i) => i.code === 'document-bad' && /\{shoeSize\}/.test(i.text)), 'a name that isn’t a field is a problem');
+  setDocument(page, { markdown: '# Your claim\n\nDear {lastName}, on {today}.' });
+  assert.deepEqual(validateFlow(flow).filter((i) => i.pageId === page.id), []);
+  assert.ok(!validateFlow(flow).some((i) => i.key === 'lastName' && i.code === 'unused'), 'a field the words use isn’t unused');
+  assert.equal(flowSchemaFor(flow), 'powerloader-flow/4', `written words need flow /4 (was ${before})`);
+
+  const { files } = compileFlow(flow);
+  assert.equal(files['steps.json'].schema, 'powerloader-steps/3');
+  const s = files['steps.json'].steps.find((x) => x.id === page.id);
+  assert.deepEqual(s.document, { markdown: '# Your claim\n\nDear {lastName}, on {today}.' }, 'only the words: no template');
+  assert.deepEqual(validateSteps(files['steps.json'], files['fields.json'].fields), []);
+  assert.ok(validateSteps({ ...files['steps.json'], schema: 'powerloader-steps/2' }, files['fields.json'].fields).some((e) => /"markdown"\) need/.test(e)), 'steps /2 can’t hold words');
+
+  const exported = JSON.parse(JSON.stringify(exportFlow(flow)));
+  assert.equal(exported.schema, 'powerloader-flow/4');
+  assert.deepEqual(pagesOf(importFlow(exported), 'document')[0].document, page.document, 'the words travel with the flow');
+  assert.throws(() => importFlow({ ...exported, schema: 'powerloader-flow/3' }), /only powerloader-flow\/4 holds/);
+
+  // Words and a template: one takes the place of the other.
+  setDocument(page, { template: await template('Dear {lastName},') });
+  assert.equal(page.document.markdown, undefined, 'a template takes the words’ place');
+  setDocument(page, { markdown: 'Dear {lastName}' });
+  assert.equal(page.document.template, null, 'words take the template’s place');
+  assert.ok(documentErrors({ template: (await template('x')), markdown: 'x' }, {}).includes('has both its own words and a Word template: keep one'));
+  assert.deepEqual(documentErrors({ markdown: '   ' }, {}), ['needs its words, or a Word template']);
+  assert.match(documentErrors({ markdown: 'x'.repeat(20_001) }, {})[0], /at most 20,000 characters/);
+
+  // The assistant's words are marked for the person to check; the person's edit, or Keep it, takes the mark off.
+  page.documentBy = 'ai';
+  assert.equal(JSON.parse(JSON.stringify(exportFlow(flow))).pages.find((p) => p.id === page.id).documentBy, 'ai');
+  keepDocumentWords(page);
+  assert.equal(page.documentBy, undefined);
+  page.documentBy = 'ai';
+  setDocument(page, { markdown: 'Dear {lastName}, hello' });
+  assert.equal(page.documentBy, undefined);
+});
+
+test('on the Case tab a written document is made from its markdown and the case, and saved', async () => {
+  const saved = [];
+  globalThis.browser = {
+    runtime: { getURL: (p) => p },
+    downloads: { download: async (o) => { saved.push({ ...o, blob: resolveObjectURL(o.url) }); return 1; }, onChanged: { addListener() {}, removeListener() {} } },
+  };
+  const { renderCaseTab } = await import('../../extension/sidebar/caseview.js');
+  const lib = demoLibrary();
+  const step = { id: 'doc', name: 'Decision letter', role: 'document', text: '', links: [], document: { markdown: '# Decision\n\nDear **{title} {lastName}**,\n\nYou live at {address}.' } };
+  lib.steps = [step];
+  const c = newCase(lib, ['dhp']);
+  c.ref = 'CM-2';
+  setManual(c, 'lastName', 'Kowalska *not em*');
+  setManual(c, 'title', 'Ms');
+  const context = { data: { case: c, settings: {}, lib }, lib, ui: { view: {}, page: { url: 'about:blank' }, info: null }, act: { render: () => {}, refresh: () => {}, openUrl: () => {}, update: async (fn) => { fn(c, lib); } } };
+  const render = () => drawBox(renderCaseTab(context), document.body);
+  let body = render();
+  assert.match(body.textContent, /Saves as Decision letter CM-2\.docx/, 'no file name: the step’s name and the reference');
+  assert.doesNotMatch(body.textContent, /Template/, 'no template to show');
+  assert.equal(body.querySelector('[data-key=step-document-pick]'), null, 'no template to swap');
+  assert.equal(body.querySelector('[data-key=step-document-make]').disabled, true, 'it needs the address');
+  assert.match(body.textContent, /The document needs the Address/);
+  setManual(c, 'address', '1 High St');
+  body = render();
+  body.querySelector('[data-key=step-document-make]').click();
+  for (let i = 0; i < 100 && !c.log.some((e) => e.activity === 'make_document'); i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].filename, 'Decision letter CM-2.docx');
+  const parts = await readZip(new Uint8Array(await saved[0].blob.arrayBuffer()));
+  const xml = new TextDecoder().decode(parts.find((p) => p.name === 'word/document.xml').data);
+  const text = xml.replace(/<\/w:p>/g, '\n').split(/<[^>]+>/).join('');
+  assert.match(xml, /Heading1/);
+  assert.match(xml, /<w:b\/>(?:(?!<\/w:r>).)*Kowalska \*not em\*/s, 'bold, and the value written as it is');
+  assert.match(text, /^Decision\nDear Ms Kowalska \*not em\*,\nYou live at 1 High St\.\n$/);
+  assert.equal(stepStatus(c, step), 'done');
 });

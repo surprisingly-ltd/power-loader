@@ -381,6 +381,12 @@ function stepDetails(doc, step, names) {
   if (Object.hasOwn(own, 'email') && isObj(step.email)) {
     for (const [k, label] of [['to', 'To'], ['cc', 'Cc'], ['subject', 'Subject']]) if (typeof step.email[k] === 'string' && step.email[k]) out.push(`${label}: ${step.email[k]}`);
   }
+  // A document (version 4): whether the procedure gives its words, and what it is saved as.
+  if (Object.hasOwn(own, 'document')) {
+    const d = isObj(step.document) ? step.document : {};
+    out.push(typeof d.markdown === 'string' && d.markdown.trim() ? 'Its words are written in the procedure' : 'The procedure gives no words for it');
+    if (typeof d.filename === 'string' && d.filename.trim()) out.push(`Saved as ${d.filename.trim()}`);
+  }
   // A graph's step (version 3) may set values as a case passes it.
   if (kind !== 'decide' && Array.isArray(step.sets) && step.sets.length) out.push(setsWords(step.sets, names));
   return out;

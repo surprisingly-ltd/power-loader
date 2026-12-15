@@ -1,0 +1,25 @@
+{
+  "schema": "powerloader-procedure/4",
+  "id": "rent-decision-letters",
+  "name": "Rent support decision letters",
+  "summary": "Decide a rent support claim and write to the claimant",
+  "systems": [{ "id": "cm", "name": "Case Manager" }],
+  "values": [
+    { "id": "lastName", "name": "Last name" },
+    { "id": "weeklyRent", "name": "Weekly rent", "type": "money" },
+    { "id": "memberName", "name": "Household member", "each": "householdMember" },
+    { "id": "memberIncome", "name": "Member's weekly income", "type": "money", "each": "householdMember" }
+  ],
+  "steps": [
+    { "id": "s1", "kind": "read", "text": "Open the claim in Case Manager and read the claimant's last name and weekly rent.", "system": "cm", "reads": ["lastName", "weeklyRent"] },
+    { "id": "s2", "kind": "read", "text": "Read each household member's name and weekly income.", "system": "cm", "reads": ["memberName", "memberIncome"] },
+    { "id": "s3", "kind": "decide", "text": "Is the claim approved?", "answers": [
+      { "answer": "Approved", "steps": [
+        { "id": "s4", "kind": "document", "text": "Send the approval letter.", "document": { "markdown": "# Your rent support is approved\n\nDear {lastName},\n\nWe will pay towards your weekly rent of **{weeklyRent}** from {today}.\n\n| Household member | Weekly income |\n|---|--:|\n| {memberName} | {memberIncome} |\n\nYours sincerely,  \nHousing team", "filename": "{ref} approval letter" } }
+      ] },
+      { "answer": "Refused", "steps": [
+        { "id": "s5", "kind": "document", "text": "Send the refusal letter (letter RL2), giving the reason." }
+      ] }
+    ] }
+  ]
+}

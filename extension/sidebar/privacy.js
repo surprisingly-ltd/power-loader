@@ -6,7 +6,7 @@ import { effectiveSettings, knownValues, patternsFor } from '../lib/privacy-dete
 import { registerPresenter, approve as approvePayload, prepare, review as reviewState } from '../lib/ai/boundary.js';
 import { runTask } from '../lib/ai/tasks.js';
 import { aiReady, connectionConfig } from '../lib/ai/settings.js';
-import { modelSource, normalizeModelUrl, testModelServer } from '../lib/model-fetch.js';
+import { filesRoot, modelSource, normalizeModelUrl, sourceAddresses, testModelServer } from '../lib/model-fetch.js';
 import { matchesAny } from '../lib/access.js';
 import { allowedNote } from './org-policy.js';
 import { describeModel, loadModel, model, modelReady, onModelChange, onScanProgress, scanText, scanWords, clearModelCache, stopWorker } from '../lib/privacy-client.js';
@@ -381,7 +381,7 @@ function modelCard(context, source, savePrivacy) {
     const typed = (privacyUi.modelUrl ?? mine).trim();
     if (source.locked || kind === 'hf' || !typed) return source;
     const url = normalizeModelUrl(typed);
-    return kind === 'folder' ? { ...source, layout: 'folder', filesUrl: url, baseUrl: null } : { ...source, layout: 'hub', baseUrl: url, filesUrl: null };
+    return kind === 'folder' ? { ...source, layout: 'folder', filesUrl: url, baseUrl: null, addresses: null } : { ...source, layout: 'hub', baseUrl: url, filesUrl: null, addresses: null };
   };
   const runTest = async () => {
     let target;
@@ -389,9 +389,13 @@ function modelCard(context, source, savePrivacy) {
     try { target = typedSource(); } catch (e) { privacyUi.modelUrlError = e.message; act.render(); return; }
     privacyUi.test = { running: true };
     act.render();
-    const result = await testModelServer(target).catch((e) => ({ error: e.message }));
+    // Several addresses: each is tested, as each would be tried when the model loads.
+    const results = [];
+    for (const at of sourceAddresses(target)) results.push(await testModelServer(at).catch((e) => ({ error: e.message, url: filesRoot(at) })));
+    const result = results.length > 1 ? results : results[0];
     privacyUi.test = { result };
-    announce(testSummary(result).text);
+    const working = results.filter((r) => testSummary(r).ok).length;
+    announce(results.length > 1 ? `${working} of ${results.length} addresses have every file the model needs.` : testSummary(result).text);
     act.render();
   };
   const radio = (v, title, sub) => h('label', { class: 'radio' },
@@ -424,7 +428,8 @@ function modelCard(context, source, savePrivacy) {
       h('div', { class: 'row' },
         Button({ type: 'submit', size: 's', 'data-key': 'px-model-save' }, 'Save'),
         testButton(runTest))) : null,
-    Paragraph({}, `Model ${source.layout === 'folder' ? 'folder' : 'server'} (${FROM[source.from]}): `, h('code', {}, source.layout === 'folder' ? source.filesUrl : source.baseUrl), ` · ${source.modelId} · revision `, h('code', {}, source.revision ? source.revision.slice(0, 12) : 'not set'),
+    addressLine(source),
+    Paragraph({}, `${source.modelId} · revision `, h('code', {}, source.revision ? source.revision.slice(0, 12) : 'not set'),
       source.hashes ? ' · every file is checked against its expected hash' : ' · no file hashes are set, so files aren’t checked'),
     source.locked || src === 'hf' ? h('div', { class: 'row' }, testButton(runTest)) : null,
     testReport((hint) => { privacyUi.otherServer = hint === 'folder' ? 'folder' : 'mirror'; if (privacyUi.modelUrl == null) privacyUi.modelUrl = mine; runTest(); }, source.locked),
@@ -434,6 +439,17 @@ function modelCard(context, source, savePrivacy) {
       modelPill()),
     Paragraph({ muted: true }, 'Checks the files and their hashes, downloads them if needed, starts the model on the graphics card and runs a test scan.'),
     Button({ icon: 'trash', variant: 'link', size: 's', 'data-key': 'px-clear', onclick: () => clearModelCache().then(() => { announce('The downloaded model was removed'); act.refresh(); }) }, 'Remove the model'));
+}
+
+// Where the model comes from: one address, or several tried in turn, with the one it loaded from marked.
+function addressLine(source) {
+  const all = sourceAddresses(source);
+  const kind = (a) => (a.layout === 'folder' ? 'folder' : 'mirror');
+  if (all.length === 1) return Paragraph({}, `Model ${source.layout === 'folder' ? 'folder' : 'server'} (${FROM[source.from]}): `, h('code', {}, source.layout === 'folder' ? source.filesUrl : source.baseUrl));
+  return h('div', { 'data-key': 'px-addresses' },
+    Paragraph({}, `Model addresses (${FROM[source.from]}), tried in turn until one works:`),
+    h('ol', { class: 'px-files' }, all.map((a) => h('li', {}, h('code', {}, a.filesUrl || a.baseUrl), ` · ${kind(a)}`,
+      model.state === 'ready' && model.from === filesRoot(a) ? h('b', {}, ' · loaded from here') : null))));
 }
 
 const testButton = (run) => Button({ size: 's', 'data-key': 'px-model-test', disabled: !!privacyUi.test?.running, onclick: run },
@@ -461,12 +477,18 @@ export function testSummary(r) {
 function testReport(switchTo, locked) {
   const t = privacyUi.test;
   if (!t?.result) return null;
-  const r = t.result;
+  if (Array.isArray(t.result)) return h('div', { class: 'stack', 'data-key': 'px-model-reports' }, t.result.map((r, i) => oneReport(r, null, true, `Address ${i + 1} of ${t.result.length}: `, true)));
+  return oneReport(t.result, switchTo, locked, '', false);
+}
+
+// One address's result. folded: one of several, its files shown only when asked.
+function oneReport(r, switchTo, locked, prefix, folded) {
   const sum = testSummary(r);
   return h('div', { class: `notice ${sum.ok ? 'ok' : 'bad'} small stack`, 'data-key': 'px-model-report', role: 'status' },
-    h('span', {}, sum.text),
+    h('span', {}, prefix, sum.text),
     sum.hint && !locked ? Button({ size: 's', 'data-key': 'px-model-switch', style: 'align-self:flex-start', onclick: () => switchTo(sum.hint) }, sum.hint === 'folder' ? 'Use it as a folder and test again' : 'Use it as a mirror and test again') : null,
-    r.files ? h('details', { open: !sum.ok },
+    r.error && r.url ? h('code', {}, r.url) : null,
+    r.files ? h('details', { open: !sum.ok && !folded },
       h('summary', {}, `What was checked, in `, h('code', {}, r.url)),
       h('ul', { class: 'px-files' }, r.files.map((f) => h('li', {},
         h('code', {}, f.file), ' ', FILE_STATUS[f.status], f.status === 'found' ? (f.size ? ` · ${fmtSize(f.size)}` : '') : f.http ? ` (HTTP ${f.http})` : '')))) : null);
@@ -513,7 +535,7 @@ export function modelSetupBody(context, { welcome = false } = {}) {
     h('div', { class: 'with-info' },
       Paragraph({}, ready ? 'Ready: it finds names and addresses before anything goes to the AI.' : `Finds names and addresses before anything goes to the AI.${source.required ? ' Your organisation requires it.' : ''}`),
       Info({ label: 'About the privacy model' },
-        `It runs only on this computer. The download is about 920 MB, once, from ${(source.layout === 'folder' ? source.filesUrl : source.baseUrl).replace(/^https?:\/\//, '')}${source.locked ? ' (set by your organisation)' : ''}. It needs a graphics card Firefox can use (WebGPU). Without it, Power Loader still hides the case’s own values and the library’s patterns.`)),
+        `It runs only on this computer. The download is about 920 MB, once, from ${(source.layout === 'folder' ? source.filesUrl : source.baseUrl).replace(/^https?:\/\//, '')}${source.addresses?.length > 1 ? `, or the next of ${source.addresses.length} addresses if it can’t be reached` : ''}${source.locked ? ' (set by your organisation)' : ''}. It needs a graphics card Firefox can use (WebGPU). Without it, Power Loader still hides the case’s own values and the library’s patterns.`)),
     h('div', { class: 'row' },
       Button({ variant: ready ? 'secondary' : 'primary', size: ready ? 's' : 'm', 'data-key': 'set-model-load', disabled: busy, onclick: () => loadModel(source).then(() => act.refresh()) },
         busy ? [h('span', { class: 'spinner' }), ' Working…'] : ready ? 'Check again' : 'Download and test the model')),

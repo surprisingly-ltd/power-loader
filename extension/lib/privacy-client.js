@@ -1,10 +1,12 @@
 // The page's handle on the privacy model worker. One worker per page: closing the sidebar ends it, and
 // the next load reads the files back from the extension's cache (a warm reload). Once the model has been ready,
 // each sidebar loads it again as it opens (resumeModel), until the person removes the download.
-// State: not-loaded | downloading { loaded, total, retry? } | starting | testing | ready { ms, at, device } | failed { reason, message }
+// State: not-loaded | downloading { loaded, total, retry? } | starting | testing | ready { ms, at, device, from } | failed { reason, message, tried? }
+// With more than one address, each state on the way says which is being tried: address { n, of }.
 /* global browser */
 import { recordFailure } from './diagnostics.js';
 import { chunkText } from './pii.js';
+import { filesRoot, sourceAddresses, TRY_NEXT_ADDRESS } from './model-fetch.js';
 
 let worker = null;
 let nextId = 1;
@@ -14,6 +16,8 @@ export const model = { state: 'not-loaded' };
 
 let stored = 0;
 const WANTED = 'modelWanted';
+// The folder of the address the model last loaded from, of several: tried first next time, since its files are cached.
+const LAST_ADDRESS = 'modelAddress';
 function set(patch) {
   const was = model.state;
   // Another model, or none: what the last one found is no answer for it.
@@ -74,26 +78,48 @@ function call(msg, { onProgress, signal } = {}) {
   });
 }
 
-/** Load and test the model from its source ({ layout, baseUrl or filesUrl, modelId, revision, hashes }). */
+/**
+ * Load and test the model from its source ({ layout, baseUrl or filesUrl, modelId, revision, hashes, addresses? }).
+ * With several addresses (model-fetch.js modelSource), each is tried in turn until one loads: the one that loaded
+ * last time first, then the rest in their order. A failure another address wouldn't mend (no WebGPU, no disk space,
+ * a failed test scan) stops there.
+ */
 export async function loadModel(source) {
   if (!(source?.baseUrl || source?.filesUrl) || !source.revision || /PLACEHOLDER/.test(source.revision)) {
     set({ state: 'failed', reason: 'config', message: 'No model server address and pinned revision are set yet' });
     return model;
   }
-  set({ state: 'starting' });
-  try {
-    const r = await call({ type: 'load', source }, {
-      onProgress: (p) => {
-        if (p.phase === 'download') set({ state: 'downloading', loaded: p.loaded, total: p.total });
-        // A dropped or stalled download is being tried again: shown until bytes come again.
-        else if (p.phase === 'retry') set({ state: 'downloading', loaded: model.loaded || 0, total: model.total || 0, retry: { attempt: p.attempt, of: p.of } });
-        else if (p.phase === 'test') set({ state: 'testing' });
-      },
-    });
-    set({ state: 'ready', ...r });
-  } catch (e) {
-    set({ state: 'failed', reason: e.reason || 'load', message: e.message });
-    void recordFailure(`model-${e.reason || 'load'}`);
+  const all = sourceAddresses(source);
+  const keep = all.map(filesRoot);
+  const { [LAST_ADDRESS]: last } = (all.length > 1 && await browser.storage.local?.get(LAST_ADDRESS).catch(() => null)) || {};
+  const order = [...all].sort((a, b) => (filesRoot(b) === last) - (filesRoot(a) === last));
+  const tried = [];
+  for (const [i, at] of order.entries()) {
+    const address = order.length > 1 ? { n: i + 1, of: order.length, url: filesRoot(at) } : null;
+    const tag = (patch) => (address ? { ...patch, address } : patch);
+    set(tag({ state: 'starting' }));
+    try {
+      const r = await call({ type: 'load', source: { ...at, addresses: undefined, keep } }, {
+        onProgress: (p) => {
+          if (p.phase === 'download') set(tag({ state: 'downloading', loaded: p.loaded, total: p.total }));
+          // A dropped or stalled download is being tried again: shown until bytes come again.
+          else if (p.phase === 'retry') set(tag({ state: 'downloading', loaded: model.loaded || 0, total: model.total || 0, retry: { attempt: p.attempt, of: p.of } }));
+          else if (p.phase === 'test') set(tag({ state: 'testing' }));
+        },
+      });
+      set({ state: 'ready', ...r, from: filesRoot(at) });
+      if (address) void browser.storage.local?.set({ [LAST_ADDRESS]: filesRoot(at) }).catch(() => {});
+      return model;
+    } catch (e) {
+      const reason = e.reason || 'load';
+      tried.push({ url: filesRoot(at), reason, message: e.message });
+      if (i < order.length - 1 && TRY_NEXT_ADDRESS.has(reason)) continue;
+      const before = tried.slice(0, -1).map((t) => `${t.url} (${t.message})`).join('; ');
+      const message = tried.length > 1 ? `${e.message}. Tried ${tried.length === order.length ? 'all' : `${tried.length} of`} ${order.length} addresses; before it: ${before}` : e.message;
+      set({ state: 'failed', reason, message, ...(tried.length > 1 ? { tried } : {}) });
+      void recordFailure(`model-${reason}`);
+      return model;
+    }
   }
   return model;
 }
@@ -195,7 +221,7 @@ export async function resumeModel(source) {
 
 export async function clearModelCache() {
   // Removed by the person: it isn't loaded again by itself, which would download it again.
-  await browser.storage.local?.remove(WANTED).catch(() => {});
+  await browser.storage.local?.remove([WANTED, LAST_ADDRESS]).catch(() => {});
   await call({ type: 'clearCache' }).catch(() => {});
   set({ state: 'not-loaded' });
 }
@@ -225,11 +251,13 @@ export function stopWorker() {
 
 export function describeModel(m = model) {
   if (m.state === 'ready') return `Ready · ${m.device === 'webgpu' ? 'WebGPU' : m.device} · test scan ${(m.ms / 1000).toFixed(1)} s at ${new Date(m.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
-  if (m.state === 'downloading') return `Downloading ${Math.round((m.loaded || 0) / 1e6)} of ${Math.round((m.total || 0) / 1e6)} MB${m.retry ? ` · retrying (${m.retry.attempt} of ${m.retry.of})` : ''}`;
-  if (m.state === 'starting') return 'Starting on WebGPU…';
-  if (m.state === 'testing') return 'Running the test scan…';
+  // Past the first of several addresses, which one is being tried.
+  const at = m.address?.n > 1 ? ` · address ${m.address.n} of ${m.address.of}` : '';
+  if (m.state === 'downloading') return `Downloading ${Math.round((m.loaded || 0) / 1e6)} of ${Math.round((m.total || 0) / 1e6)} MB${m.retry ? ` · retrying (${m.retry.attempt} of ${m.retry.of})` : ''}${at}`;
+  if (m.state === 'starting') return `Starting on WebGPU…${at}`;
+  if (m.state === 'testing') return `Running the test scan…${at}`;
   if (m.state === 'failed') {
-    const why = { blocked: 'Blocked', denied: 'Refused (401/403)', hash: 'Wrong hash', webgpu: 'No WebGPU adapter', disk: 'Out of disk space', test: 'Test scan failed', config: 'Not set up', unreachable: 'Can’t reach the server' }[m.reason] || 'Failed';
+    const why = { missing: 'Files missing', blocked: 'Blocked', denied: 'Refused (401/403)', hash: 'Wrong hash', webgpu: 'No WebGPU adapter', disk: 'Out of disk space', test: 'Test scan failed', config: 'Not set up', unreachable: 'Can’t reach the server' }[m.reason] || 'Failed';
     return `${why}: ${m.message}`;
   }
   return 'Not loaded';

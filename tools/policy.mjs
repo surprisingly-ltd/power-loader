@@ -16,7 +16,7 @@ import {
 import {
   ALLOWED_ADDRESSES, ALLOWED_SETTINGS, POLICY_DEFAULTS, POLICY_SCHEMA, isDefaultPolicyFile, matchesAllowed, resolvePolicy,
 } from '../extension/lib/policy.js';
-import { DEFAULT_ASSIST_MODEL, DEFAULT_MODEL } from '../extension/lib/model-fetch.js';
+import { DEFAULT_ASSIST_MODEL, DEFAULT_MODEL, addressList, normalizeModelUrl } from '../extension/lib/model-fetch.js';
 import { AI_APIS, MODEL_APIS, apiEndpoint, connectionEndpoints, normalizeBaseUrl, orgModels } from '../extension/lib/ai/settings.js';
 import { OTHER_SWITCHES, TOOLS, TOOL_NAMES, toolState } from '../extension/lib/tools.js';
 import { clearsAfter, hoursError, hoursText } from '../extension/lib/teardown.js';
@@ -217,6 +217,15 @@ export function checkPolicy(doc) {
     warnings.push(`workstation.clearCaseAfterHours (${ws.clearCaseAfterHours || 'never'}) is above workstation.clearCaseMaxHours (${ws.clearCaseMaxHours}). The fixed value wins, so the maximum does nothing.`);
   }
   if (typeof ws.clearCaseAfterHours === 'number' && ws.clearCaseAfterHours > 9) warnings.push(`workstation.clearCaseAfterHours is ${ws.clearCaseAfterHours} hours. Most organisations will want no more than 9 hours, and many will want less.`);
+  const pm = isObj(policy.privacyModel) ? policy.privacyModel : {};
+  for (const k of ['filesUrl', 'baseUrl']) {
+    const v = pm[k];
+    if (v === undefined || v === null) continue;
+    if (!(typeof v === 'string' || (Array.isArray(v) && v.length && v.every((u) => typeof u === 'string')))) { errors.push(`privacyModel.${k} must be an address, or a list of addresses tried in turn`); continue; }
+    for (const u of [v].flat()) {
+      try { normalizeModelUrl(u); } catch (e) { errors.push(`privacyModel.${k} ${u.slice(0, 80)}: ${e.message}`); }
+    }
+  }
   const gw = isObj(policy.gateway) ? policy.gateway : {};
   checkModels(gw, errors, warnings);
   if (gw.api === 'bedrock-invoke') errors.push('gateway.api bedrock-invoke is only for a model in gateway.models, where the ✦ requests use it too');
@@ -262,7 +271,8 @@ export function checkPolicy(doc) {
         if (/huggingface\.co/.test(p) && setting.endsWith('.baseUrl')) warnings.push(`allowed.${setting} ${p}: Hugging Face redirects model files to its CDN, which this pattern must also cover. A mirror (filesUrl) avoids it.`);
       }
       const fixed = get(policy, setting);
-      if (fixed !== undefined && fixed !== null && !matchesAllowed(setting, list, setting === 'gateway.model' ? fixed : requestAddress(setting, fixed))) {
+      // The privacy model's addresses may be a list: each must be allowed.
+      if (fixed !== undefined && fixed !== null && ![fixed].flat().every((f) => matchesAllowed(setting, list, setting === 'gateway.model' ? f : requestAddress(setting, f)))) {
         errors.push(`${setting} is fixed to a value its own allowed patterns refuse`);
       }
       const messages = setting === 'gateway.baseUrl' && fixed && assistantMessages(policy);
@@ -276,7 +286,7 @@ export function checkPolicy(doc) {
     for (const { name, address } of modelAddresses(policy)) if (!urlCovered(address, hosts)) errors.push(`The model ${name} (${address}) is outside build.hosts, so the build couldn’t connect to it`);
     for (const setting of ALLOWED_ADDRESSES) {
       const v = get(policy, setting);
-      if (v !== undefined && v !== null && !urlCovered(requestAddress(setting, v), hosts)) errors.push(`${setting} is outside build.hosts, so the build couldn’t connect to it`);
+      for (const one of v === undefined || v === null ? [] : [v].flat()) if (!urlCovered(requestAddress(setting, one), hosts)) errors.push(`${setting} ${[v].flat().length > 1 ? `${one} ` : ''}is outside build.hosts, so the build couldn’t connect to it`);
       for (const p of (isObj(allowedDoc) && Array.isArray(allowedDoc[setting]) ? allowedDoc[setting] : [])) {
         if (!patternError(p) && !patternCovered(p, hosts)) errors.push(`allowed.${setting} ${p} reaches outside build.hosts`);
       }
@@ -295,7 +305,7 @@ export function checkPolicy(doc) {
     if (pageAllows.length) {
       // Power Loader's own infrastructure (library, gateway, models) is outside the site rules: it may connect there.
       const origin = (a) => { try { const u = new URL(a); return `${u.protocol}//${u.hostname}/*`; } catch { return null; } };
-      const infra = [...ALLOWED_ADDRESSES.flatMap((s) => [origin(requestAddress(s, get(policy, s) ?? '')), ...(isObj(allowedDoc) && Array.isArray(allowedDoc[s]) ? allowedDoc[s] : [])]), ...modelAddresses(policy).map((a) => origin(a.address))].filter(Boolean);
+      const infra = [...ALLOWED_ADDRESSES.flatMap((s) => [...[get(policy, s) ?? ''].flat().map((a) => origin(requestAddress(s, a))), ...(isObj(allowedDoc) && Array.isArray(allowedDoc[s]) ? allowedDoc[s] : [])]), ...modelAddresses(policy).map((a) => origin(a.address))].filter(Boolean);
       const within = [...pageAllows.map((r) => r.pattern), ...infra].filter((p) => !patternError(p));
       for (const h of hosts) {
         if (h !== '<all_urls>' && !within.some((p) => patternCovered(h, [p]))) warnings.push(`build.hosts ${h} is wider than what the site rules let Power Loader work on. It may connect there (Firefox grants it), but it works only where the rules allow.`);
@@ -378,8 +388,9 @@ export function explainPolicy(doc) {
   if (v.library.pinCommit) out.push(`  - Pinned to commit ${v.library.pinCommit}.`);
   out.push('');
   out.push('On-device models:');
+  const privacyAddresses = [...addressList(v.privacyModel.filesUrl), ...addressList(v.privacyModel.baseUrl)];
   if (v.privacyModel.use === false) out.push('  - The privacy model is off, and locked off.');
-  else out.push(`  - Privacy model: ${v.privacyModel.filesUrl ? `from ${v.privacyModel.filesUrl}` : v.privacyModel.baseUrl ? `from ${v.privacyModel.baseUrl}` : v.allowed?.['privacyModel.filesUrl'] || v.allowed?.['privacyModel.baseUrl'] ? `from an address matching ${[...(v.allowed['privacyModel.filesUrl'] || []), ...(v.allowed['privacyModel.baseUrl'] || [])].join(' or ')}` : 'from Hugging Face, unless the caseworker or library names a mirror'}. Every file is checked against its pinned hash.`);
+  else out.push(`  - Privacy model: ${privacyAddresses.length > 1 ? `from ${privacyAddresses.join(', then ')}, each tried in turn until one works` : privacyAddresses.length ? `from ${privacyAddresses[0]}` : v.allowed?.['privacyModel.filesUrl'] || v.allowed?.['privacyModel.baseUrl'] ? `from an address matching ${[...(v.allowed['privacyModel.filesUrl'] || []), ...(v.allowed['privacyModel.baseUrl'] || [])].join(' or ')}` : 'from Hugging Face, unless the caseworker or library names a mirror'}. Every file is checked against its pinned hash.`);
   out.push(`  - Profile assistant: ${v.assistModel.enabled === false ? 'off.' : v.assistModel.filesUrl ? `from ${v.assistModel.filesUrl}.` : 'follows the privacy model’s server, or Hugging Face.'}`);
   out.push('');
   out.push('Tools:');

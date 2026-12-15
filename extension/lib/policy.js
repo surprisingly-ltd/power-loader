@@ -37,7 +37,8 @@ export const POLICY_DEFAULTS = Object.freeze({
   privacyModel: Object.freeze({
     // filesUrl: the folder that holds the model's files (config.json, onnx/…), on any web server. baseUrl: a server
     // in Hugging Face's layout ({model}/resolve/{revision}/). Both null: Hugging Face, or the caseworker's own
-    // address. Set either to lock everyone to one place; filesUrl wins if both are set.
+    // address. Set either to lock everyone to it. Each may be a list of addresses, tried in turn until one loads:
+    // the filesUrl ones first, then baseUrl's (lib/model-fetch.js modelSource).
     // revision null: the extension's pinned default revision and hashes (lib/model-fetch.js DEFAULT_MODEL).
     // use true or false sets and locks whether the model is used at all; null leaves it to the library's
     // privacy.json and the caseworker (default: lib/model-fetch.js PRIVACY_MODEL_DEFAULT, on).

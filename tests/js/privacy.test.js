@@ -5,11 +5,11 @@ import { JSDOM } from 'jsdom';
 import { demoLibrary, extractDemo } from './helpers/library.js';
 import { addClip, clipFromExtract, newCase } from '../../extension/lib/case.js';
 import { neutralise, newNs, restoreString, unionCover, token, assignRefs } from '../../extension/lib/pii.js';
-import { decide, detect, effectiveSettings, knownValues, patternsFor } from '../../extension/lib/privacy-detect.js';
+import { decide, detect, effectiveSettings, knownValues, patternsFor, validatePrivacy } from '../../extension/lib/privacy-detect.js';
 import { approve, prepare, review, restore, registerPresenter, previewBeforeSend, isApproved } from '../../extension/lib/ai/boundary.js';
 import { complete } from '../../extension/lib/ai/client.js';
 import { cleanHtml, parseSnapshot } from '../../extension/lib/ai/snapshot.js';
-import { verifyingFetch, modelSource, normalizeModelUrl, DEFAULT_MODEL, filesRoot, transformersPaths, testModelServer, assistSource } from '../../extension/lib/model-fetch.js';
+import { verifyingFetch, modelSource, normalizeModelUrl, DEFAULT_MODEL, filesRoot, transformersPaths, testModelServer, assistSource, sourceAddresses } from '../../extension/lib/model-fetch.js';
 import { logEvent } from '../../extension/lib/activity.js';
 
 const lib = demoLibrary();
@@ -256,6 +256,23 @@ test('the model address comes from policy, then the caseworker, then the library
   assert.deepEqual([yours.baseUrl, yours.from, yours.revision, yours.hashes], ['https://mine.example/hf/', 'you', DEFAULT_MODEL.revision, DEFAULT_MODEL.hashes], 'a mirror you choose is still checked against the default hashes');
   const policy = modelSource({ values: { privacyModel: { baseUrl: 'https://m.example/x', revision: 'r1', required: true } } }, libModel, { privacy: { modelUrl: 'https://mine.example/hf/' } });
   assert.deepEqual([policy.baseUrl, policy.from, policy.locked, policy.revision], ['https://m.example/x/', 'policy', true, 'r1']);
+});
+
+test('an address may be a list, tried in turn: the folders first, then the mirrors, from the first place that gives any', () => {
+  const pol = modelSource({ values: { privacyModel: { filesUrl: ['https://a.example/pf', 'https://b.example/pf/'], baseUrl: 'https://c.example/hf' } } }, null, { privacy: { modelUrl: 'https://mine.example/hf/' } });
+  assert.deepEqual([pol.layout, pol.filesUrl, pol.from, pol.locked], ['folder', 'https://a.example/pf/', 'policy', true], 'the first address is the source’s own');
+  assert.deepEqual(pol.addresses, [
+    { layout: 'folder', filesUrl: 'https://a.example/pf/', baseUrl: null },
+    { layout: 'folder', filesUrl: 'https://b.example/pf/', baseUrl: null },
+    { layout: 'hub', filesUrl: null, baseUrl: 'https://c.example/hf/' },
+  ]);
+  assert.deepEqual(sourceAddresses(pol).map(filesRoot), ['https://a.example/pf/', 'https://b.example/pf/', `https://c.example/hf/${pol.modelId}/resolve/${pol.revision}/`]);
+  const lib = modelSource({ values: { privacyModel: {} } }, { privacy: { model: { baseUrl: ['https://l1.example/', 'https://l2.example/'] } } }, {});
+  assert.deepEqual(lib.addresses.map((a) => a.baseUrl), ['https://l1.example/', 'https://l2.example/']);
+  assert.equal(modelSource({ values: { privacyModel: {} } }, null, {}).addresses.length, 1, 'one address by default: Hugging Face');
+  assert.equal(assistSource({ values: { privacyModel: { baseUrl: ['https://org.example/hf/', 'https://other.example/hf/'] } } }, {}).baseUrl, 'https://org.example/hf/', 'the assistant follows the first mirror');
+  assert.deepEqual(validatePrivacy({ patterns: [], model: { filesUrl: ['https://a.example/pf/', 'https://b.example/pf/'] } }), []);
+  assert.equal(validatePrivacy({ patterns: [], model: { filesUrl: [] } }).length, 1, 'an empty list is a mistake');
 });
 
 test('a folder address serves the files from the folder itself, and nothing outside it', async () => {

@@ -12,6 +12,19 @@ import { matchesAny } from './access.js';
 
 export function failure(reason, message) { return Object.assign(new Error(message), { reason }); }
 
+/** An address setting's addresses: one address, or a list of them tried in turn. */
+export const addressList = (v) => [v].flat().filter((u) => typeof u === 'string' && u.trim());
+
+/**
+ * Each address a model may come from, in the order they're tried, as a source of its own (one layout and
+ * address each). A source without a list has only its own address.
+ */
+export const sourceAddresses = (source) => (source.addresses?.length ? source.addresses.map((a) => ({ ...source, ...a })) : [source]);
+
+// Why a load failed that another address might not: the server was down, refused, blocked, didn't have the files or
+// had the wrong ones. Anything else (no WebGPU, no disk space, a failed test scan) would fail the same way anywhere.
+export const TRY_NEXT_ADDRESS = new Set(['unreachable', 'denied', 'blocked', 'missing', 'hash']);
+
 /**
  * The addresses a built-in policy file allows a model to come from (policy allowed: privacyModel.filesUrl and
  * .baseUrl together, or assistModel's), or null when it doesn't constrain them. Every file request is checked.
@@ -75,7 +88,7 @@ export function assistSource(policy, settings) {
   // A folder address holds one model's files, so only a server in Hugging Face's layout is followed.
   const mine = settings?.privacy?.modelFilesUrl ? null : settings?.privacy?.modelUrl;
   const pm = policy?.values?.privacyModel || {};
-  const mirror = p.baseUrl || (pm.filesUrl ? null : pm.baseUrl) || mine || DEFAULT_ASSIST_MODEL.baseUrl;
+  const mirror = p.baseUrl || (addressList(pm.filesUrl).length ? null : addressList(pm.baseUrl)[0]) || mine || DEFAULT_ASSIST_MODEL.baseUrl;
   return {
     baseUrl: String(mirror).replace(/\/?$/, '/'), modelId: pin.modelId || DEFAULT_ASSIST_MODEL.modelId, revision: pin.revision,
     ...(p.filesUrl ? { layout: 'folder', filesUrl: String(p.filesUrl).replace(/\/?$/, '/') } : { layout: 'hub' }),
@@ -262,12 +275,6 @@ export function verifyingFetch(source, base = globalThis.fetch, options = {}) {
   };
 }
 
-/**
- * Where the model comes from. The address: policy (locked), then the caseworker's own setting, then the
- * library's privacy.json "model" block, then Hugging Face. Each gives either filesUrl, a folder holding the
- * files, or baseUrl, a server in Hugging Face's layout. The pin (model, revision, hashes): policy, then
- * the library, then the default, so a mirror typed by the caseworker is still checked against the default hashes.
- */
 // The on-device privacy model is used unless an organisation, its library or the caseworker turns it off.
 export const PRIVACY_MODEL_DEFAULT = true;
 
@@ -296,19 +303,33 @@ export function modelUse(policy, lib, settings) {
   return { on: PRIVACY_MODEL_DEFAULT, locked: false, from: 'default' };
 }
 
+/**
+ * Where the model comes from. The addresses: policy (locked), then the caseworker's own setting, then the
+ * library's privacy.json "model" block, then Hugging Face; the first place that gives any. Each place gives
+ * filesUrl, a folder holding the files, or baseUrl, a server in Hugging Face's layout, or both, and each may be a
+ * list: the folders are tried first, then the servers, each in its order, until one loads (lib/privacy-client.js).
+ * The source's own layout and address are the first; addresses lists them all. The pin (model, revision,
+ * hashes): policy, then the library, then the default, so a mirror typed by the caseworker is still checked
+ * against the default hashes.
+ */
 export function modelSource(policy, lib, settings) {
   const p = policy?.values?.privacyModel || {};
   const l = lib?.privacy?.model || {};
   const mine = settings?.privacy || {};
   const pin = p.revision ? p : l.revision ? l : DEFAULT_MODEL;
   const use = modelUse(policy, lib, settings);
-  // Each place can give a folder (filesUrl) or a Hugging Face-style server (baseUrl); a folder wins in the same place.
-  const at = (o, from, files = 'filesUrl', hub = 'baseUrl') => (o[files] ? { layout: 'folder', url: o[files], from } : o[hub] ? { layout: 'hub', url: o[hub], from } : null);
-  const where = at(p, 'policy') || at(mine, 'you', 'modelFilesUrl', 'modelUrl') || at(l, 'library') || { layout: 'hub', url: DEFAULT_MODEL.baseUrl, from: 'default' };
-  const url = String(where.url).replace(/\/?$/, '/');
+  const at = (o, from, files = 'filesUrl', hub = 'baseUrl') => {
+    const list = [...addressList(o[files]).map((url) => ({ layout: 'folder', url })), ...addressList(o[hub]).map((url) => ({ layout: 'hub', url }))];
+    return list.length ? { list, from } : null;
+  };
+  const where = at(p, 'policy') || at(mine, 'you', 'modelFilesUrl', 'modelUrl') || at(l, 'library') || { list: [{ layout: 'hub', url: DEFAULT_MODEL.baseUrl }], from: 'default' };
+  const addresses = where.list.map(({ layout, url }) => {
+    const u = String(url).trim().replace(/\/?$/, '/');
+    return { layout, baseUrl: layout === 'hub' ? u : null, filesUrl: layout === 'folder' ? u : null };
+  });
   const from = where.from;
   return {
-    layout: where.layout, baseUrl: where.layout === 'hub' ? url : null, filesUrl: where.layout === 'folder' ? url : null,
+    ...addresses[0], addresses,
     modelId: pin.modelId || DEFAULT_MODEL.modelId, revision: pin.revision, hashes: pin.hashes || null,
     // Required only while it's used: an organisation that requires it has locked it on (modelUse).
     required: use.on && p.required !== false, from, locked: from === 'policy', use,

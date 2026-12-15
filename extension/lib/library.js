@@ -29,6 +29,7 @@
 //                        MAX_CONTEXT bytes each; nothing else reads them. Skipped and reported as procedures are
 import { ruleErrors, typeOf, validateFieldDefs } from './fields.js';
 import { partFits } from './fill.js';
+import { patternsErrors } from './value-rules.js';
 import { validatePrivacy } from './privacy-detect.js';
 import { validateDocumentProfile } from './reader/match.js';
 import { SYSTEM_MAX, linkFilterProblems, validateSteps, validateTimelines, whenErrors } from './journey.js';
@@ -112,7 +113,13 @@ export function validateLibraryProfile(profile, { approvedHosts = [], fields = {
   if (profile.urlPattern !== undefined) {
     if (typeof profile.urlPattern !== 'string') errors.push('"urlPattern" must be a string');
     else if (!hostApproved(hostOf(profile.urlPattern), approvedHosts)) errors.push('"urlPattern" host isn’t on the approved systems list');
-    else for (const e of linkFilterProblems(profile.urlPattern)) errors.push(`"urlPattern" ${e}`);
+    else for (const e of linkFilterProblems(profile.urlPattern, isObj(profile.patterns) ? profile.patterns : {})) errors.push(`"urlPattern" ${e}`);
+  }
+  // Named patterns (/4): each checked, and run on its made-up examples; a fill item's pattern one of them.
+  if (profile.patterns !== undefined) errors.push(...patternsErrors(profile.patterns).map((e) => `"patterns": ${e}`));
+  if (profile.kind === 'fill') {
+    const items = [...(Array.isArray(profile.fields) ? profile.fields : []), ...(Array.isArray(profile.lists) ? profile.lists.flatMap((l) => (Array.isArray(l?.fields) ? l.fields : [])) : [])];
+    for (const f of items) if (isObj(f) && typeof f.pattern === 'string' && !Object.hasOwn(isObj(profile.patterns) ? profile.patterns : {}, f.pattern)) errors.push(`"${f.target}": there is no pattern named ${f.pattern}`);
   }
   if (profile.kind === 'fill') {
     // Filling sets values only. Row creation clicks page elements, so it is refused for the first release.
@@ -287,7 +294,11 @@ export function indexLibrary(set, manifest = set.manifest || {}) {
       });
     }
     if (errors.length) problems.push({ path: 'steps.json', errors });
-    else lib.steps = doc.steps;
+    else {
+      lib.steps = doc.steps;
+      // The flow's named patterns: every link's re:name is filled with them (lib/journey.js caseVars()).
+      if (isObj(doc.patterns)) lib.patterns = doc.patterns;
+    }
   }
   if (set.files['timelines.json'] !== undefined) {
     const doc = set.files['timelines.json'];

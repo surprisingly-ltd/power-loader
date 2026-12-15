@@ -147,7 +147,7 @@ test('drafted from it: decisions are choices worked out, values worked out, the 
   const plain = newFlow({ name: 'Plain' });
   assert.equal(flowSchemaFor(plain), FLOW_SCHEMA);
   assert.equal(exportFlow(plain).schema, FLOW_SCHEMA);
-  assert.throws(() => importFlow({ ...exportFlow(flow), schema: 'powerloader-flow/4' }), /newer Power Loader/);
+  assert.throws(() => importFlow({ ...exportFlow(flow), schema: 'powerloader-flow/5' }), /newer Power Loader/);
 });
 
 test('a flow’s worked-out values are checked: types, sources, cycles; and so are a library’s', () => {

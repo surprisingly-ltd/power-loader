@@ -347,7 +347,7 @@ test('the Playwright export puts a ruled value as Power Loader does', async () =
   // The helpers, run as the script runs them: Power Loader's own code (lib/value-rules.js), so the same values.
   const src = out['powerloader.ts'];
   const grab = (name) => { const i = src.indexOf(`export function ${name}(`); return src.slice(i, src.indexOf('\n}\n', i) + 2).replace('export function', 'function'); };
-  const vr = src.slice(src.indexOf('const VR = '), src.indexOf('})();', src.indexOf('const VR = ')) + 5);
+  const vr = src.slice(src.indexOf('const VR = '), src.indexOf(');\n', src.indexOf('})(null, ', src.indexOf('const VR = '))) + 2);
   const v = 'function v(vars, scope, name) { const raw = vars[scope][name]; if (raw == null || !String(raw).trim()) throw new Error(`${scope}.${name} has no value`); return String(raw); }';
   const { rule, url } = new Function(`${vr}\n${v}\n${grab('rule')}\n${grab('url')}\nreturn { rule, url };`)();
   // The reviewer's cases: as Power Loader keeps the value first (money with two decimals, Yes or No).

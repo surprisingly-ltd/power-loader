@@ -9,19 +9,20 @@ import { checkToolCalling } from '../ai/client.js';
 import { assistantAllowed, ASSISTANT_OFF_TEXT } from '../ai/settings.js';
 import { checkAllowed } from '../policy.js';
 import { WHOLE_AFTER, WHOLE_BEFORE, detect, effectiveSettings } from '../privacy-detect.js';
-import { isAddress } from '../journey.js';
+import { isAddress, linkPatterns } from '../journey.js';
+import { exampleResults } from '../link-preview.js';
 import { escapeRe } from '../pii.js';
 import { leaksIn } from '../drafts.js';
-import { ROLES, externalSystems, isBackPage as goesBack, isGraphFlow, isWaitPage, keysOf, pageOf, renamePage, testCurrent, validateFlow } from '../flows.js';
+import { ROLES, externalSystems, isBackPage as goesBack, isGraphFlow, isWaitPage, keysOf, pageOf, patternLeaks, patternsOf, renamePage, testCurrent, validateFlow } from '../flows.js';
 import { canonical } from '../hash.js';
 import { CHARS_PER_TOKEN, START_SHARE, donePages, headOf, meteredFetch, trimReads } from './context.js';
 import { DESCRIBED, LIMITS, addressFromSystem, confirmVisits, externalWords, flattenSteps, groupOf, markExternal, useSystemAddress } from '../procedures.js';
 import { createLedger, checkRequest, placeholdersIn, Refused } from './ledger.js';
 import { LEVEL_WORD, addressShape, procedureText, libraryFiles } from './view.js';
-import { INDEX, changesOf, decisionFieldsOf, flowFiles, graphScope, flowIndex, flowPathOf, pagePath, pageValues, routeMark, twinOf } from './flowfiles.js';
+import { INDEX, PATTERNS_PATH, changesOf, decisionFieldsOf, flowFiles, graphScope, flowIndex, flowPathOf, pagePath, pageValues, routeMark, twinOf } from './flowfiles.js';
 import { closedBackend, filesBackend, norm, notesBackend } from './fs.js';
 import { noteProblem, ordersIn, otherNotes, systemNotePath } from './notes.js';
-import { OPERATIONS, Refusal, offPlan, personalKinds, stepsOff, systemOf, tag, writeSteps } from './tools.js';
+import { OPERATIONS, Refusal, offPlan, personalKinds, setLinks, setPatternOp, stepsOff, systemOf, tag, triedText, tryLink, writeSteps } from './tools.js';
 import { foreignIn, knownHosts } from './addresses.js';
 
 // A step that goes back to an earlier one (docs/plans/procedure-loops.md): the person's, with no page to open or make.
@@ -349,8 +350,67 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
       throw new Refusal('That label holds what may be someone’s name or address, which a template must not carry and no other case’s page has: bind the value by the words around it that every case’s page shows');
     }
     if (name === 'bind_value' && typeof args.label === 'string') await wordsChecked(args.label, 'label');
+    if (name === 'set_links') return linksChange(args);
+    if (name === 'set_pattern' && args.pattern !== null) return patternChange(args);
     return apply(name, (f) => OPERATIONS[name](f, args, { lookedAt, systems: host.systems(), known: organisationText(f) }));
   };
+
+  // A named pattern (tools.js setPatternOp()): checked on a copy, its examples against the values on this computer
+  // (made up, so none may be a case's), the links that use it tried here; then the person's to approve, as links are.
+  async function patternChange(args) {
+    const flow = await host.flow();
+    const format = (await host.formatHints?.()) || { on: true };
+    const opts = () => ({ format, known: organisationText(flow) });
+    const trial = structuredClone(flow);
+    const said = setPatternOp(trial, args, opts());
+    const samples = (await host.linkSamples?.()) || [];
+    const values = [...new Set(samples.flatMap((x) => Object.values(x.vars || {}).map(String)))];
+    if (patternLeaks({ patterns: { [args.name]: patternsOf(trial)[args.name] } }, values).length) throw new Refusal('That pattern holds a value from a case on this computer: its examples are made up, never a case’s. Nothing changed');
+    const links = trial.pages.flatMap((p) => (p.step?.links || []).filter((l) => linkPatterns(l.url).includes(args.name)).map((l) => ({ ...l, page: p.name, tried: tryLink(trial, l, samples) })));
+    const counts = links.map((l) => `“${l.label || 'a link'}”: ${triedText(l.tried)}`).join('; ');
+    const reply = host.approvePattern ? await host.approvePattern({ name: args.name, pattern: patternsOf(trial)[args.name], examples: exampleResults(patternsOf(trial)[args.name]), links }) : { use: true };
+    if (reply?.use) {
+      await apply('set_pattern', (f) => setPatternOp(f, args, opts()));
+      return `${said}. The person approved it${links.length ? `. Tried here: ${counts}` : ''}`;
+    }
+    if (reply?.edit) throw new Refusal('Nothing changed: the person is writing the pattern themselves, in the flow builder');
+    const own = String(reply?.wrong || '').trim();
+    if (!own) throw new Refusal(`Nothing changed: the person didn’t use it.${links.length ? ` Tried here: ${counts}` : ''}`);
+    const payload = await host.preview({ purpose: 'assistant-answer', title: 'What’s wrong, as the assistant will see it', parts: [{ id: 'answer', label: 'What’s wrong', kind: 'text', text: own }], compose: (x) => [{ role: 'user', content: x.answer }] });
+    if (!payload) throw new Refusal('Nothing changed: the person didn’t use it, and didn’t send their words');
+    told.push(own);
+    return `Nothing changed. The person says what’s wrong: ${admitOne(payload, own, 'answer', 'What’s wrong')}`;
+  }
+
+  // A step's links (tools.js setLinks()): checked on a copy first, so a link that can't be made is never shown; tried
+  // on the addresses seen here (counts only go to the model); then the person's to approve on the card, with the real
+  // values it was tried on, which stay on this computer. Use it, Edit (theirs, in the flow builder), or their words
+  // on what's wrong, or a made-up example: either goes through the redaction preview like any answer.
+  async function linksChange(args) {
+    const flow = await host.flow();
+    const format = (await host.formatHints?.()) || { on: true };
+    const opts = () => ({ hosts: hostsOf(flow), format, known: organisationText(flow) });
+    const trial = structuredClone(flow);
+    const said = setLinks(trial, args, opts());
+    const page = pageOf(trial, String(args.page));
+    const samples = (await host.linkSamples?.()) || [];
+    const links = (page.step?.links || []).map((l) => ({ ...l, tried: tryLink(trial, l, samples) }));
+    const counts = links.filter((l) => l.url).map((l) => `“${l.label || 'a link'}”: ${triedText(l.tried)}`).join('; ');
+    if (/are as they were$/.test(said)) return said;
+    const reply = host.approveLinks ? await host.approveLinks({ page: page.id, name: page.name, links }) : { use: true };
+    if (reply?.use) {
+      const done = await apply('set_links', (f) => setLinks(f, args, opts()));
+      return `${done}. The person approved ${links.length === 1 ? 'it' : 'them'}. Tried here: ${counts || 'nothing to try'}`;
+    }
+    if (reply?.edit) throw new Refusal('Nothing changed: the person is writing the links themselves, in the flow builder');
+    const own = String(reply?.wrong || reply?.example || '').trim();
+    if (!own) throw new Refusal(`Nothing changed: the person didn’t use ${links.length === 1 ? 'it' : 'them'}. Tried here: ${counts || 'nothing to try'}`);
+    const what = reply.example ? 'A made-up example' : 'What’s wrong';
+    const payload = await host.preview({ purpose: 'assistant-answer', title: `${what}, as the assistant will see it`, parts: [{ id: 'answer', label: what, kind: 'text', text: own }], compose: (x) => [{ role: 'user', content: x.answer }] });
+    if (!payload) throw new Refusal('Nothing changed: the person didn’t use them, and didn’t send their words');
+    told.push(own);
+    return `Nothing changed. Tried here: ${counts || 'nothing to try'}. ${reply.example ? 'The person gave a made-up example (not from a case: a value, and the address it should give)' : 'The person says what’s wrong'}: ${admitOne(payload, own, 'answer', what)}`;
+  }
 
   const tools = () => [
     tool('write_steps', `Write the flow's steps, when it has no procedure: what the person told you, structured as a procedure, each step of a kind. The steps are checked as a procedure is, and refused with each problem to fix. While no page is made, the flow is drafted from them again (its pages and fields), as a procedure's draft is; once a page is made, keep every step written before and add new ones, which you then place. Then /procedure/procedure.md is the steps. summary: one line on what the work is for. intro: what applies throughout, or leave it out. systems: each system the person names, { id, name, external? }: external: true for one the person says is an external application (a desktop app, outside the browser), whose pages Power Loader then makes steps the caseworker copies to and snips from. values: each thing the steps read, write down, check or fill, { id (camelCase), name, type (text, longtext, money, number, date, boolean, email, phone, postcode or nino; leave it out when unsure), note?, each? }; each: "<item>" (camelCase, such as householdMember) for a value there is one of for each of several (each person in the household's name and income): the case keeps a list, a row for each, and each round of the steps that go back for the next adds a row. steps: in the caseworker's order, ids s1, s2… across all of them, nested ones included, each { id, kind, text } plus its kind's keys: visit, read and fill: system (a system's id); read: reads (value ids); fill: fills (value ids); note: notes (one value id: a note of several values is a read); check: check, only with a constant ({ value, below | above: a number, for money or number; or equals: text }), else no check key (a check that stops the work when it fails is a decide, not a check); decide: answers, ${LIMITS.answers[0]} to ${LIMITS.answers[1]} of { answer, steps, back?, when? } (back: the id of an earlier step, at the decision's level or one it is under and not a decision, that the answer goes back to after its steps, for work done again until something holds, such as a reminder until they pay; when: what makes it this answer, worked out from values read before it: { value, above | below | atLeast | atMost: a number or another value's id } for money and number, { value, before | after | atLeast | atMost: a date "YYYY-MM-DD", "today" or another value's id } for dates, { value, equals: text }, a list of them all holding, or { any: [ … ] } for either … or; every answer has a when but one, the otherwise, and they never overlap); wait: days (1 to 365), for work done days or weeks later: the steps after it are that work; email: email { to, cc, subject, body } (who, in words; {valueId} puts a value in). A value may be worked out rather than read: derive { age: id } (an age from a date), { sum: [ids] } (a value with each adds up every row, on its own: { sum: ["memberIncome"] }), { addDays: [id or "today", days] }, { today: true }, { count: id } (how many rows have a value with each), { min: id } or { max: id } (its least or most), or a list of them, the first that can be worked out. A decision never compares a value with each: it compares one worked out from it. Never a person's details, an address or a page you haven't been told.`,
@@ -567,7 +627,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   async function writeFlowFile(path, text) {
     const flow = await host.flow();
     const at = flowPathOf(path);
-    const given = Object.hasOwn(flowSent, path) ? flowSent[path] : at?.kind === 'page' ? null : undefined;
+    const given = Object.hasOwn(flowSent, path) ? flowSent[path] : at?.kind === 'page' ? null : at?.kind === 'patterns' ? '' : undefined;
     if (at?.kind === 'page' && isBackPage(pageOf(flow, at.id))) throw new Refusal(backWhy(pageOf(flow, at.id)));
     if (given === undefined) throw new Refusal(at?.kind === 'field' ? 'There is no field with that key in the flow: the fields are in /flow/flow.md' : '/flow/ holds flow.md, pages/ and fields/: write a page’s or a field’s file');
     // A graph being grounded: only the stretch's pages (graphScope()), as only they were given.
@@ -1039,8 +1099,8 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     if (!FILE_TOOLS.includes(toolName)) return undefined;
     if (await otherCaseOpen()) return block('A case is open: the assistant does nothing while a case runs');
     const path = call.path;
-    if (WRITES.includes(toolName) && !within('/memory', path) && !within('/flow/pages', path) && !within('/flow/fields', path)) {
-      return block(path === INDEX ? '/flow/flow.md is read-only: change a page in /flow/pages/ or a field in /flow/fields/' : 'Only notes in /memory/, and the pages and fields in /flow/, can be written');
+    if (WRITES.includes(toolName) && !within('/memory', path) && !within('/flow/pages', path) && !within('/flow/fields', path) && path !== PATTERNS_PATH) {
+      return block(path === INDEX ? '/flow/flow.md is read-only: change a page in /flow/pages/ or a field in /flow/fields/' : 'Only notes in /memory/, and the pages, fields and patterns.md in /flow/, can be written');
     }
     // A note is never replaced unread: the assistant reads it first (read_file).
     if (toolName === 'write_file' && within('/memory', path) && !notesSeen.has(path) && Object.hasOwn(await host.notes.all(), path)) return block('That note is kept already and hasn’t been read in this conversation: read it first (read_file)');

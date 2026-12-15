@@ -116,7 +116,7 @@ function convertFillFields(fields, root, path, report) {
 export function convertProfile(profile) {
   const report = [];
   if (!isObj(profile)) return { profile, report: [{ path: '(root)', problem: 'not a template', was: profile }] };
-  if (profile.schema === SCHEMA_2 || profile.schema === 'powerloader-profile/3') return { profile, report };
+  if ([SCHEMA_2, 'powerloader-profile/3', 'powerloader-profile/4'].includes(profile.schema)) return { profile, report };
   const kind = profile.kind || 'extract';
   if (kind !== 'extract' && kind !== 'fill') return { profile, report };
   const out = { ...profile, schema: SCHEMA_2 };

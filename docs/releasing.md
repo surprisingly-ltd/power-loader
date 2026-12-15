@@ -76,6 +76,10 @@ When a change needs a version of a type that released versions can't read:
 3. Keep an older format for at least three months after the release that reads its successor, then delete its
    folder. Older versions of Power Loader are not supported after that.
 
+Formats kept now: `older/3/` for Power Loader 1.6.0, and `older/4/` for the organisation build that reads format 4
+(graph procedures) but not format 5 (named patterns: flow 4, steps 3, profile 4). Format 4 shipped in that build
+before any public release, so it is frozen like a released format.
+
 ## Publishing the library
 
 The site's demo library is never published straight from `main`. Each site build takes `demo/library` from the

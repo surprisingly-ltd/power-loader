@@ -3,11 +3,15 @@
 // with a reason the model sees; each change is an ordinary flow edit. The pure operations here change a copy of the
 // flow; lib/assistant/session.js saves it, registers what the model is told in the ledger, and keeps it for Undo,
 // under the operation's name. Never through the assistant: a page's role being `scan` or `fetch`, removing
-// anything the person made, selectors, addresses, and sending email: no operation takes any of them.
+// anything the person made, selectors, a page's own address, and sending email: no operation takes any of them. A
+// step's links (set_links) are the one place it writes an address: a template of the person's sites, with {key}s for
+// the case's values, that the person approves on this computer, where it is tried on the values known here.
 import { addressesIn, foreignIn } from './addresses.js';
 import { DESCRIBED, coverage, draftFromProcedure, flattenSteps, kindOf, makeStep, markExternal, messWarnings, pageNameFrom, procedureFromAnswer } from '../procedures.js';
-import { EMAIL_PARTS, ROLES, cleanDef, externalKeys, externalSystems, guessType, isBackPage, isWaitPage, journeyOf, keysOf, needed, pageOf, pagesOf, removePage, setEmail, validateFlow } from '../flows.js';
-import { MAX_CONDITIONS, conditionsOf, templateVars, whenErrors } from '../journey.js';
+import { EMAIL_PARTS, ROLES, addLink, cleanDef, patternUses, patternsOf, setPattern as putPattern, externalKeys, externalSystems, guessType, isBackPage, isWaitPage, journeyOf, keysOf, needed, pageOf, pagesOf, removePage, setEmail, validateFlow } from '../flows.js';
+import { LINK_VAR, MAX_CONDITIONS, conditionsOf, fillTemplate, sameAddress, templateErrors, templateVars, whenErrors } from '../journey.js';
+import { exampleResults, linkWords } from '../link-preview.js';
+import { PATTERN_NAME, patternErrors } from '../value-rules.js';
 import { typeOf } from '../fields.js';
 import { conditionFields, deriveSources, waysOf } from '../logic.js';
 import { placeholdersIn } from './ledger.js';
@@ -824,4 +828,120 @@ function takeOff(flow, { steps, to }) {
 }
 
 /** The operations the tools run on a copy of the flow, by tool name. */
-export const OPERATIONS = { write_steps: writeSteps, write_email: writeEmail, order_fields: orderFields, place_step: placeStep, merge_pages: mergePages, split_page: splitPage, bind_value: bindValue, mark_typed: markTyped, mark_sometimes: markSometimes, set_rule: setRule, set_condition: setCondition };
+export const OPERATIONS = { set_links: setLinks, set_pattern: setPatternOp, write_steps: writeSteps, write_email: writeEmail, order_fields: orderFields, place_step: placeStep, merge_pages: mergePages, split_page: splitPage, bind_value: bindValue, mark_typed: markTyped, mark_sometimes: markSometimes, set_rule: setRule, set_condition: setCondition };
+
+// ------------------------------------------------------------------ a step's links (set_links)
+
+/** A step's links at most, as steps.json takes them (lib/journey.js). */
+export const MAX_LINKS = 12;
+/**
+ * What the assistant is told when it may not write filters or patterns: format hints are off (Privacy), so the
+ * placeholders it sees say nothing of a value's shape. One line, for it to tell the person as it is.
+ */
+export const FORMAT_OFF = {
+  mine: 'Filters need format hints, which are off in Privacy. Add them in the link editor.',
+  locked: 'Filters need format hints, which your organisation has turned off. Add them in the link editor.',
+};
+
+/**
+ * A link's address as the assistant sees it: its {key|…} parts as they are, and in the rest each word with a digit
+ * (an id the person typed in, a record's number) as {part}. So the flow's files never hold an id from an address.
+ */
+export function linkShape(tpl) {
+  const s = String(tpl || '');
+  let out = '';
+  let at = 0;
+  const plain = (t) => t.replace(/[A-Za-z_-]*\d[\w.-]*/g, (m) => (/\.[a-z]{2,5}$/i.test(m) ? `{part}${/\.[a-z]{2,5}$/i.exec(m)[0]}` : '{part}'));
+  for (const m of s.matchAll(LINK_VAR)) { out += plain(s.slice(at, m.index)) + m[0]; at = m.index + m[0].length; }
+  return out + plain(s.slice(at));
+}
+
+/**
+ * A link tried on this computer: for each address the flow's pages were seen at here, with the values known for it
+ * (samples: [{ pageId, url, vars }], from the sidebar), whether the link fills to it. Counts only, for the assistant:
+ * { matched, differs, none } (none: nothing to compare it with: no address seen here for its page, or a value it
+ * needs isn't known). rows: each with its real values, for the approval card only, never sent.
+ */
+export function tryLink(flow, link, samples = []) {
+  const rows = [];
+  for (const smp of samples.filter((x) => !link.to || x.pageId === link.to)) {
+    const f = fillTemplate(link.url, smp.vars || {}, patternsOf(flow));
+    rows.push({ seen: smp.url, filled: f.url, missing: f.missing, ok: !!f.url && sameAddress(f.url, smp.url) });
+  }
+  const matched = rows.filter((r) => r.ok).length;
+  const differs = rows.filter((r) => !r.ok && r.filled).length;
+  return { matched, differs, none: rows.length ? rows.length - matched - differs : 0, rows };
+}
+export const triedText = (t) => (!t.rows.length ? 'nothing seen here to try it on' : `matched ${t.matched} of ${t.rows.length} address${t.rows.length === 1 ? '' : 'es'} seen here${t.differs ? `; ${t.differs} differ${t.differs === 1 ? 's' : ''}` : ''}${t.none ? `; ${t.none} without a value it needs` : ''}`);
+
+/**
+ * set_links(page, links): a step's links, in order, replacing those it has: each { label, to?, url }. to: the page
+ * it opens (an id; url may then be ''), url: a web address of the person's sites, its values as {key} or
+ * {key|filter|…}. A url given as the shape the assistant was shown (linkShape()) keeps the link's own address.
+ * Refused: an address that isn't one of the person's sites (hosts); one with a filter or re:name while format hints
+ * are off (format: { on, locked }); a template the flow builder would refuse; words that hold someone's details.
+ */
+export function setLinks(flow, { page, links }, { hosts = null, format = { on: true }, known = [] } = {}) {
+  const p = pageNamed(flow, page);
+  if (!Array.isArray(links)) refuse('links is a list of { "label": "words on the button", "to": "a page id or empty", "url": "https://…/{key}" }');
+  if (links.length > MAX_LINKS) refuse(`A step has at most ${MAX_LINKS} links`);
+  const before = p.step?.links || [];
+  const out = links.map((l, i) => {
+    if (!isObj(l) || Object.keys(l).some((k) => !['label', 'to', 'url'].includes(k))) refuse('Each link is { "label", "to", "url" }');
+    const label = String(l.label ?? '').trim();
+    const to = typeof l.to === 'string' && l.to ? l.to : '';
+    if (to && !pageOf(flow, to)) refuse(`${tag(to)} isn’t a page of the flow: the pages are in /flow/flow.md`);
+    if (label.length > 80) refuse('A link’s words are at most 80 characters');
+    // The address as shown keeps the link's own (one at the same place, or with the same words).
+    const was = [before[i], ...before].find((x) => x && (linkShape(x.url) === l.url || x.url === l.url));
+    let url = was ? was.url : String(l.url ?? '').trim();
+    if (!url && to) url = '';
+    else {
+      if (/\{part\}/.test(url)) refuse('{part} stands for a part of an address you weren’t shown: give the link’s address as you were shown it, or ask the person (ask_user)');
+      if (placeholdersIn(url).length || /redacted:/i.test(url)) refuse('An address holds no redacted value: use {key} for a value from the case');
+      if (!was) {
+        const errs = templateErrors(url, flow.fields, patternsOf(flow));
+        if (errs.length) refuse(`The address ${errs.join('; ')}`);
+        let host = '';
+        try { host = new URL(url.replace(LINK_VAR, 'x')).hostname.toLowerCase(); } catch { /* checked above */ }
+        if (hosts && !hosts.has(host)) refuse(`${host || 'That address'} isn’t one of the person’s sites. Ask the person (ask_user) whether it is one of theirs first. Nothing changed`);
+        if (!format.on && /\{[A-Za-z]\w*\|/.test(url)) refuse(`Format hints are off, so you can’t write filters or patterns: write {key} alone, and tell the person, in these words: “${format.locked ? FORMAT_OFF.locked : FORMAT_OFF.mine}”. Nothing changed`);
+        noPersonal([url.replace(LINK_VAR, '')], 'The address', known);
+      }
+    }
+    noPersonal([label], 'The link’s words', known);
+    return { label, to, url };
+  });
+  const same = out.length === before.length && out.every((l, i) => l.label === before[i].label && l.to === (before[i].to || '') && l.url === before[i].url);
+  if (same) return `${tag(p.id)}’s links are as they were`;
+  p.step = { ...(p.step || { text: '' }), links: [] };
+  for (const l of out) addLink(p, l);
+  p.linksBy = 'ai';
+  const labels = Object.fromEntries(Object.entries(flow.fields).map(([k, f]) => [k, f.label]));
+  const words = out.map((l) => `“${l.label || 'a link'}”${l.url ? `: ${linkWords(l.url, labels).join('; ') || 'no value from the case'}` : ''}`);
+  return `${tag(p.id)}’s links are ${out.length ? words.join(', ') : 'none'}`;
+}
+
+/**
+ * set_pattern(name, pattern): a named pattern of the flow, { match, write?, examples? }, or null to take away one no
+ * link uses. Refused while format hints are off, as a link's filters are; with its problems (it doesn't compile in
+ * RE2, its write adds / ? # %, an example fails); and when it holds what looks like someone's details.
+ */
+export function setPatternOp(flow, { name, pattern }, { format = { on: true }, known = [] } = {}) {
+  if (!PATTERN_NAME.test(String(name))) refuse('A pattern’s name is letters and digits, starting with a letter, such as niDigits');
+  if (pattern === null) {
+    if (!patternsOf(flow)[name]) return `There is no pattern ${tag(name)}`;
+    if (patternUses(flow, name).length) refuse(`${tag(name)} is used (${patternUses(flow, name).map((u) => u.what).join('; ')}): take it out of those first`);
+    putPattern(flow, name, null);
+    return `The pattern ${tag(name)} is taken away`;
+  }
+  if (!format.on) refuse(`Format hints are off, so you can’t write patterns. Tell the person, in these words: “${format.locked ? FORMAT_OFF.locked : FORMAT_OFF.mine}”. Nothing changed`);
+  if (!isObj(pattern) || Object.keys(pattern).some((k) => !['match', 'write', 'examples'].includes(k))) refuse('A pattern is { "match", "write"?, "examples"? }');
+  const errs = patternErrors(name, pattern);
+  if (errs.length) refuse(errs.join('; '));
+  if (!(pattern.examples || []).length) refuse('Give a pattern at least one made-up example, { "value", "out" }, so it is checked');
+  noPersonal([pattern.match, pattern.write || ''], 'The pattern', known);
+  putPattern(flow, name, pattern);
+  const ex = exampleResults(patternsOf(flow)[name]);
+  return `The pattern ${tag(name)} is kept: ${ex.length === 1 ? 'its example gives what it says' : `its ${ex.length} examples give what they say`}`;
+}

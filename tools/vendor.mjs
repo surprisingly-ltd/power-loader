@@ -1,7 +1,7 @@
 // Copies third-party runtime code into extension/vendor/ at build time. Manifest V3 forbids remotely hosted
 // code, so nothing is loaded from a CDN: Transformers.js and the ONNX Runtime WASM it loads (privacy model),
-// pdf.js (document text), tesseract.js with its WASM core and English data (OCR on this computer), and Preact
-// (the pages' rendering: ui/dom.js). It also
+// pdf.js (document text), tesseract.js with its WASM core and English data (OCR on this computer), Preact
+// (the pages' rendering: ui/dom.js) and re2js (named patterns' regex: lib/regex.js). It also
 // bundles aquarium, the agent harness in vendor/aquarium (tools/aquarium-bundle.mjs), into aquarium.js.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -31,6 +31,7 @@ const eng = path.dirname(createRequire(here).resolve('@tesseract.js-data/eng/pac
 const preact = packageRoot('preact', here);
 const cytoscape = packageRoot('cytoscape', here);
 const cyDagre = packageRoot('cytoscape-dagre', here);
+const re2js = packageRoot('re2js', here);
 
 const files = [
   [path.join(ort, 'dist/ort-wasm-simd-threaded.asyncify.mjs'), 'ort-wasm-simd-threaded.asyncify.mjs'],
@@ -48,11 +49,13 @@ const files = [
   // Cytoscape.js's ES module build, and the dagre layout for it (dagre and graphlib are bundled in it upstream).
   [path.join(cytoscape, 'dist/cytoscape.esm.min.mjs'), 'cytoscape/cytoscape.esm.min.mjs'],
   [path.join(cyDagre, 'dist/cytoscape-dagre.min.mjs'), 'cytoscape/cytoscape-dagre.min.mjs'],
+  // re2js's ES module build: RE2's linear-time regex, for named patterns (lib/regex.js) and the Playwright export.
+  [path.join(re2js, 'build/index.js'), 're2js/re2js.mjs'],
 ];
 
 const { version: manifestVersion } = JSON.parse(await fs.readFile(fileURLToPath(new URL('../extension/manifest.json', import.meta.url)), 'utf8'));
 const version = async (root) => JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8')).version;
-const roots = [transformers, ort, pdfjs, tesseract, core, eng, preact, cytoscape, cyDagre];
+const roots = [transformers, ort, pdfjs, tesseract, core, eng, preact, cytoscape, cyDagre, re2js];
 await fs.rm(out, { recursive: true, force: true });
 await fs.mkdir(out, { recursive: true });
 const bundle = await build({

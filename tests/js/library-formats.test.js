@@ -17,17 +17,18 @@ import { publishedLibraryTag } from '../../tools/published-library.mjs';
 const read = (p) => readFileSync(new URL(`../../demo/library/${p}`, import.meta.url));
 
 test('this version reads every version of a type up to the newest it knows, and no type it has never heard of', () => {
-  assert.equal(LIBRARY_FORMAT, 4);
-  assert.ok(readsSchema('powerloader-profile/1') && readsSchema('powerloader-profile/2') && readsSchema('powerloader-profile/3'));
+  assert.equal(LIBRARY_FORMAT, 5);
+  assert.ok(readsSchema('powerloader-profile/1') && readsSchema('powerloader-profile/2') && readsSchema('powerloader-profile/3') && readsSchema('powerloader-profile/4'));
   assert.ok(readsSchema('powerloader-procedure/2') && readsSchema('powerloader-procedure/3') && readsSchema('powerloader-flow/2'));
   assert.ok(readsSchema('powerloader-flow/3') && readsSchema('powerloader-steps/2'));
-  assert.ok(!readsSchema('powerloader-procedure/4') && !readsSchema('powerloader-flow/4') && !readsSchema('powerloader-steps/3'));
-  assert.ok(!readsSchema('powerloader-profile/4'));
+  assert.ok(readsSchema('powerloader-flow/4') && readsSchema('powerloader-steps/3'));
+  assert.ok(!readsSchema('powerloader-procedure/4') && !readsSchema('powerloader-flow/5') && !readsSchema('powerloader-steps/4'));
+  assert.ok(!readsSchema('powerloader-profile/5'));
   assert.ok(!readsSchema('powerloader-widget/1'));
   // The library's own manifest and the other files with a reader of their own are theirs to judge.
   assert.ok(readsSchema('powerloader-library/1') && readsSchema('powerloader-backup/1'));
   // Found at any depth: a flow holds its templates.
-  assert.deepEqual(unreadableSchemas({ schema: 'powerloader-flow/1', pages: [{ profile: { schema: 'powerloader-profile/4' } }] }), ['powerloader-profile/4']);
+  assert.deepEqual(unreadableSchemas({ schema: 'powerloader-flow/1', pages: [{ profile: { schema: 'powerloader-profile/5' } }] }), ['powerloader-profile/5']);
 });
 
 test('a library’s format is the lowest that holds every file', () => {
@@ -36,7 +37,12 @@ test('a library’s format is the lowest that holds every file', () => {
   assert.equal(formatOf(['powerloader-form/1', 'powerloader-profile/3']), 3);
   assert.equal(formatOf(['powerloader-procedure/2', 'powerloader-profile/2']), 3);
   assert.equal(formatOf(['powerloader-flow/2']), 3);
-  assert.equal(formatOf(['powerloader-profile/4']), null);
+  // Named patterns (flow 4, steps 3, profile 4) are format 5: format 4 is released, so never changed.
+  assert.equal(formatOf(['powerloader-profile/4']), 5);
+  assert.equal(formatOf(['powerloader-flow/4', 'powerloader-steps/3']), 5);
+  assert.equal(formatOf(['powerloader-flow/3', 'powerloader-steps/2', 'powerloader-profile/3']), 4);
+  assert.deepEqual([FORMATS[4]['powerloader-flow'], FORMATS[4]['powerloader-steps'], FORMATS[4]['powerloader-profile']], [3, 2, 3]);
+  assert.equal(formatOf(['powerloader-profile/5']), null);
   // A graph procedure (procedure 3) is format 4; nothing reads procedure 4 yet.
   assert.equal(formatOf(['powerloader-procedure/3', 'powerloader-profile/3']), 4);
   assert.equal(formatOf(['powerloader-procedure/4']), null);
@@ -71,23 +77,26 @@ test('every kind of library file in a version this one can’t read is a problem
 test('a flow file with a template this version can’t read is refused on import, and so is the template itself', () => {
   const set = demoSet();
   const flow = set.files[Object.keys(set.files).find((p) => p.startsWith('flows/'))];
-  const newer = { ...flow, pages: flow.pages.map((p) => (p.profile ? { ...p, profile: { ...p.profile, schema: 'powerloader-profile/4' } } : p)) };
-  assert.throws(() => importFlow(newer), /needs a newer Power Loader.*powerloader-profile\/4/);
+  const newer = { ...flow, pages: flow.pages.map((p) => (p.profile ? { ...p, profile: { ...p.profile, schema: 'powerloader-profile/5' } } : p)) };
+  assert.throws(() => importFlow(newer), /needs a newer Power Loader.*powerloader-profile\/5/);
   assert.ok(importFlow(flow).pages.length);
-  const errors = globalThis.PowerLoaderExtract.validateProfile({ ...set.files['profiles/pages/biv/employment.json'], schema: 'powerloader-profile/4' });
-  assert.match(errors[0], /powerloader-profile\/4, which this version of Power Loader can’t read/);
+  const errors = globalThis.PowerLoaderExtract.validateProfile({ ...set.files['profiles/pages/biv/employment.json'], schema: 'powerloader-profile/5' });
+  assert.match(errors[0], /powerloader-profile\/5, which this version of Power Loader can’t read/);
 });
 
 test('a sync picks the newest format this version reads: the library’s own, else the newest older one, else says to update', () => {
   assert.deepEqual(pickFormat({}), { dir: '' });
   assert.deepEqual(pickFormat({ format: 3 }), { dir: '' });
   assert.deepEqual(pickFormat({ format: 4 }), { dir: '' });
-  assert.deepEqual(pickFormat({ format: 5, older: { 1: 'older/1/', 2: 'older/2/', 3: 'older/3/', 4: 'older/4/' } }), { dir: 'older/4/', format: 4 });
+  assert.deepEqual(pickFormat({ format: 5 }), { dir: '' });
+  assert.deepEqual(pickFormat({ format: 6, older: { 1: 'older/1/', 2: 'older/2/', 3: 'older/3/', 4: 'older/4/', 5: 'older/5/' } }), { dir: 'older/5/', format: 5 });
+  // An organisation's build that reads up to format 4 (graph procedures, no patterns) finds older/4/.
+  assert.deepEqual(pickFormat({ format: 5, older: { 1: 'older/1/', 2: 'older/2/', 3: 'older/3/', 4: 'older/4/' } }, 4), { dir: 'older/4/', format: 4 });
   // 1.6.0 reads up to format 3: a library of graph procedures keeps format 3 under older/ for it.
   assert.deepEqual(pickFormat({ format: 4, older: { 1: 'older/1/', 2: 'older/2/', 3: 'older/3/' } }, 3), { dir: 'older/3/', format: 3 });
   assert.deepEqual(pickFormat({ format: 3, older: { 1: 'older/1/', 2: 'older/2/' } }, 2), { dir: 'older/2/', format: 2 });
   assert.deepEqual(pickFormat({ format: 3, older: { 1: 'older/1/' } }, 1), { dir: 'older/1/', format: 1 });
-  assert.throws(() => pickFormat({ format: 5 }), /needs a newer Power Loader: it is in format 5, and this version reads up to format 4/);
+  assert.throws(() => pickFormat({ format: 6 }), /needs a newer Power Loader: it is in format 6, and this version reads up to format 5/);
   assert.match(validateManifest({ schema: 'powerloader-library/1', commit: 'abcdef0', files: [{ path: 'a.json', sha256: 'a'.repeat(64) }], older: { 1: '../x/' } })[0], /older must map/);
   assert.match(validateManifest({ schema: 'powerloader-library/1', commit: 'abcdef0', files: [{ path: 'a.json', sha256: 'a'.repeat(64) }], format: 'two' })[0], /format must be/);
 });

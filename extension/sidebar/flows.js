@@ -26,14 +26,16 @@ import {
   addRequest, addListRequest, isListRequest, linkLists, setShow, fetchedNow, recordFetchedTest, removeRequest, requestPreview, requestUrl, requestsOf, setRequest, setThen, stepPagesOf, thenUrl,
   bindJsonPage, readsJson, addBackPage, backChoices, backTarget, isBackPage, roleName, setBack, flowForm, formBoxes, isBox, tablesNotApart,
   addWaitPage, isWaitPage, setWait,
-  addExternalField, externalKeys, moveExternalField, removeExternalField, setExternal, OFF_PAGE,
+  addExternalField, externalKeys, moveExternalField, removeExternalField, setExternal, OFF_PAGE, patternLeaks, patternsOf, setPickPattern,
 } from '../lib/flows.js';
+import { DEFAULT_PATTERNS, detect } from '../lib/privacy-detect.js';
+import { CATEGORIES } from '../lib/pii.js';
 import { COPY_FORMATS } from '../lib/copy.js';
 import { FETCH_LIMITS, FORMATS, failureText, formatOf, judgeDocument, judgeFetched, keyIsPersonal, listAddresses, planRequest } from '../lib/fetch-steps.js';
 import { jsonTree } from './json-tree.js';
 import { hostsLayer } from '../lib/access.js';
 import { DESCRIBED, addressFromSystem, confirmVisits, flattenSteps, pageSources, procedureGuidance } from '../lib/procedures.js';
-import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_REQUESTS, MAX_WAIT, SHAPES, WHEN_IS, caseVars, colourOf, conditionsOf, documentUnknown, REF_LABEL, linkNames } from '../lib/journey.js';
+import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_REQUESTS, MAX_WAIT, SHAPES, WHEN_IS, caseVars, colourOf, conditionsOf, documentUnknown, REF_LABEL, linkNames, PATTERNS } from '../lib/journey.js';
 import { conditionText, deriveText, isAny, isCompare } from '../lib/logic.js';
 import { itemWords } from '../lib/lists.js';
 import { MAX_TEMPLATE, TODAY, mergeKey, templateFields, toBase64 } from '../lib/docx.js';
@@ -58,6 +60,7 @@ import { decisionFieldsOf } from '../lib/assistant/flowfiles.js';
 import { countsOn } from '../lib/counts.js';
 import { exportCountsDialog } from './counts-ui.js';
 import { Button, Info, Paragraph } from '../ui/components.js';
+import { filterInfo, filterMenu, linkPreview, patternsCard, rulePreview, startNewPattern } from './link-preview.js';
 
 const E = globalThis.PowerLoaderExtract;
 const TYPE_LABELS = { text: 'Text', longtext: 'Long text', date: 'Date', money: 'Money', number: 'Number', nino: 'NI number', postcode: 'Postcode', phone: 'Phone', email: 'Email', choice: 'Choice', boolean: 'Yes or no' };
@@ -448,8 +451,38 @@ export function knownValues(context, flowId, pageId) {
   const lib = context.data.caseLib;
   if (caseOfFlow(c, flow) && lib) Object.assign(out, caseVars(c, lib));
   for (const k of Object.keys(out)) if ((k !== 'ref' && !flow.fields?.[k]) || own.has(k)) delete out[k];
+  delete out[PATTERNS];
   return out;
 }
+/**
+ * Addresses seen on this computer to try a link on (lib/assistant/tools.js tryLink()), with the values known for each:
+ * a page's own address when it was tested in this session (values read then, kept in memory only), and each page of
+ * the flow the open case of it visited (the case's values). Real addresses and values: for the approval card only.
+ * [{ pageId, url, vars }]
+ */
+export function linkSamples(context, flowId) {
+  const flow = (context.data.flows || []).find((f) => f.id === flowId);
+  if (!flow) return [];
+  const out = [];
+  const known = knownValues(context, flowId, null);
+  const tested = valuesRead.get(flowId) || new Map();
+  for (const p of flow.pages) if (tested.has(p.id) && /^https?:\/\//.test(p.url || '') && !p.url.includes('{')) out.push({ pageId: p.id, url: p.url, vars: known });
+  const c = context.data.case;
+  const lib = context.data.caseLib;
+  const E = globalThis.PowerLoaderExtract;
+  if (caseOfFlow(c, flow) && lib && E) {
+    const vars = caseVars(c, lib);
+    const seen = new Set();
+    for (const e of c.log || []) {
+      if (e.activity !== 'visit_page' || !e.url || seen.has(e.url)) continue;
+      seen.add(e.url);
+      const p = flow.pages.find((x) => x.draft && E.matchUrl(x.draft.profile.match, e.url));
+      if (p) out.push({ pageId: p.id, url: e.url, vars });
+    }
+  }
+  return out.slice(0, 50);
+}
+
 /**
  * What a page's address means for a case, for the assistant: the fields it needs, whether part of it is no value
  * known or more than one (left as the case reference), whether it is the same for every case, and the values found
@@ -948,6 +981,8 @@ function contractTable(context, flow, rows = contract(flow)) {
 async function exportNow(context, flow, issues) {
   const blocked = exportBlocked(issues);
   if (blocked) { announce(`Can’t export: ${blocked.text}`); return; }
+  const leak = patternLeaksHere(context, flow)[0];
+  if (leak) { announce(`Can’t export: the pattern ${leak.name} holds what looks like ${leak.why}. Change it in Patterns.`); return; }
   const errors = issues.filter((i) => i.level === 'error');
   if (errors.length && !await confirmDialog({
     title: `Export ${flow.name || 'this flow'} with ${plural(errors.length, 'problem')}?`,
@@ -965,12 +1000,16 @@ async function exportNow(context, flow, issues) {
 
 // Advanced: the flow as a Playwright test, a .zip of one folder (lib/playwright-export.js says what is in it).
 // It holds the flow's templates and Power Loader's own engine, never a case's values.
-async function exportPlaywrightNow(flow, issues) {
+async function exportPlaywrightNow(context, flow, issues) {
   const blocked = exportBlocked(issues);
   if (blocked) { announce(`Can’t export: ${blocked.text}`); return; }
+  const leak = patternLeaksHere(context, flow)[0];
+  if (leak) { announce(`Can’t export: the pattern ${leak.name} holds what looks like ${leak.why}. Change it in Patterns.`); return; }
   try {
     const engine = await Promise.all(['lib/extract.js', 'lib/locators.js'].map(async (p) => (await fetch(browser.runtime.getURL(p))).text()));
-    const files = exportPlaywright(exportFlow(flow, issues), { engineSource: engine.join('\n;\n'), convertProfile });
+    // The regex engine goes beside the script when a template uses named patterns, so it fills as Power Loader does.
+    const regexSource = Object.keys(patternsOf(flow)).length ? await (await fetch(browser.runtime.getURL('vendor/re2js/re2js.mjs'))).text() : null;
+    const files = exportPlaywright(exportFlow(flow, issues), { engineSource: engine.join('\n;\n'), convertProfile, regexSource });
     const folder = flowFileName(flow).replace(/\.flow\.json$/, '-playwright');
     await saveFile(`${folder}.zip`, zipFiles(Object.entries(files).map(([name, text]) => [`${folder}/${name}`, text])), 'application/zip');
     const left = (files['flow.spec.ts'].match(/^test\.fixme\(/gm) || []).length;
@@ -1039,12 +1078,26 @@ function overview(context, flow, issues, { back = true, add = null, facts = fact
     memo(facts, () => contractTable(context, flow, facts.rows ??= contract(flow)), `fx-${failedSaves}`),
     stepsSection(context, flow, issues),
     timelinesSection(context, flow, issues),
+    patternsCard(context, flow, { save: (fn, done) => change(context, fn, done), open: patternsOpen.has(flow.id) || undefined, ontoggle: (e) => { if (e.target.open) patternsOpen.add(flow.id); else patternsOpen.delete(flow.id); }, leaks: patternLeaksHere(context, flow) }),
     memo(facts, () => routesSection(flow, facts.routes ??= routesOfFlow(flow))),
     problemsList(context, flow, issues),
     useChangedButton(context, flow),
     Paragraph({ muted: true }, `Saved on this computer as you go${flow.exported ? `. Exported ${time(flow.exported.at)}${exportedNow(flow) ? '' : ', changed since'}` : ''}.`),
     flowFoot(context, flow, issues),
   ];
+}
+
+// The Patterns card's open or folded, by flow, across redraws.
+const patternsOpen = new Set();
+/**
+ * What in the flow's patterns looks like a person's data (lib/flows.js patternLeaks()): a value known here (read
+ * while making the flow, or the open case's), or what the privacy checks find in a pattern's match or write.
+ */
+export function patternLeaksHere(context, flow) {
+  if (!Object.keys(patternsOf(flow)).length) return [];
+  const values = Object.values(knownValues(context, flow.id, null)).map(String);
+  const words = (t) => detect(t, { patterns: DEFAULT_PATTERNS }).map((f) => `personal data (${CATEGORIES[f.category]?.label || 'a value'})`);
+  return patternLeaks(flow, values, words);
 }
 
 // What to do with the flow, kept in view at the foot of the sidebar as Casework keeps Finish case: Try, Export and
@@ -1071,7 +1124,7 @@ function flowFoot(context, flow, issues) {
     moreMenu('fl-more', 'More for this flow', [
       // Its procedure's visit counts (lib/counts.js), beside the flow: for a caseworker who counts and has some.
       ...(countsOn(context.data.settings, context.data.policy) && context.data.visitCounts?.procedures?.[flow.procedure?.id] ? [{ key: 'fl-export-counts', icon: 'download', text: 'Save visit counts', hint: 'How often the steps of the procedures you work were reached on this computer, and how: counts only, every procedure in one file. You see the whole file first.', run: () => exportCountsDialog(context.data.visitCounts) }] : []),
-      { key: 'fl-export-pw', icon: 'download', text: 'Download as a Playwright test', hint: 'For a developer to run outside Power Loader. It never submits, and holds no case data.', run: () => exportPlaywrightNow(flow, issues) },
+      { key: 'fl-export-pw', icon: 'download', text: 'Download as a Playwright test', hint: 'For a developer to run outside Power Loader. It never submits, and holds no case data.', run: () => exportPlaywrightNow(context, flow, issues) },
       { key: 'fl-delete', icon: 'trash', text: 'Delete flow', danger: true, run: remove },
     ]));
 }
@@ -1182,6 +1235,7 @@ const RULE_PART = { first: 'the first name', last: 'the last name', day: 'the da
 const ruleWords = (p) => [
   p.part ? `Takes ${RULE_PART[p.part] || p.part}` : p.round ? (p.round === 'nearest' ? 'Rounded to the nearest pound' : `Rounded ${p.round} to whole pounds`)
     : p.map ? `Puts ${Object.entries(p.map).map(([k, v]) => `${v} for ${k}`).join(', ')}` : null,
+  p.pattern ? `Written by the pattern ${p.pattern}` : null,
   p.page ? `Page ${p.page} of the form` : null,
   p.list ? `In every row of its table, a row for each ${itemWords(p.each)}` : null,
 ].filter(Boolean).join(' · ');
@@ -1194,6 +1248,7 @@ function fieldRows(context, flow, page) {
     ? Object.entries(flow.fields).filter(([k, f]) => !f.manual && (pagesOf(flow, 'output').some((o) => keysOf(o).includes(k)) || picks.some((p) => p.key === k))).map(([k]) => k)
     : picks.map((p) => p.key);
   const controls = formBoxes(flowUi.form);
+  const patternNames = Object.keys(patternsOf(flow));
   return wanted.map((key) => {
     const f = flow.fields[key] || { label: key };
     const p = picks.find((x) => x.key === key);
@@ -1221,7 +1276,12 @@ function fieldRows(context, flow, page) {
         h('label', { class: 'row', style: 'flex-wrap:nowrap;gap:4px' },
           h('input', { type: 'checkbox', 'data-key': `${id}-req`, checked: (page.required || []).includes(key), onchange: (e) => changePage(context, (fl, pg) => setRequired(pg, key, e.target.checked)) }), 'Required'),
         h('label', { class: 'row', style: 'flex-wrap:nowrap;gap:4px' },
-          h('input', { type: 'checkbox', 'data-key': `${id}-manual`, checked: !!f.manual, onchange: (e) => change(context, (fl) => setField(fl, key, { manual: e.target.checked })) }), 'The caseworker types it')) : null,
+          h('input', { type: 'checkbox', 'data-key': `${id}-manual`, checked: !!f.manual, onchange: (e) => change(context, (fl) => setField(fl, key, { manual: e.target.checked })) }), 'The caseworker types it'),
+        // A named pattern writes the value another way for the box (powerloader-profile/4): shown once the flow has one.
+        p && (patternNames.length || p.pattern) ? [h('label', { class: 'sr', for: `${id}-pattern` }, `Pattern for ${f.label}`),
+          h('select', { id: `${id}-pattern`, 'data-key': `${id}-pattern`, class: 'sm', style: 'width:auto', onchange: (e) => changePage(context, (fl, pg) => setPickPattern(pg, key, e.target.value || null), e.target.value ? `${f.label}: written by the pattern ${e.target.value}` : `${f.label}: as it is`) },
+            h('option', { value: '', selected: !p.pattern }, 'As the case has it'), [...new Set([...patternNames, ...(p.pattern ? [p.pattern] : [])])].map((n) => h('option', { value: n, selected: p.pattern === n }, `Pattern ${n}`)))] : null) : null,
+      p?.pattern ? rulePreview(context, flow, { key: id, item: p, type: f.type || 'text', field: key, known: knownValues(context, flow.id, null) }) : null,
       r ? h('span', { class: `pill ${r.ok ? 'ok' : 'bad'}` }, r.ok ? (page.role === 'output' ? '✓ One box' : `✓ Found once, valid${FROM[r.from] || ''}`) : `✕ ${r.error}`) : null);
   });
 }
@@ -2222,6 +2282,8 @@ function stepEditor(context, flow, page) {
   const st = page.step || { text: '', links: [] };
   const others = journeyOf(flow).filter((p) => p.id !== page.id);
   const fieldOpts = [['ref', 'Case reference'], ...Object.entries(flow.fields).map(([k, f]) => [k, f.label])];
+  const known = knownValues(context, flow.id, null);
+  const labels = Object.fromEntries(Object.entries(flow.fields).map(([k, f]) => [k, f.label]));
   const linkRow = (l, i) => {
     const id = `fl-ln-${l.id}`;
     const url = linkUrl(flow, l);
@@ -2243,7 +2305,9 @@ function stepEditor(context, flow, page) {
           id: `${id}-ins`, 'data-key': `${id}-ins`, class: 'sm', style: 'width:auto',
           onchange: (e) => { const k = e.target.value; if (!k) return; changePage(context, (f, p) => setLink(p, l.id, { url: `${linkUrl(f, l) || ''}{${k}}` }), `Added {${k}} to the address`); },
         }, h('option', { value: '' }, 'Put a value in it…'), fieldOpts.map(([k, lbl]) => h('option', { value: k }, `${lbl} {${k}}`))),
-        Button({ variant: 'link-warning', size: 's', 'data-key': `${id}-rm`, onclick: () => changePage(context, (f, p) => removeLink(p, l.id), 'Link removed') }, `Remove link ${i + 1}`)));
+        filterMenu(flow, `${id}-filter`, l.url || '', (url) => changePage(context, (f, p) => setLink(p, l.id, { url }), 'Address changed'), () => startNewPattern(context, flow)),
+        Button({ variant: 'link-warning', size: 's', 'data-key': `${id}-rm`, onclick: () => changePage(context, (f, p) => removeLink(p, l.id), 'Link removed') }, `Remove link ${i + 1}`)),
+      linkPreview(context, flow, { key: id, tpl: url, known, labels, onUse: (u) => changePage(context, (f, p) => setLink(p, l.id, { url: u }), 'Address changed') }));
   };
   return h('div', { class: 'card stack', style: 'gap:8px' },
     h('h3', {}, 'What the caseworker does here'),
@@ -2258,7 +2322,7 @@ function stepEditor(context, flow, page) {
     h('h4', {}, 'Links to the next step'),
     (st.links || []).length ? (st.links || []).map(linkRow) : Paragraph({ muted: true }, 'No links yet. A link can open another page of the flow, or any address with values from the case in it.'),
     Button({ icon: 'plus', variant: 'link', size: 's', 'data-key': 'fl-ln-add', style: 'align-self:flex-start', onclick: () => changePage(context, (f, p) => { const next = journeyOf(f)[journeyOf(f).findIndex((x) => x.id === p.id) + 1]; addLink(p, next ? { to: next.id, url: '' } : {}); }, 'Link added') }, 'Add a link'),
-    Paragraph({ muted: true }, `Names an address can use: ${VAR_HINT(flow)}. {ref} is the case reference.`));
+    h('div', { class: 'row', style: 'flex-wrap:nowrap' }, Paragraph({ muted: true, as: 'span' }, `Names an address can use: ${VAR_HINT(flow)}. {ref} is the case reference.`), (st.links || []).length ? filterInfo() : null));
 }
 
 // ------------------------------------------------------------------ auto-clip

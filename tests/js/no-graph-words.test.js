@@ -23,6 +23,9 @@ function files(dir) {
   });
 }
 
+// An HTML or Markdown file's text without its <!-- comments -->: what follows each opening, after its close.
+const withoutComments = (src) => src.split('<!--').map((part, i) => (i ? part.slice(part.includes('-->') ? part.indexOf('-->') + 3 : part.length) : part)).join('');
+
 // The string literals of a JavaScript file, comments taken out first; a template's ${…} parts left out.
 function stringsOf(src) {
   const out = [];
@@ -62,7 +65,7 @@ test('no string the sidebar, its pages or the assistant shows says “graph” o
   for (const dir of SHOWN) {
     for (const f of files(path.join(root, dir))) {
       const src = readFileSync(f, 'utf8');
-      const strings = f.endsWith('.js') ? stringsOf(src) : [src.replace(/<!--[\s\S]*?-->/g, '').replace(/\b(class|id|data-key)="[^"]*"/g, '')];
+      const strings = f.endsWith('.js') ? stringsOf(src) : [withoutComments(src).replace(/\b(class|id|data-key)="[^"]*"/g, '')];
       for (const s of strings) if (WORD.test(s) && !ALLOWED.has(s.trim()) && !MODULE.test(s.trim())) found.push(`${path.relative(root, f)}: ${s.trim().slice(0, 120)}`);
     }
   }

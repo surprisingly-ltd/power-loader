@@ -19,7 +19,8 @@ import { DEFAULT_MODEL } from '../extension/lib/model-fetch.js';
 import { writeManifests } from './build-demo-library.mjs';
 import { buildDemoFlows } from './build-demo-flows.mjs';
 import { ensureSystems } from './build-demo-systems.mjs';
-import { libraryAt, publishedLibraryTag } from './published-library.mjs';
+import { demoFlowsAt, libraryAt, publishedLibraryTag } from './published-library.mjs';
+import { LOWEST_FORMAT } from '../extension/lib/schemas.js';
 import { homeValues, howItWorksValues } from './how-it-works.mjs';
 
 import { REPO, SITE as DEFAULT_SITE } from './site-config.mjs';
@@ -305,8 +306,12 @@ await fs.writeFile(path.join(gameOut, 'index.html'), gameHtml);
 await fs.cp(path.join(src, 'game/audio'), path.join(gameOut, 'audio'), { recursive: true });
 process.stdout.write('dist/site/game/ (Transfer Bay 07)\n');
 
-// Ready-made flows for the "Try it" page, exported from the hosted demo library.
-for (const file of await buildDemoFlows({ libraryDir: path.join(demo, 'library'), outDir: path.join(out, 'flows'), from: `Power Loader site ${manifest.version}` })) process.stdout.write(`dist/site/flows/${file}\n`);
+// Ready-made flows for the "Try it" page, exported from the hosted demo library. A library in a format older than
+// this checkout reads (published before a release that changed the format) has them made by its tag's own code,
+// as files the release that reads it imports.
+const flowsFrom = { libraryDir: path.join(demo, 'library'), outDir: path.join(out, 'flows'), from: `Power Loader site ${manifest.version}` };
+const flowFiles = libraryTag && !(demoManifest.format >= LOWEST_FORMAT) ? await demoFlowsAt(root, libraryTag, flowsFrom) : await buildDemoFlows(flowsFrom);
+for (const file of flowFiles) process.stdout.write(`dist/site/flows/${file}\n`);
 
 // The films, beside the pages that show them.
 const filmFiles = (await fs.readdir(filmsDir).catch(() => [])).filter((f) => /^[\w-]+\.(mp4|vtt|jpg)$/.test(f) && FILM_NAMES.has(f.replace(/\.\w+$/, '')));

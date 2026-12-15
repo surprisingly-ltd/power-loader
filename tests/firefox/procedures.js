@@ -80,13 +80,14 @@ export async function procedures() {
     if (document.querySelector('[role=dialog]')) throw new Error('A start confirmation, for pages not visited yet');
     const key = Object.keys(made.fields).find((k) => made.fields[k].procedure === 's3');
     const row = () => [...document.querySelectorAll('[data-key="steps-rail"] .step-row')].find((r) => r.querySelector('.step-name')?.textContent.includes('Deal with it before the queue'));
-    await until(() => /If needed/.test(row()?.textContent || ''), 'If needed until the question is answered');
+    // Until the question is answered the case's way stops at it: the branch's step is neither done nor not needed.
+    await until(() => row() && !/Not needed|Done/.test(row().textContent), 'open until the question is answered');
     // A step is judged once the steps before it are done: the first, a page to visit, is marked done.
     const id = (await state()).case.id;
     await updateCase(id, (c) => { c.steps = { ...c.steps, 'p-s1': { ...c.steps?.['p-s1'], done: true } }; c.manual[key] = 'No'; });
     await until(() => /Not needed/.test(row().textContent), 'not needed for No');
     await updateCase(id, (c) => { c.manual[key] = 'Yes'; });
-    await until(() => !/Not needed|If needed/.test(row().textContent), 'needed for Yes');
+    await until(() => !/Not needed/.test(row().textContent), 'needed for Yes');
     button('Discard').click();
     button('Discard case', await until(() => document.querySelector('[role=dialog]'), 'discard confirmation')).click();
     await until(async () => (await state()).case === null, 'case discarded');

@@ -18,11 +18,12 @@ const about = (f) => `The flow draftFromProcedure() must give for valid/${f} wit
 const stale = [];
 for (const f of fs.readdirSync(new URL('fixtures/procedures/valid/', root)).filter((x) => x.endsWith('.json')).sort()) {
   const at = new URL(f, dir);
-  const was = fs.existsSync(at) ? readJson(at) : { about: about(f), input: {} };
+  const before = (() => { try { return fs.readFileSync(at, 'utf8'); } catch { return null; } })();
+  const was = before === null ? { about: about(f), input: {} } : JSON.parse(before);
   const { flow, notes } = draftFromProcedure(readJson(new URL(`fixtures/procedures/valid/${f}`, root)), inputsOf(was.input));
   delete flow.procedure.doc;
   const text = `${JSON.stringify({ about: was.about ?? about(f), input: was.input ?? {}, flow, notes }, null, 2)}\n`;
-  if (fs.existsSync(at) && fs.readFileSync(at, 'utf8') === text) continue;
+  if (before === text) continue;
   stale.push(f);
   if (!process.argv.includes('--check')) fs.writeFileSync(at, text);
 }

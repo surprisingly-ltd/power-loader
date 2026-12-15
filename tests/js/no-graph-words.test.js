@@ -12,8 +12,8 @@ const SHOWN = ['sidebar', 'ui', 'visualise', 'case', 'assist', 'library', 'log',
 const WORD = /\b(graph|tree)s?\b/i;
 // Strings that are names, never shown: ARIA roles, a CSS class, data-keys.
 const ALLOWED = new Set(['tree', 'json-tree', 'jt-tree', 'plain json-tree', 'big-graph', 'treegrid', 'treeitem']);
-// A module's path.
-const MODULE = /^\.{1,2}\/[\w./-]+\.js$/;
+// A module's path, or a CSS selector (`.big-graph`).
+const MODULE = /^\.{1,2}\/[\w./-]+\.js$|^[.#][\w-]+[\w\s.#>:-]*$/;
 
 function files(dir) {
   return readdirSync(dir).flatMap((name) => {

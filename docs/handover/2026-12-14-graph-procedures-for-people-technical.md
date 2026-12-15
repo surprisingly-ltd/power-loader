@@ -168,8 +168,12 @@ each finished case stays on the caseworker's computer (Visualise draws it).
 
 ## What isn't built
 
-- The Procedures tab doesn't show a graph's jumps; Visualise does.
-- Jumps can't be changed by hand in the Flow builder.
+- The Flow builder doesn't show a page's jumps on the page. (Updated 2026-12-15: the Procedures tab now shows them
+  under each answer and step, "Goes on to step 5", "The route ends here", "Goes back to step 3", so a converted
+  procedure can be read there before a flow is made from it. Visualise draws them.)
+- **Deliberately not planned**: changing a jump by hand in the Flow builder. The converter decides where routes go;
+  a jump edited in a flow would no longer match its procedure, the next conversion would undo it, and visit counts
+  would record routes the procedure doesn't have. Fix a wrong jump in the converter and convert again.
 - Nobody has yet watched carrying on by itself, the visit counts screens or the assistant's stretch on a grounded
   graph flow in a real Firefox. The non-production test above would be the first time.
 - Handing over from one procedure to another isn't built; a graph procedure is meant to make it unnecessary.

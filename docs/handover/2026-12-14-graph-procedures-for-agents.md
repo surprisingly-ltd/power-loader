@@ -210,8 +210,11 @@ intended.
 
 ## Not built on the branch
 
-- The Procedures tab doesn't show a graph's jumps ("→ s9", "Ends here"); Visualise does.
-- The Flow builder can't change a jump by hand.
+- The Flow builder doesn't show a page's jumps on the page (updated 2026-12-15: the Procedures tab now does, as
+  "Goes on to step 5", "The route ends here" and "Goes back to step 3"; Visualise draws them).
+- **Not planned**: changing a jump by hand in the Flow builder. Fix a wrong jump in the converter and convert again;
+  an edited jump would no longer match its procedure, the next version would undo it, and visit counts would record
+  routes the procedure doesn't have.
 - No drive in a real Firefox through a large graph yet: carrying on by itself, the visit counts screens and the
   assistant's stretch are tested in code, not yet watched on a grounded graph flow.
 - Links between procedures (one procedure handing over to another) aren't built: a graph procedure is meant to make

@@ -284,10 +284,15 @@ needs no change for this. Tests: `tests/js/graph-assistant.test.js`.
 
 ## The Flow builder and the procedures tab
 
-- **The procedures tab** shows a graph procedure as its list of steps, with "→ s9" on an answer or step that goes on
-  and "Ends here" on an end, and *Open in the procedure* on each step.
-- **The Flow builder** shows jumps and ends on each page, and *Stop here for now*. Changing a jump by hand comes
-  later: *Add a step that goes to…*, beside *Add a step that goes back*.
+- **The procedures tab** (built; `stepsList()` in `sidebar/procedures.js`, tests `graph-procedures-tab`) shows a
+  graph procedure as its list of steps, with "Goes on to step 5" or "Then goes on to step 8" under an answer or step
+  that goes on, "The route ends here" on an end, "Goes back to step 3" on an answer that goes back (for trees too),
+  and *Open in the procedure* on each step.
+- **The Flow builder** has *Stop here for now* (built). Showing jumps and ends on each page isn't built.
+- **Changing a jump by hand** is not planned (decided 2026-12-15): where a route goes is part of the procedure,
+  which whatever generates the procedure file decides. An edited jump would no longer match it, the next version
+  would undo it, and visit counts would record routes the procedure doesn't have. A wrong jump is fixed at the
+  source and the procedure converted again.
 
 ## Order of work
 

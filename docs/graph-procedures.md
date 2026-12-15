@@ -125,6 +125,9 @@ steps `powerloader-steps/2`; an older Power Loader refuses them on import rather
 - **No conditions from decisions.** In a tree flow each page carries a condition for every decision above it. In a
   graph flow the decisions' answers choose the way instead. Conditions on values ("only when the case has no
   email") still work.
+- **The Procedures tab** shows each jump under its answer or step: "Goes on to step 5" (or "Then goes on to step 8",
+  after the answer's own steps), "The route ends here" on an end, and "Goes back to step 3" where an answer goes
+  back, numbered as in the list.
 - **Moving a page** in the Flow builder keeps every route: a move that would put a page before one that goes on to
   it is refused, and says which.
 
@@ -215,7 +218,13 @@ The rules (opt-in, months only, a minimum of 5) are for the organisation's own r
 
 ## Not built yet
 
-- The procedures tab showing a graph's jumps ("→ s9", "Ends here"), and the Flow builder showing them on each page or
-  changing them by hand. Visualise shows them now.
+- The Flow builder showing a page's jumps on the page itself. The Procedures tab and Visualise show them.
 - A drive through a large synthetic graph in a real Firefox (plan step 7). Carrying on by itself and the visit
   counts screens are tested, but not yet watched working in the sidebar on a grounded graph flow.
+
+## Not planned
+
+- **Changing a jump by hand** in the Flow builder. Where a route goes is part of the procedure, which whatever
+  generates the procedure file decides: an edited jump would no longer match it, the next version would undo it, and
+  visit counts would record routes the procedure doesn't have. A wrong jump is fixed at the source and the procedure
+  converted again.

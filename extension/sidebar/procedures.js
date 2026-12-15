@@ -354,13 +354,20 @@ function stepDetails(doc, step, names) {
 export function stepsList(doc, context = null) {
   const names = valueNames(doc);
   const number = new Map(flattenSteps(doc).map(({ step }, i) => [step.id, i + 1]));
+  const at = (id) => (number.has(id) ? `step ${number.get(id)}` : `step ${id}`);
+  // Where an answer goes after its own steps: on to a later step (a graph's next), or back to an earlier one.
+  const onward = (a) => (typeof a.next === 'string' ? `on to ${at(a.next)}` : typeof a.back === 'string' ? `back to ${at(a.back)}` : '');
   const list = (steps, depth) => h('ol', { class: `plain stack${depth ? ' proc-branch' : ''}`, style: 'gap:8px' }, steps.map((s) => h('li', { class: 'stack', style: 'gap:2px', 'data-key': `proc-s-${s.id}` },
     h('span', {}, h('b', {}, `${number.get(s.id)}. `), h('span', { class: 'pill' }, kindLabel(s)), ' ', h('span', { style: 'white-space:pre-wrap' }, s.text)),
     stepDetails(doc, s, names).map((d) => h('span', { class: 'muted' }, d)),
     context && isStepUrl(s.url) ? sourceButton(context, s.url, `proc-step-source-${s.id}`) : null,
-    kindOf(s) === 'decide' ? s.answers.map((a) => h('div', { class: 'stack', style: 'gap:4px' },
+    kindOf(s) === 'decide' ? s.answers.map((a, i) => h('div', { class: 'stack', style: 'gap:4px' },
       h('span', {}, h('b', {}, `If “${a.answer}”`)),
-      a.steps?.length ? list(a.steps, depth + 1) : Paragraph({ muted: true, class: 'proc-branch' }, 'Nothing more: carry on.'))) : null)));
+      a.steps?.length ? list(a.steps, depth + 1) : onward(a) ? null : Paragraph({ muted: true, class: 'proc-branch' }, 'Nothing more: carry on.'),
+      onward(a) ? Paragraph({ class: 'proc-branch', 'data-key': `proc-jump-${s.id}-${i}` }, `${a.steps?.length ? 'Then goes' : 'Goes'} ${onward(a)}.`) : null)) : null,
+    // A graph's step (version 3): where its route goes on to, or that it ends there.
+    typeof s.next === 'string' ? Paragraph({ 'data-key': `proc-next-${s.id}` }, `Then goes on to ${at(s.next)}.`) : null,
+    s.end === true ? Paragraph({ 'data-key': `proc-end-${s.id}` }, 'The route ends here.') : null)));
   return list(doc.steps, 0);
 }
 

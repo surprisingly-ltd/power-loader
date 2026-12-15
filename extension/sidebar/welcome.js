@@ -25,7 +25,7 @@ function steps(context) {
       body: () => modelSetupBody(context, { welcome: true }),
     } : null,
     {
-      key: 'library', title: 'Forms library', status: () => libraryStatus(context), done: () => !!data.lib,
+      key: 'library', title: 'Forms library', status: () => libraryStatus(context, { connection: true }), done: () => !!data.lib,
       what: 'Your team’s flows and forms. Ask your team lead or IT for the address.', body: () => libraryConnectBody(context),
     },
     data.policy?.values?.gateway?.enabled === false ? null : {

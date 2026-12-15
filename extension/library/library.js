@@ -8,7 +8,7 @@ import { h, rerender, announce, plural, when } from '../ui/dom.js';
 import { tabList, tabPanel } from '../ui/tabs.js';
 import { ask, currentAccess, libraryAt } from '../lib/core.js';
 import { accessIssues, formList, fillProfileFor } from '../lib/library.js';
-import { libraryConfig, syncFailureShown, syncLibrary } from '../lib/library-sync.js';
+import { commitStatus, libraryConfig, progressText, syncFailureShown, syncLibrary } from '../lib/library-sync.js';
 import { fieldState, settled } from '../lib/case.js';
 import { display } from '../lib/fields.js';
 import { fillPairs } from '../lib/fill.js';
@@ -148,13 +148,19 @@ function render() {
   const last = data.state?.lastSync;
   const headParts = h('div', { class: 'page-head' },
     h('div', {}, h('div', { class: 'eyebrow' }, 'Forms library · read-only copy on this computer'), h('h1', {}, 'Library'),
-      h('div', { class: 'meta' }, `${data.cfg.baseUrl || 'Not connected'} · ${data.cfg.branch || 'main'}${lib ? ` · commit ${lib.commit}, synced ${when(lib.syncedAt)}` : ''}`)),
+      h('div', { class: 'meta' }, `${data.cfg.baseUrl || 'Not connected'} · ${data.cfg.branch || 'main'}${lib ? ` · commit ${lib.commit}, synced ${when(lib.syncedAt)}` : ''}`),
+      h('div', { class: 'meta', 'data-key': 'sync-progress' })),
     h('div', { class: 'row' },
       Button({ icon: 'back', 'data-key': 'back', onclick: async () => { const r = await returnToSidebar(); if (!r.ok) announce(r.reason); } }, 'Back to the sidebar'),
       Button({
         icon: 'refresh', 'data-key': 'sync',
-        onclick: async () => { announce('Syncing…'); const r = await syncLibrary(); announce(r.ok ? `Synced: commit ${r.commit}` : `Sync failed: ${r.error}`); refresh(); },
-      }, 'Sync now')));
+        onclick: async () => {
+          announce('Updating the library…');
+          const r = await syncLibrary({ onProgress: (p) => { const el = document.querySelector('[data-key="sync-progress"]'); if (el) el.textContent = progressText(p); } });
+          announce(r.ok ? `Using commit ${r.commit}` : `Update failed: ${r.error}`);
+          refresh();
+        },
+      }, data.cfg.pinCommit ? 'Sync now' : 'Update to latest')));
   // Who changes what: anyone can change a flow, and with it the templates it uses; the library team publishes.
   const roles = h('div', { class: 'lib-howto' },
     h('h3', {}, 'Who changes the library'),
@@ -170,7 +176,8 @@ function render() {
   else body = ui.tab === 'forms' ? formsList() : profileList(ui.tab);
   rerender(app,
     headParts,
-    syncFailureShown(data.state) ? h('div', { class: 'notice warn' }, `Using commit ${lib.commit} from ${when(lib.syncedAt)}; latest sync failed: ${last.error}`) : null,
+    syncFailureShown(data.state) ? h('div', { class: 'notice warn' }, `Using commit ${lib.commit} from ${when(lib.syncedAt)}; latest update failed: ${last.error}`) : null,
+    commitStatus(data.state, data.cfg).newer ? h('div', { class: 'notice warn' }, `Commit ${data.state.latest.commit} on ${data.cfg.branch || 'main'} is newer than the one loaded.`) : null,
     data.cfg.pinCommit ? h('div', { class: 'notice' }, `🔒 Pinned to commit ${data.cfg.pinCommit} by your organisation.`) : null,
     lib.problems.length ? h('div', { class: 'notice bad' }, `${plural(lib.problems.length, 'file')} skipped: `, lib.problems.map((p) => `${p.path} (${p.errors[0]})`).join('; ')) : null,
     // Procedures and context notes left out: the rest of the library is used as usual.

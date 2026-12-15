@@ -2,13 +2,15 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { manifest } from './helpers/library.js';
+import { makeZip } from './helpers/zip.js';
 import { indexLibrary } from '../../extension/lib/library.js';
-import { contentCommit, fetchLibrary, gitlabBranchUrl, libraryHost, libraryUrl, pruneSets, syncFailureShown, syncLibrary, validateManifest } from '../../extension/lib/library-sync.js';
+import { ARCHIVE_MIN, checkLibrary, commitStatus, contentCommit, fetchLibrary, gitlabArchiveUrls, gitlabBranchUrl, libraryHost, libraryUrl, MAX_WAIT_MS, partialSync, progressText, pruneSets, retryDelay, syncFailureShown, syncLibrary, validateManifest } from '../../extension/lib/library-sync.js';
 import { registerStorageWriter } from '../../extension/lib/storage.js';
 
 const BASE = 'https://git.example.gov.uk/lib/-/raw/{ref}/';
 const demo = (path) => readFileSync(new URL(`../../demo/library/${path}`, import.meta.url));
 let state, requests, serve;
+const noWait = async () => {};
 // A library server: files by commit; branch "main" resolves to the current commit's manifest.
 function server({ files = {}, manifestOverride, redirectTo } = {}) {
   return async (url, init) => {
@@ -96,11 +98,11 @@ test('sets kept: current, last known good, and the commit the active case is pin
 test('syncLibrary records failures without replacing the last good set, and retires published drafts', async () => {
   state = { settings: { library: { baseUrl: BASE, branch: 'main', host: 'files' } }, library: { current: 'old1234', sets: { old1234: { commit: 'old1234', files: {} } } } };
   globalThis.browser = {
-    storage: { local: { get: async (k) => structuredClone(Object.fromEntries([k].flat().filter((x) => x in state).map((x) => [x, state[x]]))), set: async (p) => Object.assign(state, structuredClone(p)) } },
+    storage: { local: { get: async (k) => structuredClone(Object.fromEntries([k].flat().filter((x) => x in state).map((x) => [x, state[x]]))), set: async (p) => Object.assign(state, structuredClone(p)), remove: async (k) => { for (const x of [k].flat()) delete state[x]; } } },
     runtime: { id: 'x', onMessage: { addListener() {} } },
   };
   registerStorageWriter();
-  const failed = await syncLibrary({ fetchFn: async () => { throw new Error('offline'); } });
+  const failed = await syncLibrary({ fetchFn: async () => { throw new Error('offline'); }, sleep: noWait });
   assert.equal(failed.ok, false);
   assert.equal(state.library.current, 'old1234');
   assert.match(state.library.lastSync.error, /Couldn’t reach the library/);
@@ -157,9 +159,12 @@ test('syncLibrary with the commit already held records the sync and keeps the se
   assert.equal(state.library.lastGood, '2026-11-26T10:00:00.000Z');
   assert.equal(state.library.sets[set.commit].files['forms/hsr.json'].id, set.files['forms/hsr.json'].id);
   requests = [];
-  await syncLibrary({ fetchFn: server() });
-  assert.equal(requests.length, manifest.files.length + 1, 'Sync now fetches and checks every file');
-  const failed = await syncLibrary({ fetchFn: async () => { throw new Error('offline'); }, auto: true });
+  assert.deepEqual(await syncLibrary({ fetchFn: server() }), { ok: true, commit: set.commit, changed: false }, 'Update to latest on the commit held: library.json only');
+  assert.equal(requests.length, 1);
+  requests = [];
+  await syncLibrary({ fetchFn: server(), full: true });
+  assert.equal(requests.length, manifest.files.length + 1, 'a full sync fetches and checks every file');
+  const failed = await syncLibrary({ fetchFn: async () => { throw new Error('offline'); }, sleep: noWait, auto: true });
   assert.equal(failed.ok, false);
   assert.equal(state.library.lastSync.auto, true);
 });
@@ -383,14 +388,25 @@ const HEAD = 'c0ffee1234567890abcdef1234567890abcdef12';
 const BRANCH_API = 'https://git.example.gov.uk/api/v4/projects/casework%2Flib/repository/branches/main';
 // GitLab: the branch's head from its API, and files only at a commit. library.json still names a commit, a stale one,
 // as it does when CI can't write the commit it is in.
-function gitlab({ head = HEAD, manifestOverride = { ...manifest, commit: 'dead000' }, branches = { main: head } } = {}) {
+// archive: which of GitLab's zips of a commit it serves ('web', 'api' or both); none, as when archives are turned off.
+// zipFiles: the zip's files in place of the demo library's, by path.
+function gitlab({ head = HEAD, manifestOverride = { ...manifest, commit: 'dead000' }, branches = { main: head }, archive = [], zipFiles = null } = {}) {
   return async (url, init) => {
     requests.push({ url, init });
     const u = new URL(url);
-    const api = /^\/api\/v4\/projects\/casework%2Flib\/repository\/branches\/(.+)$/.exec(u.pathname);
-    if (api) {
-      const id = branches[decodeURIComponent(api[1])];
-      return id ? { ok: true, status: 200, url, ...body(json({ name: api[1], commit: { id, short_id: id.slice(0, 8), title: 'Add the arrears form' } })) } : { ok: false, status: 404, url };
+    const web = /^\/casework\/lib\/-\/archive\/([^/]+)\/lib-([^/]+)\.zip$/.exec(u.pathname);
+    const api = u.pathname === '/api/v4/projects/casework%2Flib/repository/archive.zip';
+    if (web || api) {
+      const sha = web ? web[1] : u.searchParams.get('sha');
+      if (!archive.includes(web ? 'web' : 'api') || !head.startsWith(sha)) return { ok: false, status: 404, url };
+      const top = `lib-${sha}-${sha}`;
+      const contents = zipFiles || Object.fromEntries(manifest.files.map((f) => [f.path, demo(f.path)]));
+      return { ok: true, status: 200, url, ...body(makeZip({ [`${top}/README.md`]: 'not in the library', ...Object.fromEntries(Object.entries(contents).map(([k, v]) => [`${top}/${k}`, v])) })) };
+    }
+    const branch = /^\/api\/v4\/projects\/casework%2Flib\/repository\/branches\/(.+)$/.exec(u.pathname);
+    if (branch) {
+      const id = branches[decodeURIComponent(branch[1])];
+      return id ? { ok: true, status: 200, url, ...body(json({ name: branch[1], commit: { id, short_id: id.slice(0, 8), title: 'Add the arrears form' } })) } : { ok: false, status: 404, url };
     }
     const [, ref, path] = /\/casework\/lib\/-\/raw\/([^/]+)\/(.+)$/.exec(u.pathname);
     if (!head.startsWith(ref) || ref.length < 7) return { ok: false, status: 404, url };
@@ -416,7 +432,9 @@ test('on GitLab, the branch’s head comes from the API, and library.json and ev
   assert.equal(set.commit, HEAD.slice(0, 8), 'known by the head, not by the stale commit library.json names');
   assert.equal(requests[0].url, BRANCH_API);
   assert.equal(requests[1].url, `https://git.example.gov.uk/casework/lib/-/raw/${HEAD}/library.json`);
-  assert.ok(requests.slice(1).every((r) => r.url.includes(`/raw/${HEAD}/`)));
+  // Archives turned off: both of GitLab's zips are asked for, then every file one by one.
+  assert.deepEqual(requests.slice(2, 4).map((r) => r.url), [`https://git.example.gov.uk/casework/lib/-/archive/${HEAD}/lib-${HEAD}.zip`, `https://git.example.gov.uk/api/v4/projects/casework%2Flib/repository/archive.zip?sha=${HEAD}`]);
+  assert.ok(requests.slice(4).every((r) => r.url.includes(`/raw/${HEAD}/`)));
   assert.equal(Object.keys(set.files).length, manifest.files.length);
   assert.equal(requests[0].init.redirect, 'error');
   // With no message in library.json, the commit's title.
@@ -452,7 +470,8 @@ test('on GitLab, the sign-in goes to the API too, and a missing branch says so',
 test('on GitLab, a pinned commit is read without asking for the branch', async () => {
   const set = await fetchLibrary(glCfg({ pinCommit: HEAD.slice(0, 7) }), { fetchFn: gitlab() });
   assert.equal(set.commit, HEAD.slice(0, 7));
-  assert.ok(requests.every((r) => r.url.includes(`/raw/${HEAD.slice(0, 7)}/`)));
+  assert.ok(requests.every((r) => r.url.includes(`/raw/${HEAD.slice(0, 7)}/`) || r.url.includes(`/archive/${HEAD.slice(0, 7)}/`) || r.url.includes(`sha=${HEAD.slice(0, 7)}`)));
+  assert.ok(!requests.some((r) => r.url.includes('/branches/')));
 });
 
 test('on GitLab, the API is allowed by the library’s own patterns, and asked nothing when they refuse it', async () => {
@@ -474,4 +493,205 @@ test('on a web server, the commit is made from library.json’s files, as the de
   assert.equal(stale.commit, commit);
   // Pinned by the commit library.json names, as before.
   assert.equal((await fetchLibrary(cfg({ baseUrl: base, pinCommit: commit }), { fetchFn: webServer() })).commit, commit);
+});
+
+// ------------------------------------------------------------------ rate limits, carrying on, progress and updates
+
+const refused = (url, status, headers = {}) => ({ ok: false, status, url, headers: new Headers(headers), arrayBuffer: async () => new ArrayBuffer(0) });
+const notPace = (ms) => ms !== 250;
+// Storage for syncLibrary(), with remove(): a finished sync takes away what a stopped one kept.
+function storageFor(initial) {
+  state = initial;
+  globalThis.browser = {
+    storage: { local: { get: async (k) => structuredClone(Object.fromEntries([k].flat().filter((x) => x in state).map((x) => [x, state[x]]))), set: async (p) => Object.assign(state, structuredClone(p)), remove: async (k) => { for (const x of [k].flat()) delete state[x]; } } },
+    runtime: { id: 'x', onMessage: { addListener() {} } },
+  };
+  registerStorageWriter();
+}
+
+test('a 429 or a busy server is asked again after the wait it asks for, the wait is told, and requests are paced after', async () => {
+  let limited = 2;
+  let busy = 1;
+  const inner = server();
+  const fetchFn = async (url, init) => {
+    if (url.endsWith('/forms/hsr.json') && limited-- > 0) return refused(url, 429, { 'Retry-After': '7' });
+    if (url.endsWith('/library.json') && busy-- > 0) return refused(url, 503);
+    return inner(url, init);
+  };
+  const waits = [];
+  const seen = [];
+  const set = await fetchLibrary(cfg(), { fetchFn, sleep: async (ms) => { waits.push(ms); }, onProgress: (p) => seen.push(p) });
+  assert.equal(set.commit, manifest.commit);
+  assert.deepEqual(waits.filter(notPace), [2000, 7000, 7000], 'doubling from 2 s with no Retry-After, then what the server asked');
+  assert.ok(waits.filter((ms) => ms === 250).length > 0, 'one request at a time, a moment apart, after a 429');
+  assert.deepEqual(seen.filter((p) => p.stage === 'waiting').map((p) => [p.status, p.seconds]), [[503, 2], [429, 7], [429, 7]]);
+  assert.equal(seen[0].stage, 'commit');
+  const files = seen.filter((p) => p.stage === 'files');
+  assert.deepEqual(files.at(-1), { stage: 'files', done: manifest.files.length, total: manifest.files.length, reused: 0 });
+  assert.equal(seen.at(-1).stage, 'checking');
+  assert.match(progressText(seen.find((p) => p.status === 429)), /slow down \(HTTP 429\)\. Trying again in 7 s/);
+  assert.equal(progressText({ stage: 'files', done: 5, total: 10, reused: 3 }), 'Downloading 2 of 7 files (3 already here)');
+});
+
+test('how long to wait: Retry-After in seconds or as a date, GitLab’s RateLimit-Reset, or doubling from 2 s', () => {
+  const now = Date.parse('2026-12-15T10:00:00Z');
+  const res = (headers) => ({ headers: new Headers(headers) });
+  assert.equal(retryDelay(res({ 'Retry-After': '30' }), 1, now), 30_000);
+  assert.equal(retryDelay(res({ 'Retry-After': 'Tue, 15 Dec 2026 10:00:45 GMT' }), 1, now), 45_000);
+  assert.equal(retryDelay(res({ 'RateLimit-Reset': String(now / 1000 + 12) }), 1, now), 12_000);
+  assert.equal(retryDelay(res({ 'Retry-After': '0' }), 1, now), 1000, 'never sooner than a second');
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map((n) => retryDelay(null, n, now)), [2000, 4000, 8000, 16000, 30000, 30000]);
+});
+
+test('a server that keeps limiting, or asks for too long a wait, stops the sync with the files checked so far', async () => {
+  const blocked = manifest.files[3].path;
+  const inner = server();
+  const limit = (headers) => async (url, init) => (url.endsWith(`/${blocked}`) ? (requests.push({ url }), refused(url, 429, headers)) : inner(url, init));
+  const waits = [];
+  const e = await fetchLibrary(cfg(), { fetchFn: limit({}), sleep: async (ms) => { waits.push(ms); } }).catch((x) => x);
+  assert.match(e.message, /limiting how often it can be asked \(HTTP 429\), still after 6 tries/);
+  assert.equal(requests.filter((r) => r.url.endsWith(`/${blocked}`)).length, 6);
+  assert.deepEqual(Object.keys(e.partial.files), manifest.files.slice(0, 3).map((f) => f.path));
+  assert.equal(e.partial.files[manifest.files[0].path].sha256, manifest.files[0].sha256);
+  waits.length = 0;
+  const long = await fetchLibrary(cfg(), { fetchFn: limit({ 'Retry-After': String(MAX_WAIT_MS / 1000 + 3600) }), sleep: async (ms) => { waits.push(ms); } }).catch((x) => x);
+  assert.match(long.message, /asked for a 62 minute wait/);
+  assert.deepEqual(waits.filter(notPace), [], 'not waited for');
+});
+
+test('a file checked by a sync that stopped isn’t fetched again, unless its hash has changed', async () => {
+  const have = await fetchLibrary(cfg(), { fetchFn: server() });
+  const resume = { files: Object.fromEntries(manifest.files.map((f) => [f.path, { sha256: f.sha256, value: have.files[f.path] }])) };
+  resume.files['forms/hsr.json'] = { sha256: 'f'.repeat(64), value: { stale: true } };
+  requests = [];
+  const seen = [];
+  const set = await fetchLibrary(cfg(), { fetchFn: server(), resume, onProgress: (p) => seen.push(p) });
+  assert.deepEqual(requests.map((r) => new URL(r.url).pathname.split('/raw/')[1]), ['main/library.json', `${manifest.commit}/forms/hsr.json`]);
+  assert.equal(set.files['forms/hsr.json'].id, have.files['forms/hsr.json'].id);
+  assert.equal(seen.filter((p) => p.stage === 'files').at(-1).reused, manifest.files.length - 1);
+});
+
+test('syncLibrary keeps what a stopped sync checked, says how much, and the next sync carries on from it', async () => {
+  storageFor({ settings: { library: { baseUrl: BASE, branch: 'main', host: 'files' } } });
+  const broken = manifest.files[4].path;
+  const inner = server();
+  const first = await syncLibrary({ fetchFn: async (url, init) => (url.endsWith(`/${broken}`) ? refused(url, 500) : inner(url, init)), sleep: noWait });
+  assert.equal(first.ok, false);
+  assert.equal(first.kept, 4);
+  assert.match(first.error, /HTTP 500/);
+  assert.equal(state.library.lastSync.kept, 4);
+  assert.deepEqual(partialSync(state.libraryPartial, BASE), { at: state.libraryPartial.at, count: 4 });
+  assert.equal(partialSync(state.libraryPartial, 'https://elsewhere.example.gov.uk/lib/'), null, 'only for the address it came from');
+  requests = [];
+  const second = await syncLibrary({ fetchFn: server(), sleep: noWait });
+  assert.deepEqual(second, { ok: true, commit: manifest.commit, changed: true });
+  assert.equal(requests.length, 1 + manifest.files.length - 4, 'library.json, then only the files not checked before');
+  assert.equal(state.libraryPartial, undefined, 'gone once the sync finishes');
+  // A partial left for another address isn't used.
+  state.libraryPartial = { baseUrl: 'https://elsewhere.example.gov.uk/lib/', files: { [broken]: { sha256: 'x', value: {} } } };
+  requests = [];
+  await syncLibrary({ fetchFn: server(), full: true });
+  assert.equal(requests.length, 1 + manifest.files.length);
+});
+
+test('Check for updates asks GitLab only for the branch, and says when it is at a newer commit than the one loaded', async () => {
+  storageFor({ settings: { library: { baseUrl: GITLAB, branch: 'main', host: 'auto' } } });
+  await syncLibrary({ fetchFn: gitlab() });
+  const loaded = HEAD.slice(0, 8);
+  assert.equal(state.library.current, loaded);
+  assert.equal(state.library.latest.commit, loaded, 'a sync records the commit it found');
+  assert.equal(commitStatus(state.library).newer, false);
+  const next = 'beef00001234567890abcdef1234567890abcdef';
+  requests = [];
+  const out = await checkLibrary({ fetchFn: gitlab({ head: next }), now: new Date('2026-12-15T09:00:00Z') });
+  assert.deepEqual(out, { ok: true, commit: 'beef0000', title: 'Add the arrears form', newer: true });
+  assert.deepEqual(requests.map((r) => r.url), [BRANCH_API], 'nothing downloaded');
+  assert.equal(state.library.current, loaded, 'the loaded commit is kept until it is updated');
+  assert.deepEqual(commitStatus(state.library), { current: loaded, latest: { commit: 'beef0000', title: 'Add the arrears form', checkedAt: '2026-12-15T09:00:00.000Z' }, checkedAt: '2026-12-15T09:00:00.000Z', error: null, newer: true });
+  assert.equal(commitStatus(state.library, { pinCommit: loaded }).newer, false, 'pinned by policy: never newer');
+  // A failed check keeps what was known, and says why.
+  const failed = await checkLibrary({ fetchFn: gitlab({ branches: {} }) });
+  assert.match(failed.error, /no branch “main”/);
+  assert.equal(commitStatus(state.library).latest.commit, 'beef0000');
+  assert.match(commitStatus(state.library).error, /no branch/);
+  // Update to latest: only the commit changed, so nothing but the branch and library.json is fetched.
+  requests = [];
+  assert.deepEqual(await syncLibrary({ fetchFn: gitlab({ head: next }) }), { ok: true, commit: 'beef0000', changed: true });
+  assert.equal(requests.length, 2);
+  assert.equal(commitStatus(state.library).newer, false);
+  assert.equal(commitStatus(state.library).error, null);
+});
+
+test('two syncs at once in one page are one sync', async () => {
+  storageFor({ settings: { library: { baseUrl: BASE, branch: 'main', host: 'files' } } });
+  requests = [];
+  const [a, b] = await Promise.all([syncLibrary({ fetchFn: server() }), syncLibrary({ fetchFn: server() })]);
+  assert.deepEqual(a, b);
+  assert.equal(requests.length, 1 + manifest.files.length);
+});
+
+// ------------------------------------------------------------------ GitLab's zip of a commit, then files one by one
+
+test('GitLab’s zips of a commit: the project’s own download first, the API’s first with a read token, limited to the library’s folder', () => {
+  assert.deepEqual(gitlabArchiveUrls(GITLAB, HEAD), { folder: '', urls: [`https://git.example.gov.uk/casework/lib/-/archive/${HEAD}/lib-${HEAD}.zip`, `https://git.example.gov.uk/api/v4/projects/casework%2Flib/repository/archive.zip?sha=${HEAD}`] });
+  const inFolder = gitlabArchiveUrls('https://git.example.gov.uk/dept/team/forms/-/raw/{ref}/library/', 'abc1234', 'older/4/', 'token');
+  assert.equal(inFolder.folder, 'library/older/4');
+  assert.deepEqual(inFolder.urls, [
+    'https://git.example.gov.uk/api/v4/projects/dept%2Fteam%2Fforms/repository/archive.zip?sha=abc1234&path=library%2Folder%2F4',
+    'https://git.example.gov.uk/dept/team/forms/-/archive/abc1234/forms-abc1234.zip?path=library%2Folder%2F4',
+  ]);
+});
+
+test('on GitLab, many files come in one zip, each checked against library.json', async () => {
+  const seen = [];
+  const set = await fetchLibrary(glCfg(), { fetchFn: gitlab({ archive: ['web'] }), onProgress: (p) => seen.push(p) });
+  assert.equal(set.commit, HEAD.slice(0, 8));
+  assert.deepEqual(requests.map((r) => new URL(r.url).pathname.split('/').pop()), ['main', 'library.json', `lib-${HEAD}.zip`], 'three requests in all');
+  assert.equal(Object.keys(set.files).length, manifest.files.length);
+  assert.equal(set.files['forms/hsr.json'].id, JSON.parse(demo('forms/hsr.json')).id);
+  assert.ok(seen.some((p) => p.stage === 'archive'));
+  assert.match(progressText({ stage: 'archive', bytes: 3_200_000 }), /one zip: 3\.2 MB/);
+  // With a read token, the API's zip.
+  requests = [];
+  await fetchLibrary(glCfg({ auth: 'token', token: 't' }), { fetchFn: gitlab({ archive: ['api'] }) });
+  assert.equal(requests.length, 3);
+  assert.equal(requests[2].init.headers.Authorization, 'Bearer t');
+});
+
+test('a file the zip lacks, or holds with the wrong hash, is fetched by itself; a few files are fetched one by one', async () => {
+  const contents = Object.fromEntries(manifest.files.map((f) => [f.path, demo(f.path)]));
+  delete contents['forms/hsr.json'];
+  contents['forms/dhp.json'] = Buffer.from('{"tampered":true}');
+  const set = await fetchLibrary(glCfg(), { fetchFn: gitlab({ archive: ['web'], zipFiles: contents }) });
+  assert.deepEqual(requests.slice(3).map((r) => new URL(r.url).pathname.split(`/raw/${HEAD}/`)[1]).sort(), ['forms/dhp.json', 'forms/hsr.json']);
+  assert.notEqual(set.files['forms/dhp.json'].tampered, true);
+  // A damaged zip: every file one by one.
+  requests = [];
+  const broken = async (url, init) => (url.includes('/archive/') ? (requests.push({ url }), { ok: true, status: 200, url, ...body(Buffer.from('not a zip')) }) : gitlab()(url, init));
+  assert.equal((await fetchLibrary(glCfg(), { fetchFn: broken })).commit, HEAD.slice(0, 8));
+  // Fewer files to fetch than ARCHIVE_MIN: no zip.
+  const have = await fetchLibrary(glCfg(), { fetchFn: gitlab({ archive: ['web'] }) });
+  const few = manifest.files.slice(0, ARCHIVE_MIN - 1).map((f) => f.path);
+  const older = { ...have, commit: 'old', manifest: { ...have.manifest, files: have.manifest.files.map((f) => (few.includes(f.path) ? { ...f, sha256: '0'.repeat(64) } : f)) } };
+  requests = [];
+  await fetchLibrary(glCfg(), { fetchFn: gitlab({ archive: ['web'] }), have: older });
+  assert.ok(!requests.some((r) => r.url.includes('archive')));
+  assert.equal(requests.length, 2 + few.length);
+});
+
+test('a zip GitLab answers with 429 is asked for once more, then the files are fetched one by one', async () => {
+  const waits = [];
+  const limited = async (url, init) => (url.includes('archive') ? (requests.push({ url }), refused(url, 429, { 'Retry-After': '5' })) : gitlab()(url, init));
+  const set = await fetchLibrary(glCfg(), { fetchFn: limited, sleep: async (ms) => { waits.push(ms); } });
+  assert.equal(set.commit, HEAD.slice(0, 8));
+  assert.equal(requests.filter((r) => r.url.includes('archive')).length, 4, 'each zip twice');
+});
+
+test('the browser’s fetch is called as a plain function, never as a method of another object', async () => {
+  const inner = server();
+  async function strictFetch(url, init) {
+    if (this !== undefined && this !== globalThis) throw new TypeError('fetch called on an object that does not implement interface Window');
+    return inner(url, init);
+  }
+  assert.equal((await fetchLibrary(cfg(), { fetchFn: strictFetch })).commit, manifest.commit);
 });

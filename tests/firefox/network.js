@@ -83,7 +83,8 @@ export async function network() {
     assert(before?.current, 'A known-good library exists');
     for (const mode of ['corrupt', 'denied']) {
       await control({ library: mode });
-      const outcome = await syncLibrary();
+      // A full sync: every file fetched, so a corrupt or refused file is met (an update reuses the files it holds).
+      const outcome = await syncLibrary({ full: true });
       assert(!outcome.ok, `${mode} update must fail`);
       const after = (await browser.storage.local.get('library')).library;
       equal(after.current, before.current, 'Current commit retained');

@@ -25,6 +25,23 @@ saw it: its address has no `{ref}`, so the commit was only a name.
 
 `commit` in `library.json` is now optional.
 
+## Fetching the files
+
+- **GitLab's zip first.** With 10 or more files to fetch on GitLab, the commit is downloaded as one zip: the project's
+  own `…/group/project/-/archive/{commit}/project-{commit}.zip?path={folder}` (takes the browser's sign-in), then the
+  API's `/api/v4/projects/:id/repository/archive.zip?sha={commit}&path={folder}` (takes a read token; tried first with
+  one). Each is asked twice at most. Every file from the zip is still checked against `library.json`; one missing or
+  with the wrong hash is fetched by itself. No zip at all (archives off, rate limited, damaged): files one by one.
+- **Retries.** 429, 502, 503 and 504 are asked again up to 6 times, after `Retry-After` or `RateLimit-Reset`, or
+  doubling from 2 s (at most 30 s). A server asking for more than 2 minutes stops the sync. After a 429, one request
+  every 250 ms. A dropped connection is tried 3 times.
+- **Carrying on.** Files checked against their hash are kept in `libraryPartial` (every 10 s, and when a sync fails),
+  for the same library address; the next sync reuses those whose hash is still the manifest's.
+- **Update to latest** (Settings, the Library page) reuses held files with the same hash, as a timed sync does. The
+  readiness check still fetches and checks every file (`syncLibrary({ full: true })` does the same).
+- **Check for updates** asks GitLab only for the branch (elsewhere, reads `library.json`) and records
+  `library.latest`; Settings shows the loaded commit and whether the branch has a newer one.
+
 ## Rolling out
 
 Released versions refuse a `library.json` with no `commit`. Libraries, the demo's included, keep writing it until

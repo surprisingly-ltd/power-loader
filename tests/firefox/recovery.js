@@ -23,7 +23,7 @@ export async function seedRecovery() {
     // Stop while a real library update is waiting for a file response. It must not replace current.
     await control({ library: 'hang' });
     const count = (await journal()).filter((entry) => entry.path.startsWith('/demo/library/') && !entry.path.endsWith('library.json')).length;
-    void syncLibrary().catch(() => {});
+    void syncLibrary({ full: true }).catch(() => {});
     await until(async () => (await journal()).filter((entry) => entry.path.startsWith('/demo/library/') && !entry.path.endsWith('library.json')).length > count, 'library file download suspended');
   } else {
     // Fault injection after archival committed but before teardown's final marker was cleared.

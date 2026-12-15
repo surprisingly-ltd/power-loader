@@ -12,7 +12,8 @@ import { sha256Hex } from './hash.js';
 import { recordFailure } from './diagnostics.js';
 import { LIBRARY_FORMAT } from './schemas.js';
 
-const MAX_FILE = 2_000_000;
+// A library file, at most: 4 MB, so a flow's steps.json holds a 2 MB Word template as base64 (lib/docx.js).
+const MAX_FILE = 4_000_000;
 // A library may carry hundreds of procedures (procedures/), so the manifest may list this many files.
 export const MAX_FILES = 2000;
 

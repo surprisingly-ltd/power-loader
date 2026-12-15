@@ -36,7 +36,7 @@
 //                 (row, a selector) whose attribute equals a shown row's key value; fixed text, no case value.
 //   A link's url is a template: {ref} is the case reference, {fieldKey} the case's value for that field.
 //   An email's parts are templates too; the caseworker opens it in their email app with a mailto: link.
-//   Template      { name, data (the .docx, base64, at most 1 MB), size, uses: [name], merge: [name] }: a Word
+//   Template      { name, data (the .docx, base64, at most 2 MB), size, uses: [name], merge: [name] }: a Word
 //                 document whose {fieldKey}s (uses) and merge fields (merge, matched to fields by key or label)
 //                 are filled in from the case; filename, a text template, names the document it makes. The
 //                 caseworker saves it on their computer; Power Loader sends it nowhere (lib/docx.js).

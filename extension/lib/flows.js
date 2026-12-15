@@ -43,6 +43,7 @@ import { newerMessage, unreadableSchemas } from './schemas.js';
 import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, MAX_WAIT, SHAPES, STEPS_SCHEMA, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, newerCondition, showErrors, emailErrors, documentErrors, documentKeys, cleanTemplate, FILENAME_MAX, fetchTemplateErrors, scanErrors, templateErrors, templateVars, linkNames, linkUsesFilters, whenErrors } from './journey.js';
 import { COMPARE, LIST_KINDS, MAX_ANY, MAX_SUM, MAX_WAYS, conditionFields, deriveErrors, deriveSources, isAny, waysOf, wayKind } from './logic.js';
 import { ITEM, isList, itemWords } from './lists.js';
+import { MAX_TEMPLATE } from './docx.js';
 import {
   editDraft, editPicks, exportBody, isV2, settleSchema, MAX_FORM_PAGES, newFillDraft, pageMarker, newPageDraft, picksOf, randomDraftId, rowPicksOf, SCHEMA as PROFILE_SCHEMA, SCHEMA_1, suggestPatterns,
   elsewhereBoxes,
@@ -481,7 +482,7 @@ export function setDocument(page, { template, filename } = {}) {
   if (template === null) page.document.template = null;
   else if (template !== undefined) {
     const t = cleanTemplate(template);
-    if (!t) throw new Error('The template must be a Word document (.docx) of at most 1 MB');
+    if (!t) throw new Error(`The template must be a Word document (.docx) of at most ${MAX_TEMPLATE / 1_000_000} MB`);
     page.document.template = t;
   }
   if (typeof filename === 'string') page.document.filename = filename.slice(0, FILENAME_MAX);

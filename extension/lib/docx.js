@@ -6,8 +6,9 @@ import { zipFiles } from './zip.js';
 
 const VAR = /\{([A-Za-z][A-Za-z0-9_]*)\}/g;
 export const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-// A template kept with a flow, at most: as base64 in the flow's JSON it stays under library sync's 2 MB a file.
-export const MAX_TEMPLATE = 1_000_000;
+// A template kept with a flow, at most: as base64 in the flow's JSON (about 2.7 MB) it stays under library sync's
+// 4 MB a file (MAX_FILE in lib/library-sync.js).
+export const MAX_TEMPLATE = 2_000_000;
 // A template the caseworker picks for one document, at most: it is only held while they make it.
 export const MAX_PICKED = 20_000_000;
 // The built-in name for the day the document is made, beside ref: {today}, or a merge field called Today.

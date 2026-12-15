@@ -52,7 +52,7 @@ test('in a flow, a document step keeps its template, checks its names, compiles 
   const back = pagesOf(importFlow(JSON.parse(JSON.stringify(exportFlow(flow)))), 'document')[0];
   assert.deepEqual(back.document, page.document, 'the template travels with the flow');
 
-  assert.throws(() => setDocument(page, { template: { name: 'big.docx', data: 'A'.repeat(1_400_000) } }), /at most 1 MB/);
+  assert.throws(() => setDocument(page, { template: { name: 'big.docx', data: 'A'.repeat(2_700_000) } }), /at most 2 MB/);
   assert.throws(() => setDocument(page, { template: { name: 'x.docx', data: 'not base64!' } }));
 });
 

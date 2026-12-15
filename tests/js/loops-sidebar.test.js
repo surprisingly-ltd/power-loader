@@ -129,7 +129,7 @@ test('the flow builder: Add a step that goes back opens it; it goes back to a st
   (await until(() => byKey(`fl-open-${chase.id}`), 'the flow')).click();
   // The step that goes back, drafted by hand, is listed with where it goes.
   await until(() => byKey(`fl-page-${back.id}`), 'its page in the list');
-  assert.match(byKey(`fl-page-${back.id}`).closest('.fcard, li, div').textContent, /Go back · to Account/);
+  assert.match(byKey(`fl-page-${back.id}`).closest('li').textContent, /Goes back to Account/);
   const before = flow().pages.length;
   byKey('fl-add-back').click();
   await until(() => flow().pages.length === before + 1 && byKey('fl-back-card'), 'added and opened');

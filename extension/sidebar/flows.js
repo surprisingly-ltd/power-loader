@@ -60,7 +60,8 @@ import { Refusal } from '../lib/assistant/tools.js';
 import { decisionFieldsOf } from '../lib/assistant/flowfiles.js';
 import { countsOn } from '../lib/counts.js';
 import { exportCountsDialog } from './counts-ui.js';
-import { Button, Info, Paragraph } from '../ui/components.js';
+import { Button, Info, Paragraph, Section, Tag } from '../ui/components.js';
+import { icon as drawIcon } from '../ui/icons.js';
 import { filterInfo, filterMenu, linkPreview, patternsCard, rulePreview, startNewPattern } from './link-preview.js';
 
 const E = globalThis.PowerLoaderExtract;
@@ -96,8 +97,8 @@ export async function loadFlowEditing() {
 }
 
 async function openAt(open, page = null) {
-  // Leaving a flow's overview: what's typed in its name and guidance is saved first.
-  if (flowUi.open && !flowUi.page) await flushText(flowUi.open);
+  // What's typed in the flow's name and guidance is saved first.
+  if (flowUi.open) await flushText(flowUi.open);
   if (open !== flowUi.open) { clearDraft('fl-name'); clearDraft('fl-guidance'); flowUi.samples = {}; flowUi.fetchTest = null; }
   // A sample response is dropped when its page's editor closes.
   if (flowUi.jsonSample && (open !== flowUi.open || page !== flowUi.jsonSample.pageId)) Object.assign(flowUi, { jsonSample: null, jsonTree: { open: new Set(), more: {} }, jsonPick: null, jsonResult: null });
@@ -708,18 +709,24 @@ function fixButtons(context, flow, i) {
   return out.length ? h('div', { class: 'row', style: 'gap:10px' }, out) : null;
 }
 
-function problemsList(context, flow, all, { title = 'Checks', page = false, made = true } = {}) {
+// The checks' state in a pill: [tone, words].
+function checksPill(flow, all, page = false) {
+  const issues = all.filter((i) => i.level !== 'todo');
+  const errors = issues.filter((i) => i.level === 'error');
+  return errors.length ? ['bad', plural(errors.length, 'problem')] : issues.length ? ['warn', plural(issues.length, 'warning')]
+    : all.some((i) => i.level === 'todo') ? ['', page ? 'Not visited yet' : `✓ Ready for ${routesGrounded(flow)}`] : ['ok', page ? '✓ No problems' : '✓ Ready to export'];
+}
+
+function problemsList(context, flow, all, { title = 'Checks', page = false, made = true, head = true } = {}) {
   // Pages on a route no case has taken yet are flagged, never shouted: a quiet line, not a problem or a warning.
   const todo = all.filter((i) => i.level === 'todo');
   const issues = all.filter((i) => i.level !== 'todo');
-  const errors = issues.filter((i) => i.level === 'error');
   const quiet = todo.length ? Paragraph({ muted: true, 'data-key': page ? 'fx-not-visited' : 'fl-not-visited' }, page
     ? 'Not visited yet: no case has taken this route. Ground it with a case that does.'
     : `Not visited yet: ${plural(todo.length, 'page')}, on routes no case has taken. Each is grounded with a case that takes its route.`) : null;
-  const pill = errors.length ? ['bad', plural(errors.length, 'problem')] : issues.length ? ['warn', plural(issues.length, 'warning')]
-    : todo.length ? ['', page ? 'Not visited yet' : `✓ Ready for ${routesGrounded(flow)}`] : ['ok', page ? '✓ No problems' : '✓ Ready to export'];
+  const pill = checksPill(flow, all, page);
   return h('div', { class: 'stack', style: 'gap:6px' },
-    h('div', { class: 'sec-title' }, h('span', {}, title), h('span', { class: `pill ${pill[0]}`.trim() }, pill[1])),
+    head ? h('div', { class: 'sec-title' }, h('span', {}, title), h('span', { class: `pill ${pill[0]}`.trim() }, pill[1])) : null,
     issues.length ? h('ul', { class: 'plain stack', style: 'gap:8px' }, issues.map((i) => h('li', { class: `notice ${i.level === 'error' ? 'bad' : 'warn'} stack`, style: 'gap:4px' },
       h('span', {}, i.text), fixButtons(context, flow, i))))
       : todo.length || !made ? null : Paragraph({ muted: true }, page ? 'This page is made and tested.' : 'Every page is made and tested, and every field a form needs is gathered.'),
@@ -869,7 +876,7 @@ function listView(context) {
       Paragraph({ muted: true }, 'A flow is the forms a case fills, the pages it clips from, and the fields that go between them. Make one on the real pages, test it, and export it for your forms library. You don’t need a library connected.')),
     h('div', { class: 'row' },
       Button({ icon: 'plus', variant: 'primary', 'data-key': 'fl-new', onclick: () => pressNewFlow(context) }, 'New flow'),
-      Button({ icon: 'upload', 'aria-label': 'Import a flow', size: 's', 'data-key': 'fl-import-btn', onclick: () => document.getElementById('fl-import')?.click() }, 'Import…'),
+      Button({ icon: 'upload', 'aria-label': 'Import a flow', 'data-key': 'fl-import-btn', onclick: () => document.getElementById('fl-import')?.click() }, 'Import…'),
       h('input', { type: 'file', id: 'fl-import', accept: '.json,application/json', hidden: true, 'aria-label': 'Flow file to import', onchange: (e) => { const f = e.target.files?.[0]; if (f) importFile(context, f); } })),
     libraryFlows(context).length ? [
       h('div', { class: 'sec-title' }, h('span', {}, 'From your library')),
@@ -909,48 +916,10 @@ function pageStatus(flow, page, issues) {
   return h('span', { class: 'pill ok' }, `✓ ${plural(keysOf(page).length, 'field')}, tested`);
 }
 
-// An external step in the page list: its application and how many values it takes.
-const externalMeta = (p) => {
-  const n = externalKeys(p).length;
-  const system = String(p.external?.system || '').trim();
-  return n ? `${system ? `${system} · ` : ''}${plural(n, 'field')}` : `${system ? `${system} · ` : ''}No fields yet`;
-};
-
-function pageList(context, flow, role, issues) {
-  // A page a fetch step fetches is listed under that step, not as a page to clip of its own.
-  const pages = stepPagesOf(flow, role);
-  return h('div', { class: 'stack', style: 'gap:6px' },
-    pages.map((p) => h('div', { class: 'fcard flow' },
-      h('span', { class: 'nm' }, p.name),
-      h('span', { class: 'meta' }, isBackPage(p) ? `${roleName(p)} · to ${backTarget(flow, p)?.name || 'no step yet'}` : isWaitPage(p) ? `${roleName(p)} · ${plural(p.wait.days, 'day')}, then check again` : p.role === 'fetch' ? `${requestsOf(p).map((r) => r.name).join(', ') || 'No pages yet'}${p.url ? ` · from ${p.url.replace(/^https?:\/\//, '')}` : ''}` : p.role === 'email' ? (p.email?.subject ? `Subject: ${p.email.subject}` : 'No subject yet') : p.role === 'document' ? (p.document?.template ? `Template: ${p.document.template.name}` : documentWords(p.document).trim() ? (p.documentBy === 'ai' ? 'Written by the assistant' : 'Written here') : 'Not written yet') : p.role === 'external' ? externalMeta(p) : p.role === 'scan' ? (readsOf(p).map((r) => (r.key === 'ref' ? REF_LABEL : flow.fields[r.key]?.label || r.key)).join(', ') || 'Reads nothing yet') : p.url ? p.url.replace(/^https?:\/\//, '') : 'No page chosen yet', p.draft ? ` · ${plural(keysOf(p).length, 'field')}` : '', p.step?.links?.length ? ` · ${plural(p.step.links.length, 'link')}` : ''),
-      h('span', { class: 'acts' }, pageStatus(flow, p, issues),
-        ['input', 'output'].includes(p.role) ? Button({ variant: 'link', size: 's', 'data-key': `fl-tpl-${p.id}`, 'aria-label': `The template for ${p.name}`, onclick: () => openTemplate(context, { flow, page: p }) }, 'Template') : null,
-        Button({ icon: 'edit', variant: 'primary', size: 's', 'data-key': `fl-page-${p.id}`, 'aria-label': `Edit ${p.name}`, onclick: async () => { await openAt(flow.id, p.id); context.act.refresh(); } }, 'Edit')))),
-    Button({ icon: 'plus', variant: 'link', size: 's', 'data-key': `fl-add-${role}`, style: 'align-self:flex-start',
-      onclick: () => change(context, (f) => addPage(f, role), role === 'output' ? 'Form added' : 'Page added'),
-    }, role === 'output' ? 'Add another form to fill' : role === 'input' ? 'Add another page to clip'
-      : role === 'fetch' ? (pages.length ? 'Add another fetch step' : 'Add a fetch step')
-      : role === 'email' ? (pages.length ? 'Add another email' : 'Add an email to send')
-      : role === 'document' ? (pages.length ? 'Add another document' : 'Add a document to make')
-      : role === 'external' ? (pages.length ? 'Add another external application' : 'Add an external application')
-        : role === 'scan' ? (pages.length ? 'Add another screenshot to read' : 'Add a screenshot to read')
-          : pages.length ? 'Add another page to visit' : 'Add a page to visit'),
-    // Going back to an earlier step, to do the steps from there again (docs/plans/procedure-loops.md).
-    role === 'guide' ? Button({
-      icon: 'plus', variant: 'link', size: 's', 'data-key': 'fl-add-back', style: 'align-self:flex-start',
-      onclick: async () => { let id = null; await change(context, (f) => { id = addBackPage(f).id; }, 'Go back step added'); if (id) { await openAt(flow.id, id); context.act.refresh(); } },
-    }, 'Add a step that goes back') : null,
-    // Waiting some days, then checking again (docs/plans/worked-out-logic.md).
-    role === 'guide' ? Button({
-      icon: 'plus', variant: 'link', size: 's', 'data-key': 'fl-add-wait', style: 'align-self:flex-start',
-      onclick: async () => { let id = null; await change(context, (f) => { id = addWaitPage(f).id; }, 'Wait step added'); if (id) { await openAt(flow.id, id); context.act.refresh(); } },
-    }, 'Add a step that waits') : null);
-}
-
 function contractTable(context, flow, rows = contract(flow)) {
   const name = (ids) => ids.map((id) => pageOf(flow, id)?.name).filter(Boolean).join(', ');
   return h('div', { class: 'stack', style: 'gap:6px' },
-    h('div', { class: 'sec-title' }, h('span', {}, 'Fields'), h('span', {}, 'what goes from the pages to the forms')),
+    Paragraph({ muted: true }, 'What goes from the pages to the forms.'),
     rows.length ? rows.map((r) => {
       const id = `fl-f-${r.key}`;
       const status = r.derive !== undefined ? ['ok', 'Worked out'] : r.manual ? ['', 'Typed by the caseworker'] : r.gathered.length ? ['ok', `✓ From ${name(r.gathered)}`] : r.needed.length ? [r.required.length ? 'bad' : 'warn', 'Not gathered yet'] : ['warn', 'Not used'];
@@ -1040,49 +1009,160 @@ async function flushText(flowId) {
 // Back to all flows: over the flow's tabs when it has them, else at the top of its overview.
 const backToList = (context) => Button({ icon: 'back', variant: 'link', size: 's', 'data-key': 'fl-back-list', style: 'align-self:flex-start', onclick: async () => { await openAt(null); context.act.refresh(); } }, 'All flows');
 
-function overview(context, flow, issues, { back = true, add = null, facts = factsOf(flow) } = {}) {
-  const { act } = context;
+// ------------------------------------------------------------------ the flow, as Casework shows a case of it
+
+// A flow is drawn as Casework draws a case of it: its steps in the caseworker's order down a rail, each with its
+// state, and the step being changed open in place under its row. Where you are is always in view (the bar under the
+// tabs); everything about the flow as a whole is folded under the steps.
+
+// Folded or open, by key, across redraws: what the person opened stays open.
+const folds = new Map();
+function fold({ key, dataKey, title, status = null, open = false, class: extra }, ...children) {
+  return Section({
+    'data-key': dataKey, class: ['fold', extra].filter(Boolean).join(' '), title, status,
+    open: folds.has(key) ? folds.get(key) : open, ontoggle: (e) => { folds.set(key, e.currentTarget.open); },
+  }, ...children);
+}
+
+// The step a page is: a page a fetch step fetches is its step's.
+const stepIdOf = (page) => (page ? page.parent || page.id : null);
+// ok, bad or todo, from the page's status pill.
+const toneOf = (pill) => (/\bok\b/.test(pill?.props?.class || '') ? 'ok' : /\bbad\b/.test(pill?.props?.class || '') ? 'bad' : 'todo');
+// A step's own status, with the pages it fetches.
+function stepPill(flow, page, issues) {
+  const kids = flow.pages.filter((p) => p.parent === page.id);
+  const own = pageStatus(flow, page, issues);
+  const bad = kids.map((k) => pageStatus(flow, k, issues)).find((x) => toneOf(x) === 'bad');
+  return bad && toneOf(own) !== 'bad' ? h('span', { class: 'pill bad' }, 'A problem in its pages') : own;
+}
+
+// The step opened last, so a newly opened one is brought into view once.
+let railOpen = null;
+
+function stepsRail(context, flow, issues, open) {
+  const order = journeyOf(flow);
+  const here = flowPageHere(flow, context.ui.page?.url);
+  const hereId = stepIdOf(here);
+  const openId = stepIdOf(open);
+  const pills = order.map((p) => stepPill(flow, p, issues));
+  const tones = pills.map(toneOf);
+  const ready = tones.filter((t) => t === 'ok').length;
+  if (openId !== railOpen && openId && typeof requestAnimationFrame === 'function') requestAnimationFrame(() => document.querySelector('.fl-rail .step.open')?.scrollIntoView?.({ block: 'start' }));
+  railOpen = openId;
+  const toggle = async (p, isOpen) => { await stopFlowPicking(); await openAt(flow.id, isOpen ? null : p.id); context.act.refresh(); };
+  return h('div', { class: 'card steps flowux fl-rail', role: 'region', 'aria-label': 'Steps', 'data-key': 'fl-rail' },
+    h('div', { class: 'steps-head' },
+      h('h3', {}, flow.name || 'Untitled flow'),
+      h('span', { class: 'muted', 'data-key': 'fl-ready' }, order.length ? `${ready} of ${plural(order.length, 'step')} ready` : 'No steps yet')),
+    order.length ? h('div', { class: 'steps-meter', 'aria-hidden': 'true' }, order.map((p, i) => h('i', { class: p.id === openId ? 'open' : tones[i] === 'ok' ? 'done' : tones[i] === 'bad' ? 'bad' : '' }))) : null,
+    h('ol', { class: 'steps-rail plain' }, order.map((p, i) => {
+      const isOpen = p.id === openId;
+      const isHere = p.id === hereId;
+      return h('li', { class: `step${tones[i] === 'ok' ? ' done' : tones[i] === 'bad' ? ' bad' : ''}${isOpen ? ' open' : ''}${isHere ? ' here' : ''}`, 'data-key': `fl-row-${p.id}` },
+        h('div', { class: 'step-row' },
+          Button({
+            class: 'step-name', 'data-key': `fl-page-${p.id}`, 'aria-expanded': String(isOpen), 'aria-current': isOpen ? 'step' : undefined,
+            'aria-controls': isOpen ? 'fl-step-body' : undefined, onclick: () => toggle(p, isOpen),
+          },
+          h('span', { class: 'step-dot', 'aria-hidden': 'true' }, tones[i] === 'ok' ? '✓' : String(i + 1)),
+          h('span', { class: 'step-title' }, h('span', { class: 'sr' }, `Step ${i + 1}: `), p.name,
+            h('span', { class: 'sr' }, `, ${roleName(p).toLowerCase()}, ${pills[i].props.children}`))),
+          isHere ? h('span', { class: 'step-tag here' }, 'This page') : !isOpen && tones[i] !== 'ok' ? h('span', { class: 'step-tag', 'aria-hidden': 'true' }, pills[i]) : null),
+        isOpen ? h('div', { class: 'step-body', id: 'fl-step-body', 'data-key': 'fl-step-body' }, stepBody(context, flow, p, open, issues, { at: i, order })) : null);
+    }), addRow(context, flow)));
+}
+
+// The open step: what it is, its state, moving it, then its editor.
+function stepBody(context, flow, step, page, issues, { at, order }) {
+  const tested = page.draft && testCurrent(page.draft) && page.draft.tested.ok;
+  return [
+    h('div', { class: 'row between fl-step-top' },
+      h('span', { class: 'step-kind muted' }, page.parent ? `Page ${step.name} fetches` : roleName(step)),
+      h('span', { class: 'row', style: 'gap:10px;flex-wrap:nowrap' },
+        page.parent ? null : stepPill(flow, step, issues),
+        ['input', 'output'].includes(page.role) ? Button({ variant: 'link', size: 's', style: 'white-space:nowrap', 'data-key': 'fl-tpl', onclick: () => openTemplate(context, { flow, page }) }, 'Template') : null)),
+    tested ? useChangedButton(context, flow) : null,
+    pageEditorBody(context, flow, page, issues),
+    page.parent ? null : h('div', { class: 'row', 'data-key': 'fl-move' },
+      h('span', { class: 'muted' }, 'Move it'),
+      Button({ icon: 'arrow-up', size: 's', 'data-key': `fl-up-${step.id}`, 'aria-label': `Move ${step.name} earlier`, disabled: at === 0, onclick: () => change(context, (f) => moveStep(f, step.id, -1)) }, 'Earlier'),
+      Button({ icon: 'arrow-down', size: 's', 'data-key': `fl-down-${step.id}`, 'aria-label': `Move ${step.name} later`, disabled: at === order.length - 1, onclick: () => change(context, (f) => moveStep(f, step.id, 1)) }, 'Later')),
+  ];
+}
+
+// The rail's last row: Add a step, folded until it's wanted. It says This tab when the tab's page could be added.
+function addRow(context, flow) {
+  const offer = tabOffer(context, flow) === 'yes';
+  const open = addOpen(flow);
+  return h('li', { class: `step fl-add-row${open ? ' open' : ''}`, 'data-key': 'fl-add-row' },
+    h('details', { open, ontoggle: (e) => { if (e.currentTarget.open !== open) { folds.set(addKey(flow), e.currentTarget.open); if (!e.currentTarget.open) flowUi.addAfter = null; context.act.render(); } } },
+      h('summary', { class: 'step-row', 'data-key': 'fl-add-open' },
+        h('span', { class: 'step-name' },
+          h('span', { class: 'step-dot', 'aria-hidden': 'true' }, drawIcon('plus')),
+          h('span', { class: 'step-title' }, 'Add a step')),
+        offer ? h('span', { class: 'step-tag here', title: 'The page in this tab isn’t one of the flow’s steps' }, 'This tab') : null),
+      h('div', { class: 'step-body' }, addPageCard(context, flow))));
+}
+
+// Close the open step: the flow's steps, all folded.
+function closeStep(context, flow) {
+  return Button({ icon: 'check', size: 's', 'data-key': 'fl-page-done', 'aria-label': 'Close this step', onclick: async () => { await stopFlowPicking(); await openAt(flow.id); context.act.refresh(); } }, 'Close');
+}
+
+// Where you are, kept in view under the tabs: the step open, and the ones either side of it.
+function whereBar(context, flow, open) {
+  const order = journeyOf(flow);
+  if (!order.length) return null;
+  const at = order.findIndex((p) => p.id === stepIdOf(open));
+  const go = async (p) => { await stopFlowPicking(); await openAt(flow.id, p ? p.id : null); context.act.refresh(); };
+  const prev = at > 0 ? order[at - 1] : null;
+  const next = order[at + 1] || null;
+  return h('nav', { class: `fl-where${at >= 0 ? ' on' : ''}`, 'aria-label': 'Where you are in the flow', 'data-key': 'fl-where' },
+    Button({ variant: 'icon', icon: 'chevron-left', 'data-key': 'fl-prev', label: prev ? `Previous step: ${prev.name}` : 'No step before this one', disabled: !prev, onclick: () => go(prev) }),
+    at >= 0 ? h('span', { class: 'fl-where-text' },
+      h('span', { class: 'fl-where-at', 'data-key': 'fl-step-of' }, `Step ${at + 1} of ${order.length}`),
+      h('b', {}, open.parent ? `${order[at].name}: ${open.name}` : open.name))
+      : h('span', { class: 'fl-where-text muted', 'data-key': 'fl-step-of-none' }, `${plural(order.length, 'step')}. Open one to change it.`),
+    Button({ variant: 'icon', icon: 'chevron-right', 'data-key': 'fl-next', label: next ? `Next step: ${next.name}` : 'No step after this one', disabled: !next, onclick: () => go(next) }),
+    at >= 0 ? Button({ variant: 'icon', icon: 'close', 'data-key': 'fl-where-close', label: 'Close this step', onclick: () => go(null) }) : null);
+}
+
+// A Tag from a status pill's tone and words.
+const tagOf = ([tone, text]) => Tag({ colour: { ok: 'green', bad: 'red', warn: 'yellow' }[tone] || 'grey' }, text);
+
+function fieldsTag(rows) {
+  const short = rows.filter((r) => r.derive === undefined && !r.manual && !r.gathered.length && r.required.length).length;
+  return tagOf(short ? ['bad', `${short} not gathered`] : rows.length ? ['ok', plural(rows.length, 'field')] : ['', 'None yet']);
+}
+
+function builder(context, flow, issues, { back = true, add = null, facts = factsOf(flow), page = null } = {}) {
+  const rows = facts.rows ??= contract(flow);
+  const timelines = flow.timelines || [];
+  const id = flow.id;
   return [
     back ? backToList(context) : null,
     add,
-    h('div', { class: 'card stack' },
-      h('label', { class: 'field' }, 'Name of the flow',
+    page ? null : useChangedButton(context, flow),
+    whereBar(context, flow, page),
+    stepsRail(context, flow, issues, page),
+    fold({ key: `${id}:about`, dataKey: 'fl-fold-about', title: 'About this flow', open: !String(flow.name || '').trim() || !flow.pages.length, status: flow.guidance?.trim() ? null : Tag({}, 'No guidance') },
+      h('label', { class: 'field' }, 'Name',
         draftInput('fl-name', { type: 'text', value: flow.name, placeholder: 'e.g. Discretionary housing payment', oninput: (e) => saveText(context, flow.id, 'name', e.target.value), onchange: (e) => saveText(context, flow.id, 'name', e.target.value, true) })),
-      h('label', { class: 'field' }, 'Guidance (optional)',
-        h('span', { class: 'hint' }, 'Describe the flow: what it’s for, which form it fills, which pages hold what, and anything the caseworker types themselves. The AI reads this with each page, after the usual redaction preview. Saved as you type.'),
-        draftInput('fl-guidance', { rows: 6, value: flow.guidance, oninput: (e) => saveText(context, flow.id, 'guidance', e.target.value), onchange: (e) => saveText(context, flow.id, 'guidance', e.target.value, true) }, 'textarea'))),
-    procedurePanel(context, flow),
-    h('div', { class: 'sec-title' }, h('span', {}, '1. Forms to fill'), h('span', {}, 'start here')),
-    Paragraph({ muted: true }, 'The forms say what the flow has to collect.'),
-    pageList(context, flow, 'output', issues),
-    h('div', { class: 'sec-title' }, h('span', {}, '2. Pages to clip from')),
-    Paragraph({ muted: true }, 'Where each value the forms need comes from.'),
-    pageList(context, flow, 'input', issues),
-    h('div', { class: 'sec-title' }, h('span', {}, '3. Pages to visit'), h('span', {}, 'optional')),
-    Paragraph({ muted: true }, 'Pages the caseworker goes through that Power Loader doesn’t clip or fill: where a case starts, such as a list to pick the next case from, or a search page.'),
-    pageList(context, flow, 'guide', issues),
-    h('div', { class: 'sec-title' }, h('span', {}, '4. Screenshots to read'), h('span', {}, 'optional')),
-    Paragraph({ muted: true }, 'Values from a system Power Loader can’t clip, such as a desktop app: the caseworker snips it and pastes it in, and OCR on this computer reads the values, or the case reference.'),
-    pageList(context, flow, 'scan', issues),
-    h('div', { class: 'sec-title' }, h('span', {}, '5. Emails to send'), h('span', {}, 'optional')),
-    Paragraph({ muted: true }, 'An email written from the case’s values, opened in the caseworker’s own email app to check and send.'),
-    pageList(context, flow, 'email', issues),
-    h('div', { class: 'sec-title' }, h('span', {}, '6. Pages to fetch'), h('span', {}, 'optional')),
-    Paragraph({ muted: true }, 'Pages the caseworker doesn’t need to open: when they press the step’s button on its page, Power Loader fetches them from the same system, reads each with its page’s template and adds the values to the case.'),
-    pageList(context, flow, 'fetch', issues),
-    h('div', { class: 'sec-title' }, h('span', {}, '7. Documents to make'), h('span', {}, 'optional')),
-    Paragraph({ muted: true }, 'A Word document, such as a letter, filled in from the case. Write its words here, or give a Word template. The caseworker saves it on their computer, to check and send.'),
-    pageList(context, flow, 'document', issues),
-    h('div', { class: 'sec-title' }, h('span', {}, '8. External applications'), h('span', {}, 'optional')),
-    Paragraph({ muted: true }, EXTERNAL_LINE),
-    pageList(context, flow, 'external', issues),
-    memo(facts, () => contractTable(context, flow, facts.rows ??= contract(flow)), `fx-${failedSaves}`),
-    stepsSection(context, flow, issues),
-    timelinesSection(context, flow, issues),
+      h('label', { class: 'field' }, h('span', { class: 'row', style: 'gap:6px' }, 'Guidance (optional)',
+        Info({ label: 'About the guidance' }, 'What the flow is for, which form it fills, which pages hold what, and anything the caseworker types themselves. The AI reads it with each page, after the usual redaction preview.')),
+      draftInput('fl-guidance', { rows: 5, value: flow.guidance, oninput: (e) => saveText(context, flow.id, 'guidance', e.target.value), onchange: (e) => saveText(context, flow.id, 'guidance', e.target.value, true) }, 'textarea')),
+      flow.guidance?.trim() ? h('div', { class: 'row', style: 'gap:6px' },
+        Button({ variant: 'magic', size: 's', 'data-key': 'fl-steps-ai', disabled: context.aiBusy, onclick: () => askSteps(context, flow) }, context.aiBusy ? [h('span', { class: 'spinner' }), scanStatus('Waiting for the AI…')] : '✦ Write the steps from the guidance'),
+        Info({ label: 'About writing the steps' }, 'Sends your guidance and the pages’ names and link shapes. Steps you’ve written are kept.')) : null,
+      procedurePanel(context, flow)),
+    fold({ key: `${id}:fields`, dataKey: 'fl-fold-fields', title: 'Fields', status: fieldsTag(rows) },
+      memo(facts, () => contractTable(context, flow, rows), `fx-${failedSaves}`)),
+    fold({ key: `${id}:timelines`, dataKey: 'fl-fold-timelines', title: 'Timelines', status: Tag({}, timelines.length ? String(timelines.length) : 'None') },
+      timelinesSection(context, flow, issues)),
     patternsCard(context, flow, { save: (fn, done) => change(context, fn, done), open: patternsOpen.has(flow.id) || undefined, ontoggle: (e) => { if (e.target.open) patternsOpen.add(flow.id); else patternsOpen.delete(flow.id); }, leaks: patternLeaksHere(context, flow) }),
     memo(facts, () => routesSection(flow, facts.routes ??= routesOfFlow(flow))),
-    problemsList(context, flow, issues),
-    useChangedButton(context, flow),
+    fold({ key: `${id}:checks`, dataKey: 'fl-fold-checks', title: 'Checks', status: tagOf(checksPill(flow, issues)) },
+      problemsList(context, flow, issues, { head: false })),
     Paragraph({ muted: true }, `Saved on this computer as you go${flow.exported ? `. Exported ${time(flow.exported.at)}${exportedNow(flow) ? '' : ', changed since'}` : ''}.`),
     flowFoot(context, flow, issues),
   ];
@@ -1143,7 +1223,7 @@ function moreMenu(key, label, items) {
     },
     onkeydown: (e) => { if (e.key === 'Escape' && e.currentTarget.open) { e.preventDefault(); close(e.currentTarget); e.currentTarget.querySelector('summary')?.focus(); } },
   },
-  h('summary', { 'aria-label': label, title: label, 'data-key': `${key}-btn` }, 'More'),
+  h('summary', { 'aria-label': label, title: label, 'data-key': `${key}-btn` }, 'More', drawIcon('chevron-up')),
   h('ul', { class: 'plain more-menu-list' }, items.map((x) => h('li', {},
     Button({ icon: x.icon, size: 's', variant: x.danger ? 'link-warning' : 'link', 'data-key': x.key, 'aria-describedby': x.hint ? `${x.key}-hint` : undefined, onclick: (e) => { close(e.currentTarget.closest('details')); x.run(); } }, x.text),
     x.hint ? h('span', { class: 'muted more-menu-hint', id: `${x.key}-hint` }, x.hint) : null))));
@@ -1163,10 +1243,10 @@ function whereCard(context, flow, page) {
   const onWeb = isWeb(ui.page?.url);
   const here = pageMatches(page, ui.page?.url, E.matchUrl);
   const kind = page.role === 'output' ? 'form' : 'page';
-  if (page.draft && here && ui.info?.access) return null;
   const bind = async () => {
     const values = await pageValues(ui.page.id).catch(() => []);
     await stopFlowPicking();
+    folds.set(`${page.id}:where`, false);
     await change(context, (f) => bindPage(f, page.id, { url: ui.page.url, title: ui.page.title, values, known: knownValues(context, flow.id, page.id) }), `${page.name}: using ${ui.page.title || ui.page.url}`);
   };
   // A page the site rules block can't be part of a flow: the button says why.
@@ -1188,24 +1268,34 @@ function whereCard(context, flow, page) {
     try { url = new URL(/^https?:\/\//.test(raw) ? raw : `https://${raw}`).href; } catch { announce('Paste the page’s address, such as https://forms.example.gov.uk/apply'); return; }
     if (!page.draft) await updateFlow(flow.id, (f) => { pageOf(f, page.id).url = url; }).catch(() => {});
     await act.openUrl(url);
-    announce(`Opening ${url}. When it has loaded, choose Use the current ${kind}.`);
+    announce(`Opening ${url}. When it has loaded, choose Use this tab.`);
   };
-  return h('div', { class: 'notice magic stack', style: 'gap:10px' },
-    Paragraph({}, h('b', {}, page.draft ? `This ${kind} is made on another page. Go back to it to change it, or use a different one.` : page.role === 'output' ? 'Which form does this flow fill?' : 'Which page has the values?')),
-    h('div', { class: 'stack', style: 'gap:4px' },
-      Button({
-        variant: 'primary', 'data-key': 'fl-bind', style: 'align-self:flex-start', disabled: !onWeb || !!blocked,
-        title: blocked ? BLOCKED_SITE : undefined, onclick: useCurrent,
-      }, page.draft ? `Use the current ${kind} instead` : `Use the current ${kind}`),
-      blocked ? h('span', { 'data-key': 'fl-blocked' }, `${BLOCKED_SITE}.`) : null,
-      onWeb ? (ui.info?.access ? null : h('span', { class: 'muted' }, 'Firefox asks you to allow Power Loader on this site first.'))
-        : h('span', { class: 'muted' }, `This tab isn’t showing a web page. Go to the ${kind}, or paste its address below.`)),
-    h('div', { class: 'stack', style: 'gap:4px' },
-      h('label', { for: 'fl-goto-url' }, page.draft && known ? `Or go back to it:` : `Or paste the ${kind}’s address:`),
-      h('div', { class: 'row', style: 'flex-wrap:nowrap' },
+  // Use this tab, or open an address and use it once it has loaded.
+  const choices = (again) => h('div', { class: 'stack', style: 'gap:8px', 'data-key': 'fl-where-choices' },
+    Button({
+      variant: 'primary', icon: 'check', 'data-key': 'fl-bind', style: 'align-self:flex-start', disabled: !onWeb || !!blocked,
+      title: blocked ? BLOCKED_SITE : undefined, onclick: useCurrent,
+    }, again ? 'Use this tab instead' : 'Use this tab'),
+    blocked ? h('span', { 'data-key': 'fl-blocked' }, `${BLOCKED_SITE}.`) : null,
+    onWeb ? (ui.info?.access ? null : h('span', { class: 'muted' }, 'Firefox asks you to allow Power Loader on this site.'))
+      : h('span', { class: 'muted' }, 'This tab isn’t a web page.'),
+    h('label', { class: 'field', for: 'fl-goto-url', style: 'margin-bottom:-4px' }, 'Or open an address'),
+    h('div', { class: 'row', style: 'flex-wrap:nowrap;gap:6px' },
         h('input', { type: 'url', id: 'fl-goto-url', 'data-key': 'fl-goto-url', value: known, placeholder: 'https://…', onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } } }),
-        Button({ icon: 'external', size: 's', 'data-key': 'fl-goto', onclick: go }, 'Go to it')),
-      page.role === 'input' ? h('span', { class: 'muted' }, 'A real record is fine: nothing from it is kept in the flow.') : null));
+        Button({ icon: 'external', 'data-key': 'fl-goto', onclick: go }, 'Open')),
+    page.role === 'input' ? h('span', { class: 'muted' }, 'A real record is fine: nothing from it is kept.') : null);
+  // Not made yet: which page it is, with the ways to choose it.
+  if (!page.draft) {
+    return h('div', { class: 'notice magic stack', style: 'gap:10px' },
+      Paragraph({}, h('b', {}, page.role === 'output' ? 'Which form does this flow fill?' : 'Which page has the values?')),
+      choices(false));
+  }
+  // Made: folded, so a page that is the right one but reads wrong for now isn't crowded by the ways to replace it.
+  const inTab = here && ui.info?.access;
+  return fold({ key: `${page.id}:where`, dataKey: 'fl-fold-where', title: kind === 'form' ? 'Form' : 'Page', status: Tag({ colour: inTab ? 'green' : 'grey' }, inTab ? 'This tab' : `Another ${kind}`) },
+    known ? h('div', { class: 'row' }, Paragraph({ muted: true, as: 'span', style: 'min-width:0;overflow-wrap:anywhere' }, h('code', {}, known)),
+      inTab ? null : Button({ variant: 'link', size: 's', icon: 'external', 'data-key': 'fl-open-made', onclick: () => act.openUrl(known) }, `Open that ${kind}`)) : null,
+    choices(true));
 }
 
 function selectedBar(context, flow, page) {
@@ -1263,9 +1353,14 @@ function fieldRows(context, flow, page) {
       h('div', { class: 'row between', style: 'flex-wrap:nowrap' },
         h('b', {}, f.label, (page.required || []).includes(key) ? h('span', { class: 'muted', title: 'Required' }, ' *') : null,
           isAddedField(flow, key) ? h('span', { class: 'pill', style: 'margin-left:6px;font-weight:normal', 'data-key': `${id}-added`, title: f.added === 'ai' ? 'The assistant added it while grounding, for a value this page shows. The procedure is unchanged.' : 'You added it. The procedure is unchanged.' }, 'Added: not from the procedure') : null),
-        h('span', { class: 'row', style: 'gap:8px;flex-wrap:nowrap' },
-          Button({ variant: 'link', size: 's', 'data-key': `${id}-map`, disabled: !flowUi.picking, onclick: () => { flowUi.target = key; flowUi.selected = null; announce(`Click ${page.role === 'output' ? 'the box' : 'the value'} for ${f.label} on the page`); context.act.render(); } }, p ? 'Change' : page.role === 'output' ? 'Choose its box' : 'Find it'),
-          p ? Button({ variant: 'link', size: 's', 'data-key': `${id}-rm`, onclick: () => changePage(context, (fl, pg) => unmapKey(pg, key), `${f.label} removed from this page`) }, 'Not this') : null)),
+        h('span', { class: `row${p ? ' fl-pick-acts' : ''}`, style: 'gap:8px;flex-wrap:nowrap' },
+          // Once found: an edit and a delete drawing, each named for screen readers and in its tooltip.
+          Button({
+            variant: p ? 'icon' : 'link', size: 's', 'data-key': `${id}-map`, disabled: !flowUi.picking,
+            ...(p ? { icon: 'edit', label: `Change ${page.role === 'output' ? 'the box' : 'the value'} for ${f.label}` } : {}),
+            onclick: () => { flowUi.target = key; flowUi.selected = null; announce(`Click ${page.role === 'output' ? 'the box' : 'the value'} for ${f.label} on the page`); context.act.render(); },
+          }, p ? null : page.role === 'output' ? 'Choose its box' : 'Find it'),
+          p ? Button({ variant: 'icon', size: 's', icon: 'trash', style: 'color:var(--danger)', label: `Not this: remove ${f.label} from this page`, 'data-key': `${id}-rm`, onclick: () => changePage(context, (fl, pg) => unmapKey(pg, key), `${f.label} removed from this page`) }) : null)),
       p ? h('div', { class: 'row', style: 'gap:4px;flex-wrap:wrap' },
         page.role === 'output' ? h('span', {}, 'Box: ', h('b', {}, box?.label || p.box), ruleWords(p) ? h('span', { class: 'muted' }, ` · ${ruleWords(p)}`) : null) : h('span', {}, 'Reads ', h('b', {}, probe && probe.value != null ? String(probe.value) : cand ? `‘${cand.value}’` : '…')),
         howPill(p)) : h('span', { class: 'muted' }, elsewhere.length ? `Found on ${elsewhere.join(', ')}. Find it here too only if this page is another source.` : page.role === 'output' ? 'No box yet' : 'Not found on this page yet'),
@@ -1308,23 +1403,6 @@ function useChangedButton(context, flow) {
   return Button({ variant: 'primary', size: 's', 'data-key': 'fl-use-changed', onclick: () => act.useChangedFlow(flow.id) }, 'Use the changed flow for this case');
 }
 
-// Where this page is in the flow, at the top of its editor, as Casework shows its step.
-function stepOfLine(flow, page) {
-  const order = journeyOf(flow);
-  const at = order.findIndex((p) => p.id === (page.parent || page.id));
-  return at < 0 ? null : Paragraph({ muted: true, 'data-key': 'fl-step-of' }, `Step ${at + 1} of ${flow.name || 'the flow'}`);
-}
-
-function pageEditor(context, flow, page, issues) {
-  // A page added from a case, once it passes its test: the open case can take the changed flow.
-  const tested = page.draft && testCurrent(page.draft) && page.draft.tested.ok;
-  return [
-    tested ? useChangedButton(context, flow) : null,
-    h('div', { class: 'row between' }, stepOfLine(flow, page),
-      ['input', 'output'].includes(page.role) ? Button({ variant: 'link', size: 's', 'data-key': 'fl-tpl', onclick: () => openTemplate(context, { flow, page }) }, 'Its template') : null),
-    pageEditorBody(context, flow, page, issues)];
-}
-
 // A page to clip's saved address, when it keeps more than a plain address (a query, an app's route), for the
 // person to check it holds nobody's details; or why none is saved.
 function savedAddressLine(page) {
@@ -1357,9 +1435,7 @@ function pageEditorBody(context, flow, page, issues) {
     : aiKeys ? `✦ Find ${aiKeys.map((k) => flow.fields[k]?.label || k).join(', ')} with AI` : mapped ? '✦ Ask the AI again' : '✦ Make the template with AI';
   const t = page.draft?.tested;
   return [
-    Button({ icon: 'back', 'aria-label': `Back to ${(page.parent && pageOf(flow, page.parent)?.name) || flow.name || 'the flow'}`, variant: 'link', size: 's', 'data-key': 'fl-back', style: 'align-self:flex-start', onclick: back}, 'Back'),
     h('div', { class: 'card', style: 'border:2px solid var(--magic)' },
-      h('div', { class: 'ctx-head' }, h('span', { class: `pill ${page.role === 'output' ? 'acc' : 'magic'}` }, page.parent ? 'Page to fetch' : ROLES[page.role]), h('strong', {}, page.name)),
       page.parent ? Paragraph({ muted: true }, `${pageOf(flow, page.parent)?.name || 'A fetch step'} fetches this page without showing it. Make its template here, on the real page, as for any page to clip; then test it as fetched.`) : null,
       h('label', { class: 'field' }, 'Name',
         h('input', { type: 'text', 'data-key': 'fl-page-name', value: page.name, onchange: (e) => changePage(context, (f, p) => renamePage(p, e.target.value)) })),
@@ -1400,7 +1476,7 @@ function pageEditorBody(context, flow, page, issues) {
     page.parent ? null : notesEditor(context, flow, page),
     problemsList(context, flow, issues.filter((i) => i.pageId === page.id || (page.role === 'input' && i.code === 'not-gathered')), { title: 'This page’s checks', page: true }),
     h('div', { class: 'row' },
-      Button({ icon: 'back', 'aria-label': page.parent ? 'Back to the step' : 'Back to the flow', size: 's', 'data-key': 'fl-page-done', onclick: back }, 'Back'),
+      page.parent ? Button({ icon: 'back', size: 's', 'data-key': 'fl-page-done', onclick: back }, 'Back to the step') : closeStep(context, flow),
       pagesOf(flow, page.role).length > 1 ? Button({
         variant: 'link-warning', size: 's', 'data-key': 'fl-page-rm',
         onclick: async () => {
@@ -1675,9 +1751,7 @@ function jsonEditor(context, flow, page, issues) {
   };
   const mapped = Object.keys(page.draft.profile.fields || {}).length > 0;
   return [
-    Button({ icon: 'back', 'aria-label': `Back to ${step?.name || flow.name || 'the flow'}`, variant: 'link', size: 's', 'data-key': 'fl-back', style: 'align-self:flex-start', onclick: back}, 'Back'),
     h('div', { class: 'card stack', style: 'border:2px solid var(--magic);gap:8px', 'data-key': 'fl-json' },
-      h('div', { class: 'ctx-head' }, h('span', { class: 'pill magic' }, 'Data to fetch'), h('strong', {}, page.name)),
       Paragraph({ muted: true }, `${step?.name || 'A fetch step'} fetches this data (JSON) without showing it. Fetch a sample from this tab, then pick the values the forms need from it.`),
       h('label', { class: 'field' }, 'Name',
         h('input', { type: 'text', 'data-key': 'fl-page-name', value: page.name, onchange: (e) => changePage(context, (f, p) => renamePage(p, e.target.value)) })),
@@ -1804,9 +1878,7 @@ function fetchEditor(context, flow, page, issues) {
         }, 'Remove')));
   };
   return [
-    Button({ icon: 'back', 'aria-label': `Back to ${flow.name || 'the flow'}`, variant: 'link', size: 's', 'data-key': 'fl-back', style: 'align-self:flex-start', onclick: async () => { await openAt(flow.id); act.refresh(); }}, 'Back'),
     h('div', { class: 'card stack', style: 'border:2px solid var(--magic);gap:8px' },
-      h('div', { class: 'ctx-head' }, h('span', { class: 'pill' }, ROLES.fetch), h('strong', {}, page.name)),
       h('label', { class: 'field' }, 'Name',
         h('input', { type: 'text', 'data-key': 'fl-page-name', value: page.name, onchange: (e) => changePage(context, (f, p) => renamePage(p, e.target.value)) })),
       Paragraph({ muted: true }, 'The caseworker presses this step’s button on its page. Power Loader then fetches each page below from the same system, reads it with that page’s template, and adds the values to the case. Nothing is fetched until they press it.'),
@@ -1836,7 +1908,7 @@ function fetchEditor(context, flow, page, issues) {
     stepEditor(context, flow, page),
     problemsList(context, flow, issues.filter((i) => i.pageId === page.id || reqs.some((r) => r.pageId === i.pageId)), { title: 'This step’s checks', page: true }),
     h('div', { class: 'row' },
-      Button({ icon: 'back', 'aria-label': 'Back to the flow', size: 's', 'data-key': 'fl-page-done', onclick: async () => { await openAt(flow.id); act.refresh(); } }, 'Back'),
+      closeStep(context, flow),
       Button({
         variant: 'link-warning', size: 's', 'data-key': 'fl-page-rm',
         onclick: async () => {
@@ -1857,6 +1929,7 @@ function guideEditor(context, flow, page, issues) {
   const here = !!(page.match && ui.page?.url && E.matchUrl(page.match, ui.page.url));
   const use = async () => {
     const values = ui.info?.access ? await pageValues(ui.page.id).catch(() => []) : [];
+    folds.set(`${page.id}:where`, false);
     await change(context, (f) => bindPage(f, page.id, { url: ui.page.url, title: ui.page.title, values }), `${page.name}: using ${ui.page.title || ui.page.url}`);
   };
   const go = async () => {
@@ -1867,30 +1940,27 @@ function guideEditor(context, flow, page, issues) {
     await act.openUrl(url);
   };
   return [
-    Button({ icon: 'back', 'aria-label': `Back to ${flow.name || 'the flow'}`, variant: 'link', size: 's', 'data-key': 'fl-back', style: 'align-self:flex-start', onclick: async () => { await openAt(flow.id); act.refresh(); }}, 'Back'),
     h('div', { class: 'card', style: 'border:2px solid var(--magic)' },
-      h('div', { class: 'ctx-head' }, h('span', { class: 'pill' }, ROLES.guide), h('strong', {}, page.name)),
       h('label', { class: 'field' }, 'Name',
         h('input', { type: 'text', 'data-key': 'fl-page-name', value: page.name, onchange: (e) => changePage(context, (f, p) => renamePage(p, e.target.value)) })),
       Paragraph({ muted: true }, 'Power Loader doesn’t read or fill this page. It shows the caseworker what to do here and where to go next.'),
-      page.url ? Paragraph({}, 'Address: ', h('code', {}, page.url), here ? h('span', { class: 'pill ok', style: 'margin-left:6px' }, '✓ This tab') : null) : null,
-      addressFromSystem(page) ? h('div', { class: 'row', 'data-key': 'fl-system-address' },
-        h('span', { class: 'muted' }, 'This is the system’s start page.'),
-        Button({ size: 's', 'data-key': 'fl-system-ok', onclick: () => change(context, (f) => { confirmVisits(f, [page.id]); }, `${page.name}: address checked`) }, 'It’s the right page')) : null,
-      here ? null : h('div', { class: 'notice magic stack', style: 'gap:8px' },
-        Button({ variant: 'primary', 'data-key': 'fl-bind', style: 'align-self:flex-start', disabled: !onWeb || !!ui.info?.blocked?.navigate, title: ui.info?.blocked?.navigate ? BLOCKED_SITE : undefined, onclick: use }, page.url ? 'Use the current page instead' : 'Use the current page'),
+      // No address yet: the ways to choose it. With one: folded under Its page.
+      ((choices) => (page.url ? fold({ key: `${page.id}:where`, dataKey: 'fl-fold-where', title: 'Page', status: Tag({ colour: here ? 'green' : 'grey' }, here ? 'This tab' : 'Another page') },
+        h('div', { class: 'row' }, Paragraph({ muted: true, as: 'span', style: 'min-width:0;overflow-wrap:anywhere' }, h('code', {}, page.url))), choices) : choices))(h('div', { class: page.url ? 'stack' : 'notice magic stack', style: 'gap:8px', 'data-key': 'fl-where-choices' },
+        page.url ? null : Paragraph({}, h('b', {}, 'Which page is it?')),
+        Button({ variant: 'primary', icon: 'check', 'data-key': 'fl-bind', style: 'align-self:flex-start', disabled: !onWeb || !!ui.info?.blocked?.navigate, title: ui.info?.blocked?.navigate ? BLOCKED_SITE : undefined, onclick: use }, page.url ? 'Use this tab instead' : 'Use this tab'),
         onWeb && ui.info?.blocked?.navigate ? h('span', { 'data-key': 'fl-blocked' }, `${BLOCKED_SITE}.`) : null,
-        onWeb ? null : h('span', { class: 'muted' }, 'This tab isn’t showing a web page.'),
-        h('label', { for: 'fl-goto-url' }, 'Or paste its address:'),
-        h('div', { class: 'row', style: 'flex-wrap:nowrap' },
-          h('input', { type: 'url', id: 'fl-goto-url', 'data-key': 'fl-goto-url', value: page.url || '', placeholder: 'https://…', onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } } }),
-          Button({ size: 's', 'data-key': 'fl-goto', onclick: go }, 'Use and go to it')))),
+        onWeb ? null : h('span', { class: 'muted' }, 'This tab isn’t a web page.'),
+        h('label', { class: 'field', for: 'fl-goto-url', style: 'margin-bottom:-4px' }, 'Or open an address'),
+        h('div', { class: 'row', style: 'flex-wrap:nowrap;gap:6px' },
+            h('input', { type: 'url', id: 'fl-goto-url', 'data-key': 'fl-goto-url', value: page.url || '', placeholder: 'https://…', onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } } }),
+            Button({ icon: 'external', 'data-key': 'fl-goto', onclick: go }, 'Open'))))),
     chooseEditor(context, flow, page),
     stepEditor(context, flow, page),
     notesEditor(context, flow, page),
     problemsList(context, flow, issues.filter((i) => i.pageId === page.id), { title: 'This page’s checks', page: true }),
     h('div', { class: 'row' },
-      Button({ icon: 'back', 'aria-label': 'Back to the flow', size: 's', 'data-key': 'fl-page-done', onclick: async () => { await openAt(flow.id); act.refresh(); } }, 'Back'),
+      closeStep(context, flow),
       Button({
         variant: 'link-warning', size: 's', 'data-key': 'fl-page-rm',
         onclick: async () => {
@@ -1910,9 +1980,7 @@ function backEditor(context, flow, page, issues) {
   const { act } = context;
   const choices = backChoices(flow, page);
   return [
-    Button({ icon: 'back', 'aria-label': `Back to ${flow.name || 'the flow'}`, variant: 'link', size: 's', 'data-key': 'fl-back', style: 'align-self:flex-start', onclick: async () => { await openAt(flow.id); act.refresh(); } }, 'Back'),
     h('div', { class: 'card stack', style: 'border:2px solid var(--magic);gap:8px', 'data-key': 'fl-back-card' },
-      h('div', { class: 'ctx-head' }, h('span', { class: 'pill' }, roleName(page)), h('strong', {}, page.name)),
       h('label', { class: 'field' }, 'Name',
         h('input', { type: 'text', 'data-key': 'fl-page-name', value: page.name, onchange: (e) => changePage(context, (f, p) => renamePage(p, e.target.value)) })),
       h('label', { class: 'field' }, 'Goes back to',
@@ -1928,7 +1996,7 @@ function backEditor(context, flow, page, issues) {
         draftInput(`fl-step-${page.id}`, { id: `fl-step-${page.id}`, rows: 2, value: page.step?.text || '', placeholder: 'e.g. Wait for their reply first.', onchange: (e) => changePage(context, (f, p) => setStepText(p, e.target.value), 'Instructions saved') }, 'textarea'))),
     problemsList(context, flow, issues.filter((i) => i.pageId === page.id), { title: 'This step’s checks', page: true, made: false }),
     h('div', { class: 'row' },
-      Button({ icon: 'back', 'aria-label': 'Back to the flow', size: 's', 'data-key': 'fl-page-done', onclick: async () => { await openAt(flow.id); act.refresh(); } }, 'Back'),
+      closeStep(context, flow),
       Button({
         variant: 'link-warning', size: 's', 'data-key': 'fl-page-rm',
         onclick: async () => {
@@ -1946,9 +2014,7 @@ function backEditor(context, flow, page, issues) {
 function waitEditor(context, flow, page, issues) {
   const { act } = context;
   return [
-    Button({ icon: 'back', 'aria-label': `Back to ${flow.name || 'the flow'}`, variant: 'link', size: 's', 'data-key': 'fl-back', style: 'align-self:flex-start', onclick: async () => { await openAt(flow.id); act.refresh(); } }, 'Back'),
     h('div', { class: 'card stack', style: 'border:2px solid var(--magic);gap:8px', 'data-key': 'fl-wait-card' },
-      h('div', { class: 'ctx-head' }, h('span', { class: 'pill' }, roleName(page)), h('strong', {}, page.name)),
       h('label', { class: 'field' }, 'Name',
         h('input', { type: 'text', 'data-key': 'fl-page-name', value: page.name, onchange: (e) => changePage(context, (f, p) => renamePage(p, e.target.value)) })),
       h('label', { class: 'field' }, 'Days to wait',
@@ -1961,7 +2027,7 @@ function waitEditor(context, flow, page, issues) {
         draftInput(`fl-step-${page.id}`, { id: `fl-step-${page.id}`, rows: 2, value: page.step?.text || '', placeholder: 'e.g. Wait 14 days, then check the rent account again.', onchange: (e) => changePage(context, (f, p) => setStepText(p, e.target.value), 'Instructions saved') }, 'textarea'))),
     problemsList(context, flow, issues.filter((i) => i.pageId === page.id), { title: 'This step’s checks', page: true, made: false }),
     h('div', { class: 'row' },
-      Button({ icon: 'back', 'aria-label': 'Back to the flow', size: 's', 'data-key': 'fl-page-done', onclick: async () => { await openAt(flow.id); act.refresh(); } }, 'Back'),
+      closeStep(context, flow),
       Button({
         variant: 'link-warning', size: 's', 'data-key': 'fl-page-rm',
         onclick: async () => {
@@ -1980,16 +2046,14 @@ function waitEditor(context, flow, page, issues) {
 function offPageEditor(context, flow, page, issues, card) {
   const { act } = context;
   return [
-    Button({ icon: 'back', 'aria-label': `Back to ${flow.name || 'the flow'}`, variant: 'link', size: 's', 'data-key': 'fl-back', style: 'align-self:flex-start', onclick: async () => { await openAt(flow.id); act.refresh(); }}, 'Back'),
     h('div', { class: 'card stack', style: 'border:2px solid var(--magic);gap:8px' },
-      h('div', { class: 'ctx-head' }, h('span', { class: 'pill' }, ROLES[page.role]), h('strong', {}, page.name)),
       h('label', { class: 'field' }, 'Name',
         h('input', { type: 'text', 'data-key': 'fl-page-name', value: page.name, onchange: (e) => changePage(context, (f, p) => renamePage(p, e.target.value)) })),
       card),
     stepEditor(context, flow, page),
     problemsList(context, flow, issues.filter((i) => i.pageId === page.id), { title: 'This step’s checks', page: true, made: !OFF_PAGE.includes(page.role) }),
     h('div', { class: 'row' },
-      Button({ icon: 'back', 'aria-label': 'Back to the flow', size: 's', 'data-key': 'fl-page-done', onclick: async () => { await openAt(flow.id); act.refresh(); } }, 'Back'),
+      closeStep(context, flow),
       Button({
         variant: 'link-warning', size: 's', 'data-key': 'fl-page-rm',
         onclick: async () => {
@@ -2027,8 +2091,8 @@ function externalCard(context, flow, page) {
           // The case reference isn't one of the library's fields, so it can't be required by the form.
           k === 'ref' ? null : h('label', { class: 'row', style: 'flex-wrap:nowrap;gap:4px' },
             h('input', { type: 'checkbox', 'data-key': `${id}-req`, checked: (page.required || []).includes(k), onchange: (e) => changePage(context, (fl, pg) => setRequired(pg, k, e.target.checked)) }), 'Required'),
-          Button({ size: 's', class: 'icon', 'data-key': `${id}-up`, 'aria-label': `Move ${name(k)} up`, disabled: i === 0, onclick: () => changePage(context, (f, p) => moveExternalField(p, k, -1)) }, '↑'),
-          Button({ size: 's', class: 'icon', 'data-key': `${id}-down`, 'aria-label': `Move ${name(k)} down`, disabled: i === keys.length - 1, onclick: () => changePage(context, (f, p) => moveExternalField(p, k, 1)) }, '↓'),
+          Button({ variant: 'icon', icon: 'arrow-up', 'data-key': `${id}-up`, label: `Move ${name(k)} up`, disabled: i === 0, onclick: () => changePage(context, (f, p) => moveExternalField(p, k, -1)) }),
+          Button({ variant: 'icon', icon: 'arrow-down', 'data-key': `${id}-down`, label: `Move ${name(k)} down`, disabled: i === keys.length - 1, onclick: () => changePage(context, (f, p) => moveExternalField(p, k, 1)) }),
           Button({ icon: 'trash', variant: 'icon', size: 's', class: 'danger', 'data-key': `${id}-rm`, label: `Remove ${name(k)}`, onclick: () => changePage(context, (f, p) => removeExternalField(p, k), `${name(k)} removed`) })));
     })) : null,
     choices.length ? h('div', { class: 'row' },
@@ -2376,8 +2440,8 @@ function stepEditor(context, flow, page) {
         Button({ variant: 'link-warning', size: 's', 'data-key': `${id}-rm`, onclick: () => changePage(context, (f, p) => removeLink(p, l.id), 'Link removed') }, `Remove link ${i + 1}`)),
       linkPreview(context, flow, { key: id, tpl: url, known, labels, onUse: (u) => changePage(context, (f, p) => setLink(p, l.id, { url: u }), 'Address changed') }));
   };
-  return h('div', { class: 'card stack', style: 'gap:8px' },
-    h('h3', {}, 'What the caseworker does here'),
+  const said = [st.text?.trim() ? 'Written' : 'Not written', (st.links || []).length ? plural(st.links.length, 'link') : ''].filter(Boolean).join(' · ');
+  return fold({ key: `${page.id}:step`, dataKey: 'fl-fold-step', title: 'What the caseworker does here', open: page.role === 'guide' || isBackPage(page) || isWaitPage(page), status: Tag({ colour: st.text?.trim() ? 'green' : 'yellow' }, said) },
     h('span', { class: 'muted' }, 'Shown on the Case tab when they reach this step, with the links. Write it so they don’t need the written guidance again.'),
     h('label', { class: 'sr', for: `fl-step-${page.id}` }, `Instructions for ${page.name}`),
     whenEditor(context, flow, page),
@@ -2444,15 +2508,14 @@ function revealCard(context, flow, page, here) {
     }
     p.draft.profile.reveal = merged.slice(0, 20);
   }, 'Power Loader will open that part when it needs to show the value').then(() => { flowUi.reveal = null; act.render(); });
-  return h('div', { class: 'card stack', style: 'gap:6px', 'data-key': 'fl-reveal' },
-    h('h4', {}, 'Values in a closed part of the page'),
+  return fold({ key: `${page.id}:reveal`, dataKey: 'fl-reveal', title: 'Values in a closed part of the page', open: !!r, status: rules.length ? Tag({}, plural(rules.length, 'rule')) : null },
     rules.length ? h('ul', { class: 'plain stack', style: 'gap:4px' }, rules.map((x, i) => h('li', { class: 'row between', style: 'flex-wrap:nowrap' },
       h('span', { style: 'min-width:0;overflow-wrap:anywhere' }, `To show a value, ${ruleWords(x)} on `, h('code', {}, x.selector)),
       Button({ icon: 'trash', variant: 'link', size: 's', 'data-key': `fl-reveal-rm-${i}`, onclick: () => changePage(context, (f, p) => { p.draft.profile.reveal = (p.draft.profile.reveal || []).filter((_, j) => j !== i); if (!p.draft.profile.reveal.length) delete p.draft.profile.reveal; }, 'Rule removed') }, 'Remove')))) : null,
     !here ? Paragraph({ muted: true }, 'Open this page in the tab to add one.')
       : !r || r.step === 'pick' ? h('div', { class: 'stack', style: 'gap:4px' },
         Paragraph({}, 'Is a value in an accordion or a tab that is closed when the page opens? Choose it, then open that part of the page yourself.'),
-        h('div', { class: 'row', style: 'flex-wrap:nowrap' },
+        h('div', { class: 'stack', style: 'gap:6px;align-items:flex-start' },
           h('label', { class: 'sr', for: 'fl-reveal-key' }, 'Value'),
           h('select', { id: 'fl-reveal-key', 'data-key': 'fl-reveal-key', class: 'sm', disabled: !picks.length, onchange: (e) => { flowUi.reveal = { pageId: page.id, key: e.target.value, step: 'pick' }; } },
             picks.map((p) => h('option', { value: p.key, selected: r?.key === p.key }, flow.fields[p.key]?.label || p.key))),
@@ -2474,7 +2537,7 @@ function revealCard(context, flow, page, here) {
 }
 
 function clipDelayCard(context, page) {
-  return h('div', { class: 'card stack', style: 'gap:6px' },
+  return fold({ key: `${page.id}:delay`, dataKey: 'fl-fold-delay', title: 'Auto-clip', status: Tag({}, DELAY_LABELS[page.autoClipDelay || 0]) },
     h('label', { class: 'field' }, 'With auto-clip on, clip this page',
       h('span', { class: 'hint' }, 'Wait a little if the page fills in its values after it loads (from the system’s own requests), so the clip doesn’t miss them. Auto-clip is in the caseworker’s Settings.'),
       h('select', { 'data-key': 'fl-clip-delay', onchange: (e) => changePage(context, (f, p) => setAutoClipDelay(p, Number(e.target.value)), 'Saved') },
@@ -2537,8 +2600,7 @@ function notesEditor(context, flow, page) {
         }, h('option', { value: '' }, 'Put a value in it…'), fieldOpts.map(([k, lbl]) => h('option', { value: k }, `${lbl} {${k}}`))),
         Button({ variant: 'link-warning', size: 's', 'data-key': `${id}-rm`, onclick: () => changePage(context, (f, p) => removeNote(p, n.id), 'Note removed') }, `Remove note ${i + 1}`)));
   };
-  return h('div', { class: 'card stack', style: 'gap:8px' },
-    h('h3', {}, 'Notes on the page'),
+  return fold({ key: `${page.id}:notes`, dataKey: 'fl-fold-notes', title: 'Notes on the page', status: Tag({}, list.length ? String(list.length) : 'None') },
     h('span', { class: 'muted' }, 'Shown on this page while a case from the flow is open, filled in from the case: what to check here, a warning, a value to compare. Each note says it’s from Power Loader.'),
     list.length ? list.map(row) : Paragraph({ muted: true }, 'No notes yet.'),
     Button({ icon: 'plus', variant: 'link', size: 's', 'data-key': 'fl-nt-add', style: 'align-self:flex-start', disabled: list.length >= 20, onclick: () => changePage(context, (f, p) => addNote(p), 'Note added') }, 'Add a note to the page'),
@@ -2556,31 +2618,12 @@ async function askSteps(context, flow) {
   });
 }
 
-function stepsSection(context, flow, issues) {
-  const order = journeyOf(flow);
-  const bad = (p) => issues.some((i) => i.pageId === p.id && i.code.startsWith('link'));
-  return h('div', { class: 'stack', style: 'gap:6px' },
-    h('div', { class: 'sec-title' }, h('span', {}, 'The caseworker’s steps'), h('span', {}, 'in the order they take them')),
-    Paragraph({ muted: true }, 'A case from this flow shows each step on the Case tab: what to do there and links to the next page, with values from the case in them.'),
-    h('ol', { class: 'plain stack', style: 'gap:6px' }, order.map((p, i) => h('li', { class: 'fcard flow' },
-      h('span', { class: 'nm' }, `${i + 1}. ${p.name}`),
-      h('span', { class: 'meta' }, `${roleName(p)} · ${p.step?.text?.trim() ? 'with instructions' : 'no instructions yet'}${p.step?.links?.length ? ` · ${plural(p.step.links.length, 'link')}` : ''}${choosesFrom(flow, p) ? ` · Sets the case reference from the address of ${choosesFrom(flow, p).name}` : ''}`, bad(p) ? h('span', { class: 'pill bad', style: 'margin-left:4px' }, 'link problem') : null),
-      h('span', { class: 'acts' },
-        Button({ size: 's', class: 'icon', 'data-key': `fl-up-${p.id}`, 'aria-label': `Move ${p.name} earlier`, disabled: i === 0, onclick: () => change(context, (f) => moveStep(f, p.id, -1)) }, '↑'),
-        Button({ size: 's', class: 'icon', 'data-key': `fl-down-${p.id}`, 'aria-label': `Move ${p.name} later`, disabled: i === order.length - 1, onclick: () => change(context, (f) => moveStep(f, p.id, 1)) }, '↓'),
-        Button({ icon: 'edit', size: 's', 'data-key': `fl-step-edit-${p.id}`, 'aria-label': `Edit the step ${p.name}`, onclick: async () => { await openAt(flow.id, p.id); context.act.refresh(); setTimeout(() => document.getElementById(`fl-step-${p.id}`)?.scrollIntoView({ block: 'center' }), 50); } }, 'Edit'))))),
-    flow.guidance?.trim() ? h('div', { class: 'stack', style: 'gap:2px' },
-      Button({ variant: 'magic', size: 's', 'data-key': 'fl-steps-ai', style: 'align-self:flex-start', disabled: context.aiBusy, onclick: () => askSteps(context, flow) }, context.aiBusy ? [h('span', { class: 'spinner' }), scanStatus('Waiting for the AI…')] : '✦ Write the steps from the guidance'),
-      h('span', { class: 'muted' }, 'Sends your guidance and the pages’ names and link shapes. Steps you’ve written are kept.')) : null);
-}
-
 // ------------------------------------------------------------------ timelines
 
 function timelinesSection(context, flow, issues) {
   const list = flow.timelines || [];
   return h('div', { class: 'stack', style: 'gap:6px' },
-    h('div', { class: 'sec-title' }, h('span', {}, 'Timelines'), h('span', {}, 'optional')),
-    Paragraph({ muted: true }, 'Choose which dates the case’s timeline shows: series of periods, such as employments and tenancies, as coloured bars, and single dates as pointers.'),
+    Paragraph({ muted: true }, 'Which dates the case’s timeline shows: periods as bars, single dates as pointers.'),
     list.map((t) => {
       const errors = issues.filter((i) => i.timelineId === t.id && i.level === 'error').length;
       return h('div', { class: 'fcard flow' },
@@ -2738,7 +2781,7 @@ export function renderFlows(context) {
   const tl = flowUi.timeline && timelineOf(flow, flowUi.timeline);
   // Where the assistant grounds the flow, its tab and the manual editor's are side by side (flowTabs()): the
   // conversation stays on its tab when one of its tools opens a page's editor.
-  const manual = (tabs) => (tl && !page ? [timelineEditor(context, flow, tl, issues)] : page ? [pageEditor(context, flow, page, issues)] : overview(context, flow, issues, { back: !tabs, add: addPageCard(context, flow), facts }));
+  const manual = (tabs) => (tl && !page ? [timelineEditor(context, flow, tl, issues)] : builder(context, flow, issues, { back: !tabs, facts, page }));
   const visual = () => flowVisual(context, flow, issues, { openPage: async (id) => { showFlowTab(flow.id, 'manual'); await openAt(flow.id, id); context.act.render(); } });
   return flowTabs(context, flow, () => manual(true), backToList(context), visual) || manual(false);
 }
@@ -2752,66 +2795,104 @@ const ADD_ROLES = ['output', 'input', 'guide'];
 export const flowPageHere = (flow, url) => (flow && url ? flow.pages.find((p) => onPage(p, url)) || null : null);
 
 /**
- * Build: a page in view that isn't in the open flow is something to add to it, as a page to take data from,
- * a form to fill or a page to go through. Each makes the page with the tools the Flows tab already has.
- * after: the page the new step goes after in the caseworker's order (from a case, the step that was open).
+ * Build, with no flow open: a page in view can only be added to a flow, so say so.
+ * With a flow open: what goes in the rail's last row, Add a step. Where the new step goes, then what it is: the page
+ * in this tab (when the tab is a web page the flow doesn't have), or a step that needs no page yet. The page in view
+ * is never pushed at the person: the row says This tab, and the bar offers it.
  */
 export function addPageCard(context, flow) {
   const { ui } = context;
-  // An external application step needs no tab: after the step that was open, whatever the tab is.
-  const external = (after) => Button({
-    size: 's', 'data-key': 'fl-add-here-external', 'aria-label': `Add an external application step${after ? ` after ${after.name}` : ''}`,
-    onclick: () => addExternalAfter(context, flow),
-  }, ROLES.external);
-  if (!isWeb(ui.page?.url) || ui.info?.kind === 'fullpage') {
-    const after = flow && flowUi.addAfter && pageOf(flow, flowUi.addAfter);
-    return after ? h('div', { class: 'card stack', 'data-key': 'fl-add-after', style: 'gap:8px' },
-      Paragraph({}, `Add a step after ${after.name}:`), h('div', { class: 'row' }, external(after))) : null;
-  }
-  if (flow && flowPageHere(flow, ui.page.url)) return null;
   if (!flow) {
+    if (!isWeb(ui.page?.url) || ui.info?.kind === 'fullpage') return null;
     return h('div', { class: 'notice magic', 'data-key': 'fl-add-here' },
       Paragraph({}, 'Open a flow, or start a new one, to add this page.'));
   }
-  // Building on a page the rules block is refused as clipping it would be, with the same words.
-  if (ui.info?.blocked?.read) return blockedCard(ui.info);
-  const after = flowUi.addAfter && pageOf(flow, flowUi.addAfter);
-  return h('div', { class: 'card stack', 'data-key': 'fl-add-here', style: 'gap:8px;border:2px solid var(--magic)' },
-    h('h3', {}, 'This tab isn’t in the flow'),
-    Paragraph({}, after ? `Add it as a step after ${after.name}:` : 'Add it as a step:'),
-    h('div', { class: 'row' }, ADD_ROLES.map((role) => Button({
-      size: 's', 'data-key': `fl-add-here-${role}`,
-      'aria-label': `Add this tab as a ${ROLES[role].toLowerCase()}`,
-      disabled: role === 'output' && !!ui.info?.blocked?.fill,
-      title: role === 'output' && ui.info?.blocked?.fill ? BLOCKED_SITE : undefined,
-      onclick: () => addPageHere(context, flow, role),
-    }, ROLES[role])), external(after)),
+  const offer = tabOffer(context, flow);
+  const order = journeyOf(flow);
+  const after = addAfterOf(flow);
+  const roleButton = (role, key, run, label = ROLES[role]) => Button({ size: 's', 'data-key': key, onclick: run }, label);
+  return h('div', { class: 'stack fl-add', 'data-key': offer === 'yes' ? 'fl-add-here' : 'fl-add-panel', style: 'gap:12px' },
+    order.length ? h('label', { class: 'field' }, 'It goes',
+      h('select', { 'data-key': 'fl-add-where', onchange: (e) => { flowUi.addAfter = e.target.value; context.act.render(); } },
+        h('option', { value: 'start', selected: after === 'start' }, 'First, before every step'),
+        order.map((p, i) => h('option', { value: p.id, selected: after === p.id }, `After step ${i + 1}: ${p.name}`)))) : null,
     h('label', { class: 'check' },
       h('input', { type: 'checkbox', 'data-key': 'fl-add-sometimes', checked: !!flowUi.addSometimes, onchange: (e) => { flowUi.addSometimes = e.target.checked; } }),
-      h('span', {}, 'Only for some cases', h('br'), h('span', { class: 'muted' }, 'You say which in the step.'))));
+      h('span', {}, 'Only for some cases', h('br'), h('span', { class: 'muted' }, 'You say which in the step.'))),
+    // Building on a page the rules block is refused as clipping it would be, with the same words.
+    offer === 'blocked' ? blockedCard(ui.info) : null,
+    offer === 'yes' ? h('div', { class: 'stack', style: 'gap:6px' },
+      h('h4', {}, 'The page in this tab, as'),
+      h('div', { class: 'fl-add-kinds' }, ADD_ROLES.map((role) => Button({
+        size: 's', 'data-key': `fl-add-here-${role}`, 'aria-label': `Add this tab as a ${ROLES[role].toLowerCase()}`,
+        disabled: role === 'output' && !!ui.info?.blocked?.fill, title: role === 'output' && ui.info?.blocked?.fill ? BLOCKED_SITE : undefined,
+        onclick: () => addPageHere(context, flow, role),
+      }, ROLES[role])))) : null,
+    h('div', { class: 'stack', style: 'gap:6px' },
+      h('h4', { class: 'row', style: 'gap:6px' }, offer === 'yes' ? 'Or a step without this page' : 'What it is',
+        Info({ label: 'About the kinds of step' }, 'A form, a page to clip or a page to visit is made on its real page: open it in the tab, or add the step now and go to its page later. The other kinds need no page.')),
+      h('div', { class: 'fl-add-kinds' },
+        offer === 'yes' ? null : ADD_ROLES.map((role) => roleButton(role, `fl-add-${role}`, () => addStepAt(context, flow, (f) => addPage(f, role)))),
+        OTHER_ROLES.map((role) => roleButton(role, `fl-add-${role}`, () => addStepAt(context, flow, (f) => addPage(f, role)))),
+        // Going back to an earlier step, to do the steps from there again (docs/plans/procedure-loops.md).
+        roleButton('back', 'fl-add-back', () => addStepAt(context, flow, addBackPage), 'Go back to a step'),
+        // Waiting some days, then checking again (docs/plans/worked-out-logic.md).
+        roleButton('wait', 'fl-add-wait', () => addStepAt(context, flow, addWaitPage), 'Wait, then check again'))),
+  );
+}
+
+const OTHER_ROLES = ['scan', 'email', 'document', 'external', 'fetch'];
+
+// Whether the page in the tab can be added: 'yes', 'blocked' (the site rules refuse it), or null (not a web page, or
+// already a step).
+function tabOffer(context, flow) {
+  const { ui } = context;
+  if (!flow || !isWeb(ui.page?.url) || ui.info?.kind === 'fullpage' || flowPageHere(flow, ui.page.url)) return null;
+  return ui.info?.blocked?.read ? 'blocked' : 'yes';
+}
+
+// Where a new step goes: as chosen (a step's id, or 'start'), else after the open step, else at the end.
+function addAfterOf(flow) {
+  const order = journeyOf(flow);
+  const want = flowUi.addAfter || stepIdOf(pageOf(flow, flowUi.page));
+  return want === 'start' || order.some((p) => p.id === want) ? want : order.at(-1)?.id || 'start';
+}
+
+// The Add a step row: open while a step is being added from a case, else as the person left it.
+const addKey = (flow) => `${flow.id}:adding`;
+const addOpen = (flow) => !!flowUi.addAfter || !!folds.get(addKey(flow));
+
+// A new step made with make(f), placed where Add a step says, then opened.
+async function addStepAt(context, flow, make) {
+  const after = addAfterOf(flow);
+  const made = await change(context, (f) => { const p = make(f); placeAfter(f, p.id, after); return p; }, 'Step added');
+  if (made) await opened(context, flow, made);
+}
+
+// After a step is added: Add a step folds, and the new step opens, at its condition when it's only for some cases.
+async function opened(context, flow, made) {
+  const sometimes = flowUi.addSometimes;
+  Object.assign(flowUi, { addAfter: null, addSometimes: false });
+  folds.set(addKey(flow), false);
+  if (sometimes) folds.set(`${made.id}:step`, true);
+  await openAt(flow.id, made.id);
+  await context.act.refresh();
+  // Only needed sometimes: the step's condition is where to go next.
+  if (sometimes) document.querySelector('[data-key="fl-when-is"]')?.focus();
 }
 
 // A new step placed after the one that was open (or at the end): its id in the caseworker's order.
 function placeAfter(f, id, after) {
   const order = journeyOf(f).map((x) => x.id).filter((x) => x !== id);
-  const at = after && order.includes(after) ? order.indexOf(after) + 1 : order.length;
+  const at = after === 'start' ? 0 : after && order.includes(after) ? order.indexOf(after) + 1 : order.length;
   order.splice(at, 0, id);
   f.journey = order;
-}
-
-async function addExternalAfter(context, flow) {
-  const after = flowUi.addAfter;
-  const made = await change(context, (f) => { const p = addPage(f, 'external'); placeAfter(f, p.id, after); return p; }, `${ROLES.external} added to ${flow.name || 'the flow'}`);
-  if (!made) return;
-  Object.assign(flowUi, { addAfter: null, addSometimes: false });
-  await openAt(flow.id, made.id);
-  await context.act.refresh();
 }
 
 async function addPageHere(context, flow, role) {
   const { ui } = context;
   const values = role !== 'guide' && ui.info?.access ? await pageValues(ui.page.id).catch(() => []) : [];
-  const after = flowUi.addAfter;
+  const after = addAfterOf(flow);
   const made = await change(context, (f) => {
     const p = addPage(f, role);
     bindPage(f, p.id, { url: ui.page.url, title: ui.page.title, values, known: knownValues(context, flow.id, p.id) });
@@ -2819,13 +2900,7 @@ async function addPageHere(context, flow, role) {
     placeAfter(f, p.id, after);
     return p;
   }, `${ROLES[role]} added to ${flow.name || 'the flow'}`);
-  if (!made) return;
-  const sometimes = flowUi.addSometimes;
-  Object.assign(flowUi, { addAfter: null, addSometimes: false });
-  await openAt(flow.id, made.id);
-  await context.act.refresh();
-  // Only needed sometimes: the step's condition is where to go next.
-  if (sometimes) document.querySelector('[data-key="fl-when-is"]')?.focus();
+  if (made) await opened(context, flow, made);
 }
 
 /** Build, arriving on a page of the open flow: that page opens in its editor, as Casework opens its step. */

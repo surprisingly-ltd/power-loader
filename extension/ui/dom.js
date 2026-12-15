@@ -177,3 +177,11 @@ export const plural = (n, word, many) => `${n} ${n === 1 ? word : many || `${wor
 export const when = (iso) => (iso ? new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '');
 export const time = (iso, { seconds = false } = {}) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}) }) : '');
 export const describeError = (e) => (e && e.message ? e.message : String(e));
+
+/** Focus an element, opening any folded section (<details>) it is in first: a closed one can't take focus. */
+export function focusIn(el) {
+  if (!el) return false;
+  for (let d = el.parentElement?.closest('details:not([open])'); d; d = d.parentElement?.closest('details:not([open])')) d.open = true;
+  el.focus();
+  return true;
+}

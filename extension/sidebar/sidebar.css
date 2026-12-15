@@ -73,10 +73,10 @@ html:has(.tray) .toast { bottom: 60px; }
 /* More, at the end of a tray: a button-like summary that opens a short list of actions above it. */
 .more-menu { position: relative; }
 .more-menu > summary { list-style: none; display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px 2px; background: var(--btn); color: var(--text);
-  text-decoration: none; box-shadow: 0 2px 0 var(--btn-edge); }
+  text-decoration: none; box-shadow: 0 2px 0 var(--btn-edge); border: 2px solid transparent; line-height: 1.25; margin-bottom: 2px; }
 .more-menu > summary::-webkit-details-marker { display: none; }
-.more-menu > summary::after { content: '▴'; }
-.more-menu[open] > summary::after { content: '▾'; }
+.more-menu > summary .icon { width: 1em; height: 1em; }
+.more-menu[open] > summary .icon { transform: rotate(180deg); }
 .more-menu > summary:hover { background: var(--btn-hover); color: var(--text); text-decoration: none; }
 .more-menu-list { position: absolute; right: 0; bottom: calc(100% + 8px); width: max-content; max-width: min(300px, calc(100vw - 24px)); margin: 0; padding: 10px 12px;
   display: flex; flex-direction: column; gap: 10px; background: #fff; border: 2px solid var(--text); box-shadow: 0 4px 12px rgb(0 0 0 / .2); }
@@ -371,3 +371,47 @@ div.fcard.proc-grp-head { cursor: default; }
 /* External application step (caseview.js externalBlock): the copy button pressed shows a tick for a moment. */
 button.ext-copy.copied { color: var(--ok); }
 button.ext-copy.copied::after { content: ' ✓'; }
+
+/* The Flow builder: a flow's steps, drawn as Casework draws a case of it, and where you are kept in view. */
+.fl-where { position: sticky; top: var(--top, 96px); z-index: 2; display: flex; align-items: center; gap: 6px; margin: 0 -12px; padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--border); }
+html:has(.fv-tabs) .fl-where { top: calc(var(--top, 96px) + var(--fv-h, 44px)); }
+.fl-where.on { border-bottom: 3px solid var(--accent); }
+.fl-where-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; overflow-wrap: anywhere; }
+.fl-where-at { font-size: 16px; color: var(--muted); }
+.fl-where button.icon { margin: 0; min-width: 34px; padding-left: 0; padding-right: 0; font-size: 20px; line-height: 1; }
+html:has(.fl-where) { scroll-padding-top: calc(var(--top, 96px) + var(--fv-h, 44px) + 64px); }
+.fl-rail .step.bad .step-dot { border-color: var(--danger); color: var(--danger); }
+.fl-rail .step.open.bad .step-dot { background: var(--danger); color: #fff; }
+.fl-rail .step.open.bad .step-dot { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent); }
+.fl-rail .step.here:not(.open) .step-title { font-weight: 700; }
+.steps-meter i.bad { background: var(--danger); }
+.steps-meter i.open { background: var(--accent); }
+.fl-step-top { align-items: baseline; gap: 4px 8px; }
+.fl-step-top .step-kind { white-space: nowrap; }
+.fl-rail .step-body > .card { border-width: 1px !important; border-color: var(--border) !important; padding: 10px; }
+.step-body details.section > summary { padding: 8px 10px; }
+.step-body details.section > summary > h2 { font-size: 19px; }
+.step-body details.section > .section-body { padding: 0 10px 10px 10px; }
+.step-body details.section > summary > h2 { flex: 0 1 auto; min-width: 4.6em; hyphens: manual; }
+.step-body details.section > summary > .spacer { display: none; }
+.step-body details.section > summary > .pill { flex: 0 1 auto; margin-left: auto; max-width: 62%; white-space: normal; text-align: right; }
+/* A field found on the page: its edit and delete drawings side by side. */
+.fl-pick-acts { gap: 0 !important; }
+.fl-pick-acts button.icon-only { width: 30px; }
+/* The rail's last row: Add a step, a + where a number would be. */
+.fl-add-row > details > summary { list-style: none; cursor: pointer; }
+.fl-add-row > details > summary::-webkit-details-marker { display: none; }
+.fl-add-row .step-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; color: var(--accent); }
+.fl-add-row > details > summary:hover .step-title { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .15em; }
+.fl-add-row .step-dot { border-style: dashed; border-color: var(--accent); color: var(--accent); font-size: 19px; }
+.fl-add-row.open .step-dot { border-style: solid; }
+.fl-add-row.open .step-title { font-weight: 700; }
+.fl-add h4 { margin: 0; align-items: center; }
+.fl-where button[data-key="fl-where-add"] { margin: 0; white-space: nowrap; }
+.fl-add-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.fl-add-kinds button { width: 100%; margin: 0; white-space: normal; }
+/* A box and its button side by side: the button as tall as the box, its words on one line, the box taking the rest. */
+.sb-body .row:has(> :is(input, select)) > button:not(.link):not(.icon-only) { align-self: stretch; margin-bottom: 0; flex: none; white-space: nowrap; }
+.sb-body .row:has(> :is(input, select)) > :is(input, select) { flex: 1 1 auto; min-width: 0; }
+/* A select as tall as a text box beside it. */
+.sb-body select:not(.sm) { min-height: 39px; }

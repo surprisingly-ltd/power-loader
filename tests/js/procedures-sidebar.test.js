@@ -704,7 +704,7 @@ test('a flow from a deep procedure, partly grounded: its routes, and pages not v
   assert.deepEqual(ofArrears().procedure.grounded.map((g) => g.on), Array(6).fill(today));
   assert.match(text('fl-route-4'), /✓ Grounded \d+ [A-Z][a-z]+$/);
   assert.match(text('fl-route-3'), /Not visited yet$/, 'no Universal Credit: its form not made yet');
-  const pill = () => doc.querySelector('[data-key="fl-not-visited"]').parentElement.querySelector('.sec-title .pill');
+  const pill = () => doc.querySelector('[data-key="fl-fold-checks"] > summary .pill');
   // The procedure reads a value nothing uses: a real warning, still said. The employment status works out whether
   // the client is in work (r23), so it is used.
   assert.equal(pill().textContent, '1 warning');

@@ -192,7 +192,7 @@ test('on the Case tab a written document is made from its markdown and the case,
   assert.equal(saved[0].filename, 'Decision letter CM-2.docx');
   const parts = await readZip(new Uint8Array(await saved[0].blob.arrayBuffer()));
   const xml = new TextDecoder().decode(parts.find((p) => p.name === 'word/document.xml').data);
-  const text = xml.replace(/<\/w:p>/g, '\n').replace(/<[^>]+>/g, '');
+  const text = xml.replace(/<\/w:p>/g, '\n').split(/<[^>]+>/).join('');
   assert.match(xml, /Heading1/);
   assert.match(xml, /<w:b\/>(?:(?!<\/w:r>).)*Kowalska \*not em\*/s, 'bold, and the value written as it is');
   assert.match(text, /^Decision\nDear Ms Kowalska \*not em\*,\nYou live at 1 High St\.\n$/);

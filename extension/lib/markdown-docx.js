@@ -157,9 +157,24 @@ function codeBlock(docx, t, ctx) {
   return [para(docx, lines.flatMap((l, i) => [...(i ? [new docx.TextRun({ break: 1 })] : []), new docx.TextRun({ text: l, font: MONO, size: 20 })]), ctx, { shading: { type: docx.ShadingType.CLEAR, fill: 'F2F2F2', color: 'auto' } })];
 }
 
-// HTML in markdown is written as its words: a <br> a new line, other tags left out.
+// The words of some HTML: a <br> a new line, comments and other tags left out. Read a character at a time, so
+// nothing a tag is cut from can make another; the result is a Word document's text, never HTML.
+function htmlWords(html) {
+  let out = '';
+  for (let i = 0; i < html.length;) {
+    if (html.startsWith('<!--', i)) { const end = html.indexOf('-->', i + 4); i = end < 0 ? html.length : end + 3; continue; }
+    if (html[i] !== '<') { out += html[i++]; continue; }
+    const end = html.indexOf('>', i);
+    if (end < 0) { out += html.slice(i); break; }
+    if (/^<br\s*\/?$/i.test(html.slice(i, end))) out += '\n';
+    i = end + 1;
+  }
+  return out;
+}
+
+// HTML in markdown is written as its words.
 function htmlBlock(docx, t, ctx) {
-  const words = decode(String(t.text || '').replace(/<br\s*\/?>/gi, '\n').replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]*>/g, '')).trim();
+  const words = decode(htmlWords(String(t.text || ''))).trim();
   return words ? [para(docx, textRuns(docx, words, {}, ctx), ctx)] : [];
 }
 

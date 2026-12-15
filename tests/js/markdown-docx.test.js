@@ -10,7 +10,7 @@ async function partsOf(markdown, vars = {}, opts = {}) {
   const parts = Object.fromEntries((await readZip(bytes)).map((p) => [p.name, new TextDecoder().decode(p.data)]));
   const xml = parts['word/document.xml'];
   // The words, a line for each paragraph, as Word shows them.
-  const text = xml.replace(/<w:br\/>/g, '⏎').replace(/<\/w:p>/g, '\n').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"');
+  const text = xml.replace(/<w:br\/>/g, '⏎').replace(/<\/w:p>/g, '\n').split(/<[^>]+>/).join('').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
   return { parts, xml, text, missing, bytes };
 }
 

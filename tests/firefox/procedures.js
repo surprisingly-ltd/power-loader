@@ -107,7 +107,8 @@ export async function procedures() {
       gatewayScript: [
         { json: { choices: [{ finish_reason: 'tool_calls', message: { tool_calls: [{ id: 'c', type: 'function', function: { name: 'report', arguments: '{"word":"OK"}' } }] } }] } },
         { calls: [{ name: 'read_file', args: { file_path: '/tab/p-s9.txt' } }] },
-        { calls: [{ name: 'edit_file', args: { file_path: '/flow/fields/tenancyType.md', old_string: 'bound: null', new_string: 'bound: "typed"' } }, { name: 'write_file', args: { file_path: '/memory/systems/cm.md', content: '# Case Manager\n\nA case is at /demo/cm/case-{id}.html.' } }] },
+        // A field of the stretch it grounds (no case: from the first page to the first decision, and its answers' pages).
+        { calls: [{ name: 'edit_file', args: { file_path: '/flow/fields/caseRef.md', old_string: 'bound: null', new_string: 'bound: "typed"' } }, { name: 'write_file', args: { file_path: '/memory/systems/cm.md', content: '# Case Manager\n\nA case is at /demo/cm/case-{id}.html.' } }] },
         { text: 'Done for now.' },
       ],
     });
@@ -150,7 +151,7 @@ export async function procedures() {
       assert(/Rent support review \(procedure rent-support-review, version [^)]*, from Northshire Handbook\)/.test(sent[1].body), 'the procedure in the start, named by its source');
       assert(/didn’t let you see the page/.test(sent[2].body), 'the model was told');
       equal((await state()).assistantNotes?.['/memory/systems/cm.md'], '# Case Manager\n\nA case is at /demo/cm/case-{id}.html.', 'the note kept');
-      equal((await flowOf()).fields.tenancyType.bound, 'typed', 'the change made');
+      equal((await flowOf()).fields.caseRef.bound, 'typed', 'the change made');
       await click('as-close');
       await until(() => !query('as-pane'), 'closed');
     } finally {

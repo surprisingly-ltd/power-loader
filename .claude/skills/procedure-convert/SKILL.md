@@ -48,6 +48,7 @@ Copied from `KINDS` in `extension/lib/procedures.js` (`tests/js/procedure-skill.
 | `email` | Email | `email` | send an email; `to` and `cc` are who the procedure says, in words |
 | `other` | Other | none | a step the conversion did not place; the person decides what it becomes |
 | `wait` | Wait | `days` | wait `days` days before the steps after it (a reminder, then check again; work weeks later); the case shows the date to check again |
+| `document` | Document | `document` | make a document from the case, such as a letter, for the caseworker to check and send; `document.markdown` is its words in markdown, with {valueId} for a value; leave it out when the procedure gives no words |
 
 Their keys:
 
@@ -61,6 +62,8 @@ Their keys:
 - `email`: any of `to`, `cc`, `subject`, `body`, each text. `to` and `cc` are the procedure's words ("the income
   team"); an email address the procedure gives is kept as it is.
 - `days` (`wait`, version 2): a whole number of days, 1 to 365 ("six weeks" is 42).
+- `document` (`document`, version 4): `markdown`, the document's words in markdown (at most 20,000 characters), and
+  `filename`, what it is saved as; both optional, with `{valueId}` for a value.
 
 ### Version 1 or version 2
 
@@ -116,6 +119,16 @@ to the payment check", "then stop: the case is closed". A procedure that is a tr
 step that several routes reach at the top level, after every step that goes on to it, so the order stays one the
 routes can be walked in. A step nothing reaches is a warning: check it isn't a lost branch. Keep ids stable, as
 always (`docs/plans/procedures.md`, *Ids are stable*): counts and grounding of graph flows are filed by them.
+
+### Version 4: documents
+
+Version 4 (library format 5; not yet released) is version 3 and the kind `document`: a letter or other document the
+caseworker makes from the case and sends themselves ("send the decision letter"). When the procedure gives the
+letter's words, put them in `document.markdown` as markdown (headings, `**bold**`, lists, tables), each blank it
+leaves for the caseworker a `{valueId}`; a line with a value that has `each` is written once for each row, as an
+email's body is. When it only names a letter or a template ("send letter DL3"), give no `document` key: the flow's
+author writes the words or gives the Word template. A document that is a letter in the post is still `document`,
+not `other`: the caseworker prints it.
 
 A word like "note" or "write down" in a procedure doesn't make a `note` step: copying a value off the screen is
 `read`; `note` is for what the caseworker writes themselves or decides (their reasons, an answer from the client).

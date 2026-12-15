@@ -28,8 +28,8 @@ const inputsOf = (input = {}) => ({ ...(input.fields ? { fields: readJson(input.
 
 const pathKey = (path) => JSON.stringify(path.map((p) => [p.step, p.answer]));
 const within = (outer, inner) => outer.length <= inner.length && outer.every((p, i) => p.step === inner[i].step && p.answer === inner[i].answer);
-// Version 2 and later (3 is version 2 and a graph).
-const v2Up = (doc) => ['powerloader-procedure/2', 'powerloader-procedure/3'].includes(doc.schema);
+// Version 2 and later (3 is version 2 and a graph; 4 is 3 and documents).
+const v2Up = (doc) => ['powerloader-procedure/2', 'powerloader-procedure/3', 'powerloader-procedure/4'].includes(doc.schema);
 const ownKey = (step, k) => Object.hasOwn(KINDS[kindOf(step)].keys, k);
 
 /** Every rule of *Drafting by rule* that can be checked on a draft from its procedure. Throws on the first broken one. */
@@ -136,7 +136,7 @@ function checkDraft(bp, { fields: library = {}, systems = {} } = {}) {
   const cut = notes.some((n) => n.code === 'text-cut');
   const decisionKeyOf = (sid) => fieldsFrom(sid)[0];
   // A graph's pages have no conditions: where the case goes is on them (go, next, end), checked by routes below.
-  const graph = bp.schema === 'powerloader-procedure/3';
+  const graph = ['powerloader-procedure/3', 'powerloader-procedure/4'].includes(bp.schema);
   const whenOf = (path) => (graph ? [] : path.map((x) => ({ field: decisionKeyOf(x.step), is: 'equals', value: x.answer })));
   if (!cut) {
     for (const x of lined) {
@@ -203,21 +203,23 @@ function checkDraft(bp, { fields: library = {}, systems = {} } = {}) {
   if (graph) checkRoutes(bp, flow, fieldsFrom);
   assert.deepEqual(flow.journey, flow.pages.map((p) => p.id));
   assert.equal(new Set(flow.journey).size, flow.pages.length, 'page ids are unique');
-  // A form to fill, unless the procedure ends with an email or a note instead (a flow with no online form).
-  const offForm = flat.some(({ step }) => ['email', 'note'].includes(kindOf(step)));
+  // A form to fill, unless the procedure ends with an email, a document or a note instead (a flow with no online form).
+  const offForm = flat.some(({ step }) => ['email', 'document', 'note'].includes(kindOf(step)));
   assert.ok(flow.pages.some((p) => p.role === 'input'), 'a flow has a page to clip');
-  assert.ok(flow.pages.some((p) => p.role === 'output') || offForm, 'a flow has a form to fill, or ends with an email or a note');
+  assert.ok(flow.pages.some((p) => p.role === 'output') || offForm, 'a flow has a form to fill, or ends with an email, a document or a note');
   if (!flat.some(({ step }) => kindOf(step) === 'fill')) assert.equal(flow.pages.some((p) => p.role === 'output'), !offForm, 'an empty form only when there is nothing else to end with');
 
-  // Valid, but for pages not made yet (and an email the procedure gives no words for).
+  // Valid, but for pages not made yet (and an email or a document the procedure gives no words for).
   const errors = validateFlow(flow).filter((i) => i.level === 'error');
   for (const e of errors) {
     const p = flow.pages.find((x) => x.id === e.pageId);
     // An email's {name} is the procedure's words, copied and noted: one that isn't a field is for the person.
     const unknownName = e.code === 'email-bad' && /\{[A-Za-z]\w*\}/.test(e.text) && notes.some((n) => n.code === 'email-placeholder' && p.procedure.includes(n.step));
     // A page that goes back to a step on no page before it has no target yet, and the draft says so.
+    const noWords = e.code === 'document-bad' && /needs its words, or a Word template$/.test(e.text) && notes.some((n) => n.code === 'document-no-words' && p.procedure.includes(n.step));
+    const docName = e.code === 'document-bad' && /\{[A-Za-z]\w*\}/.test(e.text) && notes.some((n) => n.code === 'document-placeholder' && p.procedure.includes(n.step));
     const noTarget = e.code === 'back-to' && !p.back.to && notes.some((n) => n.code === 'back-no-page' && n.step === p.back.procedure.step);
-    const ok = noTarget || (e.code === 'unbound' && ['input', 'output'].includes(p?.role)) || (e.code === 'email-bad' && /needs a subject or some text$/.test(e.text) && !p.email.subject.trim() && !p.email.body.trim()) || unknownName;
+    const ok = noTarget || (e.code === 'unbound' && ['input', 'output'].includes(p?.role)) || (e.code === 'email-bad' && /needs a subject or some text$/.test(e.text) && !p.email.subject.trim() && !p.email.body.trim()) || unknownName || noWords || docName;
     assert.ok(ok, `unexpected error: ${e.code} ${e.text}`);
   }
   // coverage() finds every step, and every value used.
@@ -812,7 +814,7 @@ test('what each kind can be made into: what it is drafted as first, then the oth
   const first = Object.fromEntries(Object.keys(KINDS).map((k) => [k, makeOptions({ kind: k }).map((o) => o.as)]));
   assert.deepEqual(first, {
     visit: ['guide', 'line', 'input', 'output'], read: ['input', 'line', 'guide'], note: ['field', 'line'], check: ['field', 'line'],
-    decide: ['field'], fill: ['output', 'line'], email: ['email', 'line'], other: ['line', 'guide', 'field'], wait: ['guide', 'line'],
+    decide: ['field'], fill: ['output', 'line'], email: ['email', 'line'], other: ['line', 'guide', 'field'], wait: ['guide', 'line'], document: ['document', 'line'],
   });
   assert.deepEqual(makeOptions({ kind: 'pause' }), makeOptions({ kind: 'other' }));
   assert.ok(makeOptions({ kind: 'decide' }).every((o) => o.label === 'A choice the caseworker makes'));

@@ -15,7 +15,7 @@ const load = () => (loading ||= Promise.all([import('../vendor/cytoscape/cytosca
 }));
 
 const ROLE_WORDS = { guide: 'Visit', input: 'Clip', output: 'Fill', email: 'Email', document: 'Document', external: 'Copy across', scan: 'Scan', fetch: 'Fetch' };
-const KIND_WORDS = { visit: 'Visit', read: 'Read', note: 'Note', check: 'Check', decide: 'Decide', fill: 'Fill', email: 'Email', wait: 'Wait', other: 'Do' };
+const KIND_WORDS = { visit: 'Visit', read: 'Read', note: 'Note', check: 'Check', decide: 'Decide', fill: 'Fill', email: 'Email', document: 'Document', wait: 'Wait', other: 'Do' };
 
 /**
  * The words on a node: its number and what it is, then its name; a step of a procedure, or a page named from a

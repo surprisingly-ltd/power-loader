@@ -51,10 +51,11 @@ import { addressFromSystem, coverage, flattenSteps, flowRoutes, KINDS, kindOf, L
 import { allowed, globVerdict, isBackgroundRule } from './access.js';
 import { LIMITS as NOTE_LIMITS, annotationErrors, noteVars } from './annotations.js';
 import { newerMessage, unreadableSchemas } from './schemas.js';
-import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, MAX_WAIT, SHAPES, STEPS_SCHEMA, STEPS_SCHEMA_2, STEPS_SCHEMA_3, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, newerCondition, showErrors, emailErrors, documentErrors, documentKeys, cleanTemplate, FILENAME_MAX, externalErrors, EXTERNAL_MAX, SYSTEM_MAX, fetchTemplateErrors, scanErrors, templateErrors, templateVars, linkNames, linkPatterns, linkUsesFilters, whenErrors } from './journey.js';
+import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, MAX_WAIT, SHAPES, STEPS_SCHEMA, STEPS_SCHEMA_2, STEPS_SCHEMA_3, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, newerCondition, showErrors, emailErrors, documentErrors, documentKeys, documentWords, isWritten, cleanTemplate, FILENAME_MAX, externalErrors, EXTERNAL_MAX, SYSTEM_MAX, fetchTemplateErrors, scanErrors, templateErrors, templateVars, linkNames, linkPatterns, linkUsesFilters, whenErrors } from './journey.js';
 import { COMPARE, LIST_KINDS, MAX_ANY, MAX_SUM, MAX_WAYS, conditionFields, deriveErrors, deriveSources, isAny, waysOf, wayKind } from './logic.js';
 import { ITEM, isList, itemWords } from './lists.js';
 import { MAX_TEMPLATE } from './docx.js';
+import { MARKDOWN_MAX } from './markdown-docx.js';
 import { DEFAULT_COPY, isCopyFormat } from './copy.js';
 import { EXAMPLES_MAX, PATTERN_MAX, PATTERN_NAME, PATTERNS_MAX, patternErrors } from './value-rules.js';
 import {
@@ -74,7 +75,8 @@ export const FLOW_SCHEMA_2 = 'powerloader-flow/2';
 // every answer's pages one after another, so it refuses the file instead.
 export const FLOW_SCHEMA_3 = 'powerloader-flow/3';
 // Version 4 is version 3 and named patterns (patterns: a regex that writes a value another way, in a link's
-// {key|re:name} or a form's box: lib/value-rules.js). Nothing else: it reads every version 3 file, graph or not.
+// {key|re:name} or a form's box: lib/value-rules.js), and a document step written in markdown rather than from a
+// Word template (document.markdown: lib/markdown-docx.js). It reads every version 3 file, graph or not.
 export const FLOW_SCHEMA_4 = 'powerloader-flow/4';
 const FLOW_SCHEMAS = [FLOW_SCHEMA, FLOW_SCHEMA_2, FLOW_SCHEMA_3, FLOW_SCHEMA_4];
 
@@ -85,7 +87,7 @@ const FLOW_SCHEMAS = [FLOW_SCHEMA, FLOW_SCHEMA_2, FLOW_SCHEMA_3, FLOW_SCHEMA_4];
  * value (`each`, lib/lists.js); or no form to fill (and no list of links), or no page to clip.
  */
 export function flowSchemaFor(flow) {
-  if (hasPatterns(flow)) return FLOW_SCHEMA_4;
+  if (usesV4(flow)) return FLOW_SCHEMA_4;
   if (usesV3(flow)) return FLOW_SCHEMA_3;
   if (usesV2Content(flow)) return FLOW_SCHEMA_2;
   // A flow with no page to clip, or no form to fill and no list of links: 1.5.1 would add an empty one and refuse to
@@ -112,11 +114,11 @@ export const hasListRequest = (flow) => flow.pages.some((p) => p.role === 'fetch
 // What a flow ends with: a form it fills, or, with no online form, an email it sends or a note the caseworker writes
 // (a page to visit with instructions), or a list of links it fetches (an inbox triage, whose results are rows). A
 // flow made from a procedure ends with what the procedure does.
-const endsInWords = (flow) => flow.pages.some((p) => p.role === 'email' || (p.role === 'guide' && !isBackPage(p) && !isWaitPage(p) && String(p.step?.text || '').trim()));
+const endsInWords = (flow) => flow.pages.some((p) => p.role === 'email' || p.role === 'document' || (p.role === 'guide' && !isBackPage(p) && !isWaitPage(p) && String(p.step?.text || '').trim()));
 // A form in an external application is a form the flow fills too, by hand.
 const endsOffForm = (flow) => hasListRequest(flow) || isObj(flow.procedure) || endsInWords(flow) || flow.pages.some((p) => p.role === 'external');
 /** Whether a flow needs a page of this role: a form to fill unless it ends off a form; a page to clip unless it ends
- *  with an email or a note (all its work done manually, say). */
+ *  with an email, a document or a note (all its work done manually, say). */
 export const needed = (flow, role) => (role === 'input' ? !endsInWords(flow) : !endsOffForm(flow));
 const now = () => new Date().toISOString();
 const rid = (p) => `${p}-${randomDraftId().slice(2)}`;
@@ -398,6 +400,9 @@ export function setCut(flow, pageId, on, today = new Date().toISOString().slice(
 /** The flow's named patterns, { name: { match, write?, examples? } } (lib/value-rules.js). */
 export const patternsOf = (flow) => (isObj(flow?.patterns) ? flow.patterns : {});
 const hasPatterns = (flow) => Object.keys(patternsOf(flow)).length > 0;
+// A document step written in markdown, which only version 4 (and steps version 3) holds.
+const hasWrittenDocument = (flow) => (flow?.pages || []).some((p) => p.role === 'document' && isObj(p.document) && typeof p.document.markdown === 'string' && p.document.markdown !== '');
+const usesV4 = (flow) => hasPatterns(flow) || hasWrittenDocument(flow);
 const usesV3 = (flow) => isGraphFlow(flow) || cutsOf(flow).size > 0 || (flow?.pages || []).some((p) => setsOfPage(p).length);
 /**
  * What a graph flow's page sets as a case passes it (a procedure's sets, version 3): [{ field, to, on? }], on: { field,
@@ -631,17 +636,32 @@ export function setEmail(page, change) {
 
 /**
  * Set a document step's template, { name, data (base64), uses, merge } from lib/docx.js templateFields(), or
- * null to take it off; and its file name, a text template. Throws when the template is too large to keep.
+ * null to take it off; its words, markdown (lib/markdown-docx.js), instead of a template; and its file name, a text
+ * template. A template takes the place of the words, and words of the template. Throws when the template is too
+ * large to keep. The words or file name changed here are the person's (documentBy goes: the assistant's are marked).
  */
-export function setDocument(page, { template, filename } = {}) {
+export function setDocument(page, { template, markdown, filename } = {}) {
   page.document = { template: null, filename: '', ...(page.document || {}) };
   if (template === null) page.document.template = null;
   else if (template !== undefined) {
     const t = cleanTemplate(template);
     if (!t) throw new Error(`The template must be a Word document (.docx) of at most ${MAX_TEMPLATE / 1_000_000} MB`);
     page.document.template = t;
+    delete page.document.markdown;
+    delete page.documentBy;
+  }
+  if (typeof markdown === 'string') {
+    page.document.markdown = markdown.replace(/\r\n?/g, '\n').slice(0, MARKDOWN_MAX);
+    if (page.document.markdown) page.document.template = null;
+    else delete page.document.markdown;
   }
   if (typeof filename === 'string') page.document.filename = filename.slice(0, FILENAME_MAX);
+  if (typeof markdown === 'string' || typeof filename === 'string') delete page.documentBy;
+}
+
+/** Keep the words the assistant wrote for a document step as they are: the person has checked them. */
+export function keepDocumentWords(page) {
+  delete page.documentBy;
 }
 
 /** The values a scan step reads: { key, anchor, pattern }, key a field of the flow or ref. */
@@ -1960,6 +1980,8 @@ export function compileFlow(flow, { identifierTypes = null } = {}) {
   files['steps.json'] = compileSteps(flow, compiled);
   // The flow's patterns go with its steps (a link's re:name), and so the steps are version 3.
   if (hasPatterns(flow)) Object.assign(files['steps.json'], { schema: STEPS_SCHEMA_3, patterns: structuredClone(patternsOf(flow)) });
+  // A document written in markdown is version 3 too.
+  else if (hasWrittenDocument(flow)) files['steps.json'].schema = STEPS_SCHEMA_3;
   const timelines = compileTimelines(flow, compiled);
   if (timelines) files['timelines.json'] = timelines;
   return { files, hosts: flowHosts(flow) };
@@ -2040,8 +2062,12 @@ function fetchSpec(flow, p, compiled) {
 
 // An email step as steps.json has it: only the parts that are set.
 const emailSpec = (p) => Object.fromEntries(Object.keys(EMAIL_PARTS).map((k) => [k, String(p.email?.[k] || '')]).filter(([k, v]) => v || k === 'to'));
-// A document step as steps.json has it: its template, and its file name when it has one.
-const documentSpec = (p) => ({ template: cleanTemplate(p.document?.template), ...(String(p.document?.filename || '').trim() ? { filename: p.document.filename.trim() } : {}) });
+// A document step as steps.json has it: its template, or its words when it has no template, and its file name when
+// it has one.
+const documentSpec = (p) => ({
+  ...(isWritten(p.document) ? { markdown: documentWords(p.document) } : { template: cleanTemplate(p.document?.template) }),
+  ...(String(p.document?.filename || '').trim() ? { filename: p.document.filename.trim() } : {}),
+});
 /**
  * An external step as steps.json has it: { system?, fields, copy? }, system left out when empty and copy when it is
  * the default (tab-separated, no header). whole: every part, for the flow's own checks.
@@ -2119,7 +2145,12 @@ function pageExtras(p) {
   }
   if (p.role === 'document') {
     const d = isObj(p.document) ? p.document : {};
-    out.document = { template: cleanTemplate(d.template), filename: typeof d.filename === 'string' ? d.filename.slice(0, FILENAME_MAX) : '' };
+    out.document = {
+      template: cleanTemplate(d.template), ...(typeof d.markdown === 'string' && d.markdown ? { markdown: d.markdown.slice(0, MARKDOWN_MAX) } : {}),
+      filename: typeof d.filename === 'string' ? d.filename.slice(0, FILENAME_MAX) : '',
+    };
+    // Words the assistant wrote, for the person to check.
+    if (p.documentBy === 'ai') out.documentBy = 'ai';
   }
   if (p.role === 'external') out.external = cleanExternal(p.external);
   if (typeof p.fromExternal === 'string' && ROLES[p.fromExternal]) out.fromExternal = p.fromExternal;
@@ -2296,6 +2327,8 @@ export function importFlow(doc, { keepIds = false } = {}) {
   if (doc.schema === FLOW_SCHEMA && usesV2Content(flow)) throw new Error(`This flow file says ${FLOW_SCHEMA} but uses what only ${FLOW_SCHEMA_2} holds (a worked-out value, a list, a wait, a comparison or a link filter): export it again from the Power Loader it was made in`);
   // A graph (pages that say where the case goes on to) is only version 3: an older file is read as its version says.
   if (![FLOW_SCHEMA_3, FLOW_SCHEMA_4].includes(doc.schema) && usesV3(flow)) throw new Error(`This flow file says ${doc.schema} but has pages that say where the case goes on to or a stop, which only ${FLOW_SCHEMA_3} holds: export it again from the Power Loader it was made in`);
+  // A document written in markdown is only version 4.
+  if (doc.schema !== FLOW_SCHEMA_4 && hasWrittenDocument(flow)) throw new Error(`This flow file says ${doc.schema} but has a document written in its own words, which only ${FLOW_SCHEMA_4} holds: export it again from the Power Loader it was made in`);
   return flow;
 }
 

@@ -48,7 +48,8 @@ function newestOnly(flat, i, answer, doc) {
   const values = new Set();
   const by = new Set();
   for (const { step } of flat.slice(last + 1)) {
-    const e = kindOf(step) === 'email' && isObj(step.email) ? `${step.email.subject || ''} ${step.email.body || ''}` : '';
+    const e = kindOf(step) === 'email' && isObj(step.email) ? `${step.email.subject || ''} ${step.email.body || ''}`
+      : kindOf(step) === 'document' && isObj(step.document) ? `${step.document.markdown || ''} ${step.document.filename || ''}` : '';
     const uses = [...(kindOf(step) === 'fill' && Array.isArray(step.fills) ? step.fills : []), ...[...e.matchAll(/\{(\w+)\}/g)].map((m) => m[1]),
       ...(kindOf(step) === 'check' && isObj(step.check) ? [step.check.value] : [])].filter((v) => read.has(v));
     for (const v of uses) { values.add(v); by.add(step.id); }
@@ -102,6 +103,14 @@ export function procedureText(doc, { source = '', group = groupOf(doc), others =
       parts.push(words.length
         ? `${pad}   its ${words.join(' and ')} are written in the procedure${uses.length ? `, with ${uses.map((id) => (id === 'ref' ? 'the case reference' : val(id))).join(', ')}` : ''}: the flow sends them as written`
         : `${pad}   the procedure gives it no words: you write its subject and body with the person`);
+    }
+    // A document's words likewise: only whether the procedure gives them, and the values they use.
+    if (kind === 'document') {
+      const words = isObj(step.document) && typeof step.document.markdown === 'string' && step.document.markdown.trim() ? step.document.markdown : '';
+      const uses = [...new Set([...`${words} ${step.document?.filename || ''}`.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))].filter((id) => id === 'ref' || id === 'today' || names.has(id));
+      parts.push(words
+        ? `${pad}   its words are written in the procedure${uses.length ? `, with ${uses.map((id) => (id === 'ref' ? 'the case reference' : id === 'today' ? 'today' : val(id))).join(', ')}` : ''}: the flow makes it as written`
+        : `${pad}   the procedure gives it no words: you write them with the person`);
     }
     if (isObj(step.check)) {
       const how = ['below', 'above', 'equals'].find((k) => k in step.check);
@@ -201,6 +210,7 @@ export function flowView(flow) {
 const CHECK_ABOUT = {
   leaks: 'a person’s details appear in its template', blocked: 'the site rules block it', 'blocked-some': 'the site rules block some of its pages',
   'fetch-address': 'an address to fetch is wrong', 'link-bad': 'a link’s address is wrong', 'email-bad': 'its email has a {name} that isn’t a field',
+  'document-bad': 'its document has no words or Word template, or has a {name} that isn’t a field',
   library: 'the flow’s files don’t pass the library’s checks', 'background-off': 'reading pages in the background is turned off',
 };
 

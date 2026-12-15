@@ -21,6 +21,10 @@ vendored file with its npm release and SHA-256:
   cytoscape                 3.35.0 MIT
   cytoscape-dagre           4.1.0  MIT  (bundles @dagrejs/dagre and @dagrejs/graphlib, MIT; their licence is
                                          vendor/licenses/dagre-LICENSE.txt)
+  re2js                     2.10.0 MIT
+  marked                    18.4.1 MIT
+  docx                      9.16.2 MIT  (bundles fflate and nanoid, MIT; their licences are
+                                         vendor/licenses/fflate-LICENSE.txt and nanoid-LICENSE.txt)
 
 Model weights are not part of the repository or the extension: the extension downloads them on request,
 at pinned revisions with SHA-256 checks (see extension/lib/model-fetch.js).

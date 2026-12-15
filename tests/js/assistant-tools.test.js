@@ -3,11 +3,13 @@
 // that no tool sets a `scan` or `fetch` role, a selector or an address, changes an email, or removes the person's work.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bindValue, markSometimes, markTyped, mergePages, placeStep, Refusal, setCondition, setRule, splitPage, stepsOff, writeEmail, writeSteps, OPERATIONS } from '../../extension/lib/assistant/tools.js';
+import { bindValue, markSometimes, markTyped, mergePages, placeStep, Refusal, setCondition, setRule, splitPage, stepsOff, wordlessDocument, writeDocument, writeEmail, writeSteps, OPERATIONS } from '../../extension/lib/assistant/tools.js';
 import { DESCRIBED, coverage } from '../../extension/lib/procedures.js';
 import { JSDOM } from 'jsdom';
 import { MAX_VIEWS, buildRequest } from '../../extension/lib/ai/tasks.js';
 import { procedureGuidance } from '../../extension/lib/procedures.js';
+import { setDocument } from '../../extension/lib/flows.js';
+import { draftFromProcedure } from '../../extension/lib/procedures.js';
 import { newFlow, applyStepsAnswer, boundChecked, failedKeys, keepEmailPart, testByKey, setEmail, setField, compileFlow, flowLib, pageOf, renamePage, setStepWhen, validateFlow, exportFlow, importFlow } from '../../extension/lib/flows.js';
 import { noteProblem } from '../../extension/lib/assistant/notes.js';
 import { closedBackend, filesBackend, notesBackend } from '../../extension/lib/assistant/fs.js';
@@ -663,4 +665,88 @@ test('write_email: a recipient only as {key} of an email address field of the ca
   assert.equal(email.emailBy.to, 'ai');
   refused(() => writeEmail(flow, { page: email.id, cc: 'income.team@example.org' }), /cc is only \{key\} of the flow’s email address fields/);
   refused(() => writeEmail(flow, { page: email.id, to: '{clientId}' }), /to is only \{key\} of the flow’s email address fields/);
+});
+
+// ------------------------------------------------------------------ write_document: the words of a flow's own document
+
+const LETTER = '# Decision\n\nDear client,\n\nYour arrears are **{rentArrears}** on {today}.';
+const WITH_DOCUMENT = { ...STEPS, steps: [...STEPS.steps, { id: 's4', kind: 'document', text: 'Send the decision letter.', document: { markdown: LETTER, filename: '{ref} decision' } }] };
+
+test('write_steps with a document: the steps are procedure 4, and its page is a document to make with the words', () => {
+  const flow = newFlow({ name: 'Arrears help' });
+  writeSteps(flow, WITH_DOCUMENT);
+  assert.equal(flow.procedure.doc.schema, 'powerloader-procedure/4');
+  const doc = flow.pages.find((p) => p.role === 'document');
+  assert.equal(doc.id, 'p-s4');
+  assert.deepEqual(doc.document, { template: null, filename: '{ref} decision', markdown: LETTER });
+  assert.deepEqual(validateFlow(flow).filter((i) => i.pageId === doc.id && i.level === 'error'), []);
+  // A document's words are checked as the steps' other words are.
+  refused(() => writeSteps(newFlow({ name: 'x' }), { ...WITH_DOCUMENT, steps: [...STEPS.steps, { id: 's4', kind: 'document', text: 'Letter', document: { markdown: 'Dear Ama Mensah, call 07700 900123' } }] }), /someone’s details/);
+});
+
+test('write_document: the words of a document on a flow whose steps the assistant wrote, marked for the person', () => {
+  const flow = newFlow({ name: 'Arrears help' });
+  writeSteps(flow, WITH_DOCUMENT);
+  const doc = flow.pages.find((p) => p.role === 'document');
+  assert.match(writeDocument(flow, { page: doc.id, markdown: '# Decision\n\nCase {ref}: {rentArrears}.' }), /`p-s4`’s words are written, with \{ref\}, \{rentArrears\} filled in from each case\. The person checks it/);
+  assert.equal(doc.document.markdown, '# Decision\n\nCase {ref}: {rentArrears}.');
+  assert.equal(doc.documentBy, 'ai');
+  assert.equal(importFlow(exportFlow(flow)).pages.find((p) => p.role === 'document').documentBy, 'ai', 'kept through a save');
+  // The person's edit makes them theirs.
+  setDocument(doc, { markdown: 'My own words {rentArrears}' });
+  delete doc.drafted;
+  refused(() => writeDocument(flow, { page: doc.id, markdown: 'Again' }), /The person wrote `p-s4`’s words: they change them in the Flow builder/);
+});
+
+test('write_document refuses: not a document; a Word template; a procedure’s words; an unknown {name}; an address; nothing or too much', () => {
+  const flow = newFlow({ name: 'Arrears help' });
+  writeSteps(flow, WITH_DOCUMENT);
+  const doc = flow.pages.find((p) => p.role === 'document').id;
+  refused(() => writeDocument(flow, { page: 'p-s1', markdown: 'x' }), /`p-s1` isn’t a document to make/);
+  refused(() => writeDocument(flow, { page: doc, markdown: 'For {who}' }), /^\{who\} isn’t the case reference \(\{ref\}\), today \(\{today\}\) or a field of the flow/);
+  refused(() => writeDocument(flow, { page: doc, markdown: 'See https://example.org/apply' }), /hold no web or email address/);
+  refused(() => writeDocument(flow, { page: doc, markdown: 'Write to help@example.org' }), /hold no web or email address/);
+  refused(() => writeDocument(flow, { page: doc, markdown: 'For <redacted:person_name|ref:ab12.1>' }), /hold no redacted value/);
+  refused(() => writeDocument(flow, { page: doc }), /Give the document’s markdown, its filename, or both/);
+  refused(() => writeDocument(flow, { page: doc, markdown: '  ' }), /markdown is the document’s words/);
+  refused(() => writeDocument(flow, { page: doc, markdown: 'x'.repeat(20_001) }), /over 20000 characters/);
+  assert.match(writeDocument(flow, { page: doc, filename: '{ref} letter {today}' }), /file name is written/);
+  pageOf(flow, doc).document.template = { name: 't.docx', data: 'AAAA', uses: [], merge: [] };
+  refused(() => writeDocument(flow, { page: doc, markdown: 'x' }), /made from a Word template the person gave/);
+});
+
+test('a procedure’s document with no words is the assistant’s to write; one with words is the procedure’s', () => {
+  const proc = {
+    schema: 'powerloader-procedure/4', id: 'letters', name: 'Letters', values: [{ id: 'rentArrears', name: 'Rent arrears', type: 'money' }],
+    steps: [
+      { id: 's1', kind: 'note', text: 'Write down the arrears', notes: 'rentArrears' },
+      { id: 's2', kind: 'document', text: 'Send letter DL3' },
+      { id: 's3', kind: 'document', text: 'Send the notice', document: { markdown: 'Arrears: {rentArrears}' } },
+    ],
+  };
+  const { flow } = draftFromProcedure(proc);
+  const [dl3, notice] = ['p-s2', 'p-s3'].map((id) => pageOf(flow, id));
+  assert.equal(wordlessDocument(flow, dl3), true);
+  assert.equal(wordlessDocument(flow, notice), false);
+  assert.match(writeDocument(flow, { page: dl3.id, markdown: 'Your arrears are {rentArrears}.' }), /words are written/);
+  assert.equal(wordlessDocument(flow, dl3), true, 'still the assistant’s, its words marked as its own');
+  refused(() => writeDocument(flow, { page: notice.id, markdown: 'x' }), /words are written already, the procedure’s or the person’s/);
+});
+
+test('a document’s page file: its words in the front matter when they are the assistant’s to write; a write is write_document', async () => {
+  const { changesOf, flowFiles, pagePath } = await import('../../extension/lib/assistant/flowfiles.js');
+  const flow = newFlow({ name: 'Arrears help' });
+  writeSteps(flow, WITH_DOCUMENT);
+  const doc = flow.pages.find((p) => p.role === 'document');
+  const file = flowFiles(flow)[pagePath(doc.id)];
+  assert.match(file, /^document: \{"markdown":"# Decision\\n\\nDear client,/m);
+  assert.match(file, /its words \(markdown\) and file name are in its front matter/);
+  assert.deepEqual(changesOf(flow, pagePath(doc.id), '---\ndocument: {"markdown":"Case {ref}","filename":"{ref} decision"}\n---\n', file), [{ name: 'write_document', args: { page: doc.id, markdown: 'Case {ref}' } }]);
+  refused(() => changesOf(flow, pagePath(doc.id), '---\ndocument: {"template":"x"}\n---\n', file), /document is \{ "markdown"/);
+  // From a Word template: no words in the file, and not the assistant's.
+  doc.document = { template: { name: 'Letter.docx', data: 'AAAA', uses: [], merge: [] }, filename: '' };
+  const after = flowFiles(flow)[pagePath(doc.id)];
+  assert.doesNotMatch(after, /^document:/m);
+  assert.match(after, /from a Word template the person gave: not yours to change/);
+  assert.ok(OPERATIONS.write_document);
 });

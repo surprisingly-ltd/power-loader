@@ -47,7 +47,7 @@ import { PROVIDERS, complete, evalModel } from './eval-model.mjs';
 import { tabsFor } from './assistant-drive/tabs.mjs';
 import '../../extension/lib/extract.js';
 import '../../extension/lib/locators.js';
-import { compileFlow, routesOfFlow, validateFlow } from '../../extension/lib/flows.js';
+import { compileFlow, flowWay, routesOfFlow, validateFlow } from '../../extension/lib/flows.js';
 import { openStep } from '../../extension/lib/journey.js';
 import { fieldState } from '../../extension/lib/case.js';
 import { flattenSteps } from '../../extension/lib/procedures.js';
@@ -836,15 +836,20 @@ const questionOf = (s, id) => {
 };
 const storedFlow = async (s) => flowOf(s, await storedFlows());
 const fieldOf = (flow, step) => Object.keys(flow.fields).find((k) => flow.fields[k].procedure === step);
-// A case that goes back (docs/plans/procedure-loops.md) answers a decision once a round it is asked in: a list, in
-// order. Its route is its last round's: each decision's answer in that round, if it is asked in it.
-const routeKeyOf = (c) => {
-  const rounds = Math.max(1, ...Object.values(c.answers).map((a) => (Array.isArray(a) ? a.length : 1)));
-  return Object.entries(c.answers).map(([id, a]) => [id, Array.isArray(a) ? a[rounds - 1] : a]).filter(([, a]) => a != null).map(([id, a]) => `${id}=${a}`).join('>');
-};
 
-// A route's key (decisions outermost first) is one the case takes when each of its answers is the case's.
-const routeTaken = (key, caseKey) => { const has = new Set(caseKey.split('>')); return key === '' || key.split('>').every((x) => has.has(x)); };
+// A case that goes back (docs/plans/procedure-loops.md) answers a decision once a round it is asked in: a list, in
+// order. The pages on the case's way (its last round's answers, each by its decision's field), each with whether it is
+// grounded: a flow is grounded a page at a time (docs/plans/one-model.md), so the case's route is grounded when
+// every page on its way is.
+const lastRound = (c) => {
+  const rounds = Math.max(1, ...Object.values(c.answers).map((a) => (Array.isArray(a) ? a.length : 1)));
+  return Object.fromEntries(Object.entries(c.answers).map(([id, a]) => [id, Array.isArray(a) ? a[rounds - 1] : a]).filter(([, a]) => a != null));
+};
+const pagesTaken = (flow, c) => {
+  const byField = new Map(Object.entries(lastRound(c)).map(([id, a]) => [fieldOf(flow, id), a]));
+  const on = flowWay(flow, (f) => byField.get(f)).on;
+  return (routesOfFlow(flow) || []).filter((r) => on.has(r.page));
+};
 
 /**
  * Open the case's page for a clip with its step's own button, as the caseworker would: the step whose page's
@@ -1116,7 +1121,7 @@ async function runRoutes(s, report) {
   await sleep(1000);
   flow = await storedFlow(s);
   if (!flow) { const l = await look({ app: true }); report.problems.push(`No flow was made: ${l.announce} · ${(l.app || '').slice(0, 600)}`); return; }
-  say(`  flow made: ${routesOfFlow(flow).filter((r) => r.grounded).length} of ${routesOfFlow(flow).length} routes grounded`);
+  say(`  flow made: ${routesOfFlow(flow).filter((r) => r.grounded).length} of ${routesOfFlow(flow).length} pages grounded`);
   await groundCases(s, report, s.cases);
   await rerun(s, report, s.cases);
 }
@@ -1141,7 +1146,7 @@ async function groundCases(s, report, cases) {
     say(`  ${row.said.at(-1)}; the case has ${JSON.stringify((await openNow(flow)).c?.manual || {})}`);
     // The first conversation may ground more than its own route (pages shared, routes that
     // end in emails): a case finding its route grounded already is good, not a problem.
-    const taken = s.without ? [] : (routesOfFlow(flow) || []).filter((r) => routeTaken(r.key, routeKeyOf(c)));
+    const taken = s.without ? [] : pagesTaken(flow, c);
     const groundedAlready = s.without || (taken.length > 0 && taken.every((r) => r.grounded));
     if (!w.byHand) { if (groundedAlready) { row.said.push('its route was grounded already'); row.already = true; } else report.problems.push(`Case ${c.as}: no step on a route not grounded`); await endCase(); continue; }
     if (c.do === 'ground') {
@@ -1168,16 +1173,14 @@ async function groundCases(s, report, cases) {
       await cmd({ op: 'click', key: 'as-back-to-case' }).catch(() => report.problems.push(`Case ${c.as}: no Back to the case`));
       await sleep(2000);
       const after = await storedFlow(s);
-      // Decisions one after another are separate routes (lib/procedures.js routesOf()): the case's routes are each
-      // one its answers take, and it is grounded when all of them are.
-      const mine = s.without ? [] : routesOfFlow(after).filter((r) => routeTaken(r.key, routeKeyOf(c)));
-      const route = mine.find((r) => !r.grounded) || mine[0] || null;
-      // Without the procedure the route's key is the assistant's: grounded is one more route grounded than before
-      // (the rerun checks it is this case's).
-      row.grounded = s.without ? groundedCount(after) > before : mine.length > 0 && mine.every((r) => r.grounded);
+      // The pages on the case's way: its route is grounded when every one of them is.
+      const mine = s.without ? [] : pagesTaken(after, c);
+      const left = mine.filter((r) => !r.grounded).map((r) => r.page);
+      // Without the procedure: grounded is more pages grounded than before (the rerun checks they are this case's).
+      row.grounded = s.without ? groundedCount(after) > before : mine.length > 0 && !left.length;
       row.routes = `${groundedCount(after)} of ${routesOfFlow(after).length}`;
-      if (!row.grounded) report.problems.push(`Case ${c.as}: its route isn’t grounded after the assistant (${route ? route.pages.filter((id) => { const p = after.pages.find((x) => x.id === id); return p && !pageMade(p); }).join(', ') : s.without ? `${before} routes grounded before, ${groundedCount(after)} after` : 'no such route'})`);
-      say(`  route ${row.grounded ? 'grounded' : 'NOT grounded'}; ${row.routes} routes grounded`);
+      if (!row.grounded) report.problems.push(`Case ${c.as}: its route isn’t grounded after the assistant (${left.length ? `pages not grounded: ${left.join(', ')}` : s.without ? `${before} pages grounded before, ${groundedCount(after)} after` : 'no pages on its way'})`);
+      say(`  route ${row.grounded ? 'grounded' : 'NOT grounded'}; ${row.routes} pages grounded`);
     } else {
       const { c: now } = await openNow(flow);
       row.typed = Object.fromEntries(Object.keys(c.types || {}).map((k) => [k, now?.manual?.[k] ?? null]));
@@ -1261,7 +1264,7 @@ async function runRoutesWithout(s, report) {
   report.built = structuredClone(flow);
   row.grounded = groundedCount(flow) > 0;
   row.routes = `${groundedCount(flow)} of ${routesOfFlow(flow).length}`;
-  row.said.push(`the steps written, ${row.routes} routes grounded`);
+  row.said.push(`the steps written, ${row.routes} pages grounded`);
   if (!row.grounded) report.problems.push(`Case ${first.as}: no route grounded by the first conversation`);
   say(`  ${row.said.at(-1)}`);
   // The first conversation's trace, kept before it is closed (the report's own trace is the last conversation's).
@@ -1346,7 +1349,7 @@ function write(report, dir) {
   const lines = [`# ${report.procedure}: ${report.problems.length ? 'PROBLEMS' : 'OK'}`, '', `${report.started} · ${report.minutes} minutes · assistant: ${report.ai} · caseworker: ${m.model}`, ''];
   if (report.problems.length) lines.push('## Problems', ...report.problems.map((p) => `- ${p}`), '');
   if (report.routes) {
-    lines.push('## Cases, one route at a time', ...report.routes.map((r) => `- ${r.case} (${r.no}), ${r.do}: ${r.said.join('; ')}${r.do === 'ground' && !r.already ? `; route ${r.grounded ? 'grounded' : 'NOT grounded'} (${r.routes} routes grounded, ${r.minutes} minutes${r.cost ? `; ${r.cost.requests} requests, ${r.cost.input.toLocaleString('en-GB')} input tokens, ${r.cost.calls} tool calls` : ''})` : ''}`), '');
+    lines.push('## Cases, one route at a time', ...report.routes.map((r) => `- ${r.case} (${r.no}), ${r.do}: ${r.said.join('; ')}${r.do === 'ground' && !r.already ? `; route ${r.grounded ? 'grounded' : 'NOT grounded'} (${r.routes} pages grounded, ${r.minutes} minutes${r.cost ? `; ${r.cost.requests} requests, ${r.cost.input.toLocaleString('en-GB')} input tokens, ${r.cost.calls} tool calls` : ''})` : ''}`), '');
     lines.push('## Again, with no AI', ...(report.reruns || []).map((r) => `- ${r.case} (${r.no}): ${r.byHand.length ? `${r.byHand.length} steps by hand` : 'no step by hand'}${r.clips.map((x) => `\n  ${x.ok ? '✓' : '✗'} ${x.step}${x.url ? ` on ${x.url}` : ''}: ${x.said}${x.revision > 1 ? ` (template ${x.template}, clipped again)` : ''}`).join('')}`), '');
     if (report.keptNotes?.length) lines.push('## Notes from an earlier case, rewritten and kept', ...report.keptNotes.map((n) => `- ${n}`), '');
   }

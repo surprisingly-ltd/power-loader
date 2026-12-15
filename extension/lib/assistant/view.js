@@ -167,7 +167,8 @@ export function flowView(flow) {
     if (p.url) lines.push(`  address: ${addressShape(p.url) || '(not a web address)'}`);
     // Only a page to clip and a form have a template to make; a page to visit has an address or doesn't need one.
     const state = ['input', 'output'].includes(p.role) ? (p.draft ? `made${p.draft.tested?.ok ? ', tested' : ''}; finds ${keysOf(p).join(', ') || 'nothing yet'}` : 'not made yet')
-      : p.role === 'guide' ? (p.url ? 'its address is set' : 'no address') : 'nothing to make';
+      : p.role === 'guide' ? (p.url ? 'its address is set' : 'no address')
+        : p.role === 'external' ? `copied to ${String(p.external?.system || '').trim() || 'an external application'}: ${(p.external?.fields || []).join(', ') || 'no values yet'}` : 'nothing to make';
     lines.push(`  ${state}${p.drafted ? '; as drafted' : '; changed by the person'}`);
     if (when.length) lines.push(`  needed only when ${when.map((w) => conditionText(flow, w)).join(' and ')}${p.step?.whenBy === 'ai' ? ' (proposed by you)' : ''}`);
     for (const r of p.form?.rules || []) {

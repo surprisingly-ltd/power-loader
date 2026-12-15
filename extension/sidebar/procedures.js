@@ -10,12 +10,13 @@ import { allowed } from '../lib/access.js';
 import {
   DESCRIBED, KINDS, LIMITS, PROCEDURES, procedureChanges, procedureMatches, byGroup, bySource, coverage, groupOf, dismissNote, draftFromProcedure, flattenSteps, kindOf, makeOptions,
   makeStep, setNotNeeded, setSystemAddress, systemAddress, systemAddressFromTab, tabName, useSystemAddress, validateProcedure, isStepUrl, groupWarnings,
+  EXTERNAL_INFO, externalWords, markExternal, markInBrowser,
 } from '../lib/procedures.js';
-import { ROLES, keysOf, pageOf, readsOf } from '../lib/flows.js';
+import { ROLES, externalSystems, keysOf, pageOf, readsOf } from '../lib/flows.js';
 import { importProcedures, removeProcedure, setProcedureSystem, updateFlow, updateFlows } from '../lib/core.js';
 import { libraryFlows, openFlowAt } from './flows.js';
 import { assistantButton, assistantNotes, assistantWhyNot, startAssistant } from './assistant.js';
-import { Button, Paragraph } from '../ui/components.js';
+import { Button, Info, Paragraph } from '../ui/components.js';
 import { asText, procedureVisual, viewSwitch } from './visualise.js';
 import { sourceButton } from './sources.js';
 
@@ -118,15 +119,34 @@ async function forgetSystem(context, system, flow) {
   focusKey(`proc-sys-${system.id}-url`);
 }
 
+/** Mark a system an external application in the flow (on), or in the browser again (off); say in one line what changed. */
+export async function setSystemExternal(context, system, flow, on) {
+  let res = null;
+  try {
+    res = await updateFlow(flow.id, (f) => (on ? markExternal(f, system.id) : markInBrowser(f, system.id)));
+    announce(`${system.name} is ${on ? 'an external application' : 'in the browser'}: ${externalWords(res)}`);
+  } catch (e) { announce(describeError(e), { error: true }); }
+  await redraw(context, flow);
+  focusKey(`proc-sys-${system.id}-${on ? 'browser' : 'external'}`);
+  return res;
+}
+
 function systemRow(context, system, flow) {
   const { ui, data } = context;
+  // An external application has no address: its pages are copied to and snipped from, never opened.
+  const key0 = `proc-sys-${system.id}`;
+  if (flow && externalSystems(flow).includes(system.id)) {
+    return h('li', { class: 'stack', style: 'gap:4px', 'data-key': key0 },
+      h('div', { class: 'row', style: 'gap:6px;align-items:center' }, h('b', {}, system.name), h('span', { class: 'pill', 'data-key': `${key0}-ext` }, 'External application'), Info({ label: 'What’s an external application?' }, EXTERNAL_INFO)),
+      Button({ variant: 'link', size: 's', 'data-key': `${key0}-browser`, style: 'align-self:flex-start', onclick: () => setSystemExternal(context, system, flow, false) }, 'It’s in the browser'));
+  }
   const known = systemAddress(data.procedureSystems, system.id);
   const key = `proc-sys-${system.id}`;
   const onWeb = isWeb(ui.page?.url);
   const editing = !known || procUi.editSystem === system.id;
   const input = () => document.querySelector(`[data-key="${key}-url"]`);
   return h('li', { class: 'stack', style: 'gap:4px', 'data-key': key },
-    h('b', {}, system.name),
+    h('div', { class: 'row', style: 'gap:6px;align-items:center' }, h('b', {}, system.name), flow ? Info({ label: 'What’s an external application?' }, EXTERNAL_INFO) : null),
     typeof system.hint === 'string' && system.hint ? h('span', { class: 'muted' }, system.hint) : null,
     known ? h('span', { 'data-key': `${key}-known` }, h('span', { class: 'pill ok' }, 'Known'), ' ', h('code', { style: 'overflow-wrap:anywhere' }, known)) : null,
     editing ? [
@@ -140,7 +160,8 @@ function systemRow(context, system, flow) {
       known ? Button({ variant: 'link', size: 's', 'data-key': `${key}-cancel`, style: 'align-self:flex-start', onclick: () => { procUi.editSystem = null; context.act.render(); focusKey(`${key}-change`); } }, 'Keep the address it has') : null,
     ] : h('div', { class: 'row' },
       Button({ variant: 'link', size: 's', 'data-key': `${key}-change`, onclick: () => { procUi.editSystem = system.id; context.act.render(); document.querySelector(`[data-key="${key}-url"]`)?.focus(); } }, 'Change'),
-      Button({ variant: 'link-warning', size: 's', 'data-key': `${key}-forget`, onclick: () => forgetSystem(context, system, flow) }, 'Forget it')));
+      Button({ variant: 'link-warning', size: 's', 'data-key': `${key}-forget`, onclick: () => forgetSystem(context, system, flow) }, 'Forget it')),
+    flow ? Button({ variant: 'link', size: 's', 'data-key': `${key}-external`, style: 'align-self:flex-start', onclick: () => setSystemExternal(context, system, flow, true) }, 'It’s an external application') : null);
 }
 
 function systemsEditor(context, doc, flow) {

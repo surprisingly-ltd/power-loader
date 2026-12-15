@@ -5,7 +5,7 @@
 // one and says when two flows' copies differ. See lib/flows.js templatesOf().
 import { h, plural, announce, describeError } from '../ui/dom.js';
 import { allowed } from '../lib/access.js';
-import { flowFromLibrary, flowFromLibraryPage, templatesOf } from '../lib/flows.js';
+import { ROLES, flowFromLibrary, flowFromLibraryPage, templatesOf } from '../lib/flows.js';
 import { updateFlows } from '../lib/core.js';
 import { flowPageHere, openFlowAt } from './flows.js';
 import { Button, Paragraph } from '../ui/components.js';
@@ -45,7 +45,10 @@ function row(context, t, here) {
     h('span', { class: 'nm' },
       Button({ variant: 'link', 'data-key': `tpl-open-${safe(keyOf(t))}`, onclick: () => { templateUi.open = keyOf(t); context.act.render(); } }, t.name),
       here ? h('span', { class: 'pill acc', style: 'margin-left:6px', 'data-key': 'tpl-here' }, 'This page') : null),
-    h('span', { class: 'meta' }, `${t.kind === 'form' ? `Fills ${plural(n, 'box', 'boxes')}${t.required ? `, ${t.required} required` : ''}` : `Reads ${plural(n, 'value')}`} · ${t.tested ? 'tested on this computer' : 'not tested on this computer'}${t.differs ? ' · flows’ copies differ' : ''}`),
+    h('span', { class: 'meta' }, t.system !== undefined
+      // A form in an external application: copied across by hand, nothing to test.
+      ? `${ROLES.external} · copies ${plural(n, 'value')}${t.required ? `, ${t.required} required` : ''}${t.differs ? ' · flows’ copies differ' : ''}`
+      : `${t.kind === 'form' ? `Fills ${plural(n, 'box', 'boxes')}${t.required ? `, ${t.required} required` : ''}` : `Reads ${plural(n, 'value')}`} · ${t.tested ? 'tested on this computer' : 'not tested on this computer'}${t.differs ? ' · flows’ copies differ' : ''}`),
     // One use to a line when there are more: the links are long, and a comma between them would start a line.
     uses.length > 1
       ? h('div', { class: 'meta stack', style: 'gap:0;align-items:flex-start' }, 'Used in', uses)
@@ -78,12 +81,12 @@ function detail(context, t, here) {
     Button({ icon: 'back', variant: 'link', size: 's', 'data-key': 'tpl-back', style: 'align-self:flex-start', onclick: () => { templateUi.open = null; act.render(); } }, 'All templates'),
     h('div', { class: 'card stack', style: 'gap:6px', 'data-key': 'tpl-detail' },
       h('div', { class: 'ctx-head' }, h('span', { class: 'pill' }, t.kind === 'form' ? 'Form' : 'Page'), h('strong', {}, t.name), here ? h('span', { class: 'pill acc', 'data-key': 'tpl-here' }, 'This page') : null),
-      Paragraph({}, 'Address: ', h('code', {}, t.address || 'none yet')),
-      Paragraph({ muted: true }, `${t.from === 'library' ? `From your library${t.version ? `, ${t.version}` : ''}` : 'Made on this computer'} · ${t.tested ? 'tested on this computer' : 'not tested on this computer'}`),
+      t.system !== undefined ? Paragraph({}, ROLES.external, t.system ? [': ', h('b', {}, t.system)] : null) : Paragraph({}, 'Address: ', h('code', {}, t.address || 'none yet')),
+      Paragraph({ muted: true }, `${t.from === 'library' ? `From your library${t.version ? `, ${t.version}` : ''}` : 'Made on this computer'}${t.system !== undefined ? '' : ` · ${t.tested ? 'tested on this computer' : 'not tested on this computer'}`}`),
       go ? Button({ icon: 'external', size: 's', 'data-key': 'tpl-go', style: 'align-self:flex-start', disabled: !can, title: can ? undefined : 'Power Loader doesn’t open this address: the site rules block it', onclick: () => act.openUrl(go) }, 'Go to this page') : null,
       h('h4', {}, t.kind === 'form' ? 'What it fills' : 'What it reads'),
       t.values.length ? h('ul', { class: 'plain', 'data-key': 'tpl-values' }, t.values.map((v) => h('li', {}, v.label, h('span', { class: 'muted' }, ` · ${v.key}`))))
-        : Paragraph({ muted: true }, t.kind === 'form' ? 'No boxes yet: the flow’s form isn’t made.' : 'Nothing yet.'),
+        : Paragraph({ muted: true }, t.system !== undefined ? 'No fields yet.' : t.kind === 'form' ? 'No boxes yet: the flow’s form isn’t made.' : 'Nothing yet.'),
       h('h4', {}, 'The flows that use it'),
       h('ul', { class: 'plain', 'data-key': 'tpl-uses' }, t.uses.map((u) => h('li', {}, useLink(context, u)))),
       t.differs ? h('div', { class: 'notice warn', 'data-key': 'tpl-differs' },

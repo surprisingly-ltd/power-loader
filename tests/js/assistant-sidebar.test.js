@@ -1182,7 +1182,7 @@ test('PROBE6: a labelled value of another view, repeated in prose in that view, 
     { text: 'Done.' },
   ]);
   try {
-    await openFlow();
+    if (byKey('fl-back')) { byKey('fl-back').click(); await until(() => byKey('proc-panel'), 'the overview'); }
     (await until(() => byKey('proc-assistant'), 'offered')).click();
     await startSent();
     byKey(await until(() => byKey('as-open-done') && 'as-open-done', 'the request for Work')).click();
@@ -1198,5 +1198,37 @@ test('PROBE6: a labelled value of another view, repeated in prose in that view, 
   } finally {
     byKey('as-close')?.click();
     [pageText, captured, labelled] = ['Tenancy\nMonthly rent (£) 850.00', '<main><h1>Tenancy</h1><p>Monthly rent (£) 850.00</p></main>', []];
+  }
+});
+
+test('the open-page card: It’s an external application, with its ⓘ; the change said in the conversation, bold, with what changed behind its ⓘ', async () => {
+  const before = structuredClone(flowNow());
+  gateway = scriptedGateway([
+    { calls: [{ name: 'open_page', args: { request: 'Please open the case in Case Manager.', page: 'p-s36' } }] },
+    { text: 'Case Manager is outside the browser now.' },
+  ]);
+  try {
+    if (byKey('fl-back')) { byKey('fl-back').click(); await until(() => byKey('proc-panel'), 'the overview'); }
+    (await until(() => byKey('proc-assistant'), 'offered')).click();
+    await startSent();
+    await until(() => byKey('as-open-external'), 'the request');
+    assert.equal(byKey('as-open-external').textContent, 'It’s an external application');
+    assert.match(byKey('as-open-external-info').textContent, /Power Loader can’t see into it or fill it/);
+    // One ⓘ on the card.
+    assert.equal(byKey('as-pending').querySelectorAll('details.info').length, 1);
+    byKey('as-open-external').click();
+    await until(() => /Case Manager is outside the browser now\./.test(byKey('as-log').textContent), 'the conversation goes on');
+    assert.deepEqual(flowNow().external, ['cm']);
+    assert.equal(flowNow().pages.find((p) => p.id === 'p-s36').role, 'external');
+    const line = byKey('as-external');
+    assert.ok(line, 'the change, said');
+    assert.equal(line.querySelector('b').textContent, 'Case Manager');
+    assert.match(byKey('as-external-info').textContent, /External application/);
+    const bubbles = [...byKey('as-log').children].map((li) => [li.className, li.textContent]);
+    assert.ok(bubbles.some(([c, t]) => c === 'as-you' && /Case Manager is an external application\./.test(t)), 'the person’s answer, on their side');
+  } finally {
+    byKey('as-close')?.click();
+    await until(() => !byKey('as-pane'), 'closed');
+    await storeFlows(browser.storage.local, flowsOf(local).map((f) => (f.id === before.id ? before : f)));
   }
 });

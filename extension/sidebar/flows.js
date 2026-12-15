@@ -26,7 +26,9 @@ import {
   addRequest, addListRequest, isListRequest, linkLists, setShow, fetchedNow, recordFetchedTest, removeRequest, requestPreview, requestUrl, requestsOf, setRequest, setThen, stepPagesOf, thenUrl,
   bindJsonPage, readsJson, addBackPage, backChoices, backTarget, isBackPage, roleName, setBack, flowForm, formBoxes, isBox, tablesNotApart,
   addWaitPage, isWaitPage, setWait,
+  addExternalField, externalKeys, moveExternalField, removeExternalField, setExternal, OFF_PAGE,
 } from '../lib/flows.js';
+import { COPY_FORMATS } from '../lib/copy.js';
 import { FETCH_LIMITS, FORMATS, failureText, formatOf, judgeDocument, judgeFetched, keyIsPersonal, listAddresses, planRequest } from '../lib/fetch-steps.js';
 import { jsonTree } from './json-tree.js';
 import { hostsLayer } from '../lib/access.js';
@@ -55,7 +57,7 @@ import { Refusal } from '../lib/assistant/tools.js';
 import { decisionFieldsOf } from '../lib/assistant/flowfiles.js';
 import { countsOn } from '../lib/counts.js';
 import { exportCountsDialog } from './counts-ui.js';
-import { Button, Paragraph } from '../ui/components.js';
+import { Button, Info, Paragraph } from '../ui/components.js';
 
 const E = globalThis.PowerLoaderExtract;
 const TYPE_LABELS = { text: 'Text', longtext: 'Long text', date: 'Date', money: 'Money', number: 'Number', nino: 'NI number', postcode: 'Postcode', phone: 'Phone', email: 'Email', choice: 'Choice', boolean: 'Yes or no' };
@@ -847,7 +849,7 @@ function listView(context) {
         h('span', { class: 'nm' }, f.name || 'Untitled flow'),
         f.copiedFrom ? h('span', { class: 'meta', 'data-key': `fl-copied-${f.id}` }, `Copied from your library (commit ${f.copiedFrom.commit})`) : null,
         f.procedure ? h('span', { class: 'meta', 'data-key': `fl-procedure-${f.id}` }, f.procedure.from === 'described' ? 'Drafted with the ✦ assistant from your description' : `From the procedure ${f.procedure.name || f.procedure.id}`) : null,
-        h('span', { class: 'meta' }, `${plural(pagesOf(f, 'output').length, 'form')} to fill · ${plural(pagesOf(f, 'input').length, 'page')} to clip${pagesOf(f, 'guide').length ? ` · ${plural(pagesOf(f, 'guide').length, 'page')} to visit` : ''}${pagesOf(f, 'scan').length ? ` · ${plural(pagesOf(f, 'scan').length, 'screenshot')} to read` : ''}${pagesOf(f, 'email').length ? ` · ${plural(pagesOf(f, 'email').length, 'email')}` : ''}${pagesOf(f, 'document').length ? ` · ${plural(pagesOf(f, 'document').length, 'document')}` : ''}${pagesOf(f, 'fetch').length ? ` · ${plural(pagesOf(f, 'fetch').length, 'fetch step')}` : ''} · ${plural(Object.keys(f.fields).length, 'field')}`),
+        h('span', { class: 'meta' }, `${plural(pagesOf(f, 'output').length, 'form')} to fill · ${plural(pagesOf(f, 'input').length, 'page')} to clip${pagesOf(f, 'guide').length ? ` · ${plural(pagesOf(f, 'guide').length, 'page')} to visit` : ''}${pagesOf(f, 'scan').length ? ` · ${plural(pagesOf(f, 'scan').length, 'screenshot')} to read` : ''}${pagesOf(f, 'email').length ? ` · ${plural(pagesOf(f, 'email').length, 'email')}` : ''}${pagesOf(f, 'document').length ? ` · ${plural(pagesOf(f, 'document').length, 'document')}` : ''}${pagesOf(f, 'external').length ? ` · ${plural(pagesOf(f, 'external').length, 'external application')}` : ''}${pagesOf(f, 'fetch').length ? ` · ${plural(pagesOf(f, 'fetch').length, 'fetch step')}` : ''} · ${plural(Object.keys(f.fields).length, 'field')}`),
         h('span', { class: 'acts' },
           h('span', { class: `pill ${errors ? 'bad' : 'ok'}` }, errors ? plural(errors, 'problem') : exportedNow(f) ? '✓ Exported' : '✓ Ready'),
           Button({ icon: 'edit', variant: 'primary', size: 's', 'data-key': `fl-open-${f.id}`, 'aria-label': `Edit ${f.name || 'Untitled flow'}`, onclick: async () => { await openAt(f.id); context.act.refresh(); } }, 'Edit')));
@@ -863,6 +865,7 @@ function pageStatus(flow, page, issues) {
   if (page.role === 'fetch') return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : requestsOf(page).length ? h('span', { class: 'pill ok' }, `✓ Fetches ${plural(requestsOf(page).length, 'page')}`) : h('span', { class: 'pill warn' }, 'Fetches nothing yet');
   if (page.role === 'email') return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : h('span', { class: 'pill ok' }, '✓ Written');
   if (page.role === 'document') return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : h('span', { class: 'pill ok' }, '✓ Template set');
+  if (page.role === 'external') return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : h('span', { class: 'pill ok' }, '✓ Ready');
   if (page.role === 'scan') return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : h('span', { class: 'pill ok' }, `✓ Reads ${plural(readsOf(page).length, 'value')}`);
   if (isBackPage(page)) return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : h('span', { class: 'pill ok' }, `✓ Goes back to ${backTarget(flow, page)?.name}`);
   if (isWaitPage(page)) return mine.length ? h('span', { class: 'pill bad' }, plural(mine.length, 'problem')) : h('span', { class: 'pill ok' }, `✓ Waits ${plural(page.wait.days, 'day')}`);
@@ -872,13 +875,20 @@ function pageStatus(flow, page, issues) {
   return h('span', { class: 'pill ok' }, `✓ ${plural(keysOf(page).length, 'field')}, tested`);
 }
 
+// An external step in the page list: its application and how many values it takes.
+const externalMeta = (p) => {
+  const n = externalKeys(p).length;
+  const system = String(p.external?.system || '').trim();
+  return n ? `${system ? `${system} · ` : ''}${plural(n, 'field')}` : `${system ? `${system} · ` : ''}No fields yet`;
+};
+
 function pageList(context, flow, role, issues) {
   // A page a fetch step fetches is listed under that step, not as a page to clip of its own.
   const pages = stepPagesOf(flow, role);
   return h('div', { class: 'stack', style: 'gap:6px' },
     pages.map((p) => h('div', { class: 'fcard flow' },
       h('span', { class: 'nm' }, p.name),
-      h('span', { class: 'meta' }, isBackPage(p) ? `${roleName(p)} · to ${backTarget(flow, p)?.name || 'no step yet'}` : isWaitPage(p) ? `${roleName(p)} · ${plural(p.wait.days, 'day')}, then check again` : p.role === 'fetch' ? `${requestsOf(p).map((r) => r.name).join(', ') || 'No pages yet'}${p.url ? ` · from ${p.url.replace(/^https?:\/\//, '')}` : ''}` : p.role === 'email' ? (p.email?.subject ? `Subject: ${p.email.subject}` : 'No subject yet') : p.role === 'document' ? (p.document?.template ? `Template: ${p.document.template.name}` : 'No template yet') : p.role === 'scan' ? (readsOf(p).map((r) => (r.key === 'ref' ? REF_LABEL : flow.fields[r.key]?.label || r.key)).join(', ') || 'Reads nothing yet') : p.url ? p.url.replace(/^https?:\/\//, '') : 'No page chosen yet', p.draft ? ` · ${plural(keysOf(p).length, 'field')}` : '', p.step?.links?.length ? ` · ${plural(p.step.links.length, 'link')}` : ''),
+      h('span', { class: 'meta' }, isBackPage(p) ? `${roleName(p)} · to ${backTarget(flow, p)?.name || 'no step yet'}` : isWaitPage(p) ? `${roleName(p)} · ${plural(p.wait.days, 'day')}, then check again` : p.role === 'fetch' ? `${requestsOf(p).map((r) => r.name).join(', ') || 'No pages yet'}${p.url ? ` · from ${p.url.replace(/^https?:\/\//, '')}` : ''}` : p.role === 'email' ? (p.email?.subject ? `Subject: ${p.email.subject}` : 'No subject yet') : p.role === 'document' ? (p.document?.template ? `Template: ${p.document.template.name}` : 'No template yet') : p.role === 'external' ? externalMeta(p) : p.role === 'scan' ? (readsOf(p).map((r) => (r.key === 'ref' ? REF_LABEL : flow.fields[r.key]?.label || r.key)).join(', ') || 'Reads nothing yet') : p.url ? p.url.replace(/^https?:\/\//, '') : 'No page chosen yet', p.draft ? ` · ${plural(keysOf(p).length, 'field')}` : '', p.step?.links?.length ? ` · ${plural(p.step.links.length, 'link')}` : ''),
       h('span', { class: 'acts' }, pageStatus(flow, p, issues),
         ['input', 'output'].includes(p.role) ? Button({ variant: 'link', size: 's', 'data-key': `fl-tpl-${p.id}`, 'aria-label': `The template for ${p.name}`, onclick: () => openTemplate(context, { flow, page: p }) }, 'Template') : null,
         Button({ icon: 'edit', variant: 'primary', size: 's', 'data-key': `fl-page-${p.id}`, 'aria-label': `Edit ${p.name}`, onclick: async () => { await openAt(flow.id, p.id); context.act.refresh(); } }, 'Edit')))),
@@ -888,6 +898,7 @@ function pageList(context, flow, role, issues) {
       : role === 'fetch' ? (pages.length ? 'Add another fetch step' : 'Add a fetch step')
       : role === 'email' ? (pages.length ? 'Add another email' : 'Add an email to send')
       : role === 'document' ? (pages.length ? 'Add another document' : 'Add a document to make')
+      : role === 'external' ? (pages.length ? 'Add another external application' : 'Add an external application')
         : role === 'scan' ? (pages.length ? 'Add another screenshot to read' : 'Add a screenshot to read')
           : pages.length ? 'Add another page to visit' : 'Add a page to visit'),
     // Going back to an earlier step, to do the steps from there again (docs/plans/procedure-loops.md).
@@ -1022,6 +1033,9 @@ function overview(context, flow, issues, { back = true, add = null, facts = fact
     h('div', { class: 'sec-title' }, h('span', {}, '7. Documents to make'), h('span', {}, 'optional')),
     Paragraph({ muted: true }, 'A Word document, such as a letter, filled in from the case’s values from a template you give. The caseworker saves it on their computer, to check and send.'),
     pageList(context, flow, 'document', issues),
+    h('div', { class: 'sec-title' }, h('span', {}, '8. External applications'), h('span', {}, 'optional')),
+    Paragraph({ muted: true }, EXTERNAL_LINE),
+    pageList(context, flow, 'external', issues),
     memo(facts, () => contractTable(context, flow, facts.rows ??= contract(flow)), `fx-${failedSaves}`),
     stepsSection(context, flow, issues),
     timelinesSection(context, flow, issues),
@@ -1267,6 +1281,7 @@ function pageEditorBody(context, flow, page, issues) {
   if (page.role === 'email') return offPageEditor(context, flow, page, issues, emailCard(context, flow, page));
   if (page.role === 'scan') return offPageEditor(context, flow, page, issues, scanCard(context, flow, page));
   if (page.role === 'document') return offPageEditor(context, flow, page, issues, documentCard(context, flow, page));
+  if (page.role === 'external') return offPageEditor(context, flow, page, issues, externalCard(context, flow, page));
   if (page.role === 'fetch') return fetchEditor(context, flow, page, issues);
   if (readsJson(page)) return jsonEditor(context, flow, page, issues);
   const { ui, act } = context;
@@ -1911,7 +1926,7 @@ function offPageEditor(context, flow, page, issues, card) {
         h('input', { type: 'text', 'data-key': 'fl-page-name', value: page.name, onchange: (e) => changePage(context, (f, p) => renamePage(p, e.target.value)) })),
       card),
     stepEditor(context, flow, page),
-    problemsList(context, flow, issues.filter((i) => i.pageId === page.id), { title: 'This step’s checks', page: true }),
+    problemsList(context, flow, issues.filter((i) => i.pageId === page.id), { title: 'This step’s checks', page: true, made: !OFF_PAGE.includes(page.role) }),
     h('div', { class: 'row' },
       Button({ icon: 'back', 'aria-label': 'Back to the flow', size: 's', 'data-key': 'fl-page-done', onclick: async () => { await openAt(flow.id); act.refresh(); } }, 'Back'),
       Button({
@@ -1927,6 +1942,48 @@ function offPageEditor(context, flow, page, issues, card) {
 }
 
 const fieldChoices = (flow) => [['ref', REF_LABEL], ...Object.entries(flow.fields).map(([k, f]) => [k, f.label])];
+
+const EXTERNAL_LINE = 'A form in an app outside the browser. The caseworker copies the values across.';
+
+// A form in an application outside the browser: its name, the application's, the values it takes in the form's order
+// (each Required or not), and how Copy all copies them. Made here, without opening anything.
+function externalCard(context, flow, page) {
+  const x = page.external || {};
+  const keys = externalKeys(page);
+  const taken = new Set(keys);
+  const choices = fieldChoices(flow).filter(([k]) => !taken.has(k));
+  const name = (k) => (k === 'ref' ? REF_LABEL : flow.fields[k]?.label || k);
+  const format = COPY_FORMATS[x.copy?.format] ? x.copy.format : 'tsv';
+  return h('div', { class: 'stack', style: 'gap:6px' },
+    Paragraph({ muted: true }, EXTERNAL_LINE),
+    h('label', { class: 'field' }, 'Application',
+      h('input', { type: 'text', 'data-key': 'fl-ext-system', value: x.system || '', maxlength: 60, placeholder: 'e.g. CaseWorks', onchange: (e) => changePage(context, (f, p) => setExternal(p, { system: e.target.value }), 'Saved') })),
+    keys.length ? h('ol', { class: 'stack', style: 'gap:4px;margin:0;padding-left:20px', 'data-key': 'fl-ext-fields' }, keys.map((k, i) => {
+      const id = `fl-ext-${k}`;
+      return h('li', { 'data-key': id },
+        h('div', { class: 'row', style: 'gap:6px;align-items:center' },
+          h('b', { style: 'flex:1;min-width:0;overflow-wrap:anywhere' }, name(k)),
+          // The case reference isn't one of the library's fields, so it can't be required by the form.
+          k === 'ref' ? null : h('label', { class: 'row', style: 'flex-wrap:nowrap;gap:4px' },
+            h('input', { type: 'checkbox', 'data-key': `${id}-req`, checked: (page.required || []).includes(k), onchange: (e) => changePage(context, (fl, pg) => setRequired(pg, k, e.target.checked)) }), 'Required'),
+          Button({ size: 's', class: 'icon', 'data-key': `${id}-up`, 'aria-label': `Move ${name(k)} up`, disabled: i === 0, onclick: () => changePage(context, (f, p) => moveExternalField(p, k, -1)) }, '↑'),
+          Button({ size: 's', class: 'icon', 'data-key': `${id}-down`, 'aria-label': `Move ${name(k)} down`, disabled: i === keys.length - 1, onclick: () => changePage(context, (f, p) => moveExternalField(p, k, 1)) }, '↓'),
+          Button({ icon: 'trash', variant: 'icon', size: 's', class: 'danger', 'data-key': `${id}-rm`, label: `Remove ${name(k)}`, onclick: () => changePage(context, (f, p) => removeExternalField(p, k), `${name(k)} removed`) })));
+    })) : null,
+    choices.length ? h('div', { class: 'row' },
+      h('label', { class: 'sr', for: 'fl-ext-add' }, 'Add a field'),
+      h('select', {
+        id: 'fl-ext-add', 'data-key': 'fl-ext-add', class: 'sm', style: 'width:auto',
+        onchange: (e) => { const k = e.target.value; if (k) changePage(context, (f, p) => addExternalField(p, k), `${name(k)} added`); },
+      }, h('option', { value: '' }, '+ Add a field…'), choices.map(([k, lbl]) => h('option', { value: k }, lbl)))) : null,
+    h('div', { class: 'row', style: 'gap:8px;align-items:center' },
+      h('label', { for: 'fl-ext-format' }, 'Copy all as'),
+      h('select', { id: 'fl-ext-format', 'data-key': 'fl-ext-format', class: 'sm', style: 'width:auto', onchange: (e) => changePage(context, (f, p) => setExternal(p, { copy: { format: e.target.value } }), 'Saved') },
+        Object.entries(COPY_FORMATS).map(([k, words]) => h('option', { value: k, selected: k === format }, words))),
+      Info({ label: 'About Tab-separated' }, 'Tab-separated: the caseworker pastes in the first box, and Tab moves along to the next.'),
+      format === 'labelled' ? null : h('label', { class: 'row', style: 'flex-wrap:nowrap;gap:4px' },
+        h('input', { type: 'checkbox', 'data-key': 'fl-ext-header', checked: x.copy?.header === true, onchange: (e) => changePage(context, (f, p) => setExternal(p, { copy: { header: e.target.checked } }), 'Saved') }), 'Header row')));
+}
 
 // The email's parts, each a template: {ref} or {fieldKey} is filled in from the case when the step is shown.
 function emailCard(context, flow, page) {
@@ -2045,7 +2102,7 @@ const VAR_HINT = (flow) => linkVars(flow).map((k) => `{${k}}`).join(' ');
  */
 function chooseEditor(context, flow, page) {
   const next = choosesFrom(flow, page);
-  const options = flow.pages.filter((p) => p.id !== page.id && !['email', 'scan', 'document'].includes(p.role) && !p.parent);
+  const options = flow.pages.filter((p) => p.id !== page.id && !OFF_PAGE.includes(p.role) && !p.parent);
   return h('div', { class: 'card stack', style: 'gap:6px' },
     h('label', { class: 'row', style: 'gap:6px' },
       h('input', {
@@ -2055,7 +2112,7 @@ function chooseEditor(context, flow, page) {
           // The page after this one in the order is the likely one: the case page.
           const order = journeyOf(f);
           const after = order[order.findIndex((x) => x.id === p.id) + 1];
-          setChoose(p, (after && !['email', 'scan', 'document'].includes(after.role) ? after : options[0])?.id || null);
+          setChoose(p, (after && !OFF_PAGE.includes(after.role) ? after : options[0])?.id || null);
         }, e.target.checked ? 'This page is where the caseworker chooses the case' : 'Saved'),
       }),
       'This page is where the caseworker chooses the case'),
@@ -2570,7 +2627,16 @@ export const flowPageHere = (flow, url) => (flow && url ? flow.pages.find((p) =>
  */
 export function addPageCard(context, flow) {
   const { ui } = context;
-  if (!isWeb(ui.page?.url) || ui.info?.kind === 'fullpage') return null;
+  // An external application step needs no tab: after the step that was open, whatever the tab is.
+  const external = (after) => Button({
+    size: 's', 'data-key': 'fl-add-here-external', 'aria-label': `Add an external application step${after ? ` after ${after.name}` : ''}`,
+    onclick: () => addExternalAfter(context, flow),
+  }, ROLES.external);
+  if (!isWeb(ui.page?.url) || ui.info?.kind === 'fullpage') {
+    const after = flow && flowUi.addAfter && pageOf(flow, flowUi.addAfter);
+    return after ? h('div', { class: 'card stack', 'data-key': 'fl-add-after', style: 'gap:8px' },
+      Paragraph({}, `Add a step after ${after.name}:`), h('div', { class: 'row' }, external(after))) : null;
+  }
   if (flow && flowPageHere(flow, ui.page.url)) return null;
   if (!flow) {
     return h('div', { class: 'notice magic', 'data-key': 'fl-add-here' },
@@ -2588,10 +2654,27 @@ export function addPageCard(context, flow) {
       disabled: role === 'output' && !!ui.info?.blocked?.fill,
       title: role === 'output' && ui.info?.blocked?.fill ? BLOCKED_SITE : undefined,
       onclick: () => addPageHere(context, flow, role),
-    }, ROLES[role]))),
+    }, ROLES[role])), external(after)),
     h('label', { class: 'check' },
       h('input', { type: 'checkbox', 'data-key': 'fl-add-sometimes', checked: !!flowUi.addSometimes, onchange: (e) => { flowUi.addSometimes = e.target.checked; } }),
       h('span', {}, 'Only for some cases', h('br'), h('span', { class: 'muted' }, 'You say which in the step.'))));
+}
+
+// A new step placed after the one that was open (or at the end): its id in the caseworker's order.
+function placeAfter(f, id, after) {
+  const order = journeyOf(f).map((x) => x.id).filter((x) => x !== id);
+  const at = after && order.includes(after) ? order.indexOf(after) + 1 : order.length;
+  order.splice(at, 0, id);
+  f.journey = order;
+}
+
+async function addExternalAfter(context, flow) {
+  const after = flowUi.addAfter;
+  const made = await change(context, (f) => { const p = addPage(f, 'external'); placeAfter(f, p.id, after); return p; }, `${ROLES.external} added to ${flow.name || 'the flow'}`);
+  if (!made) return;
+  Object.assign(flowUi, { addAfter: null, addSometimes: false });
+  await openAt(flow.id, made.id);
+  await context.act.refresh();
 }
 
 async function addPageHere(context, flow, role) {
@@ -2602,10 +2685,7 @@ async function addPageHere(context, flow, role) {
     const p = addPage(f, role);
     bindPage(f, p.id, { url: ui.page.url, title: ui.page.title, values, known: knownValues(context, flow.id, p.id) });
     // The new step goes after the one that was open, or at the end.
-    const order = journeyOf(f).map((x) => x.id).filter((id) => id !== p.id);
-    const at = after && order.includes(after) ? order.indexOf(after) + 1 : order.length;
-    order.splice(at, 0, p.id);
-    f.journey = order;
+    placeAfter(f, p.id, after);
     return p;
   }, `${ROLES[role]} added to ${flow.name || 'the flow'}`);
   if (!made) return;

@@ -81,7 +81,7 @@ export const BUILD = {
 export const RUN = {
   id: 'seq-run',
   title: 'Running a flow: the case stays on the caseworker’s computer, and Power Loader itself sends only a fetch step’s GET requests and, after Send, an approved ✦ request',
-  desc: 'A sequence diagram in five phases. The caseworker starts a case, which pins the library commit. Before every action on a page the sidebar checks the site rules, and the in-page agent re-checks the page’s address as it acts. Reading a page that is already open sends nothing. Clipped values go into the case in extension storage. Optional fetch steps send GET requests from the caseworker’s tab to the same casework system after the caseworker presses Fetch. Optional screenshots are read with OCR on this computer. Notes are drawn on pages. The fill plan is reviewed, values go into the target form, and the caseworker submits it to the casework system. Optional email steps open the email app. Optional AI requests go to the organisation’s gateway only after the redaction preview and Send. Finish or Discard deletes the case; the activity log is kept without values or real addresses. The numbered list after the diagram gives the same steps in words.',
+  desc: 'A sequence diagram in five phases. The caseworker starts a case, which pins the library commit. Before every action on a page the sidebar checks the site rules, and the in-page agent re-checks the page’s address as it acts. Reading a page that is already open sends nothing. Clipped values go into the case in extension storage. Optional fetch steps send GET requests from the caseworker’s tab to the same casework system after the caseworker presses Fetch. Optional screenshots are read with OCR on this computer. Notes are drawn on pages. The fill plan is reviewed, values go into the target form, and the caseworker submits it to the casework system. Optional email steps open the email app, and external application steps put values on the clipboard. Optional AI requests go to the organisation’s gateway only after the redaction preview and Send. Finish or Discard deletes the case; the activity log is kept without values or real addresses. The numbered list after the diagram gives the same steps in words.',
   participants: [
     { id: 'worker', label: 'Caseworker' },
     { id: 'sidebar', label: 'Sidebar (extension)' },
@@ -99,6 +99,7 @@ export const RUN = {
     links: { kind: 'loop', label: 'for each link, if it fetches a list of links' },
     scan: { kind: 'opt', label: 'if a screenshot step' },
     email: { kind: 'opt', label: 'if an email step' },
+    external: { kind: 'opt', label: 'if an external application step' },
     ai: { kind: 'opt', label: 'if ✦ AI is used' },
   },
   messages: [
@@ -143,6 +144,8 @@ export const RUN = {
     { from: 'tabs', to: 'systems', text: 'The form, sent by the caseworker' },
     // lib/journey.js emailFor(): a mailto: link.
     { phase: 'If the flow or the caseworker uses them', from: 'sidebar', to: 'worker', kind: 'return', step: 8, group: 'email', text: 'A mailto: link for the email app; Power Loader sends nothing' },
+    // sidebar/caseview.js externalBlock(): lib/copy.js copyText() to the clipboard.
+    { from: 'sidebar', to: 'worker', kind: 'return', group: 'external', text: 'Values on the clipboard, to paste into a desktop app' },
     // lib/ai/boundary.js previewBeforeSend(); lib/ai/client.js refuses anything not approved.
     { from: 'sidebar', to: 'storage', kind: 'note', step: 9, group: 'ai', text: 'Build the request, redact it on this computer, show the preview' },
     { from: 'worker', to: 'sidebar', group: 'ai', text: 'Send' },
@@ -161,7 +164,7 @@ export const RUN = {
     '<b>Only if the flow has a screenshot step:</b> the picture is read with OCR on this computer. The caseworker checks the values read before they are added.',
     'Notes from the flow are drawn on the page, if the rules allow <code>annotate</code> there. Each link in a note is checked as <code>navigate</code>, and a blocked link is shown as plain text.',
     'Before filling the target form, the sidebar shows the fill plan: every box and the value it would get. Once the caseworker approves, the rules are checked again for <code>fill</code>, and only values go into the boxes. Power Loader never clicks or submits: the caseworker submits the form themselves.',
-    '<b>Only if the flow has an email step:</b> Power Loader opens the caseworker’s email app with a <code>mailto:</code> link. It sends nothing itself.',
+    '<b>Only if the flow has an email or external application step:</b> Power Loader opens the caseworker’s email app with a <code>mailto:</code> link, or puts the values on the clipboard for the caseworker to paste into a desktop app. It sends nothing itself.',
     '<b>Only if ✦ AI is used:</b> the request goes through the redaction preview, and reaches the organisation’s gateway only after the caseworker presses Send.',
     'When the caseworker finishes or discards the case, the case and its values are deleted. The activity log is kept on this computer, without field values or real page addresses.',
   ],

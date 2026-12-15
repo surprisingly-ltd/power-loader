@@ -5,7 +5,7 @@
 // the tools ran them, with their refusals. Like the flow's view (view.js), the files hold the flow's structure
 // only, never an address's ids, an email's words or a template's selectors. Pure functions.
 import { DESCRIBED, coverage, flattenSteps, isGraph, routesOf } from '../procedures.js';
-import { cutsOf, flowWay, isBackPage, isGraphFlow, isWaitPage, journeyOf, keysOf, pageOf, reachOf, roleName, testCurrent } from '../flows.js';
+import { cutsOf, externalKeys, flowWay, isBackPage, isGraphFlow, isWaitPage, journeyOf, keysOf, pageOf, reachOf, roleName, testCurrent } from '../flows.js';
 import { conditionText as inWords } from '../logic.js';
 import { conditionsOf } from '../journey.js';
 import { addressShape, checksView } from './view.js';
@@ -297,7 +297,7 @@ export function pageFile(flow, p, { snapshot = false, grounding = {}, decisions 
   const system = sys ? (doc.systems || []).find((s) => s.id === sys) : null;
   const steps = stepsOf(flow);
   const lines = [
-    front([['name', p.name], ['when', when.length ? p.step.when : null], ['steps', Array.isArray(p.procedure) ? p.procedure : []], ['values', pageValues(flow, p)], ...(emailWritable(flow, p) ? [['email', { subject: p.email?.subject || '', body: p.email?.body || '' }]] : [])]),
+    front([['name', p.name], ['when', when.length ? p.step.when : null], ['steps', Array.isArray(p.procedure) ? p.procedure : []], ['values', pageValues(flow, p)], ...(emailWritable(flow, p) ? [['email', { subject: p.email?.subject || '', body: p.email?.body || '' }]] : []), ...(p.role === 'external' ? [['fields', externalKeys(p)]] : [])]),
     `# Page ${p.id} · ${roleName(p) || p.role}`,
     '',
   ];
@@ -320,6 +320,8 @@ export function pageFile(flow, p, { snapshot = false, grounding = {}, decisions 
   }
   // Who it goes to is never said, only whether it is set: the person types the addresses.
   if (p.role === 'email') lines.push(`- Recipient: ${String(p.email?.to || '').trim() ? 'set' : 'not set'}${String(p.email?.cc || '').trim() ? '; a copy is set' : ''}${emailWritable(flow, p) ? '; subject and body are in its front matter' : String(p.email?.subject || p.email?.body || '').trim() ? '; subject and body are written (the procedure’s, or the person’s): not yours to change' : ''}`);
+  // A form in an external application: its values in the order the caseworker copies them, in its front matter.
+  if (p.role === 'external') lines.push(`- A form in ${String(p.external?.system || '').trim() || 'an external application'}, outside the browser: the caseworker copies its values across, in the order of its front matter's fields`);
   if (snapshot) lines.push(`- What you saw of it: /tab/${p.id}.txt`);
   return `${lines.join('\n')}\n`;
 }
@@ -409,7 +411,7 @@ export function changesOf(flow, path, text, given) {
   const next = parseFile(text);
   const was = given === null ? null : parseFile(given);
   if (was && squash(next.body) && squash(next.body) !== squash(was.body)) refuse('Only the front matter can be changed: the rest of the file is read-only');
-  const allowed = at.kind === 'page' ? ['name', 'when', 'steps', 'values', 'email'] : ['bound', 'sometimes', 'rules'];
+  const allowed = at.kind === 'page' ? ['name', 'when', 'steps', 'values', 'email', 'fields'] : ['bound', 'sometimes', 'rules'];
   for (const k of next.keys) if (!allowed.includes(k)) refuse(`${k} isn’t a key you can set: a ${at.kind}’s are ${allowed.join(', ')}`);
   const changed = (k) => next.keys.includes(k) && (!was || !same(next.front[k], was.front[k]));
   return at.kind === 'page' ? (was ? pageChanges(flow, at.id, next.front, was.front, changed) : newPage(flow, next.front)) : fieldChanges(flow, at.id, next.front, was, changed);
@@ -449,6 +451,8 @@ function pageChanges(flow, id, now, was, changed) {
     const args = Object.fromEntries(['to', 'cc', 'subject', 'body'].filter((k) => k in now.email && !same(now.email[k], before[k])).map((k) => [k, now.email[k]]));
     if (Object.keys(args).length) ops.push({ name: 'write_email', args: { page: id, ...args } });
   }
+  // fields: an external application step's values, in a new order (order_fields).
+  if (changed('fields')) ops.push({ name: 'order_fields', args: { page: id, fields: now.fields } });
   // values: each value's label on this page (bind_value), or "typed" (mark_typed); a key left out is unchanged.
   if (changed('values')) {
     if (!isObj(now.values)) refuse('values is { "a value’s key": "the page’s words next to it", … }, or "typed" for one no page shows');

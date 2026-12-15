@@ -6,7 +6,11 @@
 //   skipped?: { path: why } } (a procedure or note the sync left out, held as null)
 //   fields.json          { schema: 'powerloader-fields/1', fields: { key: FieldDef }, identifierTypes: { category: { shape, pattern } } }
 //   forms/{id}.json      { schema: 'powerloader-form/1', id, name, short, category, version, fields: [{ key, required }],
-//                          rules?, fill?, confirmation?: { match, refPattern }, sideEffects?: [string] }
+//                          rules?, fill?, confirmation?: { match, refPattern }, sideEffects?: [string],
+//                          external?: { system, copy?: { format, header? } } }. A form with external is in an
+//                          application outside the browser (an external application step, lib/journey.js): its
+//                          fields, in order, are copied across by the caseworker, so it has no url, fill or
+//                          confirmation. Optional, so an older version reads it as a form with fields only
 //   profiles/pages/…     extraction profiles (schema powerloader-profile/1, kind extract), field keys are case field keys
 //   profiles/fill/…      fill profiles (kind fill), { selector: 'CaseData.key' }
 //   privacy.json         detection patterns and categories (see lib/privacy-detect.js)
@@ -27,7 +31,8 @@ import { ruleErrors, typeOf, validateFieldDefs } from './fields.js';
 import { partFits } from './fill.js';
 import { validatePrivacy } from './privacy-detect.js';
 import { validateDocumentProfile } from './reader/match.js';
-import { linkFilterProblems, validateSteps, validateTimelines, whenErrors } from './journey.js';
+import { SYSTEM_MAX, linkFilterProblems, validateSteps, validateTimelines, whenErrors } from './journey.js';
+import { isCopyFormat } from './copy.js';
 import { deriveErrors } from './logic.js';
 import { isList } from './lists.js';
 import { accessOf, globVerdict, validateAccess } from './access.js';
@@ -83,6 +88,13 @@ export function validateForm(form, fields) {
     else try { new RegExp(cf.refPattern); } catch { errors.push('"confirmation.refPattern" is not a valid regex'); }
   }
   if (form.sideEffects !== undefined && !(Array.isArray(form.sideEffects) && form.sideEffects.every((s) => typeof s === 'string'))) errors.push('"sideEffects" must be a list of descriptions');
+  if (form.external !== undefined) {
+    const x = form.external;
+    if (!isObj(x) || typeof x.system !== 'string' || x.system.length > SYSTEM_MAX) errors.push(`"external" must be { system, copy? }, system the application’s name, at most ${SYSTEM_MAX} characters`);
+    else if (x.copy !== undefined && (!isObj(x.copy) || !isCopyFormat(x.copy.format) || (x.copy.header !== undefined && typeof x.copy.header !== 'boolean'))) errors.push('"external.copy" must be { format: "lines" | "labelled" | "tsv" | "csv", header? }');
+    // Copied by hand into an application outside the browser: nothing for Power Loader to open, fill or watch for.
+    for (const k of ['url', 'fill', 'confirmation']) if (form[k] !== undefined) errors.push(`"${k}" can’t be on a form in an external application: Power Loader doesn’t open, fill or watch it`);
+  }
   return errors;
 }
 
@@ -268,7 +280,7 @@ export function indexLibrary(set, manifest = set.manifest || {}) {
     const errors = validateSteps(doc, fields);
     if (!errors.length) {
       doc.steps.forEach((s, i) => {
-        if (s.role === 'output' && !lib.forms[s.formId]) errors.push(`steps[${i}]: form "${s.formId}" isn’t in the library`);
+        if ((s.role === 'output' || (s.role === 'external' && s.formId !== undefined)) && !lib.forms[s.formId]) errors.push(`steps[${i}]: form "${s.formId}" isn’t in the library`);
         if (s.role === 'input' && !lib.profiles.some((p) => p.id === s.profileId)) errors.push(`steps[${i}]: page profile "${s.profileId}" isn’t in the library`);
         for (const m of s.match || []) if (!hostApproved(hostOf(m), approvedHosts)) errors.push(`steps[${i}]: "match" host ${hostOf(m) || m} isn’t on the approved systems list`);
         if (s.role === 'fetch') for (const e of fetchIndexErrors(s, lib.profiles, approvedHosts)) errors.push(`steps[${i}]: ${e}`);

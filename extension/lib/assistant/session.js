@@ -12,10 +12,10 @@ import { WHOLE_AFTER, WHOLE_BEFORE, detect, effectiveSettings } from '../privacy
 import { isAddress } from '../journey.js';
 import { escapeRe } from '../pii.js';
 import { leaksIn } from '../drafts.js';
-import { ROLES, isBackPage as goesBack, isGraphFlow, isWaitPage, keysOf, pageOf, renamePage, testCurrent, validateFlow } from '../flows.js';
+import { ROLES, externalSystems, isBackPage as goesBack, isGraphFlow, isWaitPage, keysOf, pageOf, renamePage, testCurrent, validateFlow } from '../flows.js';
 import { canonical } from '../hash.js';
 import { CHARS_PER_TOKEN, START_SHARE, donePages, headOf, meteredFetch, trimReads } from './context.js';
-import { DESCRIBED, LIMITS, addressFromSystem, confirmVisits, flattenSteps, groupOf, useSystemAddress } from '../procedures.js';
+import { DESCRIBED, LIMITS, addressFromSystem, confirmVisits, externalWords, flattenSteps, groupOf, markExternal, useSystemAddress } from '../procedures.js';
 import { createLedger, checkRequest, placeholdersIn, Refused } from './ledger.js';
 import { LEVEL_WORD, addressShape, procedureText, libraryFiles } from './view.js';
 import { INDEX, changesOf, decisionFieldsOf, flowFiles, graphScope, flowIndex, flowPathOf, pagePath, pageValues, routeMark, twinOf } from './flowfiles.js';
@@ -295,7 +295,8 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
 
   // A change to the flow, saved and kept for Undo: fn(flow) changes it and says what it did.
   // { named: 'before' }: the person reads the change with the pages' names as they were (a rename).
-  const apply = async (name, fn, { named = 'after' } = {}) => {
+  // extra: more for the event, as the sidebar shows it (the pages a system marked external changed).
+  const apply = async (name, fn, { named = 'after', extra = null } = {}) => {
     let said;
     let before;
     let after;
@@ -312,7 +313,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     });
     const plain = named === 'before' ? plainWords(said, before, after) : plainWords(said, after, before);
     changes.push({ tool: name, said, plain, before, after });
-    emit({ type: 'change', name, said, plain });
+    emit({ type: 'change', name, said, plain, ...(extra ? extra(after) : {}) });
     return said;
   };
   // A change by one of the operations (lib/assistant/tools.js).
@@ -352,9 +353,9 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   };
 
   const tools = () => [
-    tool('write_steps', `Write the flow's steps, when it has no procedure: what the person told you, structured as a procedure, each step of a kind. The steps are checked as a procedure is, and refused with each problem to fix. While no page is made, the flow is drafted from them again (its pages and fields), as a procedure's draft is; once a page is made, keep every step written before and add new ones, which you then place. Then /procedure/procedure.md is the steps. summary: one line on what the work is for. intro: what applies throughout, or leave it out. systems: each system the person names, { id, name }. values: each thing the steps read, write down, check or fill, { id (camelCase), name, type (text, longtext, money, number, date, boolean, email, phone, postcode or nino; leave it out when unsure), note?, each? }; each: "<item>" (camelCase, such as householdMember) for a value there is one of for each of several (each person in the household's name and income): the case keeps a list, a row for each, and each round of the steps that go back for the next adds a row. steps: in the caseworker's order, ids s1, s2… across all of them, nested ones included, each { id, kind, text } plus its kind's keys: visit, read and fill: system (a system's id); read: reads (value ids); fill: fills (value ids); note: notes (one value id: a note of several values is a read); check: check, only with a constant ({ value, below | above: a number, for money or number; or equals: text }), else no check key (a check that stops the work when it fails is a decide, not a check); decide: answers, ${LIMITS.answers[0]} to ${LIMITS.answers[1]} of { answer, steps, back?, when? } (back: the id of an earlier step, at the decision's level or one it is under and not a decision, that the answer goes back to after its steps, for work done again until something holds, such as a reminder until they pay; when: what makes it this answer, worked out from values read before it: { value, above | below | atLeast | atMost: a number or another value's id } for money and number, { value, before | after | atLeast | atMost: a date "YYYY-MM-DD", "today" or another value's id } for dates, { value, equals: text }, a list of them all holding, or { any: [ … ] } for either … or; every answer has a when but one, the otherwise, and they never overlap); wait: days (1 to 365), for work done days or weeks later: the steps after it are that work; email: email { to, cc, subject, body } (who, in words; {valueId} puts a value in). A value may be worked out rather than read: derive { age: id } (an age from a date), { sum: [ids] } (a value with each adds up every row, on its own: { sum: ["memberIncome"] }), { addDays: [id or "today", days] }, { today: true }, { count: id } (how many rows have a value with each), { min: id } or { max: id } (its least or most), or a list of them, the first that can be worked out. A decision never compares a value with each: it compares one worked out from it. Never a person's details, an address or a page you haven't been told.`,
+    tool('write_steps', `Write the flow's steps, when it has no procedure: what the person told you, structured as a procedure, each step of a kind. The steps are checked as a procedure is, and refused with each problem to fix. While no page is made, the flow is drafted from them again (its pages and fields), as a procedure's draft is; once a page is made, keep every step written before and add new ones, which you then place. Then /procedure/procedure.md is the steps. summary: one line on what the work is for. intro: what applies throughout, or leave it out. systems: each system the person names, { id, name, external? }: external: true for one the person says is an external application (a desktop app, outside the browser), whose pages Power Loader then makes steps the caseworker copies to and snips from. values: each thing the steps read, write down, check or fill, { id (camelCase), name, type (text, longtext, money, number, date, boolean, email, phone, postcode or nino; leave it out when unsure), note?, each? }; each: "<item>" (camelCase, such as householdMember) for a value there is one of for each of several (each person in the household's name and income): the case keeps a list, a row for each, and each round of the steps that go back for the next adds a row. steps: in the caseworker's order, ids s1, s2… across all of them, nested ones included, each { id, kind, text } plus its kind's keys: visit, read and fill: system (a system's id); read: reads (value ids); fill: fills (value ids); note: notes (one value id: a note of several values is a read); check: check, only with a constant ({ value, below | above: a number, for money or number; or equals: text }), else no check key (a check that stops the work when it fails is a decide, not a check); decide: answers, ${LIMITS.answers[0]} to ${LIMITS.answers[1]} of { answer, steps, back?, when? } (back: the id of an earlier step, at the decision's level or one it is under and not a decision, that the answer goes back to after its steps, for work done again until something holds, such as a reminder until they pay; when: what makes it this answer, worked out from values read before it: { value, above | below | atLeast | atMost: a number or another value's id } for money and number, { value, before | after | atLeast | atMost: a date "YYYY-MM-DD", "today" or another value's id } for dates, { value, equals: text }, a list of them all holding, or { any: [ … ] } for either … or; every answer has a when but one, the otherwise, and they never overlap); wait: days (1 to 365), for work done days or weeks later: the steps after it are that work; email: email { to, cc, subject, body } (who, in words; {valueId} puts a value in). A value may be worked out rather than read: derive { age: id } (an age from a date), { sum: [ids] } (a value with each adds up every row, on its own: { sum: ["memberIncome"] }), { addDays: [id or "today", days] }, { today: true }, { count: id } (how many rows have a value with each), { min: id } or { max: id } (its least or most), or a list of them, the first that can be worked out. A decision never compares a value with each: it compares one worked out from it. Never a person's details, an address or a page you haven't been told.`,
       Type.Object({ summary: Type.Optional(Type.String()), intro: Type.Optional(Type.String()), systems: Type.Optional(Type.Array(Type.Any())), values: Type.Optional(Type.Array(Type.Any())), steps: Type.Array(Type.Any()) }, { additionalProperties: false }), writeStepsTool),
-    tool('open_page', 'Ask the person to open a page in their tab, and wait until they say it is open; then you see it. Use it for every page you need, rather than asking in a message: you never open, click or type into a page yourself. page: the drafted page it is (its id). request: what to open and how to reach it, in a sentence or two. On the first page of a system, the person’s tab also tells you where the system is (its address’s shape). A page not made yet is made from their tab. What you see is kept as /tab/<page>.txt.',
+    tool('open_page', 'Ask the person to open a page in their tab, and wait until they say it is open; then you see it. Use it for every page you need, rather than asking in a message: you never open, click or type into a page yourself. page: the drafted page it is (its id). request: what to open and how to reach it, in a sentence or two. On the first page of a system, the person’s tab also tells you where the system is (its address’s shape). The person may answer that the page’s system is an external application instead: you are told what Power Loader changed. Never ask for a page of an external application. A page not made yet is made from their tab. What you see is kept as /tab/<page>.txt.',
       Type.Object({ page: Type.String({ description: 'The drafted page’s id' }), request: Type.String() }, { additionalProperties: false }), openPage),
     tool('make_template', 'Make a page that is open in the tab, in one call: give it a name, bind its values, and make its template (the person checks the request, and the page is tested). name: a short, plain name in your own words. values: each value the procedure names that the page shows, by its key, with the page’s words next to it, exactly as you saw them (a value refused is said, and the others are still bound). On a page to clip, a value the page shows that the procedure doesn’t name is bound by a new key in camelCase (such as nationalInsuranceNumber): it is added to the flow as a field not from the procedure, which is unchanged. You are told what was done, how many fields the template found and whether the test passed.',
       Type.Object({ page: Type.String(), name: Type.Optional(Type.String()), values: Type.Optional(Type.Record(Type.String(), Type.String())) }, { additionalProperties: false }), makePage),
@@ -429,10 +430,15 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     // The first page of a system, while no address for it is known here: the person's tab says where it is.
     const sid = doc(flow) ? systemOf(flow, p) : null;
     const s = sid ? (doc(flow).systems || []).find((x) => x.id === sid) : null;
+    // An external application's pages are never opened: there is nothing in the browser to see.
+    if (s && externalSystems(flow).includes(s.id)) throw new Refusal(`${tag(s.id)} is an external application, outside the browser: its pages can’t be opened. Power Loader made them steps the caseworker does by copying and snipping`);
+    if (['external', 'scan', 'email', 'document'].includes(p.role)) throw new Refusal(`${tag(p.id)} is a step with no page to open (${ROLES[p.role]})`);
     const asks = s && !confirmed.has(s.id) && !p.url ? s : null;
-    const reply = await host.askOpen({ request: plainWords(r.value, flow, { pages: true }), page, system: asks });
+    const reply = await host.askOpen({ request: plainWords(r.value, flow, { pages: true }), page, system: asks, of: s ? { id: s.id, name: s.name } : null });
     if (!reply) throw new Refusal('The person didn’t open the page');
     signal?.throwIfAborted();
+    // The person says the system is an external application: Power Loader changes its pages, in its own words.
+    if (reply.external === true && s) return markedExternal(s);
     let where = '';
     if (asks) {
       if (typeof reply.address !== 'string' || !reply.address) throw new Refusal(`The person didn’t say where ${tag(asks.id)} is`);
@@ -447,6 +453,20 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const labels = twin ? Object.entries(pageValues(await host.flow(), twin)).filter(([, v]) => typeof v === 'string' && v !== 'typed' && !/^found by/.test(v)) : [];
     const from = twin ? `\n\n${tag(p.id)} is the same page as ${tag(twin.id)}, made and tested on another route: start from it. Make ${tag(p.id)} with make_template with the same values, if this page shows them: ${JSON.stringify(Object.fromEntries(labels))}. ${tag(twin.id)} stays as it is.` : '';
     return `${where}The page in the tab, for ${tag(page)}, as the person let you see it, kept as /tab/${page}.txt (${head.more || `${seen.split('\n').length} lines`}):\n\n${head.text}${from}`;
+  }
+
+  // A system the person says is an external application (the open-page card): its pages not made yet become steps
+  // done there (lib/procedures.js markExternal()), as a change of the conversation's, so Undo takes it back. What
+  // changed is told to the model in Power Loader's words, never the person's.
+  async function markedExternal(s) {
+    let res = null;
+    const said = await apply('open_page', (f) => {
+      res = markExternal(f, s.id);
+      return `${tag(s.id)} is now an external application: ${externalWords(res)}`;
+    }, { extra: (after) => ({ external: { system: s.name, pages: res.pages.map((x) => `${pageOf(after, x.id)?.name || x.id}: ${ROLES[x.to]}`), kept: res.kept.map((id) => pageOf(after, id)?.name || id) } }) });
+    const lines = res.pages.map((x) => `- ${tag(x.id)}: ${ROLES[x.from]} → ${ROLES[x.to]}`);
+    const kept = res.kept.length ? `\nMade from a tab already, so left as ${res.kept.length === 1 ? 'it is' : 'they are'}: ${res.kept.map(tag).join(', ')}.` : '';
+    return `The person says ${said}.\n${lines.join('\n')}${kept}\nYou can’t open any page of ${tag(s.id)} again. What is still yours: the order of each external form’s fields (ask the person for the order of the boxes on the application’s screen when it isn’t clear, and set it with the page file’s fields key), and the other systems’ pages. Leave where each value is on a screenshot to the person: say so in your closing line.`;
   }
 
   // The page in the tab, for a drafted page: read on this computer, shown to the person whole, and kept as

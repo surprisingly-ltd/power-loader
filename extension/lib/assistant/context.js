@@ -70,10 +70,37 @@ export function usageOf(body) {
   return found.seen ? { input: found.input, output: found.output, cached: found.cached, cacheWrite: found.cacheWrite } : null;
 }
 
-/** A fetch that measures: each answer's usage goes to onUsage once it has all arrived. The answer itself is untouched. */
-export function meteredFetch(fetchFn, onUsage) {
+/** The longest wait for a busy endpoint's Retry-After, and the wait when it gives none (ms). */
+export const BUSY_WAIT = Object.freeze({ max: 60_000, none: 20_000 });
+
+/** How long a 429's Retry-After asks to wait (seconds, or an HTTP date), within BUSY_WAIT: ms. */
+export function busyWait(res, now = Date.now()) {
+  const after = res?.headers?.get?.('retry-after');
+  const asked = after == null ? NaN : /^\s*\d+\s*$/.test(after) ? Number(after) * 1000 : Date.parse(after) - now;
+  return Math.min(Number.isFinite(asked) && asked >= 0 ? asked : BUSY_WAIT.none, BUSY_WAIT.max);
+}
+
+/**
+ * A fetch that measures: each answer's usage goes to onUsage once it has all arrived. The answer itself is untouched.
+ * A request the endpoint turns away as busy (429: a gateway's limit on tokens a minute, which a long conversation can
+ * reach) is sent once more, the same request, after the wait it asks for (busyWait()); onWait(seconds) says so first.
+ * Stop (init.signal) ends the wait. A second 429 is the answer, as it came.
+ */
+export function meteredFetch(fetchFn, onUsage, { onWait = () => {}, sleep = (ms, signal) => new Promise((resolve, reject) => {
+  const t = setTimeout(resolve, ms);
+  signal?.addEventListener('abort', () => { clearTimeout(t); reject(signal.reason); }, { once: true });
+}) } = {}) {
   return async (input, init) => {
-    const res = await fetchFn(input, init);
+    let res = await fetchFn(input, init);
+    // Only a body that can be sent again: the JSON text a model request is.
+    if (res?.status === 429 && (init?.body === undefined || typeof init.body === 'string')) {
+      const ms = busyWait(res);
+      res.body?.cancel?.().catch(() => {});
+      onWait(Math.round(ms / 1000));
+      init?.signal?.throwIfAborted?.();
+      await sleep(ms, init?.signal);
+      res = await fetchFn(input, init);
+    }
     if (res?.ok && typeof res.clone === 'function') {
       res.clone().text().then((body) => { const u = usageOf(body); if (u) onUsage(u); }, () => {});
     }

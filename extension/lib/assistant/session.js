@@ -12,7 +12,7 @@ import { WHOLE_AFTER, WHOLE_BEFORE, detect, effectiveSettings } from '../privacy
 import { isAddress } from '../journey.js';
 import { escapeRe } from '../pii.js';
 import { leaksIn } from '../drafts.js';
-import { ROLES, isBackPage as goesBack, isWaitPage, keysOf, pageOf, renamePage, testCurrent, validateFlow } from '../flows.js';
+import { ROLES, isBackPage as goesBack, isGraphFlow, isWaitPage, keysOf, pageOf, renamePage, testCurrent, validateFlow } from '../flows.js';
 import { canonical } from '../hash.js';
 import { CHARS_PER_TOKEN, START_SHARE, donePages, headOf, meteredFetch, trimReads } from './context.js';
 import { DESCRIBED, LIMITS, addressFromSystem, confirmVisits, flattenSteps, groupOf, useSystemAddress } from '../procedures.js';
@@ -141,7 +141,7 @@ export async function ensureToolCalling(host, config) {
  *   caseOpen()            whether a case is open: the assistant does nothing while one runs, unless it is
  *                         grounding a route with that case (route.caseId, as caseOpen() returns its id)
  *   setCaseValue(k, v)    grounding with a case: the answer the person gave at a decision, put into the case
- *   onEvent(event)        what to show: { type: 'message' | 'tool' | 'change' | 'call' | 'usage' | 'refused' | 'failure' | 'error' | 'done', … }
+ *   onEvent(event)        what to show: { type: 'message' | 'tool' | 'change' | 'call' | 'usage' | 'refused' | 'failure' | 'error' | 'wait' | 'done', … } (wait: { seconds }, the endpoint was busy and the request is sent again after)
  * systemPrompt: prompts/assistant.md. resumed: an earlier conversation on the flow ended unfinished (the
  * sidebar closed); the start says so, and that the draft holds what it changed. route: grounding one route with a
  * case (docs/plans/per-case-grounding.md), { answers: [{ field, value }], the case's answers so far, caseId }.
@@ -1112,7 +1112,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     limits = { context: Number(config.assistantContextTokens) || 200000, page: Number(config.assistantPageTokens) || 8000 };
     resetAgent();
     configureAgent({
-      model: config.model, api: config.agentApi || config.api, apiBase: config.apiBase, apiKey: config.apiKey || undefined, fetch: meteredFetch(config.fetch, measured),
+      model: config.model, api: config.agentApi || config.api, apiBase: config.apiBase, apiKey: config.apiKey || undefined, fetch: meteredFetch(config.fetch, measured, { onWait: (seconds) => emit({ type: 'wait', seconds }) }),
       ...(config.maxTokens ? { maxTokens: config.maxTokens } : {}),
       builtinTools: BUILTINS, systemPrompt, tools: tools(), mounts, upperBackend: upper,
       beforeRequest, beforeToolCall, afterToolCall, aroundToolCall,
@@ -1220,6 +1220,11 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const flow = await host.flow();
     const proc = doc(flow);
     if (!proc) return beginWithout(flow);
+    // A graph is grounded one route at a time, a stretch at a time (graphScope()), even with no case open: its
+    // answers are asked as each decision is met (ask_user with decision) and kept on the route only. Without a route
+    // the start would hold the whole procedure and flow: on a large process, tens of thousands of tokens sent again
+    // on every turn. Set before the first turn: the tools are pinned from it.
+    if (!grounding.route && isGraphFlow(flow)) grounding.route = { answers: [], caseId: null };
     for (const p of flow.pages) if (lockable(p)) grounding.locked.add(p.id);
     const notes = await host.notes.all();
     const l = host.library();
@@ -1258,7 +1263,9 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
         return [{ role: 'user', content: [
           resumed
             ? 'Help me carry on grounding this draft flow. An earlier conversation with you about it ended before we finished (the sidebar closed), and you don’t have it: the draft below is the flow as it is now, with what you changed then. Carry on from there, without redoing what is done. Here is what I let you see.'
-            : grounding.route ? 'Help me ground this draft flow along the route a case of mine takes: the pages on it that aren’t grounded yet. Pages grounded for earlier routes are locked. Here is what I let you see.' : 'Help me ground this draft flow. Here is what I let you see.',
+            : grounding.route?.caseId ? 'Help me ground this draft flow along the route a case of mine takes: the pages on it that aren’t grounded yet. Pages grounded for earlier routes are locked. Here is what I let you see.'
+              : grounding.route ? 'Help me ground this draft flow one route at a time: no case is open, so ask me which answer to take at each decision as you meet it. Ground the pages on the route that aren’t grounded yet; pages grounded for earlier routes are locked. Here is what I let you see.'
+                : 'Help me ground this draft flow. Here is what I let you see.',
           `## /procedure/procedure.md\n\n${part(s.procedure, '/procedure/procedure.md', START_SHARE.procedure, 'The procedure')}`,
           `## /flow/flow.md\n\n${part(s.draft, '/flow/flow.md', START_SHARE.flow, 'The draft')}`,
           ...systemNotes.map((n, i) => `## ${n.path}\n\n${s[`note${i}`]}`),

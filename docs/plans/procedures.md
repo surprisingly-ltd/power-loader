@@ -584,6 +584,10 @@ The assistant uses the remote AI already set in Settings (or fixed by policy), t
 - The model needs tool calling. *Test the connection* in Settings gains a tool-calling check when the assistant
   is on; a gateway without it says so and the assistant is not offered.
 - Policy `gateway.assistant: false` turns the assistant off for an organisation; the rest of procedures works.
+- A request the endpoint turns away as busy (HTTP 429, such as a gateway's limit on tokens a minute) is sent once more
+  after the wait its `Retry-After` asks for (20 s when it gives none, 60 s at most), and the conversation says
+  "The AI endpoint is busy … trying again in 20 s". Stop ends the wait. A second 429 stops the turn as before
+  (`meteredFetch()` in `lib/assistant/context.js`).
 
 ### Privacy
 

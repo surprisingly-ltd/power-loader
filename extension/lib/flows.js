@@ -51,7 +51,7 @@ import { addressFromSystem, coverage, flattenSteps, flowRoutes, KINDS, kindOf, L
 import { allowed, globVerdict, isBackgroundRule } from './access.js';
 import { LIMITS as NOTE_LIMITS, annotationErrors, noteVars } from './annotations.js';
 import { newerMessage, unreadableSchemas } from './schemas.js';
-import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, MAX_WAIT, SHAPES, STEPS_SCHEMA, STEPS_SCHEMA_2, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, newerCondition, showErrors, emailErrors, documentErrors, documentKeys, cleanTemplate, FILENAME_MAX, externalErrors, EXTERNAL_MAX, SYSTEM_MAX, fetchTemplateErrors, scanErrors, templateErrors, templateVars, linkNames, linkUsesFilters, whenErrors } from './journey.js';
+import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, MAX_WAIT, SET_TO_MAX, SHAPES, STEPS_SCHEMA, STEPS_SCHEMA_2, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, newerCondition, showErrors, emailErrors, documentErrors, documentKeys, cleanTemplate, FILENAME_MAX, externalErrors, EXTERNAL_MAX, SYSTEM_MAX, fetchTemplateErrors, scanErrors, templateErrors, templateVars, linkNames, linkUsesFilters, whenErrors } from './journey.js';
 import { COMPARE, LIST_KINDS, MAX_ANY, MAX_SUM, MAX_WAYS, conditionFields, deriveErrors, deriveSources, isAny, waysOf, wayKind } from './logic.js';
 import { ITEM, isList, itemWords } from './lists.js';
 import { MAX_TEMPLATE } from './docx.js';
@@ -1410,6 +1410,7 @@ function jumpIssues(flow, p, out, order) {
   for (const x of setsOfPage(p)) {
     const f = flow.fields?.[x.field];
     if (!f) { out.push(issue('error', 'sets-field', `${what} sets a value the flow doesn’t have, ${x.field}`, { pageId: p.id })); continue; }
+    if (x.to.length > SET_TO_MAX) { out.push(issue('error', 'sets-value', `${what} sets ${f.label} to a value of more than ${SET_TO_MAX} characters`, { pageId: p.id, key: x.field })); continue; }
     const ok = validateValue(f, x.to);
     if (!ok.ok) out.push(issue('error', 'sets-value', `${what} sets ${f.label} to “${x.to}”, which it can’t be: ${ok.error.toLowerCase()}`, { pageId: p.id, key: x.field }));
     if (x.on) {

@@ -71,6 +71,8 @@ export const STEPS_SCHEMA = 'powerloader-steps/1';
 // the answer to a choice field), next (a step) or end (docs/plans/graph-procedures.md). Each goes to a later step, so
 // the file's order stays one the routes can be walked in. A version that reads only /1 would take every step in order.
 export const STEPS_SCHEMA_2 = 'powerloader-steps/2';
+/** The longest value a step sets (a procedure's sets, version 3). */
+export const SET_TO_MAX = 500;
 export const TIMELINES_SCHEMA = 'powerloader-timelines/1';
 export const STEP_ROLES = ['guide', 'input', 'output', 'email', 'scan', 'fetch', 'document', 'external'];
 // Steps done away from any web page: nothing to open, clip or fill in the browser.
@@ -599,6 +601,7 @@ export function validateSteps(doc, fields = {}) {
         if (!Array.isArray(s.sets) || !s.sets.length || s.sets.length > 100) errors.push(`${at}: "sets" must be a list of 1 to 100 { field, to, on? }`);
         else s.sets.forEach((x, k) => {
           if (!isObj(x) || !str(x.field, 80) || typeof x.to !== 'string' || !fields[x.field]) errors.push(`${at}: "sets[${k}]" must be { field, to } with a field of the flow's`);
+          else if (x.to.length > SET_TO_MAX) errors.push(`${at}: "sets[${k}].to" must be at most ${SET_TO_MAX} characters`);
           else if (x.on !== undefined && (!isObj(x.on) || !str(x.on.field, 80) || !Array.isArray(fields[x.on.field]?.options) || !fields[x.on.field].options.includes(x.on.answer))) errors.push(`${at}: "sets[${k}].on" must be { field, answer }, an option of a question`);
         });
       }
@@ -784,13 +787,21 @@ export function setKeysOf(lib) {
   return setKeysKept.get(lib);
 }
 
+// The answers a step's go can have, in order: its own, then its field's options. A bookmark keeps an answer as its
+// place in this list (wayAnswers()), never its words.
+const optionsOf = (lib, go) => [...new Set([...Object.keys(isObj(go?.to) ? go.to : {}), ...(lib.fields?.[go?.field]?.options || [])])];
+// Not settled: the case has a value for the decision, but not one to go by yet (values in conflict).
+const UNSETTLED = Symbol('unsettled');
 // The answer a step's go is by: the option of its field the case has; '' when the case has a value that is none of
-// the step's (the step's own way); null when the case has no value yet.
+// the step's (the step's own way); null when the case has no value yet; UNSETTLED when its values are in conflict.
 function answerFor(c, lib, go) {
   if (conditionHolds(c, lib, { field: go.field, is: 'present' }) !== true) return null;
-  const options = [...new Set([...Object.keys(go.to || {}), ...(lib.fields?.[go.field]?.options || [])])];
-  return options.find((o) => conditionHolds(c, lib, { field: go.field, is: 'equals', value: o }) === true) ?? '';
+  const holds = optionsOf(lib, go).map((o) => [o, conditionHolds(c, lib, { field: go.field, is: 'equals', value: o })]);
+  const found = holds.find(([, h]) => h === true);
+  if (found) return found[0];
+  return holds.some(([, h]) => h === null) ? UNSETTLED : '';
 }
+const known = (a) => (a === UNSETTLED ? null : a);
 
 const ways = new WeakMap(); // case → { lib, key, way }
 /**
@@ -802,13 +813,20 @@ const ways = new WeakMap(); // case → { lib, key, way }
  */
 export function caseWay(c, lib) {
   const steps = lib?.steps || [];
-  // The way depends only on the values the case's decisions read, worked out or not: those, and today.
-  const key = JSON.stringify([c.manual || {}, c.resolved || {}, c.resolvedOn || {}, (c.clips || []).map((x) => x.id), c.lists || {}, c.listsBefore || {}, c.path || [], todayIso()]);
+  // The way depends only on the values the case's decisions read, worked out or not: those (clips by their values, as
+  // a clip taken again keeps its id), what the caseworker left out, the way a bookmark kept, and today.
+  const key = JSON.stringify([c.manual || {}, c.resolved || {}, c.resolvedOn || {}, (c.clips || []).map((x) => [x.id, x.revision || 0, x.values || {}]), c.excluded || [], c.lists || {}, c.listsBefore || {}, c.path || [], c.pathAnswers || {}, todayIso()]);
   const memo = ways.get(c);
   if (memo && memo.lib === lib && memo.key === key) return memo.way;
   const at = new Map(steps.map((s, i) => [s.id, i]));
   const path = Array.isArray(c.path) ? c.path : [];
+  // The answers a bookmark kept, by their place among each decision's answers (resumeSteps()).
+  const kept = isObj(c.pathAnswers) ? c.pathAnswers : {};
   const on = new Set();
+  // The answer each decision on the way was taken by: step id → answer ('' for the step's own way); and by field,
+  // for a step's sets that depend on an earlier decision's answer.
+  const answers = new Map();
+  const byField = new Map();
   let stopped = -1;
   // What the steps on the way have set so far (a procedure's sets, version 3): field → value. Decisions on the way
   // are judged with them, through a view of the case that has them (case.js ownState()).
@@ -833,25 +851,34 @@ export function caseWay(c, lib) {
     let taken = null;
     if (isObj(s.go) && isObj(s.go.to)) {
       const answer = answerFor(view, lib, s.go);
-      if (answer === null) {
+      // In conflict: the walk stops here and the step asks, rather than take a way the case may not go.
+      if (answer === UNSETTLED) { setFrom(s, (f) => known(answerFor(view, lib, { field: f, to: {} })) || byField.get(f) || null); stopped = i; break; }
+      const options = optionsOf(lib, s.go);
+      const keptAt = Object.hasOwn(kept, s.id) && Number.isInteger(kept[s.id]) ? kept[s.id] : null;
+      if (answer === null && keptAt !== null && keptAt >= -1 && keptAt < options.length && path.includes(s.id)) {
+        // As the bookmark kept it: the answer itself, so the sets of the answer given are set again.
+        taken = keptAt === -1 ? '' : options[keptAt];
+        if (Object.hasOwn(s.go.to, taken) && at.has(s.go.to[taken])) to = at.get(s.go.to[taken]);
+      } else if (answer === null) {
         // As the case's path went: of the steps this one can go on to, the first the path has after it.
         const from = path.indexOf(s.id);
         const ways2 = [...new Set([...Object.values(s.go.to), own === -1 ? null : steps[own]?.id])].filter((id) => id && path.indexOf(id) > from);
         const went = from < 0 ? null : ways2.sort((a, b) => path.indexOf(a) - path.indexOf(b))[0];
-        if (!went) { setFrom(s, (f) => answerFor(view, lib, { field: f, to: {} }) || null); stopped = i; break; }
+        if (!went) { setFrom(s, (f) => known(answerFor(view, lib, { field: f, to: {} })) || byField.get(f) || null); stopped = i; break; }
         to = at.get(went);
         taken = Object.keys(s.go.to).find((k) => s.go.to[k] === went) ?? null;
       } else {
         taken = answer;
         if (Object.hasOwn(s.go.to, answer) && at.has(s.go.to[answer])) to = at.get(s.go.to[answer]);
       }
+      if (taken !== null) { answers.set(s.id, taken); byField.set(s.go.field, taken); }
     }
-    setFrom(s, (f) => (isObj(s.go) && f === s.go.field && taken !== null ? taken : answerFor(view, lib, { field: f, to: {} }) || null));
+    setFrom(s, (f) => (isObj(s.go) && f === s.go.field && taken !== null ? taken : known(answerFor(view, lib, { field: f, to: {} })) || byField.get(f) || null));
     // Only ever on to a later step (validateSteps()), so the walk ends.
     if (to !== -1 && to <= i) break;
     i = to;
   }
-  const way = { on, stopped, sets };
+  const way = { on, stopped, sets, answers };
   ways.set(c, { lib, key, way });
   return way;
 }
@@ -869,6 +896,22 @@ export function onCaseWay(c, lib, step) {
 
 /** The ids of the steps on the case's way so far, in order: what a bookmark keeps (c.path) for a graph. */
 export const casePath = (c, lib) => (isGraphSteps(lib) ? (lib.steps || []).filter((s) => caseWay(c, lib).on.has(s.id)).map((s) => s.id) : []);
+
+/**
+ * The answer each decision on the case's way was taken by, as a bookmark keeps it (c.pathAnswers): step id → its
+ * place among the decision's answers (optionsOf()), -1 for a value none of them (the step's own way). Numbers only:
+ * no words of the case's, and on Resume the sets of the answer given are set again.
+ */
+export function wayAnswers(c, lib) {
+  if (!isGraphSteps(lib)) return {};
+  const byId = new Map((lib.steps || []).map((s) => [s.id, s]));
+  const out = {};
+  for (const [id, taken] of caseWay(c, lib).answers) {
+    const i = taken === '' ? -1 : optionsOf(lib, byId.get(id)?.go).indexOf(taken);
+    if (i >= -1 && !(taken !== '' && i === -1)) out[id] = i;
+  }
+  return out;
+}
 
 /**
  * The decision a step asks for the case's way to go on: in a graph, the field of the step the way stops at (its go,
@@ -1185,6 +1228,11 @@ export function goBack(c, lib, stepId, at = new Date().toISOString()) {
   c.clips = c.clips.filter((cl) => !clips.includes(cl));
   // The way a resumed case went (c.path) holds up to the target: from it on, the case's answers in this round say.
   if (Array.isArray(c.path) && c.path.includes(range.target.id)) c.path = c.path.slice(0, c.path.indexOf(range.target.id) + 1);
+  // Its answers too: from the target on, each decision is asked again.
+  if (isObj(c.pathAnswers)) {
+    const before = new Set(Array.isArray(c.path) ? c.path.slice(0, -1) : []);
+    c.pathAnswers = Object.fromEntries(Object.entries(c.pathAnswers).filter(([id]) => before.has(id) && id !== range.target.id));
+  }
   // A list's values these steps read or ask to be typed (lib/lists.js): kept in their rows, and the next round's go in
   // a new row, the next item's. Nothing else of the case's lists changes.
   const read = [...profiles].flatMap((pid) => Object.keys(lib.profiles?.find((p) => p.id === pid)?.fields || {}));

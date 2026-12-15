@@ -90,7 +90,7 @@ function procedureGraph3(procedure) {
       at = [{ id: st.id }];
       // A plain step that goes back goes back every time: nothing falls through from it.
       if (kind !== 'decide' && typeof st.back === 'string') { edge(st.id, st.back, BACK_LABEL, { back: true }); at = []; continue; }
-      if (kind !== 'decide') continue;
+      if (kind !== 'decide') { at = onward(st, at); continue; }
       const next = [];
       for (const a of Array.isArray(st.answers) ? st.answers : []) {
         const own = [{ id: st.id, label: String(a?.answer ?? '') }];
@@ -99,17 +99,19 @@ function procedureGraph3(procedure) {
         if (typeof a?.next === 'string' && ids.has(a.next)) { for (const p of ends) jumps.push([p.id, a.next, p.label || '']); continue; }
         next.push(...ends);
       }
-      at = next;
+      at = onward(st, next);
     }
+    return at;
+  };
+  // A step, at any depth, that ends the route or goes on to a later one: nothing falls through from it.
+  const onward = (st, at) => {
+    if (st.end === true) { for (const p of at) edge(p.id, 'end', p.label || ''); return []; }
+    if (typeof st.next === 'string' && ids.has(st.next)) { for (const p of at) jumps.push([p.id, st.next, p.label || '']); return []; }
     return at;
   };
   const jumps = [];
   let at = [{ id: 'start' }];
-  for (const st of top) {
-    at = walk([st], at);
-    // A top-level step that ends the route, or goes on to a later one: nothing falls through from it.
-    if (st.end === true) { for (const p of at) edge(p.id, 'end', p.label || ''); at = []; } else if (typeof st.next === 'string' && ids.has(st.next)) { for (const p of at) jumps.push([p.id, st.next, p.label || '']); at = []; }
-  }
+  for (const st of top) at = walk([st], at);
   nodes.push({ id: 'end', type: 'end' });
   for (const p of at) edge(p.id, 'end', p.label || '');
   for (const [source, target, label] of jumps) edge(source, target, label, { jump: true });

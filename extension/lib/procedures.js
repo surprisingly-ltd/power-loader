@@ -5,7 +5,7 @@
 import { TYPES, ruleErrors, typeOf, validateValue } from './fields.js';
 import { BACK_NAME, EMAIL_PARTS as EMAIL_LIMITS, FLOW_SCHEMA, ROLES, cleanDef, externalSystems, fieldKey, guessType, journeyOf, libraryDef } from './flows.js';
 import { DEFAULT_COPY } from './copy.js';
-import { MAX_CONDITIONS, MAX_SOURCES, MAX_WAIT, conditionsOf, isAddress, templateVars } from './journey.js';
+import { MAX_CONDITIONS, MAX_SOURCES, MAX_WAIT, SET_TO_MAX, conditionsOf, isAddress, templateVars } from './journey.js';
 import { COMPARE, LIST_KINDS, MAX_ANY, MAX_DAYS, MAX_SUM, MAX_WAYS, comparedAs, compare as compareValues, compareFits } from './logic.js';
 import { ITEM, itemWords } from './lists.js';
 
@@ -110,6 +110,7 @@ const setsOf = (v, at, c, on) => {
   v.forEach((x, i) => {
     const where = `${at}, set ${i + 1},`;
     if (!isObj(x) || typeof x.value !== 'string' || !('to' in x) || Object.keys(x).length !== 2) { c.errors.push(`${where} must be { value, to }`); return; }
+    if (typeof x.to === 'string' && x.to.length > SET_TO_MAX) { c.errors.push(`${where} sets a value of more than ${SET_TO_MAX} characters`); return; }
     c.use(x.value, at, 'sets');
     c.sets.push({ where, value: x.value, to: x.to, ...on });
   });
@@ -608,7 +609,21 @@ function backError({ where, target, decision, path, plain = false }, places, v3 
   if (!within(to.path, path)) return `${where} goes back to step ${target}, which is on another answer's branch: ${who} can only go back to a step at ${plain ? 'its own' : "its decision's"} level or one it is under`;
   if (to.kind === 'decide' && !v3) return `${where} goes back to step ${target}, a decision: go back to the step before it, and the decision is asked again`;
   if (plain && ![...places.values()].some((x) => x.kind === 'decide' && x.index >= to.index && x.index < from.index)) return `${where} goes back to step ${target} every time, with no decision from there to it: the case could never leave the loop`;
+  if (plain && ![...places.values()].some((x) => x.kind === 'decide' && x.index >= to.index && x.index < from.index && leavesLoop(x, from, places))) {
+    return `${where} goes back to step ${target} every time, and no answer from there to it leaves: the case could never leave the loop`;
+  }
   return '';
+}
+
+// Does one of a decision's answers leave a loop that goes back from `from` every time: an answer on another branch
+// than `from`'s, one going on past it (next), or one with a step that ends the route or goes on past it.
+function leavesLoop(decision, from, places) {
+  const past = (id) => typeof id === 'string' && (places.get(id)?.index ?? -1) > from.index;
+  const ends = (steps) => (Array.isArray(steps) ? steps : []).some((st) => isObj(st) && (st.end === true || past(st.next)
+    || (Array.isArray(st.answers) && st.answers.some((a) => isObj(a) && (past(a.next) || ends(a.steps))))));
+  const mine = from.path.find((p) => p.step === decision.step.id);
+  return (Array.isArray(decision.step.answers) ? decision.step.answers : []).some((a) => isObj(a)
+    && ((mine && (isText(a.answer) ? a.answer : '') !== mine.answer) || past(a.next) || ends(a.steps)));
 }
 
 // Version 3: an answer or a top-level step may go on to a later top-level step (docs/plans/graph-procedures.md). Only
@@ -637,7 +652,8 @@ export function unreachedSteps(doc) {
     const to = new Set();
     for (let k = 0; k < list.length; k++) {
       const st = list[k];
-      let on = st.end !== true && !(kindOf(st, doc) !== 'decide' && typeof st.back === 'string');
+      let on = !(kindOf(st, doc) !== 'decide' && typeof st.back === 'string');
+      // A decision's answers are walked even when it ends the route: an answer may still go on to a later step.
       if (on && kindOf(st, doc) === 'decide') {
         on = false;
         for (const a of st.answers) {
@@ -648,6 +664,7 @@ export function unreachedSteps(doc) {
           else on = true;
         }
       }
+      if (st.end === true) on = false;
       if (!on) { dead.push(...list.slice(k + 1).map((x) => x.id)); return { to, on: false }; }
     }
     return { to, on: true };
@@ -776,7 +793,7 @@ export function validateProcedure(doc) {
         else if (typeof step.id !== 'string' || !ID.test(step.id)) errors.push(badId(p, step.id, idRule(step.id)));
         else {
           if (stepIds.has(step.id)) errors.push(`The step id ${step.id} is used more than once`);
-          else places.set(step.id, { index: places.size, path, kind: step.kind });
+          else places.set(step.id, { index: places.size, path, kind: step.kind, step });
           stepIds.add(step.id);
           at = `Step ${step.id}`;
         }

@@ -1,0 +1,32 @@
+{
+  "schema": "powerloader-procedure/3",
+  "id": "loops-and-sets",
+  "name": "Loops and values set on the way",
+  "version": "2026-12-15",
+  "summary": "A loop closed by a plain step, an answer going back to a decision, and values set on answers that a later decision is worked out from",
+  "systems": [{ "id": "cms", "name": "The case system" }],
+  "values": [
+    { "id": "amount", "name": "Amount claimed", "type": "money" },
+    { "id": "priority", "name": "Priority", "type": "text" }
+  ],
+  "steps": [
+    { "id": "s1", "kind": "visit", "system": "cms", "text": "Open the case" },
+    { "id": "s2", "kind": "read", "system": "cms", "text": "Read the amount", "reads": ["amount"] },
+    { "id": "s3", "kind": "other", "text": "Ask for the missing papers" },
+    { "id": "s4", "kind": "decide", "text": "Have the papers arrived?", "answers": [
+      { "answer": "Yes", "next": "s6" },
+      { "answer": "No" } ] },
+    { "id": "s5", "kind": "other", "text": "Wait for them to call back, then ask again", "back": "s3" },
+    { "id": "s6", "kind": "decide", "text": "Is the case urgent?", "answers": [
+      { "answer": "Urgent", "sets": [{ "value": "priority", "to": "High" }], "next": "s8" },
+      { "answer": "Routine", "sets": [{ "value": "priority", "to": "Low" }] } ] },
+    { "id": "s7", "kind": "other", "text": "Put it in the routine queue" },
+    { "id": "s8", "kind": "decide", "text": "Does it go to a senior caseworker?", "answers": [
+      { "answer": "Yes", "when": { "value": "priority", "equals": "High" }, "next": "s10" },
+      { "answer": "No" } ] },
+    { "id": "s9", "kind": "decide", "text": "Did anything change since?", "answers": [
+      { "answer": "Yes", "back": "s6" },
+      { "answer": "No", "next": "s10" } ] },
+    { "id": "s10", "kind": "fill", "system": "cms", "text": "Record the decision", "fills": ["amount"], "end": true }
+  ]
+}

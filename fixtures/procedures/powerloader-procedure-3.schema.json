@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://powerloader.surprisingly.ltd/schemas/powerloader-procedure-3.schema.json",
   "title": "Power Loader procedure, powerloader-procedure/3",
-  "description": "A written procedure in a form Power Loader can read. validateProcedure() in extension/lib/procedures.js is the reference: it also checks what a schema can't (unique ids at every depth, references to values and systems, 2000 steps counting nested ones (1000 for a tree), a check's value type, the types a decision's when compares and a value's derive works out from, answers that overlap or leave values out, values decided on before any step reads them, values worked out from themselves, a value with each that is also worked out or that a decision compares or an email's to, cc or subject names, a count, least or most of a value without each, answers that differ only in case or spaces, 500 000 bytes a file). Kinds and keys this version doesn't know are allowed: Power Loader warns and ignores them. Version 2 adds a step's url (read in version 1 too, from Power Loader 1.6), an answer's when, a value's derive and each, and the kind wait; a procedure that uses none of them is written as powerloader-procedure/1. Version 3 is version 2, and a procedure may be a graph: an answer or a top-level step may go on to a later top-level step (next), and a step may end the route (end). What a schema can't say is checked by validateProcedure(): that next names a top-level step later in the list.",
+  "description": "A written procedure in a form Power Loader can read. validateProcedure() in extension/lib/procedures.js is the reference: it also checks what a schema can't (unique ids at every depth, references to values and systems, 2000 steps counting nested ones (1000 for a tree), a check's value type, the types a decision's when compares and a value's derive works out from, answers that overlap or leave values out, values decided on before any step reads them, values worked out from themselves, a value with each that is also worked out or that a decision compares or an email's to, cc or subject names, a count, least or most of a value without each, answers that differ only in case or spaces, 500 000 bytes a file). Kinds and keys this version doesn't know are allowed: Power Loader warns and ignores them. Version 2 adds a step's url (read in version 1 too, from Power Loader 1.6), an answer's when, a value's derive and each, and the kind wait; a procedure that uses none of them is written as powerloader-procedure/1. Version 3 is version 2, and a procedure may be a graph: an answer or a top-level step may go on to a later top-level step (next), and a step may end the route (end); a plain step may go back (back) and any back may name a decision; a plain step or an answer may set values (sets). What a schema can't say is checked by validateProcedure(): that next names a top-level step later in the list, that a plain step's loop has a decision in it, and that a value set is of its type and is never also read.",
   "type": "object",
   "required": [
     "schema",
@@ -206,6 +206,13 @@
         "end": {
           "const": true,
           "description": "The route ends after this step."
+        },
+        "back": {
+          "$ref": "#/$defs/id",
+          "description": "A step that isn't a decision: the id of an earlier step to go back to every time, to do the steps from there again. A decision from there up to this step must be able to leave the loop (checked by validateProcedure())."
+        },
+        "sets": {
+          "$ref": "#/$defs/sets"
         }
       },
       "allOf": [
@@ -461,7 +468,7 @@
                     },
                     "back": {
                       "$ref": "#/$defs/id",
-                      "description": "The id of an earlier step to go back to after the answer's steps, to do the steps from there again: at the decision's level or one it is under, before the decision, and not a decision (checked by validateProcedure())."
+                      "description": "The id of an earlier step to go back to after the answer's steps, to do the steps from there again: at the decision's level or one it is under, and before the decision. It may be a decision, which is asked again (checked by validateProcedure())."
                     },
                     "when": {
                       "$ref": "#/$defs/when"
@@ -469,6 +476,9 @@
                     "next": {
                       "$ref": "#/$defs/id",
                       "description": "The id of a later top-level step the route goes on to after the answer's steps (checked by validateProcedure())."
+                    },
+                    "sets": {
+                      "$ref": "#/$defs/sets"
                     }
                   },
                   "not": {
@@ -486,6 +496,22 @@
           "not": {
             "required": [
               "next",
+              "end"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "back",
+              "next"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "back",
               "end"
             ]
           }
@@ -1188,6 +1214,34 @@
           }
         }
       ]
+    },
+    "sets": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "description": "Values the route sets as a case passes here: each a value of the procedure's (not worked out, not one for each item, and not read or written down by a step) and a fixed value of its type. Later decisions may be worked out from them (checked by validateProcedure()).",
+      "items": {
+        "type": "object",
+        "required": [
+          "value",
+          "to"
+        ],
+        "properties": {
+          "value": {
+            "$ref": "#/$defs/valueId"
+          },
+          "to": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          }
+        }
+      }
     }
   }
 }

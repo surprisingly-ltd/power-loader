@@ -60,7 +60,7 @@ grounding, against 2 MB for a file in a library: watch that as pages are grounde
 
 ## What the converter must write
 
-The file format is version 2 with two keys. A worked example is in the agents' note and in
+The file format is version 2 with two keys, plus `sets` and wider `back` (both added 2026-12-15). A worked example is in the agents' note and in
 `fixtures/procedures/valid/joins.json`.
 
 - **One top-level step per node** of the source graph, with explanatory text joined to the step before it, as the
@@ -72,8 +72,16 @@ The file format is version 2 with two keys. A worked example is in the agents' n
 - **Topological order.** `next` may only name a *later* top-level step, so the converter must sort the nodes so that
   every edge goes forward. This keeps "the steps before this one" meaning what it always has: the checks that a
   value is read before it's used, and the drafting that puts values on pages, depend on it.
-- **Loops** in the source become `back` on the answer that closes the loop, to an earlier step that isn't a
-  decision (the step before the question). Each time round is a new round, at most 10 per case.
+- **Loops** in the source become `back`, on the answer that closes the loop or, since 2026-12-15, on a plain step
+  that always goes back. Either may go back to a decision, which is asked again. A plain step's loop needs a
+  decision in it that lets a case out, or the checker refuses it. Each time round is a new round, at most 10 per
+  case. This covers the 29 loops that were written only as words.
+- **Set values** (added 2026-12-15): the source's value-setting nodes become `sets` on the step or answer, with a
+  fixed value of the value's type. Decisions that test only such values are written with `when`, and answer
+  themselves: about half the automatic decisions. A value set in the process a case came from can't be carried
+  across, so decisions on those stay for the caseworker.
+- **Waits** (decided 2026-12-15): a `wait` only where the days are fixed and what follows is in the same procedure;
+  otherwise an `other` step in the source's words. 99 of the 173 "bring forward" steps have fixed days.
 - **Stable ids**: derive each step's id from the source node's own id, never its position, and keep the procedure's
   `id` the same across versions. Grounding, *What changed*, the walked record and visit counts are filed by them.
   Never reuse a removed id.
@@ -84,7 +92,8 @@ The file format is version 2 with two keys. A worked example is in the agents' n
   answer's `when`. Power Loader then answers it itself, and can carry on through it.
 - **Modules**: inline them where the result stays inside the limits. A module too big to inline stays a procedure
   of its own; handing over from one procedure to another isn't built.
-- Write version 3 only when the file uses `next` or `end`. A process with no joins and no early ends stays a tree.
+- Write version 3 only when the file uses what only it has (`next`, `end`, `sets`, a plain step's `back`, or going
+  back to a decision). A process with none of these stays a tree.
 
 ## Checking the converter's output
 
@@ -121,7 +130,8 @@ graph, not just the common routes. For each process, aim for cases that:
 - reach each join from at least two different routes, with different values read before it (the join's page is
   grounded once and must work for both);
 - reach every end, and finish there;
-- go round each loop once, and one case twice;
+- go round each loop once, and one case twice, including the loops closed by a plain step;
+- take each answer that sets a value, so each decision worked out from it is tested both ways;
 - sit either side of each worked-out decision's threshold, and exactly on it;
 - lack a value that only some routes read;
 - have no rows, one row and several rows of each list (a value per household member, for example);

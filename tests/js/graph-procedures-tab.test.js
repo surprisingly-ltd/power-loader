@@ -43,3 +43,24 @@ test('a tree is shown as before', () => {
   assert.equal(el.querySelectorAll('[data-key^="proc-next-"], [data-key^="proc-end-"]').length, 0);
   assert.ok(el.textContent.includes('Nothing more: carry on.'));
 });
+
+test('a loop closed by a plain step says where it goes back to, and values set on an answer say what they set', () => {
+  const { el } = shown(fixture('loops-and-sets.json'));
+  assert.equal(el.querySelector('[data-key="proc-back-s5"]')?.textContent, 'Then goes back to step 3.');
+  assert.equal(el.querySelector('[data-key="proc-sets-s6-0"]')?.textContent, 'Sets Priority to “High”');
+  assert.equal(el.querySelector('[data-key="proc-sets-s6-1"]')?.textContent, 'Sets Priority to “Low”');
+  assert.match(el.querySelector('[data-key="proc-jump-s9-0"]')?.textContent, /back to step 6/, 'an answer going back to a decision');
+});
+
+test('the assistant reads a plain step’s back and what the route sets; Visualise draws the loop back from the step', async () => {
+  const { procedureText } = await import('../../extension/lib/assistant/view.js');
+  const { procedureGraph } = await import('../../extension/lib/visualise.js');
+  const doc = fixture('loops-and-sets.json');
+  const text = procedureText(doc);
+  assert.match(text, /then goes back to s3 every time/);
+  assert.match(text, /“Urgent” sets Priority \(priority\) to "High"/);
+  const g = procedureGraph(doc);
+  const back = g.edges.filter((e) => e.back);
+  assert.deepEqual(back.map((e) => [e.source, e.target]).sort(), [['s5', 's3'], ['s9', 's6']]);
+  assert.ok(!g.edges.some((e) => e.source === 's5' && !e.back), 'nothing falls through from a step that goes back');
+});

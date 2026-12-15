@@ -73,7 +73,7 @@ export function buildFillPlan(c, lib, formId, profile, controls = [], resolved =
     if (!settled(st.status)) return { target, label, key, status: 'missing', reason: 'Not in the case yet' };
     if (!st.valid) return { target, label, key, status: 'invalid', reason: `Needs fixing: ${st.error}` };
     const clips = st.status === 'manual' ? [] : st.cands.filter((x) => x.n === norm(def, st.value)).flatMap((x) => x.sources);
-    const sources = st.status === 'manual' ? [st.worked ? 'changed by you' : 'typed by you'] : st.status === 'worked' ? ['worked out'] : clips.map((id) => c.clips.find((cl) => cl.id === id)?.name).filter(Boolean);
+    const sources = st.status === 'manual' ? [st.worked ? 'changed by you' : 'typed by you'] : st.status === 'worked' ? ['worked out'] : st.status === 'set' ? ['set by the procedure'] : clips.map((id) => c.clips.find((cl) => cl.id === id)?.name).filter(Boolean);
     const row = { target, label, key, value: st.normalised, display: display(def, st.normalised), type: typeOf(def), field: def.label || key, here, sources: st.status === 'resolved' ? ['your choice', ...sources] : sources, clips, status: 'fill', ...(item.page ? { page: item.page } : {}) };
     // The template's own rule for this box: the value it puts, said, or why it is the person's.
     const rule = ruleValue(item, row.value, row.type, row.display);

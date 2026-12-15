@@ -2,7 +2,7 @@
 
 **Audience: people deciding (technical), and agents working on either side.** Questions raised while building a
 converter for graph procedures against commit `aaf6978` (graphs may have 2000 steps), with the options for each and
-a recommendation. **Nothing here is decided or built yet**: this records the choice to make. Background is in
+a recommendation. **Decided and built on 2026-12-15**: see *Decisions* at the end. Background is in
 [2026-12-14-graph-procedures-for-people-technical.md](2026-12-14-graph-procedures-for-people-technical.md) and
 [../graph-procedures.md](../graph-procedures.md).
 
@@ -104,4 +104,22 @@ non-production test would be worth having.
 
 ## Decisions
 
-To be filled in when decided: for each question, the option chosen, by whom and when.
+Decided 2026-12-15 by the project's owner, with the converter's side, from counts in the real process graphs. All
+three are in procedure version 3, which stays `powerloader-procedure/3`: no version 4.
+
+1. **B and C together.** A plain step may have `back`, going back every time, provided a decision between the step it
+   goes back to and itself lets a case leave the loop. An answer's `back`, and a plain step's, may name a decision,
+   which is asked again. Covers the 29 loops written as words.
+2. **B.** `sets` on a plain step or an answer: `[{ "value", "to" }]`, a fixed value of the value's type. The
+   converter's counts: 486 automatic decisions test only values set on the route, which `sets` makes work themselves
+   out. 21 test value types or worked-out values, which `when` already does (apart from `container`). 384 test
+   values never set in their own process, and 177 a mix including one: many of those are set in the process a case
+   came from, which `sets` doesn't carry across, and some in no process crawled yet. So `sets` covers about half
+   the decisions, not most.
+3. **B**, on the converter's side. Of 173 steps that bring a case forward, 99 give a fixed number of days: those
+   whose continuation is in the same procedure become a `wait`; the rest stay an `other` step with the procedure's
+   words. No change in Power Loader.
+
+The format and its rules are in [../graph-procedures.md](../graph-procedures.md) (*Going back*, *Setting a value*,
+*Waits*) and, for writing them, in
+[2026-12-14-graph-procedures-for-agents.md](2026-12-14-graph-procedures-for-agents.md).

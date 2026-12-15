@@ -92,7 +92,7 @@ older releases under `older/` (`docs/plans/worked-out-logic.md`). Version 2 adds
 
 ### Version 3: a graph
 
-Version 3 (library format 4; not yet released, `docs/plans/graph-procedures.md`) is version 2 and two keys, for a
+Version 3 (library format 4; not yet released, `docs/plans/graph-procedures.md`) is version 2 and two keys (`next`, `end`), with `sets` and a wider `back`, for a
 procedure whose routes meet again: the steps after the place where they meet are written once, not copied into each
 answer. A graph may have 2000 steps counting nested ones; a tree keeps 1000.
 
@@ -102,6 +102,14 @@ answer. A graph may have 2000 steps counting nested ones; a tree keeps 1000.
   not both.
 - `end: true` on a step: the route ends after it ("then close the case: nothing more to do"). A step has `next`
   or `end`, not both.
+- `back` may also go on a **plain step** (any kind but `decide`), which goes back every time ("chase them, then go
+  back to step 3"), and may name a **decision**, which is asked again ("go back and check again"). A plain step's
+  loop needs a decision in it whose answer lets a case out, or the checker refuses it; such a step has no `next`
+  or `end`.
+- `sets` on a plain step or an answer: `[{ "value": <value id>, "to": <fixed value> }]`, where the procedure itself
+  records something ("mark the case as high priority"). `to` is valid for the value's type. A value that is set is
+  never also read or written down by a step. A later decision can then be worked out from it with `when`, and
+  answers itself.
 
 Use them only when the procedure's routes really meet again or end early: "if signed, skip to step 9", "both go on
 to the payment check", "then stop: the case is closed". A procedure that is a tree stays version 1 or 2. Put each
@@ -151,7 +159,10 @@ Do these in order, for each procedure.
    to print and have signed) is `other`, or a `note` of what the caseworker writes down from it (the client's
    answer, whether they signed). Waiting a set time before the next steps ("wait 14 days, then check the account
    again", "six weeks after the referral, review the case") is a `wait` with its `days` (version 2): the work after
-   it, even weeks later, stays in this procedure after the wait, never a procedure of its own.
+   it, even weeks later, stays in this procedure after the wait, never a procedure of its own. Write a `wait` only
+   when the days are fixed and the work after it is in this procedure: days that depend on the case ("when the
+   tenancy ends"), a reminder set in the case system's own diary, or work that carries on in another procedure
+   are an `other` step in the procedure's words.
 5. **Find decisions and their branches, and nest them.** A question or an "if … otherwise …" with different steps
    for each case is a `decide` with an answer for each case and that case's steps under it ("Yes" and "No" for a
    yes/no question; an answer with nothing to do has no steps). After the decision the procedure carries on with

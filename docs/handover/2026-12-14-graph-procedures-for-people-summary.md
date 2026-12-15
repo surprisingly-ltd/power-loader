@@ -30,6 +30,10 @@ For the people who work cases:
 - **A flow can stop part way.** If a later part of a process isn't worth setting up yet, the flow can stop there
   ("This flow stops here for now"), and the caseworker carries on from the written procedure.
 - **No more switching between procedures** for one process.
+- **More of the process answers itself** (added 2026-12-15). Where the process itself records something, such as a
+  priority, Power Loader now keeps it as the case goes and answers the later questions that depend on it. That
+  covers about half the automatic decisions in the processes looked at so far. Loops such as "go back and check
+  again" are also followed properly now, rather than being left as words.
 
 For the people who set flows up:
 

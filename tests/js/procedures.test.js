@@ -78,6 +78,7 @@ const VALID_WARNINGS = {
   // Version 3: a step both of s2's answers jump past is kept, and is on no route.
   'joins.json': ['Step s4 is on no route: no step or answer goes on to it'],
   'lists.json': [],
+  'loops-and-sets.json': [],
   'loops.json': [],
   'nested-10-deep.json': [],
   'no-fill.json': ['Value landlordContact isn\'t used by any step'],
@@ -405,10 +406,18 @@ test('the version 3 schema is version 2 with next and end, and nothing else', ()
   const less = structuredClone(schema3);
   delete less.$defs.step.properties.next;
   delete less.$defs.step.properties.end;
+  // And what it allows in a graph: a plain step's back, values set on the way, an answer going back to a decision.
+  delete less.$defs.step.properties.back;
+  delete less.$defs.step.properties.sets;
+  delete less.$defs.sets;
+  less.$defs.step.allOf.pop();
+  less.$defs.step.allOf.pop();
   less.$defs.step.allOf.pop();
   const answer = less.$defs.step.allOf.at(-1).then.properties.answers.items;
   delete answer.properties.next;
+  delete answer.properties.sets;
   delete answer.not;
+  answer.properties.back.description = schema2.$defs.step.allOf.at(-1).then.properties.answers.items.properties.back.description;
   for (let n = 1; n <= LIMITS.depth; n++) less.$defs[`step${n}`].allOf.pop();
   for (const k of ['$id', 'title', 'description']) delete less[k];
   delete less.properties.schema.const;

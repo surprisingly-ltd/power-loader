@@ -110,9 +110,15 @@ export function procedureText(doc, { source = '', group = groupOf(doc), others =
     // A graph (version 3): where the route goes on to, and where it ends.
     if (typeof step.next === 'string') parts.push(`${pad}   then goes on to ${step.next}`);
     if (step.end === true) parts.push(`${pad}   the route ends after it`);
+    // A graph's loop closed by a plain step: back every time; a decision in the loop is how a case leaves it.
+    if (kind !== 'decide' && typeof step.back === 'string') parts.push(`${pad}   then goes back to ${step.back} every time, to do the steps from there again`);
+    // Values the route sets as a case passes (a graph's): never read from a page, and decisions may be worked out from them.
+    const setsWords = (sets) => sets.filter((x) => isObj(x)).map((x) => `${val(x.value)} to ${JSON.stringify(x.to)}`).join(', ');
+    if (kind !== 'decide' && Array.isArray(step.sets) && step.sets.length) parts.push(`${pad}   sets ${setsWords(step.sets)}: the flow sets it, the caseworker doesn’t read it`);
     if (kind === 'decide') {
       parts.push(`${pad}   answers: ${step.answers.map((a) => quote(a.answer)).join(', ')}`);
       for (const a of step.answers) if (typeof a?.next === 'string') parts.push(`${pad}   ${quote(a.answer)} then goes on to ${a.next}`);
+      for (const a of step.answers) if (Array.isArray(a?.sets) && a.sets.length) parts.push(`${pad}   ${quote(a.answer)} sets ${setsWords(a.sets)}`);
       // Worked out from values read before it: what makes each answer, the one without a when the otherwise.
       if (step.answers.some((a) => a?.when !== undefined)) {
         for (const a of step.answers) parts.push(`${pad}   ${quote(a.answer)} ${a?.when === undefined ? 'otherwise' : `when ${whenWords(a.when, val)}`} (worked out; the caseworker can change it)`);

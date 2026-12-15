@@ -480,7 +480,7 @@ export function validateSteps(doc, fields = {}) {
       else if (!isObj(s.back) || !str(s.back.to, 80)) errors.push(`${at}: "back" must be { to }, an earlier step's id`);
       else if (to < 0 || to >= i) errors.push(`${at}: "back.to" must be the id of a step before it`);
     }
-    if (!graph && (s.go !== undefined || s.next !== undefined || s.end !== undefined || s.cut !== undefined)) errors.push(`${at}: "go", "next", "end" and "cut" need { schema: "${STEPS_SCHEMA_2}" }`);
+    if (!graph && (s.go !== undefined || s.next !== undefined || s.end !== undefined || s.cut !== undefined || s.sets !== undefined)) errors.push(`${at}: "go", "next", "end", "sets" and "cut" need { schema: "${STEPS_SCHEMA_2}" }`);
     if (graph) {
       if (s.go !== undefined) {
         const f = fields[s.go?.field];
@@ -497,6 +497,14 @@ export function validateSteps(doc, fields = {}) {
       // A stop for now: the flow goes no further than this step yet (docs/plans/graph-procedures.md).
       if (s.cut !== undefined && s.cut !== true) errors.push(`${at}: "cut" must be true when it is there`);
       if (s.next !== undefined && s.end !== undefined) errors.push(`${at}: a step has "next" or "end", not both`);
+      // What the step sets as a case passes it (a procedure's sets): fields the flow has; on, an option of a question.
+      if (s.sets !== undefined) {
+        if (!Array.isArray(s.sets) || !s.sets.length || s.sets.length > 100) errors.push(`${at}: "sets" must be a list of 1 to 100 { field, to, on? }`);
+        else s.sets.forEach((x, k) => {
+          if (!isObj(x) || !str(x.field, 80) || typeof x.to !== 'string' || !fields[x.field]) errors.push(`${at}: "sets[${k}]" must be { field, to } with a field of the flow's`);
+          else if (x.on !== undefined && (!isObj(x.on) || !str(x.on.field, 80) || !Array.isArray(fields[x.on.field]?.options) || !fields[x.on.field].options.includes(x.on.answer))) errors.push(`${at}: "sets[${k}].on" must be { field, answer }, an option of a question`);
+        });
+      }
     }
     if (s.wait !== undefined && (s.role !== 'guide' || !isObj(s.wait) || !Number.isInteger(s.wait.days) || s.wait.days < 1 || s.wait.days > MAX_WAIT || s.back !== undefined)) errors.push(`${at}: "wait" must be { days }, 1 to ${MAX_WAIT}, on a page to visit that doesn’t go back`);
     if (s.match !== undefined && !(Array.isArray(s.match) && s.match.every((m) => typeof m === 'string'))) errors.push(`${at}: "match" must be a list of URL patterns`);
@@ -669,7 +677,15 @@ export function stepNeeded(c, lib, step) {
 // ------------------------------------------------------------------ a graph: the case's way (docs/plans/graph-procedures.md)
 
 /** Do the library's steps say where the case goes on to (steps.json version 2: go, next, end)? */
-export const isGraphSteps = (lib) => (lib?.steps || []).some((s) => isObj(s?.go) || typeof s?.next === 'string' || s?.end === true || s?.cut === true);
+export const isGraphSteps = (lib) => (lib?.steps || []).some((s) => isObj(s?.go) || typeof s?.next === 'string' || s?.end === true || s?.cut === true || Array.isArray(s?.sets));
+
+const setKeysKept = new WeakMap();
+/** The fields a graph's steps set (a procedure's sets): a Set, kept for each copy of the steps. */
+export function setKeysOf(lib) {
+  if (!lib || typeof lib !== 'object') return new Set();
+  if (!setKeysKept.has(lib)) setKeysKept.set(lib, new Set((lib.steps || []).flatMap((s) => (Array.isArray(s?.sets) ? s.sets.map((x) => x?.field) : [])).filter((k) => typeof k === 'string')));
+  return setKeysKept.get(lib);
+}
 
 // The answer a step's go is by: the option of its field the case has; '' when the case has a value that is none of
 // the step's (the step's own way); null when the case has no value yet.
@@ -683,8 +699,9 @@ const ways = new WeakMap(); // case → { lib, key, way }
 /**
  * The case's way through a graph's steps: from the first, each step's go by the case's answer, else its next, its end
  * or the step after it. { on: Set of the step ids on it, stopped: the index of a step whose answer the case doesn't
- * have yet (the way after it isn't known), or -1 }. A decision whose answer the case no longer has (a case resumed
- * from a bookmark has no values) goes as the case's path says it went (c.path: the ids of the steps on its way).
+ * have yet (the way after it isn't known), or -1, sets: Map field → value, what the steps on the way set }. A
+ * decision whose answer the case no longer has (a case resumed from a bookmark has no values) goes as the case's path
+ * says it went (c.path: the ids of the steps on its way), and what it set is worked out again from it.
  */
 export function caseWay(c, lib) {
   const steps = lib?.steps || [];
@@ -696,6 +713,18 @@ export function caseWay(c, lib) {
   const path = Array.isArray(c.path) ? c.path : [];
   const on = new Set();
   let stopped = -1;
+  // What the steps on the way have set so far (a procedure's sets, version 3): field → value. Decisions on the way
+  // are judged with them, through a view of the case that has them (case.js ownState()).
+  const sets = new Map();
+  const view = Object.create(c);
+  view.setOnWay = sets;
+  const setFrom = (s, answerOf) => {
+    for (const x of Array.isArray(s.sets) ? s.sets : []) {
+      if (!isObj(x) || typeof x.field !== 'string') continue;
+      if (x.on && answerOf(x.on.field) !== x.on.answer) continue;
+      sets.set(x.field, x.to);
+    }
+  };
   for (let i = 0; i >= 0 && i < steps.length;) {
     const s = steps[i];
     on.add(s.id);
@@ -703,22 +732,29 @@ export function caseWay(c, lib) {
     if (s.cut === true) break;
     const own = s.end === true ? -1 : typeof s.next === 'string' && at.has(s.next) ? at.get(s.next) : i + 1;
     let to = own;
+    // The answer this step's own question has, as the case has it or as its path went (null: not known).
+    let taken = null;
     if (isObj(s.go) && isObj(s.go.to)) {
-      const answer = answerFor(c, lib, s.go);
+      const answer = answerFor(view, lib, s.go);
       if (answer === null) {
         // As the case's path went: of the steps this one can go on to, the first the path has after it.
         const from = path.indexOf(s.id);
         const ways2 = [...new Set([...Object.values(s.go.to), own === -1 ? null : steps[own]?.id])].filter((id) => id && path.indexOf(id) > from);
         const went = from < 0 ? null : ways2.sort((a, b) => path.indexOf(a) - path.indexOf(b))[0];
-        if (!went) { stopped = i; break; }
+        if (!went) { setFrom(s, (f) => answerFor(view, lib, { field: f, to: {} }) || null); stopped = i; break; }
         to = at.get(went);
-      } else if (Object.hasOwn(s.go.to, answer) && at.has(s.go.to[answer])) to = at.get(s.go.to[answer]);
+        taken = Object.keys(s.go.to).find((k) => s.go.to[k] === went) ?? null;
+      } else {
+        taken = answer;
+        if (Object.hasOwn(s.go.to, answer) && at.has(s.go.to[answer])) to = at.get(s.go.to[answer]);
+      }
     }
+    setFrom(s, (f) => (isObj(s.go) && f === s.go.field && taken !== null ? taken : answerFor(view, lib, { field: f, to: {} }) || null));
     // Only ever on to a later step (validateSteps()), so the walk ends.
     if (to !== -1 && to <= i) break;
     i = to;
   }
-  const way = { on, stopped };
+  const way = { on, stopped, sets };
   ways.set(c, { lib, key, way });
   return way;
 }

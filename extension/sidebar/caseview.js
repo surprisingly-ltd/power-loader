@@ -524,7 +524,7 @@ function fieldRow(context, k) {
   let src = '';
   if (settled(st.status)) {
     val = display(d, st.value);
-    src = st.status === 'worked' ? 'worked out' : st.status === 'manual' ? (st.worked ? 'changed' : 'typed') : st.status === 'resolved' ? 'you chose' : st.cands[0].sources.length > 1 ? `${st.cands[0].sources.length} agree` : c.clips.find((x) => x.id === st.cands[0].sources[0])?.name || '';
+    src = st.status === 'worked' ? 'worked out' : st.status === 'set' ? 'set by the procedure' : st.status === 'manual' ? (st.worked ? 'changed' : 'typed') : st.status === 'resolved' ? 'you chose' : st.cands[0].sources.length > 1 ? `${st.cands[0].sources.length} agree` : c.clips.find((x) => x.id === st.cands[0].sources[0])?.name || '';
   } else if (st.status === 'conflict') {
     val = st.cands.map((cd) => display(d, cd.value)).join(' ≠ ');
     src = 'decide above';

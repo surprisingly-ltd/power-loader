@@ -96,6 +96,29 @@ const check = (v, at, c) => {
   // A type already refused is one error, not two.
   if (value && (value.type === undefined || TYPES.includes(value.type)) && !['money', 'number'].includes(value.type)) c.errors.push(`${at} checks ${v.value} with ${how[0]}, which needs a value of type money or number`);
 };
+// Version 3: a plain step or an answer sets values on the route (docs/plans/graph-procedures.md, *Setting a value*):
+// [{ value, to }], 1 to MAX_SETS, each a value of the procedure's with a fixed value of its type. Checked once every
+// value is known; on: the step (and the answer) that sets them.
+export const MAX_SETS = 20;
+const setsOf = (v, at, c, on) => {
+  if (!Array.isArray(v) || !v.length || v.length > MAX_SETS) { c.errors.push(`${at}: sets must be a list of 1 to ${MAX_SETS} { value, to }`); return; }
+  v.forEach((x, i) => {
+    const where = `${at}, set ${i + 1},`;
+    if (!isObj(x) || typeof x.value !== 'string' || !('to' in x) || Object.keys(x).length !== 2) { c.errors.push(`${where} must be { value, to }`); return; }
+    c.use(x.value, at, 'sets');
+    c.sets.push({ where, value: x.value, to: x.to, ...on });
+  });
+};
+const setErrors = (sets, values, gets) => sets.flatMap(({ where, value, to }) => {
+  const d = values.get(value);
+  if (!d) return [];
+  if (d.derive !== undefined || d.each !== undefined) return [`${where} sets ${value}, which is ${d.derive !== undefined ? 'worked out' : 'a value for each item'}: only a plain value can be set`];
+  if (gets.has(value)) return [`${where} sets ${value}, which step ${gets.get(value)} reads or writes down: a value is set by the procedure or got from the case, not both`];
+  if (!(typeof to === 'string' || (typeof to === 'number' && Number.isFinite(to)))) return [`${where}: to must be text or a number`];
+  const ok = validateValue({ type: d.type || 'text' }, String(to));
+  return ok.ok ? [] : [`${where} sets ${value} to ${show(String(to))}, which isn't a ${d.type || 'text'} value (${ok.error.toLowerCase()})`];
+});
+
 const answers = (v, at, c, step, path, jsonPath) => {
   const index = c.index ? c.index() : 0;
   const list = Array.isArray(v) ? v : [];
@@ -108,7 +131,8 @@ const answers = (v, at, c, step, path, jsonPath) => {
   list.forEach((a, i) => {
     const where = `${at}, answer ${i + 1},`;
     if (!isObj(a)) { c.errors.push(`${where} isn't an object`); return; }
-    c.unused(a, ['answer', 'steps', 'back', ...(c.v2 ? ['when'] : []), ...(c.v3 ? ['next'] : [])], where);
+    c.unused(a, ['answer', 'steps', 'back', ...(c.v2 ? ['when'] : []), ...(c.v3 ? ['next', 'sets'] : [])], where);
+    if (c.v3 && 'sets' in a) setsOf(a.sets, where, c, { step: step.id, answer: a.answer });
     if (c.v2 && 'when' in a) whenOf(a.when, `${where} when`, c);
     if (!isText(a.answer)) c.errors.push(`${where} has no text`);
     else {
@@ -239,6 +263,8 @@ function decisionErrors({ at, step, path, index }, flat, values) {
     const k = kindOf(x.step);
     if (k === 'read' && Array.isArray(x.step.reads)) x.step.reads.forEach((v) => got.add(v));
     if (k === 'note' && typeof x.step.notes === 'string') got.add(x.step.notes);
+    // Version 3: set by a step before it, or on an earlier decision's answer.
+    for (const st of [x.step, ...(k === 'decide' && Array.isArray(x.step.answers) ? x.step.answers.filter(isObj) : [])]) if (Array.isArray(st.sets)) st.sets.forEach((y) => isObj(y) && got.add(y.value));
   });
   const has = (id, seen = new Set()) => got.has(id) || (!seen.has(id) && values.get(id)?.derive !== undefined && deriveIds(values.get(id).derive).every((s) => has(s, new Set([...seen, id]))));
   // A value for each item has a value a row: the decision is on one worked out from it (a total, a count).
@@ -500,15 +526,22 @@ const noteOlder = (doc) => {
 };
 
 // What only version 3 holds, by step: a step's or an answer's next, a step's end.
-const v3Uses = (steps) => [
-  steps.some((st) => 'next' in st) ? 'a step’s next' : null,
-  steps.some((st) => Array.isArray(st.answers) && st.answers.some((a) => isObj(a) && 'next' in a)) ? 'an answer’s next' : null,
-  steps.some((st) => 'end' in st) ? 'a step’s end' : null,
-].filter(Boolean);
+const v3Uses = (steps) => {
+  const decisions = new Set(steps.filter((st) => st.kind === 'decide').map((st) => st.id));
+  const answersOf = (st) => (Array.isArray(st.answers) ? st.answers.filter(isObj) : []);
+  return [
+    steps.some((st) => 'next' in st) ? 'a step’s next' : null,
+    steps.some((st) => answersOf(st).some((a) => 'next' in a)) ? 'an answer’s next' : null,
+    steps.some((st) => 'end' in st) ? 'a step’s end' : null,
+    steps.some((st) => st.kind !== 'decide' && 'back' in st) ? 'a step’s back' : null,
+    steps.some((st) => answersOf(st).some((a) => decisions.has(a.back))) ? 'an answer going back to a decision' : null,
+    steps.some((st) => 'sets' in st || answersOf(st).some((a) => 'sets' in a)) ? 'sets' : null,
+  ].filter(Boolean);
+};
 
 /**
- * The lowest schema that holds what a procedure uses: powerloader-procedure/3 with a step's or an answer's next, or a
- * step's end (a graph); /2 with a step's url, a wait, an answer's when, a value's derive or each; else /1, which
+ * The lowest schema that holds what a procedure uses: powerloader-procedure/3 with a step's or an answer's next, a
+ * step's end, a plain step's back, an answer going back to a decision, or sets (a graph); /2 with a step's url, a wait, an answer's when, a value's derive or each; else /1, which
  * Power Loader 1.5 and earlier read.
  */
 export function procedureSchemaFor(doc) {
@@ -530,8 +563,9 @@ const asRead = (doc) => {
   const out = structuredClone(doc);
   const walk = (steps) => (Array.isArray(steps) ? steps : []).forEach((st) => {
     if (!isObj(st)) return;
-    delete st.next; delete st.end;
-    for (const a of Array.isArray(st.answers) ? st.answers : []) if (isObj(a)) { if (v1) delete a.when; delete a.next; walk(a.steps); }
+    delete st.next; delete st.end; delete st.sets;
+    if (st.kind !== 'decide') delete st.back;
+    for (const a of Array.isArray(st.answers) ? st.answers : []) if (isObj(a)) { if (v1) delete a.when; delete a.next; delete a.sets; walk(a.steps); }
   });
   walk(out.steps);
   if (v1) for (const v of Array.isArray(out.values) ? out.values : []) if (isObj(v)) { delete v.derive; delete v.each; }
@@ -558,13 +592,17 @@ const personalWarning = (at, found) => `${at} may have personal data in it, ${fo
 
 // An answer may go back to a step before its decision, at the decision's own level or one it is nested in, and
 // not to a decision: in a flow a decision is asked where its answer is first needed (procedure-loops.md).
-function backError({ where, target, decision, path }, places) {
+// In version 3 (a graph) it may go back to a decision, which is asked again, and a plain step may go back too
+// (plain: true): every time, so a decision from the step gone back to up to it must be able to leave the loop.
+function backError({ where, target, decision, path, plain = false }, places, v3 = false) {
   const to = places.get(target);
   const from = places.get(decision);
+  const who = plain ? 'a step' : 'an answer';
   if (!to) return `${where} goes back to ${show(target)}, which isn't one of the procedure's steps`;
-  if (!from || to.index >= from.index) return `${where} goes back to step ${target}, which isn't before the decision: an answer can only go back to an earlier step`;
-  if (!within(to.path, path)) return `${where} goes back to step ${target}, which is on another answer's branch: an answer can only go back to a step at its decision's level or one it is under`;
-  if (to.kind === 'decide') return `${where} goes back to step ${target}, a decision: go back to the step before it, and the decision is asked again`;
+  if (!from || to.index >= from.index) return `${where} goes back to step ${target}, which isn't before ${plain ? 'it' : 'the decision'}: ${who} can only go back to an earlier step`;
+  if (!within(to.path, path)) return `${where} goes back to step ${target}, which is on another answer's branch: ${who} can only go back to a step at ${plain ? 'its own' : "its decision's"} level or one it is under`;
+  if (to.kind === 'decide' && !v3) return `${where} goes back to step ${target}, a decision: go back to the step before it, and the decision is asked again`;
+  if (plain && ![...places.values()].some((x) => x.kind === 'decide' && x.index >= to.index && x.index < from.index)) return `${where} goes back to step ${target} every time, with no decision from there to it: the case could never leave the loop`;
   return '';
 }
 
@@ -594,7 +632,7 @@ export function unreachedSteps(doc) {
     const to = new Set();
     for (let k = 0; k < list.length; k++) {
       const st = list[k];
-      let on = st.end !== true;
+      let on = st.end !== true && !(kindOf(st, doc) !== 'decide' && typeof st.back === 'string');
       if (on && kindOf(st, doc) === 'decide') {
         on = false;
         for (const a of st.answers) {
@@ -712,7 +750,7 @@ export function validateProcedure(doc) {
   const places = new Map();
   let count = 0;
   const c = {
-    errors, warnings, systems, values, unused, backs: [], v2, v3, decisions: [], index: () => places.size - 1,
+    errors, warnings, systems, values, unused, backs: [], sets: [], v2, v3, decisions: [], index: () => places.size - 1,
     // Version 3: each next, checked once every step's place is known; from: the top-level step it is on or under.
     nexts: [], top: null,
     use(id, at, verb) {
@@ -750,6 +788,17 @@ export function validateProcedure(doc) {
           else if (step.end === true) errors.push(`${at} has both next and end: a step goes on or ends the route, not both`);
           else c.jump(step.next, at);
         }
+        // Version 3: a plain step may go back (a loop), and set values; a decision does both on its answers.
+        if (v3 && 'back' in step) {
+          if (step.kind === 'decide') errors.push(`${at} is a decision with back: a decision goes back on its answers`);
+          else if ('next' in step || step.end === true) errors.push(`${at} has back and ${'next' in step ? 'next' : 'end'}: a step goes back, goes on or ends the route, only one`);
+          else if (typeof step.back !== 'string' || !ID.test(step.back)) errors.push(`${at} goes back to a step that isn't allowed${typeof step.back === 'string' ? `, ${show(step.back)}` : ` (it is ${typeName(step.back)})`}: a step's id`);
+          else if (typeof step.id === 'string') c.backs.push({ where: at, target: step.back, decision: step.id, path, plain: true });
+        }
+        if (v3 && 'sets' in step) {
+          if (step.kind === 'decide') errors.push(`${at} is a decision with sets: a decision sets values on its answers`);
+          else setsOf(step.sets, at, c, { step: step.id });
+        }
         if (!isText(step.kind)) return;
         if (kindOf(step) === 'other' && step.kind !== 'other') {
           // Kept, and treated as other. Its keys may mean something to a newer version, so none is checked.
@@ -757,7 +806,7 @@ export function validateProcedure(doc) {
           return;
         }
         const own = KINDS[step.kind].keys;
-        const allowed = [...STEP_KEYS, ...(v3 ? ['next', 'end'] : []), ...Object.keys(own)];
+        const allowed = [...STEP_KEYS, ...(v3 ? ['next', 'end', 'back', 'sets'] : []), ...Object.keys(own)];
         if ('answers' in step && step.kind !== 'decide') {
           errors.push(`${at} has answers, but only a decide step has answers`);
           allowed.push('answers'); // reported once, as the error
@@ -781,7 +830,16 @@ export function validateProcedure(doc) {
   else {
     c.walk(doc.steps, [], 'steps');
     if (count > stepLimit(doc)) errors.push(`The procedure has ${count} steps counting nested ones: at most ${stepLimit(doc)}${v3 ? '' : ` (${LIMITS.graphSteps} for a graph, version 3)`}`);
-    for (const b of c.backs) { const e = backError(b, places); if (e) errors.push(e); }
+    for (const b of c.backs) { const e = backError(b, places, v3); if (e) errors.push(e); }
+    if (c.sets.length) {
+      const gets = new Map();
+      for (const { step } of flattenSteps(doc)) {
+        if (!isObj(step)) continue;
+        const k = kindOf(step, doc);
+        for (const vid of [...(k === 'read' && Array.isArray(step.reads) ? step.reads : []), ...(k === 'note' && typeof step.notes === 'string' ? [step.notes] : [])]) if (!gets.has(vid)) gets.set(vid, step.id);
+      }
+      errors.push(...setErrors(c.sets, values, gets));
+    }
     for (const n of c.nexts) { const e = nextError(n, places); if (e) errors.push(e); }
     // A step no route reaches is a warning: it is kept, and is never part of a case.
     if (v3 && !errors.length) for (const id of unreachedSteps(doc)) warnings.push(`Step ${id} is on no route: no step or answer goes on to it`);
@@ -1169,7 +1227,24 @@ export function draftFromProcedure(original, { fields: library = {}, systems = {
     notes.push({ code: 'no-fill', text: 'The procedure has no step that fills in a form, so the draft has an empty form to fill, “Form to fill”: a flow needs one' });
   }
   for (const fn of pending.lines) fn();
-  draftBacks(flat, keys, entries, { placed, held, page, notes });
+  draftBacks(flat, keys, entries, { placed, held, page, notes, graph });
+  // Version 3: what a step or an answer sets goes on the page it is on, or the page asking the decision.
+  if (graph) {
+    flat.forEach(({ step }, i) => {
+      const own = kindOf(step) !== 'decide' && Array.isArray(step.sets) ? [{ sets: step.sets }] : [];
+      const answers = kindOf(step) === 'decide' ? step.answers.filter((a) => Array.isArray(a.sets)).map((a) => ({ sets: a.sets, answer: a.answer })) : [];
+      if (!own.length && !answers.length) return;
+      const p = placed.get(i) || held.get(i);
+      const decision = answers.length ? stepFieldFor(flow, procedure, step.id) : null;
+      if (!p || (answers.length && !decision)) { notes.push({ code: 'sets-no-page', step: step.id, text: `Step ${step.id} sets values, but ${p ? 'its decision has no question in the flow' : 'it isn’t on a page'}, so they aren’t set` }); return; }
+      for (const { sets, answer } of [...own, ...answers]) {
+        for (const x of sets) {
+          value(x.value);
+          (p.sets ||= []).push({ field: x.value, to: String(x.to), ...(answer !== undefined ? { on: { field: decision, answer } } : {}) });
+        }
+      }
+    });
+  }
   firstPage();
   if (graph) draftJumps(procedure, flat, keys, entries, { held, notes, field: (sid) => stepFieldFor(flow, procedure, sid) });
 
@@ -1200,9 +1275,30 @@ export function draftFromProcedure(original, { fields: library = {}, systems = {
  * decision at the target step's own path: the page the step is on or its words are a line on, else the first page
  * after it, else the last page before it; with none, a note says so and the page has no target.
  */
-function draftBacks(flat, keys, entries, { placed, held, page, notes }) {
+function draftBacks(flat, keys, entries, { placed, held, page, notes, graph = false }) {
   const index = new Map(flat.map(({ step }, i) => [step.id, i]));
+  // The page a step at i goes back to step ti from: made before i at the target's own path (see below).
+  const targetOf = (ti, i) => {
+    const made = (p) => entries.find((e) => e.page === p);
+    const before = (p) => !!p && made(p)?.index < i && made(p).key === keys[ti];
+    const at = (from, to) => entries.filter((e) => e.index > from && e.index < to && e.key === keys[ti]).sort((x, y) => x.index - y.index);
+    // A step that is a line in an earlier step's page (a note, a check, a step of another kind) is gone back to on
+    // the first page after it, so the earlier page's steps aren't done again; failing that, on the page it is on. A
+    // decision (version 3) is gone back to on the page that asks it.
+    const line = !PAGE_ROLE[kindOf(flat[ti].step)] && kindOf(flat[ti].step) !== 'decide';
+    const its = [placed.get(ti), held.get(ti)].find((p) => before(p) && !(line && made(p).index < ti));
+    return its || at(ti, i)[0]?.page || [placed.get(ti), held.get(ti)].find(before) || at(-Infinity, ti).at(-1)?.page || null;
+  };
   flat.forEach(({ step, path }, i) => {
+    // Version 3: a plain step that goes back, every time: its Go back page comes straight after it.
+    if (graph && kindOf(step) !== 'decide' && typeof step.back === 'string' && index.has(step.back)) {
+      const target = targetOf(index.get(step.back), i);
+      const p = page('guide', BACK_NAME, `p-back-${step.id}`, i + 0.5, path);
+      delete p.match;
+      p.back = { to: target ? target.id : '', procedure: { step: step.id } };
+      if (!target) notes.push({ code: 'back-no-page', step: step.id, text: `Step ${step.id} goes back to step ${step.back}, which isn’t on a page, so its Go back step has no step to go back to yet: choose one` });
+      return;
+    }
     if (kindOf(step) !== 'decide') return;
     // Each answer's steps come after the earlier answers' in reading order: its page goes after the last of them.
     let upTo = i;
@@ -1212,16 +1308,8 @@ function draftBacks(flat, keys, entries, { placed, held, page, notes }) {
       const last = own.length ? Math.max(...own) : upTo;
       upTo = Math.max(upTo, last);
       if (typeof a?.back !== 'string' || !index.has(a.back)) return;
-      const ti = index.get(a.back);
       // A page made before the decision, at the target's own path, so going back never re-asks an outer question.
-      const made = (p) => entries.find((e) => e.page === p);
-      const before = (p) => !!p && made(p)?.index < i && made(p).key === keys[ti];
-      const at = (from, to) => entries.filter((e) => e.index > from && e.index < to && e.key === keys[ti]).sort((x, y) => x.index - y.index);
-      // A step that is a line in an earlier step's page (a note, a check, a step of another kind) is gone back to on
-      // the first page after it, so the earlier page's steps aren't done again; failing that, on the page it is on.
-      const line = !PAGE_ROLE[kindOf(flat[ti].step)];
-      const its = [placed.get(ti), held.get(ti)].find((p) => before(p) && !(line && made(p).index < ti));
-      const target = its || at(ti, i)[0]?.page || [placed.get(ti), held.get(ti)].find(before) || at(-Infinity, ti).at(-1)?.page || null;
+      const target = targetOf(index.get(a.back), i);
       // Named Go back: the step it goes back to is named as it is when the flow is compiled (flows.js stepName()).
       const p = page('guide', BACK_NAME, `p-back-${step.id}-${n + 1}`, last + 0.5, branch);
       delete p.match;
@@ -1244,7 +1332,7 @@ function graphParts(procedure, flat) {
     let part = 0;
     list.forEach((step, n) => {
       const prev = list[n - 1];
-      if (n && (targets.has(step.id) || kindOf(prev) === 'decide' || typeof prev.next === 'string' || prev.end === true)) part++;
+      if (n && (targets.has(step.id) || kindOf(prev) === 'decide' || typeof prev.next === 'string' || prev.end === true || typeof prev.back === 'string')) part++;
       keys[at.get(step)] += `#${part}`;
       if (kindOf(step) === 'decide') for (const a of step.answers) walk(a.steps || []);
     });
@@ -1273,7 +1361,7 @@ function draftJumps(procedure, flat, keys, entries, { held, notes, field }) {
   const parts = new Map(); // key → its pages, in order
   const ofSteps = new Set(keys);
   for (const e of [...entries].sort((a, b) => a.index - b.index)) if (!isObj(e.page.back) && ofSteps.has(e.key)) { if (!parts.has(e.key)) parts.set(e.key, []); parts.get(e.key).push(e.page); }
-  const backs = new Map(entries.filter((e) => isObj(e.page.back?.procedure)).map((e) => [`${e.page.back.procedure.step}\u0000${e.page.back.procedure.answer}`, e.page]));
+  const backs = new Map(entries.filter((e) => isObj(e.page.back?.procedure)).map((e) => [`${e.page.back.procedure.step}\u0000${e.page.back.procedure.answer ?? ''}`, e.page]));
   const exits = new Map(); // key → () => where the case goes after the part's last step
   const ending = new Map(); // key → the decision ending the part, with where each answer goes and where the rest go
   const carryOn = new Map(); // Go back page → where the case carries on
@@ -1282,6 +1370,10 @@ function draftJumps(procedure, flat, keys, entries, { held, notes, field }) {
     list.forEach((step, n) => {
       const i = at.get(step);
       const onward = () => (step.end === true ? END : typeof step.next === 'string' ? first(byId.get(step.next)) : n + 1 < list.length ? first(at.get(list[n + 1])) : after());
+      // A plain step that goes back (version 3) goes on to its Go back page; a case that doesn't go back (its rounds
+      // used up) ends there, as nothing after the step is on its route.
+      const loop = kindOf(step) !== 'decide' ? backs.get(`${step.id}\u0000`) : null;
+      if (loop) { carryOn.set(loop, () => END); exits.set(keys[i], () => loop.id); return; }
       exits.set(keys[i], onward);
       if (kindOf(step) !== 'decide') return;
       const answers = step.answers.map((a) => {
@@ -1321,7 +1413,7 @@ function draftJumps(procedure, flat, keys, entries, { held, notes, field }) {
 }
 
 // The ids of the steps an answer goes back to.
-const goneBackIds =(procedure) => new Set(flattenSteps(procedure).flatMap(({ step }) => (kindOf(step) === 'decide' ? (step.answers || []).map((a) => a?.back) : [])).filter((x) => typeof x === 'string'));
+const goneBackIds =(procedure) => new Set(flattenSteps(procedure).flatMap(({ step }) => (kindOf(step) === 'decide' ? (step.answers || []).map((a) => a?.back) : [step.back])).filter((x) => typeof x === 'string'));
 
 // The kinds whose step is a page of a role of its own; any other step on a page is a line in its instructions.
 const PAGE_ROLE = { visit: 'guide', read: 'input', fill: 'output', email: 'email', wait: 'guide' };

@@ -36,11 +36,13 @@ such a process into many smaller procedures, mostly at its joins. As a graph it 
 
 ## Writing a graph procedure
 
-Version 3 of the procedure format is version 2 with two keys:
+Version 3 of the procedure format is version 2 with two keys, and two more ways to use what it has:
 
 - **`next`**, on an answer or a top-level step: the id of the top-level step the route goes on to. Without it, a
   step goes on to the one after it, as before.
 - **`end: true`**, on a step: the route ends after it.
+- **`back` on a plain step, or to a decision** (*Going back*, below).
+- **`sets`**, on a plain step or an answer: values the route sets as a case passes (*Setting a value*, below).
 
 ```json
 {
@@ -81,7 +83,58 @@ The rules, each an error unless it says otherwise:
   and nested at most 10 deep. A procedure whose decisions' answers all jump nests only 1 deep. At 2000 steps a flow
   file is about 1.2 MB before grounding, against 2 MB for a file in a library, and checking it in the Flow builder
   takes about half a second.
-- A file is written as version 3 only when it uses `next` or `end`; otherwise it stays version 1 or 2.
+- A file is written as version 3 only when it uses `next`, `end`, `sets`, a plain step's `back` or an answer going
+  back to a decision; otherwise it stays version 1 or 2.
+
+### Going back
+
+In a tree, only a decision's answer may go back (`back`), and never to a decision. A graph may also:
+
+- **Go back from a plain step**, every time. The loop needs a way out: a decision from the step gone back to up to
+  this one, one of whose answers leaves the loop. Without one the checker says "Step s7 goes back to step s3 every
+  time, with no decision from there to it: the case could never leave the loop". Such a step has no `next` or `end`.
+- **Go back to a decision**, from an answer or a plain step: the case is asked the question again. This is the usual
+  "go back and check again" of a process graph.
+
+In the flow, the plain step gets a *Go back* page after it; a case that doesn't go round again ends there. Rounds are
+limited to 10, as before.
+
+```json
+{ "id": "s4", "kind": "decide", "text": "Have the papers arrived?", "answers": [
+  { "answer": "Yes", "next": "s6" },
+  { "answer": "No" } ] },
+{ "id": "s5", "kind": "other", "text": "Wait for them to call back, then ask again", "back": "s3" }
+```
+
+### Setting a value
+
+A plain step or an answer may set values as a case passes it, the way a process graph's value-setting nodes do:
+
+```json
+{ "id": "s6", "kind": "decide", "text": "Is the case urgent?", "answers": [
+  { "answer": "Urgent", "sets": [{ "value": "priority", "to": "High" }], "next": "s8" },
+  { "answer": "Routine", "sets": [{ "value": "priority", "to": "Low" }] } ] },
+{ "id": "s8", "kind": "decide", "text": "Does it go to a senior caseworker?", "answers": [
+  { "answer": "Yes", "when": { "value": "priority", "equals": "High" }, "next": "s10" },
+  { "answer": "No" } ] }
+```
+
+- `sets` is 1 to 20 `{ "value", "to" }`: one of the procedure's values, and a fixed value of its type.
+- A value that is set is only set: no step reads or writes it down, and it isn't worked out or one for each item.
+- A later decision may be worked out from it (`when`), so the caseworker isn't asked. Here s8 answers itself.
+- In a case the value comes from the way the case went, the latest step to set it winning. It is never stored: a case
+  resumed after a wait has it again from its path. The Case tab shows it as *set by the procedure*. A value no step on
+  the case's way has set is missing, and can be typed.
+- It covers values set **within the procedure**. A value set by the process a case came from isn't carried across.
+
+The full example is `fixtures/procedures/valid/loops-and-sets.json`.
+
+### Waits
+
+A `wait` (version 2) sets a case aside for a fixed number of days, then carries on with the steps after it in the
+same procedure. Write one only when both are true; days that depend on the case, a reminder kept in the case system's
+own diary, or work that carries on in another procedure are an `other` step in the procedure's words. The checker
+suggests a wait from the wording alone, and can't tell these apart.
 
 `node tools/check-procedures.mjs <files or folders>` checks files as Power Loader reads them.
 `node tools/build-graph-fixture.mjs --shape large|wide|tiny [--seed n]` makes a synthetic graph procedure of a large

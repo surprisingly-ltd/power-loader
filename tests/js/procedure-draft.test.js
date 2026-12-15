@@ -249,6 +249,9 @@ function checkRoutes(bp, flow, fieldsFrom) {
     const step = list[n];
     const taken = [...steps, step.id];
     const onward = (s2, c2) => (step.end === true ? done(s2, c2) : typeof step.next === 'string' ? goTo(step.next, s2, c2) : run(list, n + 1, after, s2, c2));
+    // A plain step that goes back (version 3) goes back every time: its route ends there, and the case leaves the
+    // loop by a decision in it.
+    if (kindOf(step) !== 'decide' && step.back !== undefined) { done(taken, choices); return; }
     if (kindOf(step) !== 'decide') { onward(taken, choices); return; }
     for (const a of step.answers) {
       const c2 = { ...choices, [step.id]: a.answer };

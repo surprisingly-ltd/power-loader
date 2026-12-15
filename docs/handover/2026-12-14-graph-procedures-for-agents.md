@@ -80,16 +80,33 @@ answer's `when`, a value's `derive` and `each`, a step's `url`); see `../plans/p
 4. `end` is `true` or absent. A step has `next` or `end`, not both.
 5. A top-level step with neither goes on to the next top-level step. The last top-level step ends the route. Put
    `end: true` on every step where the source's route ends, so that falling through never happens by accident.
-6. `back` (unchanged from version 1) names an earlier step on the answer's own path, not a decision. An answer has
-   `back` or `next`, not both. Use `back` only for a real loop ("ask again, repeat from step 3"); each use starts a
-   new round, and a case may take at most 10.
+6. `back` names an earlier step on its own path. An answer has `back` or `next`, not both. Use `back` only for a
+   real loop ("ask again, repeat from step 3"); each use starts a new round, and a case may take at most 10.
+   **Updated 2026-12-15**, version 3 only:
+   - `back` may name a **decision**, which is asked again.
+   - A **plain step** (any kind but `decide`) may have `back`. It goes back **every time**, so there must be a
+     decision from the step it goes back to up to itself, one of whose answers leaves the loop; otherwise it is an
+     error. A step with `back` has no `next` and no `end`. A decision never has `back` itself: put it on an answer.
+   - A source loop with a single exit ("if not yet, go back to the check") is usually a decision whose "No" answer
+     has `back`; a node that always loops after some work is a plain step with `back`.
 7. A decision has 2 to 40 answers. A source node with one way out is not a decision: give the step before it
    `next`, or let it fall through.
 8. Decisions nest at most 10 deep. A converter that writes every node at top level and makes answers jump (`next`)
    nests at most 1 deep; prefer that.
 9. A top-level step that nothing reaches is a **warning** ("Step s4 is on no route"). Check it isn't a lost branch.
-10. Write `powerloader-procedure/3` only when the file uses `next` or `end`; otherwise write the lowest version
-    that holds it (`procedureSchemaFor()` in `extension/lib/procedures.js`).
+10. Write `powerloader-procedure/3` only when the file uses `next`, `end`, `sets`, a plain step's `back` or an
+    answer going back to a decision; otherwise write the lowest version that holds it (`procedureSchemaFor()` in
+    `extension/lib/procedures.js`).
+12. **`sets`** (added 2026-12-15, version 3): on a plain step or an answer, 1 to 20 `{ "value": <value id>, "to":
+    <fixed value> }`, for the source system's value-setting nodes. `to` must be valid for the value's `type` (a
+    number for `number` or `money`, a date as `yyyy-mm-dd`, one of its options for a value with options). Never on a
+    decision itself: put it on the answer. A value that is set must not also be read or written down (`reads`,
+    `notes`) by any step, nor have `derive` or `each`: give it its own value id if the source both reads and sets
+    something. Then write the automatic decisions that test it as answers with `when`, and they work themselves out.
+    A value set only in another process can't be set this way: leave that decision for the caseworker.
+13. **`wait`** (decided 2026-12-15): write one only where the source brings the case forward by a **fixed** number
+    of days **and** what follows is in the same procedure. Days that depend on the case, a reminder in the case
+    system's own diary, or work that carries on in another entry point: an `other` step with the source's words.
 11. Limits (`LIMITS` in `extension/lib/procedures.js`): **2000 steps** counting nested ones for a graph
     (`LIMITS.graphSteps`; updated 2026-12-15, was 1000), 1000 for a tree; 500,000 bytes, ids 1 to 40 of
     `A-Z a-z 0-9 - _`, value ids camel case starting with a lower-case letter, names 120 characters, a step's text

@@ -33,7 +33,7 @@
 //             source: { type: 'page', pageId, rows, label, start, end, at } | { type: 'fields', start, end, at } }] }
 import './locators.js';
 import { canonical } from './hash.js';
-import { TYPES, ruleErrors, typeOf, validateFieldDefs } from './fields.js';
+import { TYPES, ruleErrors, typeOf, validateFieldDefs, validateValue } from './fields.js';
 import { partFits } from './fill.js';
 import { indexLibrary } from './library.js';
 import { addressFromSystem, coverage, flattenSteps, flowRoutes, KINDS, kindOf, LIMITS as PROCEDURE_LIMITS, pageSources } from './procedures.js';
@@ -372,7 +372,12 @@ export function setCut(flow, pageId, on, today = new Date().toISOString().slice(
   else delete flow.procedure.cuts;
 }
 // Does the flow need version 3 (flow) and 2 (steps): pages that say where the case goes on to, or a stop.
-const usesV3 = (flow) => isGraphFlow(flow) || cutsOf(flow).size > 0;
+const usesV3 = (flow) => isGraphFlow(flow) || cutsOf(flow).size > 0 || (flow?.pages || []).some((p) => setsOfPage(p).length);
+/**
+ * What a graph flow's page sets as a case passes it (a procedure's sets, version 3): [{ field, to, on? }], on: { field,
+ * answer } for a value set only when the page's decision has that answer. to is text, as a value typed is.
+ */
+export const setsOfPage = (p) => (Array.isArray(p?.sets) ? p.sets.filter((x) => isObj(x) && typeof x.field === 'string' && typeof x.to === 'string' && (x.on === undefined || (isObj(x.on) && typeof x.on.field === 'string' && typeof x.on.answer === 'string'))) : []);
 /** The pages a page goes on to (the ids, '' for one not chosen), in its answers' order then its next. */
 export const jumpsOf = (p) => [...(isObj(p?.go) && isObj(p.go.to) ? Object.values(p.go.to) : []), ...(typeof p?.next === 'string' ? [p.next] : [])];
 
@@ -1300,6 +1305,17 @@ function jumpIssues(flow, p, out, order) {
   }
   if (typeof p.next === 'string') target(p.next, 'next');
   if (typeof p.next === 'string' && p.end === true) out.push(issue('error', 'jump-end', `${what} goes on and ends the case: choose one`, { pageId: p.id }));
+  // What it sets (version 3): a field the flow has, to a value of its type; on an answer its decision has.
+  for (const x of setsOfPage(p)) {
+    const f = flow.fields?.[x.field];
+    if (!f) { out.push(issue('error', 'sets-field', `${what} sets a value the flow doesn’t have, ${x.field}`, { pageId: p.id })); continue; }
+    const ok = validateValue(f, x.to);
+    if (!ok.ok) out.push(issue('error', 'sets-value', `${what} sets ${f.label} to “${x.to}”, which it can’t be: ${ok.error.toLowerCase()}`, { pageId: p.id, key: x.field }));
+    if (x.on) {
+      const d = flow.fields?.[x.on.field];
+      if (!d || typeOf(d) !== 'choice' || !(d.options || []).includes(x.on.answer)) out.push(issue('error', 'sets-on', `${what} sets ${f.label} for the answer “${x.on.answer}”, which its question doesn’t have`, { pageId: p.id, key: x.field }));
+    }
+  }
 }
 
 /**
@@ -1321,7 +1337,7 @@ export function validateFlow(flow, { access = null } = {}) {
   for (const p of flow.pages) {
     const what = `${p.name}`;
     stepIssues(flow, p, out, first);
-    if (graphOrder && isJumpPage(p)) jumpIssues(flow, p, out, graphOrder);
+    if (graphOrder && (isJumpPage(p) || setsOfPage(p).length)) jumpIssues(flow, p, out, graphOrder);
     if (isBackPage(p)) {
       if (!p.back.to) out.push(issue('error', 'back-to', `${what}: choose the step to go back to`, { pageId: p.id }));
       else if (!backTarget(flow, p)) out.push(issue('error', 'back-to', `${what} goes back to ${pageOf(flow, p.back.to)?.name || 'a step the flow doesn’t have'}, which isn’t a step before it: choose another`, { pageId: p.id }));
@@ -1740,6 +1756,7 @@ function compileSteps(flow, compiled) {
       // A graph: where the case goes on to (docs/plans/graph-procedures.md), steps.json version 2.
       ...(isObj(p.go) && typeof p.go.field === 'string' && isObj(p.go.to) && !isObj(p.back) ? { go: { field: p.go.field, to: { ...p.go.to } } } : {}),
       ...(typeof p.next === 'string' && p.next ? { next: p.next } : p.end === true ? { end: true } : {}),
+      ...(setsOfPage(p).length ? { sets: structuredClone(setsOfPage(p)) } : {}),
       // Stop here for now: the case's way ends at this step (steps.json version 2).
       ...(cuts.has(p.id) ? { cut: true } : {}),
       ...(isWaitPage(p) ? { wait: { days: cleanDays(p.wait.days) } } : {}),
@@ -1761,7 +1778,7 @@ function compileSteps(flow, compiled) {
     else delete st.back;
   }
   // A step a graph goes on to that isn't a step of its own is the next step after it that is; with none, the case ends.
-  const graph = steps.some((st) => st.go || st.next || st.end || st.cut);
+  const graph = steps.some((st) => st.go || st.next || st.end || st.cut || st.sets);
   if (graph) {
     const onward = (here, id) => steps.find((x, i) => i > here && order.indexOf(x.id) >= order.indexOf(id))?.id || '';
     steps.forEach((st, here) => {
@@ -1816,7 +1833,8 @@ function pageExtras(p) {
   if (p.role === 'guide' && typeof p.fromSystem === 'string' && p.fromSystem && p.fromSystem === p.url) out.fromSystem = p.fromSystem.slice(0, 2000);
   if (p.role === 'input' && typeof p.parent === 'string' && p.parent) out.parent = p.parent.slice(0, 40);
   if (p.role === 'guide' && isObj(p.back)) {
-    const from = isObj(p.back.procedure) && typeof p.back.procedure.step === 'string' && typeof p.back.procedure.answer === 'string' ? { procedure: { step: p.back.procedure.step.slice(0, 40), answer: p.back.procedure.answer.slice(0, 80) } } : {};
+    // A plain step's Go back (version 3) has no answer.
+    const from = isObj(p.back.procedure) && typeof p.back.procedure.step === 'string' && ['string', 'undefined'].includes(typeof p.back.procedure.answer) ? { procedure: { step: p.back.procedure.step.slice(0, 40), ...(typeof p.back.procedure.answer === 'string' ? { answer: p.back.procedure.answer.slice(0, 80) } : {}) } } : {};
     out.back = { to: typeof p.back.to === 'string' ? p.back.to.slice(0, 40) : '', ...from };
   }
   if (p.role === 'guide' && isObj(p.wait) && !isObj(p.back)) out.wait = { days: cleanDays(p.wait.days) };
@@ -1826,6 +1844,7 @@ function pageExtras(p) {
   }
   if (typeof p.next === 'string') out.next = p.next.slice(0, 40);
   if (p.end === true && typeof p.next !== 'string') out.end = true;
+  if (setsOfPage(p).length) out.sets = setsOfPage(p).slice(0, 100).map((x) => ({ field: x.field.slice(0, 80), to: x.to.slice(0, 500), ...(x.on ? { on: { field: x.on.field.slice(0, 80), answer: x.on.answer.slice(0, 120) } } : {}) }));
   if (p.role === 'guide' && isObj(p.choose) && typeof p.choose.next === 'string' && p.choose.next) out.choose = { label: String(p.choose.label || CHOOSE_LABEL).slice(0, 80), next: p.choose.next.slice(0, 40) };
   if (p.role === 'fetch') {
     const f = isObj(p.fetch) ? p.fetch : {};

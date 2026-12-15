@@ -88,6 +88,8 @@ function procedureGraph3(procedure) {
       nodes.push({ id: st.id, type: kind === 'decide' ? 'decision' : 'step', kind, n, text: String(st.text || '') });
       for (const p of at) edge(p.id, st.id, p.label || '');
       at = [{ id: st.id }];
+      // A plain step that goes back goes back every time: nothing falls through from it.
+      if (kind !== 'decide' && typeof st.back === 'string') { edge(st.id, st.back, BACK_LABEL, { back: true }); at = []; continue; }
       if (kind !== 'decide') continue;
       const next = [];
       for (const a of Array.isArray(st.answers) ? st.answers : []) {

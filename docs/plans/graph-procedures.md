@@ -27,12 +27,15 @@ before grounding is 0.6, 0.8 and 1.2 MB, against 2 MB for a file in a library; g
 
 ## The procedure: `powerloader-procedure/3`
 
-Version 3 is version 2, and two keys. A tree is still a valid procedure.
+Version 3 is version 2, and two keys, and two things version 2 doesn't allow (decided 2026-12-15, below). A tree is
+still a valid procedure.
 
 - **`next`** on an answer or on a top-level step: the id of the top-level step the route goes on to after it. On an
   answer, after the answer's own steps, if it has any. Without `next`, a step goes on to the step after it, as now,
   and an answer goes on as its decision does.
 - **`end: true`** on a step: the route ends after it. Without it, the last top-level step ends the route, as now.
+- **`back` on a plain step**, and **`back` to a decision** (*Going back in a graph*, below).
+- **`sets`** on a plain step or an answer: values the route sets as a case passes (*Setting a value*, below).
 
 ```json
 {
@@ -70,15 +73,60 @@ Errors unless said (`validateProcedure()`; the JSON Schema is
   means what it did (`stepNeeded()`, `messWarnings()`, `flattenSteps()`).
 - `next` is on an answer or a top-level step. A step under an answer doesn't have it: its answer says where the
   route goes on to.
-- `back` is unchanged (`procedure-loops.md`). An answer has `back` or `next`, not both.
+- `back` on an answer is as in `procedure-loops.md`, but may name a decision (*Going back in a graph*). An answer has
+  `back` or `next`, not both.
 - `end` is `true`. A step has `next` or `end`, not both. A decision with `end` ends the route for each answer that
   would otherwise go on.
 - A step no route reaches is a **warning**, "Step s4 is on no route", not an error (`unreachedSteps()`): a
   top-level step nothing goes on to, or a step after one that ends the route in its own list.
 - Decisions nest at most 10 deep, as now. A graph made from another tool's graph nests at most 1: its answers jump.
-- A file is written at the lowest version that holds it (`procedureSchemaFor()`): version 3 only with a `next` or
-  an `end`. Versions 1 and 2 warn about `next` and `end` as keys they don't use, and ignore them: such a file drafts
-  as it did before.
+- A file is written at the lowest version that holds it (`procedureSchemaFor()`): version 3 only with a `next`, an
+  `end`, a plain step's `back`, an answer going back to a decision, or a `sets`. Versions 1 and 2 warn about `next`,
+  `end`, `sets` and a plain step's `back` as keys they don't use, and ignore them: such a file drafts as it did
+  before. An answer going back to a decision stays an error in them.
+
+### Going back in a graph
+
+Decided 2026-12-15, from the converter's real graphs: 29 loops there were written only as words, because version 2
+lets only a decision's answer go back, and never to a decision.
+
+- **A plain step may have `back`** (any kind but `decide`): the route goes back to that earlier step **every time**
+  after it. So the loop must have a way out: a decision from the step gone back to up to this one, whose answer goes
+  on (by `next`, or by falling through past the loop). Without one it is an error, "Step s7 goes back to step s3
+  every time, with no decision from there to it: the case could never leave the loop". A step with `back` has no
+  `next` and no `end`. Like an answer's `back`, it names a step before it on its own path.
+- **An answer's `back` may name a decision** (and so may a plain step's), which the case is asked again. A decision
+  "asked again" is the common source loop, "go back and check again".
+- Drafting: a plain step with `back` gets its own *Go back* page after it (`p-back-<step id>`, `back.procedure` with
+  no answer), which ends the case's way if the caseworker doesn't go round again. Going back to a decision goes back
+  to the page that asks it.
+- Rounds count as before: at most 10.
+
+### Setting a value
+
+Decided 2026-12-15: in the converter's real graphs, 486 automatic decisions test only values that the route itself
+sets (the source system's value-setting nodes). With `sets` they work themselves out. About as many again test values
+set in another process, or in none the converter has crawled; `sets` doesn't carry those across processes.
+
+- **`sets`** on a plain step or an answer: 1 to 20 `{ "value", "to" }`. `value` is one of the procedure's values;
+  `to` is a fixed value of its type (text, or a number for a number or money). Not on a decision step itself (put
+  it on its answers).
+- A value that is set is **only set**: not also read or written down by a step (an error), not worked out (`derive`)
+  and not one for each item (`each`).
+- A decision may be worked out (`when`) from a value set by a step or answer before it, as from one read.
+- In a case, the value is worked out from the way the case went, never kept: the latest step on the way that sets it
+  wins. A case resumed after a wait has it again from its path. The Case tab shows it as *set by the procedure*. Not
+  set on the case's way, it is missing, and can be typed.
+- Drafting: each `sets` goes on the page of its step or its decision's page, as `sets: [{ field, to, on? }]` (`on`:
+  the decision's field and answer it is set on). Compiled into the steps (`steps.json`, version 2).
+
+### Waits (decided 2026-12-15, the converter's side)
+
+Of 173 source steps that bring a case forward, 99 give a fixed number of days. The converter writes a `wait` only
+where the days are fixed **and** what follows belongs to the same procedure. Otherwise it writes an `other` step with
+the procedure's words: days that depend on the case, a reminder kept by the case system's own diary (a step on that
+system), or a different entry point. Power Loader's checker suggests a wait from the words only, and can't tell
+these apart. No change in Power Loader.
 
 ### Library format 4
 

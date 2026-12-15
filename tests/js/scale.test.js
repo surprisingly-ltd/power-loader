@@ -34,7 +34,7 @@ test('the procedure near every limit is valid, and each copy just over one limit
   assert.deepEqual([near.errors, near.warnings], [[], []]);
   assert.ok(Buffer.byteLength(text(`${NEAR_LIMITS}.json`)) > LIMITS.bytes - 1000);
   const expected = {
-    steps: 'The procedure has 1001 steps counting nested ones: at most 1000', bytes: 'The file is over 500000 bytes', name: "The procedure's name is over 120 characters",
+    steps: 'The procedure has 1001 steps counting nested ones: at most 1000 (2000 for a graph, version 3)', bytes: 'The file is over 500000 bytes', name: "The procedure's name is over 120 characters",
     systems: 'The procedure has 51 systems: at most 50', values: 'The procedure has 501 values: at most 500', answers: /^Step s\d+ is a decision with 41 answers: it needs 2 to 40$/,
     text: /^Step s\d+ has text over 5000 characters$/, uses: /^Step s\d+ reads 101 values: at most 100$/, intro: "The procedure's intro is over 20000 characters",
   };

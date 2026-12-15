@@ -1,0 +1,341 @@
+{
+  "about": "The flow draftFromProcedure() must give for valid/loops-and-sets.json with the inputs below (fields: a library fields.json; systems: this computer’s addresses). flow.procedure.doc, the copy of the procedure, is left out here and checked by the test.",
+  "input": {},
+  "flow": {
+    "schema": "powerloader-flow/1",
+    "id": "f-loops-and-sets",
+    "name": "Loops and values set on the way",
+    "guidance": "",
+    "created": "",
+    "updated": "",
+    "fields": {
+      "amount": {
+        "label": "Amount claimed",
+        "type": "money",
+        "procedure": "amount",
+        "drafted": true
+      },
+      "haveThePapersArrived": {
+        "label": "Have the papers arrived?",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "manual": true,
+        "procedure": "s4",
+        "drafted": true
+      },
+      "isTheCaseUrgent": {
+        "label": "Is the case urgent?",
+        "type": "choice",
+        "options": [
+          "Urgent",
+          "Routine"
+        ],
+        "manual": true,
+        "procedure": "s6",
+        "drafted": true
+      },
+      "priority": {
+        "label": "Priority",
+        "procedure": "priority",
+        "drafted": true
+      },
+      "doesItGoToASeniorCaseworker": {
+        "label": "Does it go to a senior caseworker?",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "procedure": "s8",
+        "drafted": true,
+        "derive": {
+          "choose": [
+            {
+              "option": "Yes",
+              "when": {
+                "field": "priority",
+                "is": "equals",
+                "value": "High"
+              }
+            },
+            {
+              "option": "No"
+            }
+          ]
+        }
+      },
+      "didAnythingChangeSince": {
+        "label": "Did anything change since?",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "manual": true,
+        "procedure": "s9",
+        "drafted": true
+      }
+    },
+    "pages": [
+      {
+        "id": "p-s1",
+        "role": "guide",
+        "name": "Open the case",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Open the case",
+          "links": []
+        },
+        "procedure": [
+          "s1"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-s2",
+        "role": "input",
+        "name": "Read the amount",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "Read the amount",
+          "links": []
+        },
+        "procedure": [
+          "s2"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-s3",
+        "role": "guide",
+        "name": "Ask for the missing papers",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Ask for the missing papers\nAnswer “Have the papers arrived?”",
+          "links": []
+        },
+        "procedure": [
+          "s3"
+        ],
+        "drafted": true,
+        "go": {
+          "field": "haveThePapersArrived",
+          "to": {
+            "Yes": "p-s6"
+          }
+        }
+      },
+      {
+        "id": "p-s5",
+        "role": "guide",
+        "name": "Wait for them to call back, then ask again",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Wait for them to call back, then ask again",
+          "links": []
+        },
+        "procedure": [
+          "s5"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-back-s5",
+        "role": "guide",
+        "name": "Go back",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "",
+          "links": []
+        },
+        "procedure": [],
+        "drafted": true,
+        "back": {
+          "to": "p-s3",
+          "procedure": {
+            "step": "s5"
+          }
+        },
+        "end": true
+      },
+      {
+        "id": "p-s6",
+        "role": "guide",
+        "name": "Is the case urgent?",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Answer “Is the case urgent?”",
+          "links": []
+        },
+        "procedure": [],
+        "drafted": true,
+        "sets": [
+          {
+            "field": "priority",
+            "to": "High",
+            "on": {
+              "field": "isTheCaseUrgent",
+              "answer": "Urgent"
+            }
+          },
+          {
+            "field": "priority",
+            "to": "Low",
+            "on": {
+              "field": "isTheCaseUrgent",
+              "answer": "Routine"
+            }
+          }
+        ],
+        "go": {
+          "field": "isTheCaseUrgent",
+          "to": {
+            "Urgent": "p-s8"
+          }
+        }
+      },
+      {
+        "id": "p-s7",
+        "role": "guide",
+        "name": "Put it in the routine queue",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Put it in the routine queue",
+          "links": []
+        },
+        "procedure": [
+          "s7"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-s8",
+        "role": "guide",
+        "name": "Does it go to a senior caseworker?",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "“Does it go to a senior caseworker?” is worked out from the case’s values: check it, and change it if it’s wrong",
+          "links": []
+        },
+        "procedure": [],
+        "drafted": true,
+        "go": {
+          "field": "doesItGoToASeniorCaseworker",
+          "to": {
+            "Yes": "p-s10"
+          }
+        }
+      },
+      {
+        "id": "p-s9",
+        "role": "guide",
+        "name": "Did anything change since?",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Answer “Did anything change since?”",
+          "links": []
+        },
+        "procedure": [],
+        "drafted": true,
+        "next": "p-s10",
+        "go": {
+          "field": "didAnythingChangeSince",
+          "to": {
+            "Yes": "p-back-s9-1"
+          }
+        }
+      },
+      {
+        "id": "p-back-s9-1",
+        "role": "guide",
+        "name": "Go back",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "",
+          "links": []
+        },
+        "procedure": [],
+        "drafted": true,
+        "back": {
+          "to": "p-s6",
+          "procedure": {
+            "step": "s9",
+            "answer": "Yes"
+          }
+        },
+        "next": "p-s10"
+      },
+      {
+        "id": "p-s10",
+        "role": "output",
+        "name": "Record the decision",
+        "url": "",
+        "required": [
+          "amount"
+        ],
+        "draft": null,
+        "step": {
+          "text": "Record the decision",
+          "links": []
+        },
+        "procedure": [
+          "s10"
+        ],
+        "drafted": true,
+        "end": true
+      }
+    ],
+    "journey": [
+      "p-s1",
+      "p-s2",
+      "p-s3",
+      "p-s5",
+      "p-back-s5",
+      "p-s6",
+      "p-s7",
+      "p-s8",
+      "p-s9",
+      "p-back-s9-1",
+      "p-s10"
+    ],
+    "timelines": [],
+    "procedure": {
+      "id": "loops-and-sets",
+      "version": "2026-12-15",
+      "name": "Loops and values set on the way",
+      "from": "library",
+      "notNeeded": []
+    }
+  },
+  "notes": []
+}

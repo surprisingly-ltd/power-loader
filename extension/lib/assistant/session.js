@@ -18,7 +18,7 @@ import { CHARS_PER_TOKEN, START_SHARE, donePages, headOf, meteredFetch, trimRead
 import { DESCRIBED, LIMITS, addressFromSystem, confirmVisits, flattenSteps, groupOf, useSystemAddress } from '../procedures.js';
 import { createLedger, checkRequest, placeholdersIn, Refused } from './ledger.js';
 import { LEVEL_WORD, addressShape, procedureText, libraryFiles } from './view.js';
-import { INDEX, changesOf, decisionFieldsOf, flowFiles, flowIndex, flowPathOf, pagePath, pageValues, routeMark, twinOf } from './flowfiles.js';
+import { INDEX, changesOf, decisionFieldsOf, flowFiles, graphScope, flowIndex, flowPathOf, pagePath, pageValues, routeMark, twinOf } from './flowfiles.js';
 import { closedBackend, filesBackend, norm, notesBackend } from './fs.js';
 import { noteProblem, ordersIn, otherNotes, systemNotePath } from './notes.js';
 import { OPERATIONS, Refusal, offPlan, personalKinds, stepsOff, systemOf, tag, writeSteps } from './tools.js';
@@ -421,7 +421,9 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     if (!p) throw new Refusal('There is no page with that id in the flow: the pages are in /flow/flow.md');
     if (isBackPage(p)) throw new Refusal(backWhy(p));
     if (grounding.locked.has(p.id) && p.role !== 'guide') throw new Refusal(lockedWhy(p.id));
-    if (routeMark(flow, p, grounding)?.mark === 'other') throw new Refusal(`${tag(p.id)} is on another route, not the one this case takes: leave it for a case that takes it`);
+    const mark = routeMark(flow, p, grounding);
+    if (mark?.mark === 'other' && mark.cut) throw new Refusal(`${tag(p.id)} is past where the flow stops for now: leave it, the caseworker carries on with the procedure from the stop`);
+    if (mark?.mark === 'other') throw new Refusal(`${tag(p.id)} is on another route, not the one this case takes: leave it for a case that takes it`);
     // A visit with its address: nothing to see or make there, and the person needn't open it.
     if (p.role === 'guide' && p.url) throw new Refusal(`${tag(p.id)} is a page to visit and its address is set: it needs no opening. Open the page to clip or the form it leads to`);
     // The first page of a system, while no address for it is known here: the person's tab says where it is.
@@ -546,7 +548,13 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const given = Object.hasOwn(flowSent, path) ? flowSent[path] : at?.kind === 'page' ? null : undefined;
     if (at?.kind === 'page' && isBackPage(pageOf(flow, at.id))) throw new Refusal(backWhy(pageOf(flow, at.id)));
     if (given === undefined) throw new Refusal(at?.kind === 'field' ? 'There is no field with that key in the flow: the fields are in /flow/flow.md' : '/flow/ holds flow.md, pages/ and fields/: write a page’s or a field’s file');
+    // A graph being grounded: only the stretch's pages (graphScope()), as only they were given.
+    const scope = graphScope(flow, grounding);
+    const outside = (id) => scope && typeof id === 'string' && pageOf(flow, id) && !scope.pages.has(id);
+    if (at?.kind === 'page' && outside(at.id)) throw new Refusal(`${tag(at.id)} isn’t in the stretch you are grounding: work only on the pages ${INDEX} lists`);
     const ops = changesOf(flow, path, text, given);
+    const away = ops.map((op) => op.args?.page).find(outside);
+    if (away) throw new Refusal(`That takes steps from ${tag(away)}, which isn’t in the stretch you are grounding: work only on the pages ${INDEX} lists`);
     if (!ops.length) return 'Nothing changed: the keys you can set are as they were';
     const said = [];
     const notDone = [];
@@ -859,9 +867,12 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     if (grounding.route.caseId && !worked) await host.setCaseValue?.(key, value);
     await host.updateFlow((fl) => { confirmRoute(fl); });
     const now = await host.flow();
+    const into = !grounding.route.caseId ? '' : worked ? ', for this route only: the flow works it out on the case from its values once its pages are clipped, so it isn’t put into the case' : ', put into the case';
+    // A graph: the stretch it goes on to (graphScope()), not every page the way could still reach.
+    const scope = graphScope(now, grounding);
+    if (scope) return `The case answers “${value}” for ${tag(said)}${into}. The stretch now: ${scope.stretch.map(tag).join(', ') || 'no page that isn’t grounded'}${scope.more ? `, and ${scope.more} more after them` : ''}${scope.stopped ? `; the way stops at ${tag(scope.stopped.id)}, which asks another decision` : ''}. ${INDEX} shows them.`;
     const decisions = grounding.route ? decisionFieldsOf(now) : null;
     const on = now.pages.filter((p) => ['on', 'if'].includes(routeMark(now, p, grounding, decisions)?.mark) && !grounding.locked.has(p.id)).map((p) => tag(p.id));
-    const into = !grounding.route.caseId ? '' : worked ? ', for this route only: the flow works it out on the case from its values once its pages are clipped, so it isn’t put into the case' : ', put into the case';
     return `The case answers “${value}” for ${tag(said)}${into}. Pages on this route not locked now: ${on.join(', ') || 'none'}.`;
   }
 
@@ -1226,7 +1237,9 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const given = new Set(systemNotes.map((n) => n.path));
     const more = [...Object.keys(notes), ...Object.keys(l ? libraryFiles(l.lib, l.flows) : {})].filter((x) => !given.has(x)).sort();
     const parts = [
-      { id: 'procedure', label: 'The procedure', kind: 'text', text: procedureText(proc, { source, group, others }) },
+      // A graph being grounded: only the stretch's steps (flowfiles.js graphScope()); a whole large process would be
+      // tens of thousands of tokens.
+      { id: 'procedure', label: 'The procedure', kind: 'text', text: procedureText(proc, { source, group, others, only: graphScope(flow, grounding)?.steps || null }) },
       { id: 'draft', label: 'The draft flow', kind: 'text', text: flowIndex(flow, grounding) },
       ...systemNotes.map((n, i) => ({ id: `note${i}`, label: `Notes: ${n.path}`, kind: 'text', text: n.text })),
       { id: 'files', label: 'Other files the assistant can read', kind: 'text', text: [...(Object.keys(notes).length ? [] : ['- /memory/: no notes yet']), ...more.map((x) => `- ${x}`)].join('\n') || '- none' },

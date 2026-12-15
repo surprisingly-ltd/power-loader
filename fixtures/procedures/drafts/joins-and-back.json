@@ -1,0 +1,243 @@
+{
+  "about": "The flow draftFromProcedure() must give for valid/joins-and-back.json with the inputs below (fields: a library fields.json; systems: this computer’s addresses). flow.procedure.doc, the copy of the procedure, is left out here and checked by the test.",
+  "input": {},
+  "flow": {
+    "schema": "powerloader-flow/1",
+    "id": "f-arrears-graph",
+    "name": "Arrears chase as a graph",
+    "guidance": "",
+    "created": "",
+    "updated": "",
+    "fields": {
+      "arrears": {
+        "label": "Arrears",
+        "type": "money",
+        "procedure": "arrears",
+        "drafted": true
+      },
+      "hasTheTenantPaidOrAgreedAPaymentPlan": {
+        "label": "Has the tenant paid, or agreed a payment plan?",
+        "type": "choice",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "manual": true,
+        "procedure": "c4",
+        "drafted": true
+      },
+      "haveYouSentThreeReminders": {
+        "label": "Have you sent three reminders?",
+        "type": "choice",
+        "options": [
+          "No",
+          "Yes"
+        ],
+        "manual": true,
+        "procedure": "c5",
+        "drafted": true
+      },
+      "referral": {
+        "label": "Why the case is referred",
+        "type": "longtext",
+        "manual": true,
+        "procedure": "referral",
+        "drafted": true
+      },
+      "outcome": {
+        "label": "What the tenant paid or agreed",
+        "type": "longtext",
+        "manual": true,
+        "procedure": "outcome",
+        "drafted": true
+      }
+    },
+    "pages": [
+      {
+        "id": "p-c1",
+        "role": "guide",
+        "name": "Open the case",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Open the case",
+          "links": []
+        },
+        "procedure": [
+          "c1"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-c2",
+        "role": "input",
+        "name": "Read the arrears on the rent account",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "Read the arrears on the rent account",
+          "links": []
+        },
+        "procedure": [
+          "c2"
+        ],
+        "drafted": true
+      },
+      {
+        "id": "p-c3",
+        "role": "email",
+        "name": "Remind the tenant to pay the arrears",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "email": {
+          "to": "",
+          "cc": "",
+          "subject": "Your rent account",
+          "body": "Your rent account is {arrears} in arrears. Please pay it or contact us to agree a plan."
+        },
+        "step": {
+          "text": "Remind the tenant to pay the arrears\nAnswer “Has the tenant paid, or agreed a payment plan?”",
+          "links": []
+        },
+        "procedure": [
+          "c3"
+        ],
+        "drafted": true,
+        "next": "p-c7",
+        "go": {
+          "field": "hasTheTenantPaidOrAgreedAPaymentPlan",
+          "to": {
+            "No": "p-c5"
+          }
+        }
+      },
+      {
+        "id": "p-c5",
+        "role": "guide",
+        "name": "Have you sent three reminders?",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Answer “Have you sent three reminders?”",
+          "links": []
+        },
+        "procedure": [],
+        "drafted": true,
+        "go": {
+          "field": "haveYouSentThreeReminders",
+          "to": {
+            "Yes": "p-c6"
+          }
+        }
+      },
+      {
+        "id": "p-back-c5-1",
+        "role": "guide",
+        "name": "Go back",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "step": {
+          "text": "",
+          "links": []
+        },
+        "procedure": [],
+        "drafted": true,
+        "back": {
+          "to": "p-c3",
+          "procedure": {
+            "step": "c5",
+            "answer": "No"
+          }
+        },
+        "next": "p-c7"
+      },
+      {
+        "id": "p-c6",
+        "role": "guide",
+        "name": "Write down why the case is referred for recovery",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Write down why the case is referred for recovery",
+          "links": []
+        },
+        "procedure": [],
+        "drafted": true,
+        "next": "p-c8"
+      },
+      {
+        "id": "p-c7",
+        "role": "guide",
+        "name": "Write down what the tenant paid or agreed",
+        "url": "",
+        "required": [],
+        "draft": null,
+        "match": "",
+        "step": {
+          "text": "Write down what the tenant paid or agreed",
+          "links": []
+        },
+        "procedure": [],
+        "drafted": true
+      },
+      {
+        "id": "p-c8",
+        "role": "output",
+        "name": "Record the arrears on the account",
+        "url": "",
+        "required": [
+          "arrears"
+        ],
+        "draft": null,
+        "step": {
+          "text": "Record the arrears on the account",
+          "links": []
+        },
+        "procedure": [
+          "c8"
+        ],
+        "drafted": true,
+        "end": true
+      }
+    ],
+    "journey": [
+      "p-c1",
+      "p-c2",
+      "p-c3",
+      "p-c5",
+      "p-back-c5-1",
+      "p-c6",
+      "p-c7",
+      "p-c8"
+    ],
+    "timelines": [],
+    "procedure": {
+      "id": "arrears-graph",
+      "version": "",
+      "name": "Arrears chase as a graph",
+      "from": "library",
+      "notNeeded": []
+    }
+  },
+  "notes": [
+    {
+      "code": "email-who",
+      "step": "c3",
+      "text": "Step c3’s email goes to “the tenant”, as the procedure says, which isn’t one email address, so it is left out: put in the address, or the field that holds it (such as {email})"
+    },
+    {
+      "code": "email-placeholder",
+      "step": "c3",
+      "text": "Step c3’s email has {arrears} from the procedure: check each is the case reference or one of the flow’s fields"
+    }
+  ]
+}

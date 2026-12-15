@@ -1,0 +1,100 @@
+{
+  "schema": "powerloader-procedure/3",
+  "id": "joins-demo",
+  "name": "Joins demo",
+  "summary": "A graph: answers that jump, routes that meet again, a step no route reaches, and an end",
+  "systems": [
+    {
+      "id": "cms",
+      "name": "Case Management System"
+    }
+  ],
+  "values": [
+    {
+      "id": "amount",
+      "name": "Amount claimed",
+      "type": "money"
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "kind": "visit",
+      "system": "cms",
+      "text": "Open the case"
+    },
+    {
+      "id": "s2",
+      "kind": "decide",
+      "text": "Is the form signed?",
+      "answers": [
+        {
+          "answer": "Yes",
+          "next": "s5"
+        },
+        {
+          "answer": "No",
+          "steps": [
+            {
+              "id": "s3",
+              "kind": "email",
+              "text": "Ask for a signed form",
+              "email": {
+                "to": "the applicant"
+              }
+            }
+          ],
+          "next": "s9"
+        }
+      ]
+    },
+    {
+      "id": "s4",
+      "kind": "other",
+      "text": "Not reached by falling through: s2's answers both jump"
+    },
+    {
+      "id": "s5",
+      "kind": "read",
+      "system": "cms",
+      "text": "Read the amount",
+      "reads": [
+        "amount"
+      ]
+    },
+    {
+      "id": "s6",
+      "kind": "decide",
+      "text": "Over the limit?",
+      "answers": [
+        {
+          "answer": "Yes",
+          "when": {
+            "value": "amount",
+            "above": 500
+          },
+          "next": "s8"
+        },
+        {
+          "answer": "No",
+          "next": "s8"
+        }
+      ]
+    },
+    {
+      "id": "s8",
+      "kind": "fill",
+      "system": "cms",
+      "text": "Record the decision",
+      "fills": [
+        "amount"
+      ]
+    },
+    {
+      "id": "s9",
+      "kind": "other",
+      "text": "Close the case",
+      "end": true
+    }
+  ]
+}

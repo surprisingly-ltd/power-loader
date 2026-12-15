@@ -34,6 +34,17 @@ CodeQL, gitleaks, osv-scanner and zizmor. It runs only the jobs your changes can
 `main`, and `--full` runs them all. To run it automatically before every push to this repo, run
 `git config core.hooksPath .githooks` once.
 
+It downloads the runners' Linux x86_64 builds of its tools, so on a Mac run `tools/ci-local-mac.sh` instead, with
+the same arguments. It puts the macOS builds of the same versions of gitleaks, osv-scanner, actionlint, CodeQL and
+Firefox (ESR and release) in `tools/ci-local.sh`'s cache, each checked against its publisher's checksums, and then
+runs `tools/ci-local.sh` itself: the same jobs, recorded the same way, so the pre-push hook works as on Linux. The
+jobs run on macOS rather than on the runners' Ubuntu; GitHub's CI runs them there.
+
+To set a Mac up once, run `tools/ci-local-mac-setup.sh`. It asks before it installs anything: bash 4 or newer, zstd,
+gh and uv (with Homebrew when you have it; without, it offers to install Homebrew or shows how to install each
+another way), CI's exact Node and pnpm (with nvm), a GitHub login for gh and the pre-push hook, and then it fetches
+the Mac builds of the pinned tools.
+
 ## Rules that keep it safe
 
 - **No remote code.** Everything the extension runs ships in the package. Third-party code goes through

@@ -147,7 +147,7 @@ test('drafted from it: decisions are choices worked out, values worked out, the 
   const plain = newFlow({ name: 'Plain' });
   assert.equal(flowSchemaFor(plain), FLOW_SCHEMA);
   assert.equal(exportFlow(plain).schema, FLOW_SCHEMA);
-  assert.throws(() => importFlow({ ...exportFlow(flow), schema: 'powerloader-flow/3' }), /newer Power Loader/);
+  assert.throws(() => importFlow({ ...exportFlow(flow), schema: 'powerloader-flow/4' }), /newer Power Loader/);
 });
 
 test('a flow’s worked-out values are checked: types, sources, cycles; and so are a library’s', () => {
@@ -313,7 +313,7 @@ test('Visualise: a comparison is a question with its words on the edges, an eith
 });
 
 test('a library file a version can’t read is refused, and a version 1 procedure in a library reads as before', () => {
-  assert.equal(readProcedure(JSON.stringify({ ...HARDSHIP, schema: 'powerloader-procedure/3' })).errors[0], 'schema must be "powerloader-procedure/1" or "powerloader-procedure/2"');
+  assert.equal(readProcedure(JSON.stringify({ ...HARDSHIP, schema: 'powerloader-procedure/4' })).errors[0], 'schema must be "powerloader-procedure/1", "powerloader-procedure/2" or "powerloader-procedure/3"');
   const older = JSON.parse(read('demo/library/older/2/procedures/northshire-handbook/rent-support-review.json'));
   assert.equal(older.schema, SCHEMA);
   assert.deepEqual(validateProcedure(older).errors, []);

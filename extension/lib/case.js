@@ -20,6 +20,7 @@ import { DEFAULT_IDENTITY, checkRules, display, norm, validateValue } from './fi
 import { compareHolds, compareText, deriveSources, isAny, isCompare, todayIso, workOut } from './logic.js';
 import { logEvent } from './activity.js';
 import { clipIntoRows, dropClipFromRows, isList, listState, listsShort, otherItem, rowWords, rowsOf } from './lists.js';
+import { caseWay, setKeysOf } from './journey.js';
 
 export const SCHEMA = 1;
 const STRONG_IDENTITY = ['dob', 'nino', 'clientId'];
@@ -83,7 +84,7 @@ export function caseKeys(c, lib) {
 
 export const neededBy = (c, lib, key) => c.forms.filter((f) => (formOf(lib, f)?.fields || []).some((x) => x.key === key)).map((f) => f.id);
 export const isRequired = (c, lib, key) => c.forms.some((f) => (formOf(lib, f)?.fields || []).some((x) => x.key === key && x.required));
-export const settled = (status) => status === 'ok' || status === 'resolved' || status === 'manual' || status === 'worked';
+export const settled = (status) => status === 'ok' || status === 'resolved' || status === 'manual' || status === 'worked' || status === 'set';
 const excluded = (c, clipId, key) => c.excluded.includes(`${clipId}:${key}`);
 
 // Sorted normalised candidate values: a decision is tied to exactly this set.
@@ -183,6 +184,20 @@ function ownState(c, lib, key) {
   const d = def(lib, key);
   // A list's column (lib/lists.js): its rows' values, never a candidate or a typed value of its own.
   if (isList(d)) return listState(c, lib, key);
+  // Set by the procedure on the case's way (a graph's sets, version 3), status 'set': worked out from the way, never
+  // kept, so a case resumed after a wait has it again. While the way is being walked, what is set so far (setOnWay).
+  // Not set on the case's way, it is as any other value: typed, or missing.
+  if (setKeysOf(lib).has(key)) {
+    const sets = c.setOnWay instanceof Map ? c.setOnWay : caseWay(c, lib).sets;
+    if (sets?.has(key)) {
+      const st = { status: 'set', value: sets.get(key), cands: [] };
+      const check = validateValue(d, st.value);
+      st.valid = check.ok;
+      if (check.ok) st.normalised = check.value;
+      else st.error = check.error;
+      return st;
+    }
+  }
   const cands = [];
   for (const clip of c.clips) {
     if (!(key in clip.values) || excluded(c, clip.id, key)) continue;
@@ -646,7 +661,7 @@ export function caseText(c, lib) {
     else if (st.status === 'conflict') v = `CONFLICT: ${st.cands.map((x) => display(d, x.value)).join(' / ')}`;
     else v = '(missing)';
     const urls = settled(st.status) ? st.cands.filter((x) => x.n === norm(d, st.value)).flatMap((x) => x.sources).map((id) => c.clips.find((cl) => cl.id === id)?.url).filter(Boolean) : [];
-    const from = st.status === 'manual' ? `  [${st.worked ? 'worked out, changed by caseworker' : 'entered by caseworker'}]` : st.status === 'worked' ? '  [worked out]' : urls.length ? `  [${urls.join(', ')}]` : '';
+    const from = st.status === 'manual' ? `  [${st.worked ? 'worked out, changed by caseworker' : 'entered by caseworker'}]` : st.status === 'worked' ? '  [worked out]' : st.status === 'set' ? '  [set by the procedure]' : urls.length ? `  [${urls.join(', ')}]` : '';
     lines.push(`${d.label}: ${v}${from}`);
   }
   if (c.workings.length) { lines.push('', '== Workings =='); c.workings.forEach((w) => lines.push(w.text, '')); }

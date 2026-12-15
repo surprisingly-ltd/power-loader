@@ -40,7 +40,8 @@ import { NOT_HERE, canBeGranted } from '../lib/build-hosts.js';
 import { fillProfileForCase } from '../lib/fill.js';
 import { arriveInBuild, fixInBuild, flowNotePreview, flowUi, forgetValuesBut, loadFlowEditing, onFlowDragPick, onFlowPicked, renderFlows, startFromFlow, syncFlowPicking } from './flows.js';
 import { clearNotes, syncNotes } from './annotate.js';
-import { autoClipDelay, refOnArrival, stepForPage } from '../lib/journey.js';
+import { autoClipDelay, clipsByItself, openStep, refOnArrival, stepForPage } from '../lib/journey.js';
+import { carryingOn, holdCarryOn } from './carry-on.js';
 import { display } from '../lib/fields.js';
 import { accessLayers, allowed, backgroundReading, blockedHere, originVerdict } from '../lib/access.js';
 import { cancelFetches, runAgain, syncLists } from './fetch-ui.js';
@@ -77,7 +78,7 @@ export const ui = {
 let data = { drafts: [], flows: [], starred: [] };
 
 async function load() {
-  const s = await browser.storage.local.get(['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'flowIds', 'settings', 'cases', 'profiles', 'processLog', 'procedures', 'procedureSystems', 'assistantNotes', 'bookmarks']);
+  const s = await browser.storage.local.get(['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'flowIds', 'settings', 'cases', 'profiles', 'processLog', 'procedures', 'procedureSystems', 'assistantNotes', 'bookmarks', 'visitCounts']);
   s.flows = await readFlows(s);
   const c = s.case && !s.teardown ? s.case : null;
   let caseLib = null;
@@ -192,7 +193,10 @@ async function refreshPageOnce(seq) {
   const source = info.kind === 'source' ? `${info.profile.id}|${page.url}` : null;
   // A page clipped in an earlier round (before going back) isn't clipped again by itself: the caseworker clips it.
   const clippedBefore = (cs) => (Array.isArray(cs.rounds) ? cs.rounds : []).some((r) => (r.clips || []).some((x) => x.source === source));
-  if (c && data.settings?.autoClip && source && page.loaded && ui.autoClipping !== source && !c.clips.some((x) => x.source === source) && !clippedBefore(c)) {
+  // Carrying on by itself in a graph flow (sidebar/carry-on.js) clips its grounded pages too, as auto-clip would.
+  const open = c && data.caseLib ? openStep(c, data.caseLib, { url: page?.url }) : null;
+  const byItself = !!open?.here && carryingOn(data) && clipsByItself(data.caseLib, open.step);
+  if (c && (data.settings?.autoClip || byItself) && source && page.loaded && ui.autoClipping !== source && !c.clips.some((x) => x.source === source) && !clippedBefore(c)) {
     ui.autoClipping = source;
     try {
       // A page that fetches its data after it loads: its step says how long to wait. Still on it after
@@ -579,6 +583,8 @@ function render() {
   const tabs = MODES[mode].filter((key) => !HEAD_TABS.includes(key)).map((key) => ({ key, label: labels[key], ...(key === 'case' && n ? { badge: String(n) } : {}) }));
   if (!MODES[mode].includes(ui.tab)) ui.tab = MODES[mode][0];
   errorPlaced(); // the open step puts the last error in itself; anywhere else it goes at the top
+  // Carrying on by itself happens only on the Case tab, in Casework: elsewhere nothing runs (sidebar/carry-on.js).
+  if (ui.tab !== 'case' || mode !== 'casework') holdCarryOn();
   let panel;
   if (ui.info?.kind === 'fullpage' && ui.tab !== 'settings') panel = fullPagePointer();
   else if (ui.tab === 'settings') panel = [h('h2', { class: 'start-title' }, 'Settings'), renderSettings(ctx())];
@@ -647,7 +653,7 @@ async function init() {
   browser.storage.onChanged.addListener((changes, area) => { if (area === 'session' && changes.pendingRegion?.newValue) void startPendingRegion(ctx()); });
   browser.storage.onChanged.addListener(async (changes, area) => {
     if (area !== 'local') return;
-    if (!['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'flowIds', 'settings', 'cases', 'processLog', 'procedures', 'procedureSystems', 'assistantNotes', 'bookmarks'].some((k) => k in changes) && !Object.keys(changes).some((k) => k.startsWith(FLOW_KEY))) return;
+    if (!['case', 'teardown', 'receipt', 'starred', 'library', 'flows', 'flowIds', 'settings', 'cases', 'processLog', 'procedures', 'procedureSystems', 'assistantNotes', 'bookmarks', 'visitCounts'].some((k) => k in changes) && !Object.keys(changes).some((k) => k.startsWith(FLOW_KEY))) return;
     // The case ended here or elsewhere (a context never receives its own CASE_ENDED message).
     if ('case' in changes && changes.case.oldValue && !changes.case.newValue) resetCaseViews();
     // A case opened here or elsewhere: the assistant does nothing while one runs.

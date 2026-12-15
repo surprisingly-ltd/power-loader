@@ -30,7 +30,7 @@ export function nodeLabel(x) {
   const name = String(x.name || '');
   const cut = name.replace(/…$/, '').trim();
   const words = x.text && cut && x.text.replace(/\s+/g, ' ').includes(cut) ? x.text : name;
-  return `${x.n} · ${x.wait ? `Wait ${x.wait} days` : ROLE_WORDS[x.role] || 'Step'}\n${words}`;
+  return `${x.n} · ${x.wait ? `Wait ${x.wait} days` : ROLE_WORDS[x.role] || 'Step'}${x.cut ? ' · The flow stops here for now' : ''}\n${words}`;
 }
 
 const css = (name, fallback) => {
@@ -60,6 +60,8 @@ function style() {
     { selector: 'node.s-warn', style: { 'border-color': c.amber, 'border-width': 2.5 } },
     { selector: 'node.s-problem', style: { 'border-color': c.danger, 'border-width': 2.5 } },
     { selector: 'node.s-notNeeded, node.away', style: { opacity: 0.4 } },
+    // Where the flow stops for now (docs/plans/graph-procedures.md): a double border.
+    { selector: 'node.cut', style: { 'border-style': 'double', 'border-width': 5 } },
     { selector: 'node.current', style: { 'border-color': c.accent, 'border-width': 4 } },
     { selector: 'node:selected', style: { 'overlay-color': c.focus, 'overlay-opacity': 0.45, 'overlay-padding': 6 } },
     { selector: 'edge', style: {
@@ -78,7 +80,7 @@ function elements(graph, look) {
   const nodes = graph.nodes.map((x) => {
     const l = look.nodes?.[x.id] || {};
     const label = nodeLabel(x) + (l.note ? `\n${l.note}` : '');
-    return { group: 'nodes', data: { id: x.id, label }, classes: [`t-${x.type}`, x.role ? `r-${x.role}` : '', l.state ? `s-${l.state}` : '', l.current ? 'current' : '', l.away ? 'away' : ''].filter(Boolean).join(' ') };
+    return { group: 'nodes', data: { id: x.id, label }, classes: [`t-${x.type}`, x.role ? `r-${x.role}` : '', l.state ? `s-${l.state}` : '', l.current ? 'current' : '', l.away ? 'away' : '', x.cut ? 'cut' : ''].filter(Boolean).join(' ') };
   });
   // Where branches join again, the edges into the join are long; the others are kept short (dagre's weight), so a
   // branch's steps sit by the question they answer, not down by the step they rejoin at.
@@ -92,7 +94,7 @@ function elements(graph, look) {
   return [...nodes, ...edges];
 }
 
-const shapeOf = (graph) => JSON.stringify([graph.nodes.map((x) => [x.id, nodeLabel(x)]), graph.edges.map((e) => [e.id, e.source, e.target, e.label, !!e.back])]);
+const shapeOf = (graph) => JSON.stringify([graph.nodes.map((x) => [x.id, nodeLabel(x)]), graph.edges.map((e) => [e.id, e.source, e.target, e.label, !!e.back]), graph.nodes.filter((x) => x.cut).map((x) => x.id)]);
 
 // Scroll moves around the graph; Ctrl and scroll (a pinch, on a touchpad) zooms where the pointer is. At an edge
 // of the graph, scroll goes on to the page, so the sidebar still scrolls past it.

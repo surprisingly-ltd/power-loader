@@ -1,0 +1,52 @@
+{
+  "schema": "powerloader-procedure/3",
+  "id": "graph-faults",
+  "name": "Graph faults",
+  "systems": [
+    {
+      "id": "cm",
+      "name": "Case Manager"
+    }
+  ],
+  "steps": [
+    {
+      "id": "g1",
+      "kind": "visit",
+      "system": "cm",
+      "text": "Open the case"
+    },
+    {
+      "id": "g2",
+      "kind": "decide",
+      "text": "Is the claim complete?",
+      "answers": [
+        {
+          "answer": "Yes",
+          "next": "g4"
+        },
+        {
+          "answer": "No",
+          "steps": [
+            {
+              "id": "g3",
+              "kind": "other",
+              "text": "Ask for what is missing"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "g4",
+      "kind": "other",
+      "text": "Check the claim",
+      "next": 4
+    },
+    {
+      "id": "g5",
+      "kind": "other",
+      "text": "Close the case",
+      "end": true
+    }
+  ]
+}

@@ -28,6 +28,13 @@ export const FORMATS = Object.freeze({
     'powerloader-access': 1, 'powerloader-fields': 1, 'powerloader-flow': 2, 'powerloader-form': 1, 'powerloader-privacy': 1,
     'powerloader-procedure': 2, 'powerloader-profile': 3, 'powerloader-steps': 1, 'powerloader-timelines': 1,
   }),
+  // Procedure 3: a procedure may be a graph, an answer or a step going on to a later step (next) and a step ending
+  // the route (end) (docs/plans/graph-procedures.md); flow 3 and steps 2, a flow drafted from one, whose pages say
+  // where the case goes on to (go, next, end). Not yet released.
+  4: Object.freeze({
+    'powerloader-access': 1, 'powerloader-fields': 1, 'powerloader-flow': 3, 'powerloader-form': 1, 'powerloader-privacy': 1,
+    'powerloader-procedure': 3, 'powerloader-profile': 3, 'powerloader-steps': 2, 'powerloader-timelines': 1,
+  }),
 });
 
 // The newest format this version reads.

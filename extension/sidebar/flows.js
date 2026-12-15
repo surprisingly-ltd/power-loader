@@ -22,7 +22,7 @@ import {
   choosesFrom, setChoose, copyLibraryFlow, libraryFlow, flowFromLibrary, flowReady, flowSnapshot, guessType, importFlow, journeyOf, startable, keysOf, linkUrl, linkVars, mapPick, moveStep, newFlow, pageAddress, pageMatches, pageOf, pagesOf,
   boundChecked, failedKeys, keepEmailPart, removeCondition, removeField, removeLink, removePage, removeSeries, removeTimeline, renamePage, ROLES, SERIES_KINDS, seriesSpec, setField, setLink, setRequired, setSeries, setStepText, setStepWhen,
   addRead, readsOf, removeRead, setDocument, setEmail, setRead, addNote, notable, notesOf, removeNote, setNote, setAutoClipDelay,
-  splitRowSelector, testCurrent, timelineOf, unmapKey, validateFlow, routesOfFlow,
+  splitRowSelector, testCurrent, timelineOf, unmapKey, validateFlow, routesOfFlow, cutsOf, setCut,
   addRequest, addListRequest, isListRequest, linkLists, setShow, fetchedNow, recordFetchedTest, removeRequest, requestPreview, requestUrl, requestsOf, setRequest, setThen, stepPagesOf, thenUrl,
   bindJsonPage, readsJson, addBackPage, backChoices, backTarget, isBackPage, roleName, setBack, flowForm, formBoxes, isBox, tablesNotApart,
   addWaitPage, isWaitPage, setWait,
@@ -52,6 +52,9 @@ import { asText, flowVisual, procedureVisual, viewSwitch } from './visualise.js'
 import { sourceLinks } from './sources.js';
 import { pressNewFlow, startView } from './start-flow.js';
 import { Refusal } from '../lib/assistant/tools.js';
+import { decisionFieldsOf } from '../lib/assistant/flowfiles.js';
+import { countsOn } from '../lib/counts.js';
+import { exportCountsDialog } from './counts-ui.js';
 import { Button, Paragraph } from '../ui/components.js';
 
 const E = globalThis.PowerLoaderExtract;
@@ -691,6 +694,8 @@ function problemsList(context, flow, all, { title = 'Checks', page = false, made
 const routesGrounded = (flow) => {
   const routes = routesOfFlow(flow) || [];
   const n = routes.filter((r) => r.grounded).length;
+  // A graph's pages are grounded one by one.
+  if (routes.some((r) => r.page)) return `${n} of ${plural(routes.length, 'page')}`;
   return n ? `${n} of ${plural(routes.length, 'route')}` : 'no route yet';
 };
 
@@ -700,6 +705,11 @@ const routesGrounded = (flow) => {
  */
 function routesSection(flow, routes = routesOfFlow(flow)) {
   if (!routes || routes.length < 2) return null;
+  // A graph: its pages are grounded one by one, wherever a case reaches them from; the count, and each page's state
+  // is on the page.
+  if (routes.some((r) => r.page)) {
+    return Paragraph({ muted: true, 'data-key': 'fl-routes' }, `Pages grounded: ${routes.filter((r) => r.grounded).length} of ${routes.length}. Each page is grounded once, by any case that reaches it.`);
+  }
   const doc = flow.procedure.doc;
   const question = new Map(flattenSteps(doc).map(({ step }) => [step.id, step.text]));
   const day = (on) => { const d = new Date(`${on}T00:00:00Z`); return Number.isNaN(d.getTime()) ? on : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }); };
@@ -1045,6 +1055,8 @@ function flowFoot(context, flow, issues) {
     Button({ size: 's', 'data-key': 'fl-done', onclick: async () => { await openAt(null); announce('Flow saved on this computer'); act.refresh(); } }, 'Done'),
     h('span', { class: 'grow' }),
     moreMenu('fl-more', 'More for this flow', [
+      // Its procedure's visit counts (lib/counts.js), beside the flow: for a caseworker who counts and has some.
+      ...(countsOn(context.data.settings, context.data.policy) && context.data.visitCounts?.procedures?.[flow.procedure?.id] ? [{ key: 'fl-export-counts', icon: 'download', text: 'Save visit counts', hint: 'How often the steps of the procedures you work were reached on this computer, and how: counts only, every procedure in one file. You see the whole file first.', run: () => exportCountsDialog(context.data.visitCounts) }] : []),
       { key: 'fl-export-pw', icon: 'download', text: 'Download as a Playwright test', hint: 'For a developer to run outside Power Loader. It never submits, and holds no case data.', run: () => exportPlaywrightNow(flow, issues) },
       { key: 'fl-delete', icon: 'trash', text: 'Delete flow', danger: true, run: remove },
     ]));
@@ -2134,6 +2146,20 @@ function whenEditor(context, flow, page) {
     list.length >= MAX_CONDITIONS ? Paragraph({ muted: true }, `A step can have at most ${MAX_CONDITIONS} conditions.`) : null);
 }
 
+// Stop here for now (docs/plans/graph-procedures.md): a flow made from a procedure goes no further than this page
+// yet; a case that reaches it carries on with the procedure, and the assistant grounds nothing past it.
+function stopRow(context, flow, page) {
+  if (!flow.procedure) return null;
+  const stops = cutsOf(flow).has(page.id);
+  const today = new Date().toISOString().slice(0, 10);
+  return h('div', { class: `stack${stops ? ' notice warn' : ''}`, style: 'gap:4px', 'data-key': 'fl-cut' },
+    stops ? Paragraph({}, 'The flow stops here for now: a case that reaches this step carries on with the procedure, and nothing after it is grounded.') : null,
+    Button({
+      variant: 'link', size: 's', 'data-key': stops ? 'fl-cut-remove' : 'fl-cut-add', style: 'align-self:flex-start',
+      onclick: () => changePage(context, (f, p) => setCut(f, p.id, !stops, today), stops ? 'The stop is removed' : 'The flow stops here for now'),
+    }, stops ? 'Remove the stop' : 'Stop here for now'));
+}
+
 function stepEditor(context, flow, page) {
   const st = page.step || { text: '', links: [] };
   const others = journeyOf(flow).filter((p) => p.id !== page.id);
@@ -2170,6 +2196,7 @@ function stepEditor(context, flow, page) {
     pageSources(flow, page).length ? h('div', { class: 'stack', style: 'gap:4px', 'data-key': 'fl-sources' },
       h('span', { class: 'muted' }, 'Where its procedure steps are written. The Case tab offers it too.'),
       sourceLinks(context, pageSources(flow, page), 'fl-sources-open')) : null,
+    stopRow(context, flow, page),
     h('h4', {}, 'Links to the next step'),
     (st.links || []).length ? (st.links || []).map(linkRow) : Paragraph({ muted: true }, 'No links yet. A link can open another page of the flow, or any address with values from the case in it.'),
     Button({ icon: 'plus', variant: 'link', size: 's', 'data-key': 'fl-ln-add', style: 'align-self:flex-start', onclick: () => changePage(context, (f, p) => { const next = journeyOf(f)[journeyOf(f).findIndex((x) => x.id === p.id) + 1]; addLink(p, next ? { to: next.id, url: '' } : {}); }, 'Link added') }, 'Add a link'),
@@ -2633,7 +2660,7 @@ export async function fixInBuild(context, stepId, { after = null, sometimes = fa
   // ✦ Ground this route with this case: the assistant's tab, with the case's answers at the procedure's decisions so
   // far (answer words only), on the flow's overview.
   if (ground && flow && data.case) {
-    const decisions = [...new Set((routesOfFlow(flow) || []).flatMap((r) => r.path.map((x) => x.field)).filter(Boolean))];
+    const decisions = [...decisionFieldsOf(flow)];
     const vars = caseVars(data.case, data.caseLib || data.lib);
     const answers = decisions.filter((k) => flow.fields[k]?.options?.includes(String(vars[k] ?? ''))).map((k) => ({ field: k, value: String(vars[k]) }));
     groundWith({ caseId: data.case.id, stepId, flowId: id, answers });

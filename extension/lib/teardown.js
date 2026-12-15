@@ -1,7 +1,7 @@
 // Finish and Discard share one teardown, and so does a case left open when Firefox closed (clear on close).
 // It is recorded before it starts, so a browser closed part-way through is finished at the next start.
 /* global browser */
-import { mutateStorage } from './storage.js';
+import { flowKey, mutateStorage } from './storage.js';
 import { archiveLog, logEvent } from './activity.js';
 import { counts } from './case.js';
 import { getPolicy } from './policy.js';
@@ -36,11 +36,15 @@ export async function completeTeardown() {
   // 1–3. Pending AI requests, OCR jobs and scans are cancelled, and views cleared, by the pages that own them.
   await browser.runtime.sendMessage({ type: CASE_ENDED, caseId: teardown.caseId }).catch(() => {});
   // 4. Archive and delete in one commit.
-  const coarse = !!(await getPolicy().catch(() => null))?.values.activityLog.coarseTimestamps;
+  const policy = await getPolicy().catch(() => null);
+  const coarse = !!policy?.values.activityLog.coarseTimestamps;
   // The path the case took through its flow, kept with its log (lib/visualise.js): loaded here, not at the top,
   // as the library's modules are large and the background loads this one.
-  const [{ indexLibrary }, { pathOf }, { stepStatus }] = await Promise.all([import('./library.js'), import('./visualise.js'), import('./journey.js')]);
-  const receipt = await mutateStorage(({ case: c, processLog = [], teardown: t, library }) => {
+  const [{ indexLibrary }, { pathOf }, { stepStatus }, { addPath, countingOf, countsOn, monthOf }] = await Promise.all([import('./library.js'), import('./visualise.js'), import('./journey.js'), import('./counts.js')]);
+  // The case's flow on this computer, for visit counts: what its pages are made from (lib/counts.js countingOf()).
+  const { case: ending } = await browser.storage.local.get('case');
+  const fkey = typeof ending?.library?.flow?.id === 'string' ? flowKey(ending.library.flow.id) : null;
+  const receipt = await mutateStorage(({ case: c, processLog = [], teardown: t, library, settings, visitCounts, ...rest }) => {
     if (!t) return { result: null };
     if (!c || c.id !== t.caseId) return { patch: { case: null }, result: t.receipt || { outcome: t.outcome, at: new Date().toISOString(), counts: null } };
     const at = new Date().toISOString();
@@ -48,10 +52,15 @@ export async function completeTeardown() {
     // A case left without use: the receipt says after how long, as it was set then.
     const r = { outcome: t.outcome, at, counts: counts(c), ...(t.hours ? { hours: t.hours } : {}), ...(t.until ? { until: t.until } : {}) };
     const kept = archiveLog(c, t.outcome, at, { coarse });
-    const path = caseFlowPath(c, library, { indexLibrary, pathOf, stepStatus });
-    if (path) kept.path = path;
-    return { patch: { case: null, processLog: [...processLog, kept], teardown: { ...t, receipt: r } }, result: r };
-  }, ['case', 'processLog', 'teardown', 'library']);
+    const found = caseFlowPath(c, library, { indexLibrary, pathOf, stepStatus });
+    if (found) kept.path = found.path;
+    // Visit counts (lib/counts.js): a graph's case, for a caseworker who chose to count; counts only, by the month.
+    // Only a case finished: one set aside at a wait is counted when it is finished after its Resume, and one closed,
+    // left without use or discarded didn't go its way.
+    const counting = found && countsOn(settings, policy) && t.outcome === 'finished' && fkey && c.library.flow.id === ending.library.flow.id ? countingOf(rest[fkey]) : null;
+    const counted = counting ? addPath(visitCounts, found.path, counting, monthOf(at)) : visitCounts;
+    return { patch: { case: null, processLog: [...processLog, kept], teardown: { ...t, receipt: r }, ...(counted !== visitCounts ? { visitCounts: counted } : {}) }, result: r };
+  }, ['case', 'processLog', 'teardown', 'library', 'settings', 'visitCounts', ...(fkey ? [fkey] : [])]);
   // Keep the durable checkpoint if transient deletion fails; recovery must retry it too.
   await browser.storage.session?.remove(CASE_SESSION_KEYS);
   // 5. The receipt stays until the next case starts.
@@ -71,7 +80,7 @@ function caseFlowPath(c, library, { indexLibrary, pathOf, stepStatus }) {
     const set = library?.sets?.[c.library.commit];
     if (!set) return null;
     const lib = indexLibrary(set);
-    return pathOf(c, lib, (s) => stepStatus(c, s, lib), { grounding: !!c.grounding });
+    return { path: pathOf(c, lib, (s) => stepStatus(c, s, lib), { grounding: !!c.grounding }), lib };
   } catch {
     return null;
   }

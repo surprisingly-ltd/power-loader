@@ -104,6 +104,12 @@ These behaviours are on in every build, the public one too:
   The start screen lists them, due ones first; a bookmark is deleted when it is resumed or removed, by Delete
   everything, and 30 days after its date. `false` switches them off: a wait then keeps the case open, subject to the
   two settings above, and any bookmark kept is deleted.
+- Visit counts (`activityLog.visitCounts`, default allowed): a caseworker may choose, in Settings, to count how often
+  each step of a graph procedure is reached and done with Power Loader or by hand, and export the counts beside the
+  flows they ground. Counts only, by the procedure's step ids; months only; anything counted fewer than 5 times is
+  left out of an export. Off until the caseworker turns it on, and the organisation can't turn it on for them.
+  `false` switches it off: not offered, nothing counted. A build can switch it off as well, whatever the policy:
+  `pnpm build:ext --no-visit-counts` (with or without `--policy`). See `docs/plans/graph-procedures.md`.
 
 ### Tools
 

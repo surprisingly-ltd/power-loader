@@ -17,7 +17,9 @@
 //                   of 1 to 10 do; Next passes over a step that isn't needed),
 //                   back? { to } (guide: a step that goes back to an earlier step, to, and does the steps from there
 //                   again: a new round, goBack(); docs/plans/procedure-loops.md),
-//                   wait? { days } (guide: wait this many days, then check again; the case shows the date: waitOf()) }
+//                   wait? { days } (guide: wait this many days, then check again; the case shows the date: waitOf()),
+//                   go? { field, to: { option: stepId } }, next? stepId, end? true (powerloader-steps/2 only: where the
+//                   case goes on to, each a later step; with none, the step after it: docs/plans/graph-procedures.md) }
 //   Condition     { field, is: 'missing' | 'present' }: the case lacks, or has, a value; field is a field key or ref,
 //                 the case reference. Or { field, is: 'equals', value }: the case's value of a field with options
 //                 is that option (value, one of them), or of any other field is value as norm() compares them.
@@ -60,6 +62,10 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const str = (v, max = 200) => typeof v === 'string' && v.trim() && v.length <= max;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 export const STEPS_SCHEMA = 'powerloader-steps/1';
+// Version 2 is version 1 and a graph: a step says where the case goes on to, go { field, to: { option: stepId } } (by
+// the answer to a choice field), next (a step) or end (docs/plans/graph-procedures.md). Each goes to a later step, so
+// the file's order stays one the routes can be walked in. A version that reads only /1 would take every step in order.
+export const STEPS_SCHEMA_2 = 'powerloader-steps/2';
 export const TIMELINES_SCHEMA = 'powerloader-timelines/1';
 export const STEP_ROLES = ['guide', 'input', 'output', 'email', 'scan', 'fetch', 'document'];
 // A fetch step's requests, at most, so a mistaken flow can't hammer a system (docs/plans/fetch-steps.md).
@@ -507,9 +513,12 @@ export function whenErrors(when, fields = {}, at = '"when"') {
 export const newerCondition = (w, fields = {}) => isCompare(w) || isAny(w) || (w?.is === 'equals' && w.field !== 'ref' && !(fields[w.field]?.options?.length));
 
 export function validateSteps(doc, fields = {}) {
-  if (!isObj(doc) || doc.schema !== STEPS_SCHEMA || !Array.isArray(doc.steps)) return [`steps.json must be { schema: "${STEPS_SCHEMA}", steps: [...] }`];
+  if (!isObj(doc) || ![STEPS_SCHEMA, STEPS_SCHEMA_2].includes(doc.schema) || !Array.isArray(doc.steps)) return [`steps.json must be { schema: "${STEPS_SCHEMA}" or "${STEPS_SCHEMA_2}", steps: [...] }`];
   const errors = [];
   const ids = new Set();
+  const graph = doc.schema === STEPS_SCHEMA_2;
+  // A step a graph goes on to: one after it (at, its place).
+  const later = (to, i) => { const t = doc.steps.findIndex((x) => isObj(x) && x.id === to); return t > i; };
   doc.steps.forEach((s, i) => {
     const at = `steps[${i}]`;
     if (!isObj(s)) { errors.push(`${at} must be an object`); return; }
@@ -533,6 +542,32 @@ export function validateSteps(doc, fields = {}) {
       if (s.role !== 'guide') errors.push(`${at}: only a page to visit can go back to an earlier step`);
       else if (!isObj(s.back) || !str(s.back.to, 80)) errors.push(`${at}: "back" must be { to }, an earlier step's id`);
       else if (to < 0 || to >= i) errors.push(`${at}: "back.to" must be the id of a step before it`);
+    }
+    if (!graph && (s.go !== undefined || s.next !== undefined || s.end !== undefined || s.cut !== undefined || s.sets !== undefined)) errors.push(`${at}: "go", "next", "end", "sets" and "cut" need { schema: "${STEPS_SCHEMA_2}" }`);
+    if (graph) {
+      if (s.go !== undefined) {
+        const f = fields[s.go?.field];
+        if (!isObj(s.go) || !str(s.go.field, 80) || !isObj(s.go.to) || !Object.keys(s.go.to).length) errors.push(`${at}: "go" must be { field, to: { option: step id } }`);
+        else if (!f || !Array.isArray(f.options)) errors.push(`${at}: "go.field" must be a field with options`);
+        else for (const [k, to] of Object.entries(s.go.to)) {
+          if (!f.options.includes(k)) errors.push(`${at}: "go.to" has "${k}", which isn’t one of ${s.go.field}’s options`);
+          else if (typeof to !== 'string' || !later(to, i)) errors.push(`${at}: "go.to.${k}" must be the id of a step after it`);
+        }
+        if (s.back !== undefined) errors.push(`${at}: a step that goes back can’t have "go" as well`);
+      }
+      if (s.next !== undefined && (typeof s.next !== 'string' || !later(s.next, i))) errors.push(`${at}: "next" must be the id of a step after it`);
+      if (s.end !== undefined && s.end !== true) errors.push(`${at}: "end" must be true when it is there`);
+      // A stop for now: the flow goes no further than this step yet (docs/plans/graph-procedures.md).
+      if (s.cut !== undefined && s.cut !== true) errors.push(`${at}: "cut" must be true when it is there`);
+      if (s.next !== undefined && s.end !== undefined) errors.push(`${at}: a step has "next" or "end", not both`);
+      // What the step sets as a case passes it (a procedure's sets): fields the flow has; on, an option of a question.
+      if (s.sets !== undefined) {
+        if (!Array.isArray(s.sets) || !s.sets.length || s.sets.length > 100) errors.push(`${at}: "sets" must be a list of 1 to 100 { field, to, on? }`);
+        else s.sets.forEach((x, k) => {
+          if (!isObj(x) || !str(x.field, 80) || typeof x.to !== 'string' || !fields[x.field]) errors.push(`${at}: "sets[${k}]" must be { field, to } with a field of the flow's`);
+          else if (x.on !== undefined && (!isObj(x.on) || !str(x.on.field, 80) || !Array.isArray(fields[x.on.field]?.options) || !fields[x.on.field].options.includes(x.on.answer))) errors.push(`${at}: "sets[${k}].on" must be { field, answer }, an option of a question`);
+        });
+      }
     }
     if (s.wait !== undefined && (s.role !== 'guide' || !isObj(s.wait) || !Number.isInteger(s.wait.days) || s.wait.days < 1 || s.wait.days > MAX_WAIT || s.back !== undefined)) errors.push(`${at}: "wait" must be { days }, 1 to ${MAX_WAIT}, on a page to visit that doesn’t go back`);
     if (s.match !== undefined && !(Array.isArray(s.match) && s.match.every((m) => typeof m === 'string'))) errors.push(`${at}: "match" must be a list of URL patterns`);
@@ -702,11 +737,128 @@ export function stepNeeded(c, lib, step) {
   return holds.includes(false) ? false : holds.includes(null) ? null : true;
 }
 
+// ------------------------------------------------------------------ a graph: the case's way (docs/plans/graph-procedures.md)
+
+/** Do the library's steps say where the case goes on to (steps.json version 2: go, next, end)? */
+export const isGraphSteps = (lib) => (lib?.steps || []).some((s) => isObj(s?.go) || typeof s?.next === 'string' || s?.end === true || s?.cut === true || Array.isArray(s?.sets));
+
+const setKeysKept = new WeakMap();
+/** The fields a graph's steps set (a procedure's sets): a Set, kept for each copy of the steps. */
+export function setKeysOf(lib) {
+  if (!lib || typeof lib !== 'object') return new Set();
+  if (!setKeysKept.has(lib)) setKeysKept.set(lib, new Set((lib.steps || []).flatMap((s) => (Array.isArray(s?.sets) ? s.sets.map((x) => x?.field) : [])).filter((k) => typeof k === 'string')));
+  return setKeysKept.get(lib);
+}
+
+// The answer a step's go is by: the option of its field the case has; '' when the case has a value that is none of
+// the step's (the step's own way); null when the case has no value yet.
+function answerFor(c, lib, go) {
+  if (conditionHolds(c, lib, { field: go.field, is: 'present' }) !== true) return null;
+  const options = [...new Set([...Object.keys(go.to || {}), ...(lib.fields?.[go.field]?.options || [])])];
+  return options.find((o) => conditionHolds(c, lib, { field: go.field, is: 'equals', value: o }) === true) ?? '';
+}
+
+const ways = new WeakMap(); // case → { lib, key, way }
+/**
+ * The case's way through a graph's steps: from the first, each step's go by the case's answer, else its next, its end
+ * or the step after it. { on: Set of the step ids on it, stopped: the index of a step whose answer the case doesn't
+ * have yet (the way after it isn't known), or -1, sets: Map field → value, what the steps on the way set }. A
+ * decision whose answer the case no longer has (a case resumed from a bookmark has no values) goes as the case's path
+ * says it went (c.path: the ids of the steps on its way), and what it set is worked out again from it.
+ */
+export function caseWay(c, lib) {
+  const steps = lib?.steps || [];
+  // The way depends only on the values the case's decisions read, worked out or not: those, and today.
+  const key = JSON.stringify([c.manual || {}, c.resolved || {}, c.resolvedOn || {}, (c.clips || []).map((x) => x.id), c.lists || {}, c.listsBefore || {}, c.path || [], todayIso()]);
+  const memo = ways.get(c);
+  if (memo && memo.lib === lib && memo.key === key) return memo.way;
+  const at = new Map(steps.map((s, i) => [s.id, i]));
+  const path = Array.isArray(c.path) ? c.path : [];
+  const on = new Set();
+  let stopped = -1;
+  // What the steps on the way have set so far (a procedure's sets, version 3): field → value. Decisions on the way
+  // are judged with them, through a view of the case that has them (case.js ownState()).
+  const sets = new Map();
+  const view = Object.create(c);
+  view.setOnWay = sets;
+  const setFrom = (s, answerOf) => {
+    for (const x of Array.isArray(s.sets) ? s.sets : []) {
+      if (!isObj(x) || typeof x.field !== 'string') continue;
+      if (x.on && answerOf(x.on.field) !== x.on.answer) continue;
+      sets.set(x.field, x.to);
+    }
+  };
+  for (let i = 0; i >= 0 && i < steps.length;) {
+    const s = steps[i];
+    on.add(s.id);
+    // A stop for now: the case's way ends here, and the caseworker carries on with the procedure.
+    if (s.cut === true) break;
+    const own = s.end === true ? -1 : typeof s.next === 'string' && at.has(s.next) ? at.get(s.next) : i + 1;
+    let to = own;
+    // The answer this step's own question has, as the case has it or as its path went (null: not known).
+    let taken = null;
+    if (isObj(s.go) && isObj(s.go.to)) {
+      const answer = answerFor(view, lib, s.go);
+      if (answer === null) {
+        // As the case's path went: of the steps this one can go on to, the first the path has after it.
+        const from = path.indexOf(s.id);
+        const ways2 = [...new Set([...Object.values(s.go.to), own === -1 ? null : steps[own]?.id])].filter((id) => id && path.indexOf(id) > from);
+        const went = from < 0 ? null : ways2.sort((a, b) => path.indexOf(a) - path.indexOf(b))[0];
+        if (!went) { setFrom(s, (f) => answerFor(view, lib, { field: f, to: {} }) || null); stopped = i; break; }
+        to = at.get(went);
+        taken = Object.keys(s.go.to).find((k) => s.go.to[k] === went) ?? null;
+      } else {
+        taken = answer;
+        if (Object.hasOwn(s.go.to, answer) && at.has(s.go.to[answer])) to = at.get(s.go.to[answer]);
+      }
+    }
+    setFrom(s, (f) => (isObj(s.go) && f === s.go.field && taken !== null ? taken : answerFor(view, lib, { field: f, to: {} }) || null));
+    // Only ever on to a later step (validateSteps()), so the walk ends.
+    if (to !== -1 && to <= i) break;
+    i = to;
+  }
+  const way = { on, stopped, sets };
+  ways.set(c, { lib, key, way });
+  return way;
+}
+
+/**
+ * Is a step on the case's way through a graph? true; false (the way has gone past it, or ended); null (not known yet:
+ * the way stops at a decision before it, not answered yet). Always true for steps that aren't a graph.
+ */
+export function onCaseWay(c, lib, step) {
+  if (!isGraphSteps(lib)) return true;
+  const way = caseWay(c, lib);
+  if (way.on.has(step.id)) return true;
+  return way.stopped >= 0 && (lib.steps || []).indexOf(step) > way.stopped ? null : false;
+}
+
+/** The ids of the steps on the case's way so far, in order: what a bookmark keeps (c.path) for a graph. */
+export const casePath = (c, lib) => (isGraphSteps(lib) ? (lib.steps || []).filter((s) => caseWay(c, lib).on.has(s.id)).map((s) => s.id) : []);
+
+/**
+ * The decision a step asks for the case's way to go on: in a graph, the field of the step the way stops at (its go,
+ * which the case has no answer for yet), else null. Asked on the step, done or not.
+ */
+export function wayQuestion(c, lib, step) {
+  if (!isGraphSteps(lib) || !isObj(step?.go)) return null;
+  return caseWay(c, lib).stopped === (lib.steps || []).indexOf(step) ? step.go.field : null;
+}
+
+/** What a step where the flow stops for now says. */
+export const CUT_TEXT = 'This flow stops here for now. Carry on with the procedure, from its words here, then finish the case.';
+/** Is the step one where the flow stops for now (steps.json `cut: true`)? */
+export const isCutStep = (s) => s?.cut === true;
+
+/** What a step not on the case's way says. */
+export const NOT_ON_WAY = 'Not on this case’s way: the case’s answers go another way.';
+
 /**
  * Why a step isn't needed, for the caseworker: the first of its conditions that doesn't hold, and what the case
- * has. label(key) names a field or ref.
+ * has; in a graph, that the step isn't on the case's way. label(key) names a field or ref.
  */
 export function notNeededWhy(c, lib, step, label) {
+  if (onCaseWay(c, lib, step) === false) return NOT_ON_WAY;
   const w = conditionsOf(step?.when).find((x) => conditionHolds(c, lib, x) === false);
   if (!w) return '';
   const what = label(w.field);
@@ -731,7 +883,10 @@ export function notNeededWhy(c, lib, step, label) {
 export function stepStatus(c, step, lib = null) {
   if (c.steps?.[step.id]?.done) return 'done';
   const own = stepStatusOwn(c, step);
-  if (own === 'done' || !conditionsOf(step.when).length || !lib || c.steps?.[step.id]?.wanted) return own;
+  if (own === 'done' || !lib || c.steps?.[step.id]?.wanted) return own;
+  // In a graph, a step not on the case's way isn't needed, as one whose condition doesn't hold.
+  if (onCaseWay(c, lib, step) === false) return 'skipped';
+  if (!conditionsOf(step.when).length) return own;
   return stepNeeded(c, lib, step) === false ? 'skipped' : own;
 }
 
@@ -757,7 +912,10 @@ export function currentStep(c, lib, url) {
   const steps = lib.steps || [];
   const here = stepForPage(lib, url, c);
   if (here) return { step: here, index: steps.indexOf(here), here: true };
-  const i = steps.findIndex((s) => !['done', 'skipped'].includes(stepStatus(c, s, lib)));
+  // In a graph, the first step on the case's way not done; past a decision not answered yet, that decision's step.
+  const graph = isGraphSteps(lib);
+  let i = steps.findIndex((s) => !['done', 'skipped'].includes(stepStatus(c, s, lib)) && (!graph || onCaseWay(c, lib, s) === true));
+  if (i < 0 && graph) i = caseWay(c, lib).stopped;
   return i < 0 ? null : { step: steps[i], index: i, here: false };
 }
 
@@ -788,7 +946,9 @@ export function stepUrl(c, lib, step, vars = caseVars(c, lib)) {
 export function nextStepAfter(c, lib, step) {
   const steps = lib.steps || [];
   const i = steps.indexOf(step);
-  const open = (x) => !['done', 'skipped'].includes(stepStatus(c, x, lib));
+  const graph = isGraphSteps(lib);
+  // In a graph, only a step known to be on the case's way: one past a decision not answered yet isn't next.
+  const open = (x) => !['done', 'skipped'].includes(stepStatus(c, x, lib)) && (!graph || onCaseWay(c, lib, x) === true);
   return steps.slice(i + 1).find(open) || steps.find((x) => open(x) && x.id !== step.id) || null;
 }
 
@@ -815,11 +975,15 @@ export function nextStepAction(c, lib, { url = null, info = {}, chosen = null, b
   // A step that isn't needed counts as done for Next; opened, it has Do it anyway, an ordinary button. Its own
   // page still counts: the page in view is always the open step, and can be clipped or filled.
   if (st === 'done' || (st === 'skipped' && !cur.here)) {
+    // Done, and the case's way goes on by its answer, not given yet: the step asks it; no button until then.
+    if (wayQuestion(c, lib, s)) return null;
     const next = nextStepAfter(c, lib, s);
     if (!next) return info?.kind === 'confirm' ? null : { kind: 'finish', label: 'Finish case', ...base };
     const at = stepUrl(c, lib, next, vars);
     return { kind: 'next', label: `Next: ${next.name}`, ...base, nextId: next.id, url: at.url && navigable(at.url) && !sameAddress(at.url, url) ? at.url : null };
   }
+  // Where the flow stops for now: nothing more to do in Power Loader; the case finishes from here.
+  if (isCutStep(s)) return { kind: 'finish', label: 'Finish case', text: CUT_TEXT, cut: true, ...base };
   // A wait: started by the caseworker, then the date to check again; once it has come, Carry on.
   if (isWaitStep(s)) {
     const w = waitOf(c, s);
@@ -868,6 +1032,35 @@ export function nextStepAction(c, lib, { url = null, info = {}, chosen = null, b
   return null;
 }
 
+// ------------------------------------------------------------------ carrying on by itself (graph flows only)
+
+/** What Power Loader does by itself in a graph flow (docs/plans/graph-procedures.md, "Auto-advance"). */
+export const AUTO_KINDS = ['next', 'go'];
+
+/**
+ * May the open step's main action (nextStepAction()) run by itself, with no one pressing it? Only in a graph flow,
+ * only Next and Go to, and only onto a step that is grounded: one not visited yet (by hand) is the caseworker's, as
+ * are a decision, a form to fill, an email, a document to make, a wait, going back, a stop and finishing, which
+ * are never run by themselves. Tree flows are unchanged: false.
+ */
+export function runsByItself(c, lib, a) {
+  if (!a || !AUTO_KINDS.includes(a.kind) || !isGraphSteps(lib)) return false;
+  const byId = new Map((lib.steps || []).map((s) => [s.id, s]));
+  const to = byId.get(a.kind === 'next' ? a.nextId : a.stepId);
+  if (!to || to.notVisited === true || isCutStep(to) || isWaitStep(to) || isBackStep(to)) return false;
+  // Go to: only a page Power Loader then reads by itself, or one whose step is already done.
+  if (a.kind === 'go' && !['input', 'fetch'].includes(to.role) && stepStatus(c, to, lib) !== 'done') return false;
+  return true;
+}
+
+/**
+ * Is the step one whose page Power Loader clips by itself on arrival, in a graph flow, when it carries on by itself:
+ * a page to read that is grounded. (Auto-clip, a setting of its own, clips any recognised page, in any flow.)
+ */
+export function clipsByItself(lib, s) {
+  return !!s && isGraphSteps(lib) && s.role === 'input' && s.notVisited !== true;
+}
+
 // ------------------------------------------------------------------ going back: rounds (docs/plans/procedure-loops.md)
 
 // ------------------------------------------------------------------ waiting (docs/plans/worked-out-logic.md)
@@ -910,8 +1103,9 @@ export function backRange(lib, step) {
 
 // The pages a step reads with (their profiles), for the clips it gave.
 const profilesOf = (s) => (s.role === 'input' ? [s.profileId] : s.role === 'fetch' ? (s.fetch?.requests || []).flatMap((r) => [r.profileId, r.each?.profileId]) : []).filter(Boolean);
-// The decision fields a step's conditions compare.
-const decisionsOf = (s) => conditionsOf(s.when).filter((w) => w?.is === 'equals' && typeof w.field === 'string').map((w) => w.field);
+// The decision fields a step's conditions compare (it is under them), and in a graph the one its go asks.
+const underOf = (s) => conditionsOf(s.when).filter((w) => w?.is === 'equals' && typeof w.field === 'string').map((w) => w.field);
+const decisionsOf = (s) => [...underOf(s), ...(isObj(s.go) && typeof s.go.field === 'string' ? [s.go.field] : [])];
 
 /**
  * Go back from a step to its target: a new round. Every step from the target to this one is open again, and what
@@ -936,7 +1130,7 @@ export function goBack(c, lib, stepId, at = new Date().toISOString()) {
   const keys = new Set([...profiles].flatMap((pid) => Object.keys(lib.profiles?.find((p) => p.id === pid)?.fields || {})).filter((k) => !readElsewhere.has(k)));
   for (const s of range.steps) for (const k of Array.isArray(s.types) ? s.types : []) keys.add(k);
   const start = steps.indexOf(range.target);
-  const outer = new Set([...steps.slice(0, start).flatMap(decisionsOf), ...decisionsOf(range.target)]);
+  const outer = new Set([...steps.slice(0, start).flatMap(decisionsOf), ...underOf(range.target)]);
   for (const s of range.steps) for (const k of decisionsOf(s)) if (!outer.has(k)) keys.add(k);
   const manual = {};
   for (const k of keys) if (c.manual && Object.hasOwn(c.manual, k)) { manual[k] = c.manual[k]; delete c.manual[k]; }
@@ -951,6 +1145,8 @@ export function goBack(c, lib, stepId, at = new Date().toISOString()) {
   for (const id of ids) if (c.steps && Object.hasOwn(c.steps, id)) marks[id] = c.steps[id];
   c.steps = Object.fromEntries(Object.entries(c.steps || {}).filter(([id]) => !ids.has(id)));
   c.clips = c.clips.filter((cl) => !clips.includes(cl));
+  // The way a resumed case went (c.path) holds up to the target: from it on, the case's answers in this round say.
+  if (Array.isArray(c.path) && c.path.includes(range.target.id)) c.path = c.path.slice(0, c.path.indexOf(range.target.id) + 1);
   // A list's values these steps read or ask to be typed (lib/lists.js): kept in their rows, and the next round's go in
   // a new row, the next item's. Nothing else of the case's lists changes.
   const read = [...profiles].flatMap((pid) => Object.keys(lib.profiles?.find((p) => p.id === pid)?.fields || {}));

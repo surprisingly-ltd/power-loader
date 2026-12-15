@@ -219,7 +219,14 @@ folder's. `indexLibrary()` gives each library procedure its `group` (`{ id, name
   procedure carries on with the next step at the outer level. An answer may have no steps ("No: carry on"). A
   yes/no question is a decision with the answers `Yes` and `No`. An answer may end by going back (`back`: a step's
   id) to an earlier step on its own path, not a decision, to do the steps from there again ("repeat from step
-  3"): see [procedure-loops.md](procedure-loops.md). There is no other goto.
+  3"): see [procedure-loops.md](procedure-loops.md). In version 3, a procedure may also be a **graph**: an answer
+  or a top-level step may go on to a later top-level step (`next`: its id), and a step may end the route
+  (`end: true`), so a step reached from several places is written once
+  ([graph-procedures.md](graph-procedures.md); for colleagues, [../graph-procedures.md](../graph-procedures.md)).
+  Version 3 also lets a plain step go back (every time, with a decision in the loop to leave it), lets `back` name a
+  decision, and lets a plain step or an answer set values (`sets`) that later decisions are worked out from.
+  `next` only ever goes forward, and only to a top-level step; an answer has `back` or `next`, not both; a step
+  `next` or `end`, not both. There is no other goto.
 - **Systems are names.** `system` is the id of one of the procedure's `systems`: `{ id, name, hint? }`, `name`
   as the procedure names it ("the VAT system"), `hint` any words the procedure gives on reaching it ("open it
   from the desktop shortcut"). Where it is on this computer is given by the person, when the assistant asks
@@ -233,11 +240,30 @@ folder's. `indexLibrary()` gives each library procedure its `group` (`{ id, name
   or `number`) or `equals` (a string). A check with no `check` key is text for the caseworker to confirm.
 - **Text is text.** Every string is plain text and is shown as text (never as HTML). An address in `source.url`
   or a step's text is shown as an address and opened only by the person, through the site rules.
-- **Limits.** 1000 steps counting nested ones; decisions nested at most 10 deep (a flow's page has at most 10
+- **Limits.** 1000 steps counting nested ones (2000 for a graph, version 3, which 1.6.0 never reads: a tree stays at
+  1000, as 1.6.0 checks it); decisions nested at most 10 deep (a flow's page has at most 10
   conditions); 2 to 40 answers a decision (a field has at most 40 options); 5000 characters a step's text (a
   page's instructions); 120 a name, an answer or a value's name; 500 values; 100 `reads` or `fills` a step;
   20 000 characters `intro`; 50 systems; 500 KB a file. Ids: steps and systems `^[A-Za-z0-9_-]{1,40}$`, values
   as above; step ids unique in the procedure at every depth, value ids unique.
+
+### Ids are stable
+
+Whatever makes a procedure file (the conversion skill, or any other generator) keeps its ids the same from one
+version to the next:
+
+- **The procedure's `id`** never changes. Flows made from it, and the visit counts of graph procedures
+  ([graph-procedures.md](graph-procedures.md), *Visit counts*), are filed by it: a new `id` is a new procedure,
+  with nothing carried over.
+- **A step keeps its id** while it is the same step: the same instruction, even reworded. A decision keeps its
+  id, and its answers keep their words.
+- **A value and a system keep their ids** while they are the same value or system.
+- **A new step, value or system gets an id the procedure never used.** A removed one's id is never reused, as old
+  flows and counts would take the new one for it.
+
+What depends on it: a flow's *What changed* between versions of its procedure, by id; which pages of a flow are
+grounded; and visit counts, which add up files from different caseworkers and different versions only where a step
+keeps its id and a route its decisions' ids and answers. The conversion skill says the same under *Re-converting*.
 
 ### Adding kinds later
 

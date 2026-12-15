@@ -2,6 +2,8 @@
 // Build the extension package.
 //   pnpm build:ext                          the public build, from extension/ as it is: dist/power-loader-<version>.zip
 //   pnpm build:ext --policy <file.json>     an organisation build: dist/power-loader-<version>-<slug>.zip
+//   either with --no-visit-counts           visit counts switched off in the package (features.json), whatever the
+//                                           policy says (lib/counts.js, docs/plans/graph-procedures.md)
 // An organisation build checks the policy file (tools/policy.mjs), copies extension/ to a staging folder, writes
 // the file there as policy.json, and rewrites the staged manifest: the add-on's own id and update address, and,
 // when build.hosts is set, host_permissions (granted at install), no optional host permissions, and a CSP for the
@@ -81,13 +83,34 @@ function run(cmd, args) {
   if (r.status !== 0) throw new Error(`${path.basename(args[0] || cmd)} failed`);
 }
 
+/** The staged features.json for the build's flags. Pure, so it can be tested. */
+export function stagedFeatures(features, { visitCounts = true } = {}) {
+  return { ...features, visitCounts: features.visitCounts !== false && visitCounts };
+}
+
 async function main(argv) {
   const i = argv.indexOf('--policy');
   const policyFile = i >= 0 ? argv[i + 1] : null;
-  if (i >= 0 && !policyFile) throw new Error('Usage: pnpm build:ext [--policy <file.json>]');
+  const noCounts = argv.includes('--no-visit-counts');
+  if (i >= 0 && !policyFile) throw new Error('Usage: pnpm build:ext [--policy <file.json>] [--no-visit-counts]');
   run(process.execPath, [path.join(root, 'tools/vendor.mjs')]);
-  if (!policyFile) {
+  if (!policyFile && !noCounts) {
     run(process.execPath, [webExt, 'build', '--source-dir', 'extension', '--artifacts-dir', 'dist', '--filename', 'power-loader-{version}.zip', '--overwrite-dest']);
+    return;
+  }
+  // The flags, written into a staged copy: extension/ is never changed.
+  const features = (dir) => fs.readFile(path.join(dir, 'features.json'), 'utf8').then((t) => fs.writeFile(path.join(dir, 'features.json'), `${JSON.stringify(stagedFeatures(JSON.parse(t), { visitCounts: !noCounts }))}\n`));
+  if (!policyFile) {
+    const stage = await fs.mkdtemp(path.join(os.tmpdir(), 'powerloader-build-'));
+    try {
+      const dir = path.join(stage, 'extension');
+      await fs.cp(path.join(root, 'extension'), dir, { recursive: true });
+      await features(dir);
+      run(process.execPath, [webExt, 'build', '--source-dir', dir, '--artifacts-dir', path.join(root, 'dist'), '--filename', 'power-loader-{version}.zip', '--overwrite-dest']);
+      console.log('Visit counts are switched off in this build');
+    } finally {
+      await fs.rm(stage, { recursive: true, force: true });
+    }
     return;
   }
   const doc = readPolicyFile(policyFile);
@@ -103,11 +126,12 @@ async function main(argv) {
     const dir = path.join(stage, 'extension');
     await fs.cp(path.join(root, 'extension'), dir, { recursive: true });
     await fs.copyFile(policyFile, path.join(dir, 'policy.json'));
+    if (noCounts) await features(dir);
     const manifest = JSON.parse(await fs.readFile(path.join(dir, 'manifest.json'), 'utf8'));
     await fs.writeFile(path.join(dir, 'manifest.json'), `${JSON.stringify(organisationManifest(manifest, doc), null, 2)}\n`);
     const name = `power-loader-${manifest.version}-${slugOf(doc.name)}.zip`;
     run(process.execPath, [webExt, 'build', '--source-dir', dir, '--artifacts-dir', path.join(root, 'dist'), '--filename', name, '--overwrite-dest']);
-    console.log(`dist/${name}: rules built in by ${doc.name}, id ${doc.build.id}`);
+    console.log(`dist/${name}: rules built in by ${doc.name}, id ${doc.build.id}${noCounts ? '; visit counts switched off' : ''}`);
   } finally {
     await fs.rm(stage, { recursive: true, force: true });
   }

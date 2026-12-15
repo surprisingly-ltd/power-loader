@@ -18,8 +18,8 @@ import { RENT_LIMIT } from '../../tools/build-demo-systems.mjs';
 
 const root = new URL('../../', import.meta.url);
 const readJson = (p) => JSON.parse(readFileSync(new URL(p, root), 'utf8'));
-const validFiles = readdirSync(new URL('fixtures/procedures/valid/', root)).sort();
 const fixture = (f) => readJson(`fixtures/procedures/valid/${f}`);
+const validFiles = readdirSync(new URL('fixtures/procedures/valid/', root)).sort();
 const demoFields = readJson('demo/library/fields.json').fields;
 // A drafts/ file's inputs: fields names a library's fields.json, systems are this computer's addresses.
 const inputsOf = (input = {}) => ({ ...(input.fields ? { fields: readJson(input.fields).fields } : {}), ...(input.systems ? { systems: input.systems } : {}) });
@@ -28,6 +28,8 @@ const inputsOf = (input = {}) => ({ ...(input.fields ? { fields: readJson(input.
 
 const pathKey = (path) => JSON.stringify(path.map((p) => [p.step, p.answer]));
 const within = (outer, inner) => outer.length <= inner.length && outer.every((p, i) => p.step === inner[i].step && p.answer === inner[i].answer);
+// Version 2 and later (3 is version 2 and a graph).
+const v2Up = (doc) => ['powerloader-procedure/2', 'powerloader-procedure/3'].includes(doc.schema);
 const ownKey = (step, k) => Object.hasOwn(KINDS[kindOf(step)].keys, k);
 
 /** Every rule of *Drafting by rule* that can be checked on a draft from its procedure. Throws on the first broken one. */
@@ -53,13 +55,13 @@ function checkDraft(bp, { fields: library = {}, systems = {} } = {}) {
     if (ownKey(step, 'notes') && typeof step.notes === 'string') use(step.notes, 'notes');
     if (ownKey(step, 'check') && step.check) use(step.check.value, 'checks');
     // Version 2: a decision worked out uses the values it decides on.
-    if (bp.schema === 'powerloader-procedure/2' && kindOf(step) === 'decide') {
+    if (v2Up(bp) && kindOf(step) === 'decide') {
       const walk = (w) => { if (Array.isArray(w)) w.forEach(walk); else if (w && Array.isArray(w.any)) w.any.forEach(walk); else if (w && typeof w.value === 'string') { use(w.value, 'decides'); for (const v of Object.values(w)) if (typeof v === 'string' && (bp.values || []).some((x) => x.id === v)) use(v, 'decides'); } };
       for (const a of step.answers || []) walk(a.when);
     }
   }
   // A value worked out from others uses them.
-  if (bp.schema === 'powerloader-procedure/2') {
+  if (v2Up(bp)) {
     for (let more = true; more;) {
       more = false;
       for (const v of bp.values || []) {
@@ -93,7 +95,7 @@ function checkDraft(bp, { fields: library = {}, systems = {} } = {}) {
     if (kind === 'decide') {
       const f = flow.fields[own[0]];
       // Worked out from values (procedure 2): a choice worked out, each answer with its when, the otherwise last.
-      const worked = bp.schema === 'powerloader-procedure/2' && step.answers.some((a) => a.when !== undefined);
+      const worked = v2Up(bp) && step.answers.some((a) => a.when !== undefined);
       if (!worked) assert.deepEqual([f.type, f.options, f.manual], ['choice', step.answers.map((a) => a.answer), true], `decision ${step.id} is a choice the caseworker types`);
       else {
         assert.deepEqual([f.type, f.options, f.manual], ['choice', step.answers.map((a) => a.answer), undefined], `decision ${step.id} is a choice worked out`);
@@ -133,7 +135,9 @@ function checkDraft(bp, { fields: library = {}, systems = {} } = {}) {
   const lined = flat.filter((x) => lineOf(x) !== null);
   const cut = notes.some((n) => n.code === 'text-cut');
   const decisionKeyOf = (sid) => fieldsFrom(sid)[0];
-  const whenOf = (path) => path.map((x) => ({ field: decisionKeyOf(x.step), is: 'equals', value: x.answer }));
+  // A graph's pages have no conditions: where the case goes is on them (go, next, end), checked by routes below.
+  const graph = bp.schema === 'powerloader-procedure/3';
+  const whenOf = (path) => (graph ? [] : path.map((x) => ({ field: decisionKeyOf(x.step), is: 'equals', value: x.answer })));
   if (!cut) {
     for (const x of lined) {
       const on = flow.pages.filter((p) => p.step.text.split('\n').includes(lineOf(x)) && isDeepStrictEqual(conditionsOf(p.step.when), whenOf(x.path)));
@@ -155,8 +159,8 @@ function checkDraft(bp, { fields: library = {}, systems = {} } = {}) {
       const type = v.type || guessType(v.name);
       assert.equal(notes.some((n) => n.code === 'clash' && n.value === v.id), typeOf(library[v.id]) !== type, `a clash on ${v.id} is noted, and only a clash`);
     } else assert.equal(typeOf(f), v.type || guessType(v.name), `${v.id} has its type hint, or a guess from its name`);
-    if (typed && !(bp.schema === 'powerloader-procedure/2' && v.derive !== undefined)) assert.equal(f.manual, true, `${v.id} is typed by the caseworker`);
-    else if (v.derive !== undefined && bp.schema === 'powerloader-procedure/2') assert.ok(f.derive, `${v.id} is worked out`);
+    if (typed && !(v2Up(bp) && v.derive !== undefined)) assert.equal(f.manual, true, `${v.id} is typed by the caseworker`);
+    else if (v.derive !== undefined && v2Up(bp)) assert.ok(f.derive, `${v.id} is worked out`);
     else if (!Object.hasOwn(library, v.id)) assert.equal(f.manual, undefined, `${v.id} isn't typed`);
   }
 
@@ -188,7 +192,7 @@ function checkDraft(bp, { fields: library = {}, systems = {} } = {}) {
     // A page that goes back is under the answer it was drafted from.
     const back = p.back?.procedure ? [...pathOf.get(p.back.procedure.step), { step: p.back.procedure.step, answer: p.back.procedure.answer }] : null;
     const path = back || (p.procedure.length ? pathOf.get(p.procedure[0]) : holds ? holds.path : []);
-    const want = path.map((x) => ({ field: decisionKey(x.step), is: 'equals', value: x.answer }));
+    const want = graph ? [] : path.map((x) => ({ field: decisionKey(x.step), is: 'equals', value: x.answer }));
     assert.deepEqual(conditionsOf(p.step.when), want, `page ${p.id}'s condition is its path`);
     if (want.length === 1) assert.ok(!Array.isArray(p.step.when), 'one condition is kept on its own');
     if (p.role === 'output') for (const k of p.required) assert.ok(uses.get(k)?.has('reads'), `${p.id} requires only read values`);
@@ -196,6 +200,7 @@ function checkDraft(bp, { fields: library = {}, systems = {} } = {}) {
     assert.equal(p.url, on && Object.hasOwn(systems, on.system) ? systems[on.system] : '', `page ${p.id} has its system's address, if this computer has one`);
     assert.equal(p.drafted, true);
   }
+  if (graph) checkRoutes(bp, flow, fieldsFrom);
   assert.deepEqual(flow.journey, flow.pages.map((p) => p.id));
   assert.equal(new Set(flow.journey).size, flow.pages.length, 'page ids are unique');
   // A form to fill, unless the procedure ends with an email or a note instead (a flow with no online form).
@@ -223,6 +228,55 @@ function checkDraft(bp, { fields: library = {}, systems = {} } = {}) {
   const files = JSON.stringify(compileFlow(flow).files);
   assert.ok(!/"procedure":|"drafted":|"bound":/.test(files), 'compileFlow() leaves the procedure keys out');
   return { flow, notes };
+}
+
+/**
+ * A graph's draft takes every route the procedure does: for each way through the procedure's answers (an answer that
+ * goes back carries on, as after the most rounds), the flow's pages from the first, by go, next, end and the page
+ * after, hold the same steps, and every jump goes to a later page. Routes multiply at joins: the first 2000 are walked.
+ */
+function checkRoutes(bp, flow, fieldsFrom) {
+  const flat = flattenSteps(bp);
+  const onPage = new Set(flow.pages.flatMap((p) => p.procedure));
+  const order = journeyOf(flow).map((p) => p.id);
+  const page = (id) => flow.pages.find((p) => p.id === id);
+  for (const p of flow.pages) for (const to of [p.next, ...Object.values(p.go?.to || {})].filter((x) => x !== undefined)) assert.ok(order.indexOf(to) > order.indexOf(p.id), `${p.id} goes on to ${to}, a later page`);
+  // Every route through the procedure, as [{ steps, choices }]: the steps it takes, and each decision's answer.
+  const routes = [];
+  const run = (list, n, after, steps, choices) => {
+    if (routes.length >= 2000) return;
+    if (n >= list.length) { after(steps, choices); return; }
+    const step = list[n];
+    const taken = [...steps, step.id];
+    const onward = (s2, c2) => (step.end === true ? done(s2, c2) : typeof step.next === 'string' ? goTo(step.next, s2, c2) : run(list, n + 1, after, s2, c2));
+    // A plain step that goes back (version 3) goes back every time: its route ends there, and the case leaves the
+    // loop by a decision in it.
+    if (kindOf(step) !== 'decide' && step.back !== undefined) { done(taken, choices); return; }
+    if (kindOf(step) !== 'decide') { onward(taken, choices); return; }
+    for (const a of step.answers) {
+      const c2 = { ...choices, [step.id]: a.answer };
+      const then = typeof a.next === 'string' && a.back === undefined ? (s2, c3) => goTo(a.next, s2, c3) : onward;
+      run(a.steps || [], 0, then, taken, c2);
+    }
+  };
+  const done = (steps, choices) => { if (routes.length < 2000) routes.push({ steps, choices }); };
+  const goTo = (id, steps, choices) => run(bp.steps, bp.steps.findIndex((s) => s.id === id), done, steps, choices);
+  run(bp.steps, 0, done, [], {});
+  for (const { steps, choices } of routes) {
+    const want = steps.filter((id) => onPage.has(id)).sort();
+    const got = [];
+    let at = order[0];
+    for (let guard = 0; at && guard <= order.length; guard++) {
+      const p = page(at);
+      got.push(...p.procedure);
+      const d = p.go ? flat.find(({ step }) => fieldsFrom(step.id)[0] === p.go.field)?.step : null;
+      if (d) assert.ok(Object.hasOwn(choices, d.id), `${p.id} asks ${d.id}, which the route ${JSON.stringify(choices)} doesn't`);
+      const by = d ? p.go.to[choices[d.id]] : undefined;
+      at = by ?? (p.end === true ? null : p.next ?? order[order.indexOf(at) + 1]);
+    }
+    assert.deepEqual(got.sort(), want, `the route ${JSON.stringify(choices)} takes the procedure's steps`);
+  }
+  assert.ok(routes.length);
 }
 
 // ------------------------------------------------------------------ the reviewed drafts
@@ -654,6 +708,38 @@ test('500 generated procedures each keep every drafting rule (a failure names it
     const systems = Object.fromEntries(doc.systems.filter((_, i) => i % 2 === 0).map((s) => [s.id, `https://${s.id}.example/`]));
     const fields = seed % 3 === 0 ? demoFields : seed % 3 === 1 ? { v0: { label: 'Library value', type: 'date' }, v1: { label: 'Typed', options: ['Yes', 'A'] } } : {};
     try { checkDraft(doc, { fields, systems }); } catch (e) { assert.fail(`seed ${seed} (replay with PROCEDURE_SEED=${seed}): ${e.message}`); }
+  }
+});
+
+// The generated procedure as a graph (procedure 3): now and then a top-level step ends the route or goes on to a later
+// top-level step, and an answer that doesn't go back goes on to one. Its own generator, so the procedures are
+// otherwise the ones generate() makes.
+function generateGraph(seed) {
+  const doc = { ...generate(seed), schema: 'powerloader-procedure/3', id: `graph-${seed}` };
+  const r = rng(seed + 104729);
+  // A wait is a step version 2 knows: some days, nothing under it.
+  const waits = (list) => list.forEach((s) => { if (s.kind === 'wait') { delete s.answers; s.days = 1 + Math.floor(r() * 30); } for (const a of s.kind === 'decide' ? s.answers : []) waits(a.steps || []); });
+  waits(doc.steps);
+  const top = doc.steps;
+  const later = (i) => (i + 1 < top.length ? top[i + 1 + Math.floor(r() * (top.length - i - 1))].id : null);
+  top.forEach((s, i) => {
+    if (s.kind === 'decide') for (const a of s.answers) if (a.back === undefined && r() < 0.4 && later(i)) a.next = later(i);
+    const roll = r();
+    if (roll < 0.1) s.end = true;
+    else if (roll < 0.3 && later(i)) s.next = later(i);
+  });
+  return doc;
+}
+
+test('300 generated graphs each keep every drafting rule and take every route their procedure does (a failure names its seed)', () => {
+  const first = Number(process.env.GRAPH_SEED || 1);
+  const count = process.env.GRAPH_SEED ? 1 : 300;
+  for (let seed = first; seed < first + count; seed++) {
+    const doc = generateGraph(seed);
+    const { errors } = validateProcedure(doc);
+    assert.deepEqual(errors, [], `the generator made an invalid graph: replay with GRAPH_SEED=${seed}`);
+    const systems = Object.fromEntries(doc.systems.filter((_, i) => i % 2 === 0).map((s) => [s.id, `https://${s.id}.example/`]));
+    try { checkDraft(doc, { systems }); } catch (e) { assert.fail(`seed ${seed} (replay with GRAPH_SEED=${seed}): ${e.message}`); }
   }
 });
 

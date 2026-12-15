@@ -1,0 +1,114 @@
+{
+  "schema": "powerloader-procedure/3",
+  "id": "arrears-graph",
+  "name": "Arrears chase as a graph",
+  "summary": "Routes that meet again, a jump out of a nested decision, and an answer that goes back to an earlier step",
+  "systems": [
+    {
+      "id": "cm",
+      "name": "Case Manager"
+    },
+    {
+      "id": "rent",
+      "name": "Rent account"
+    }
+  ],
+  "values": [
+    {
+      "id": "arrears",
+      "name": "Arrears",
+      "type": "money"
+    },
+    {
+      "id": "outcome",
+      "name": "What the tenant paid or agreed",
+      "type": "longtext"
+    },
+    {
+      "id": "referral",
+      "name": "Why the case is referred",
+      "type": "longtext"
+    }
+  ],
+  "steps": [
+    {
+      "id": "c1",
+      "kind": "visit",
+      "system": "cm",
+      "text": "Open the case"
+    },
+    {
+      "id": "c2",
+      "kind": "read",
+      "system": "rent",
+      "text": "Read the arrears on the rent account",
+      "reads": [
+        "arrears"
+      ]
+    },
+    {
+      "id": "c3",
+      "kind": "email",
+      "text": "Remind the tenant to pay the arrears",
+      "email": {
+        "to": "the tenant",
+        "subject": "Your rent account",
+        "body": "Your rent account is {arrears} in arrears. Please pay it or contact us to agree a plan."
+      }
+    },
+    {
+      "id": "c4",
+      "kind": "decide",
+      "text": "Has the tenant paid, or agreed a payment plan?",
+      "answers": [
+        {
+          "answer": "Yes",
+          "next": "c7"
+        },
+        {
+          "answer": "No",
+          "steps": [
+            {
+              "id": "c5",
+              "kind": "decide",
+              "text": "Have you sent three reminders?",
+              "answers": [
+                {
+                  "answer": "No",
+                  "back": "c3"
+                },
+                {
+                  "answer": "Yes",
+                  "steps": [
+                    {
+                      "id": "c6",
+                      "kind": "note",
+                      "text": "Write down why the case is referred for recovery",
+                      "notes": "referral"
+                    }
+                  ],
+                  "next": "c8"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "c7",
+      "kind": "note",
+      "text": "Write down what the tenant paid or agreed",
+      "notes": "outcome"
+    },
+    {
+      "id": "c8",
+      "kind": "fill",
+      "system": "rent",
+      "text": "Record the arrears on the account",
+      "fills": [
+        "arrears"
+      ]
+    }
+  ]
+}

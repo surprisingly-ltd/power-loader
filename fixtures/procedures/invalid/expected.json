@@ -185,6 +185,11 @@
       "The procedure has no steps"
     ]
   },
+  "end-not-true.json": {
+    "errors": [
+      "Step g5: end must be true"
+    ]
+  },
   "file-too-big.json": {
     "errors": [
       "The file is over 500000 bytes"
@@ -228,6 +233,41 @@
   "name-too-long.json": {
     "errors": [
       "The procedure's name is over 120 characters"
+    ]
+  },
+  "next-and-back.json": {
+    "errors": [
+      "Step g2, answer 2, has both back and next: an answer goes back or goes on, not both"
+    ]
+  },
+  "next-and-end.json": {
+    "errors": [
+      "Step g4 has both next and end: a step goes on or ends the route, not both"
+    ]
+  },
+  "next-earlier-step.json": {
+    "errors": [
+      "Step g4 goes on to step g1, which isn't after it: next can only name a later top-level step (to do steps again, an answer goes back)"
+    ]
+  },
+  "next-nested-step.json": {
+    "errors": [
+      "Step g2, answer 1, goes on to step g3, which is under a decision's answer: next can only name a top-level step"
+    ]
+  },
+  "next-not-text.json": {
+    "errors": [
+      "Step g4 goes on to a step that isn't allowed (it is a number): a step's id"
+    ]
+  },
+  "next-on-nested-step.json": {
+    "errors": [
+      "Step g3 is under a decision's answer and has next: only a top-level step or an answer can go on to another step"
+    ]
+  },
+  "next-unknown-step.json": {
+    "errors": [
+      "Step g2, answer 1, goes on to \"g9\", which isn't one of the procedure's steps"
     ]
   },
   "no-id.json": {
@@ -383,7 +423,7 @@
   },
   "too-many-steps.json": {
     "errors": [
-      "The procedure has 1001 steps counting nested ones: at most 1000"
+      "The procedure has 1001 steps counting nested ones: at most 1000 (2000 for a graph, version 3)"
     ]
   },
   "too-many-systems.json": {
@@ -514,7 +554,7 @@
   },
   "wrong-schema.json": {
     "errors": [
-      "schema must be \"powerloader-procedure/1\" or \"powerloader-procedure/2\""
+      "schema must be \"powerloader-procedure/1\", \"powerloader-procedure/2\" or \"powerloader-procedure/3\""
     ]
   }
 }

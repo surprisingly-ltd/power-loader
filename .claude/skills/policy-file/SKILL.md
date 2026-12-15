@@ -33,6 +33,9 @@ Ask, in plain words, what the organisation wants to **fix**, **constrain** or **
 - whether a case set aside at a wait keeps a bookmark on the computer (`workstation.waitBookmarks`, default on: the
   flow, the case reference, the step and the date only, deleted 30 days after its date); `false` keeps the waiting
   case open instead, under the two settings above;
+- whether caseworkers may choose to keep visit counts (`activityLog.visitCounts`, default allowed, each caseworker
+  opts in; counts only, months only, fewer than 5 left out of exports); `false` switches it off. It can't be turned
+  on for them. A build can also switch it off: `pnpm build:ext --no-visit-counts`;
 - which tools are on (`tools.capture`, `tools.reader`, `tools.calculator`, `tools.timeline`, `tools.notes`; set, a
   switch is locked). The remote AI, background reading, the assistant and the privacy model have their own keys
   already: don't add another. No switch turns off Build.

@@ -354,7 +354,7 @@ test('versions: a template whose address uses a filter or {*} is profile 3, a fl
   assert.equal(doc.schema, FLOW_SCHEMA_2);
   const back = importFlow(doc);
   assert.equal(back.pages.find((p) => p.role === 'guide').url, g.url, 'read back');
-  assert.throws(() => importFlow({ ...doc, schema: 'powerloader-flow/3' }), /flow/);
+  assert.throws(() => importFlow({ ...doc, schema: 'powerloader-flow/4' }), /flow/);
 });
 
 test('a library template’s link pattern with a filter it doesn’t know is refused; one without filters is checked as before', async () => {

@@ -5,10 +5,11 @@
 // (clipping it, filling it) is part of the step. caseview.js is imported by the full case page, so nothing here
 // may import sidebar.js.
 import { announce, errorNotice, h, plural, time } from '../ui/dom.js';
+import { carryOn, carryOnNotice, carryingOn, holdCarryOn } from './carry-on.js';
 import { saveSettings } from '../lib/ai/settings.js';
 import { tallyLine, valueList, valueRows } from './gather-ui.js';
 import { logEvent } from '../lib/activity.js';
-import { MAX_ROUNDS, backRange, caseVars, caseWaiting, conditionsOf, emailFor, fillTemplate, goBack, isBackStep, isWaitStep, markStep, nextStepAction, notNeededWhy, openStep, nextStepAfter, roundOf, roundsFrom, startWait, stepAddress, stepForPage, stepNeeded, sameForEveryCase, stepStatus, waitOf, wantStep } from '../lib/journey.js';
+import { CUT_TEXT, MAX_ROUNDS, backRange, isCutStep, caseVars, caseWaiting, conditionsOf, emailFor, fillTemplate, goBack, isBackStep, isWaitStep, markStep, nextStepAction, notNeededWhy, openStep, nextStepAfter, roundOf, roundsFrom, startWait, stepAddress, stepForPage, stepNeeded, sameForEveryCase, stepStatus, onCaseWay, runsByItself, waitOf, wantStep, wayQuestion } from '../lib/journey.js';
 import { allowed } from '../lib/access.js';
 import { fewerOffered, itemOf, itemPlural, itemWords, rowsOf } from '../lib/lists.js';
 import { clipTally, clipValueState, fieldState, fromWords, listsShortAhead, markNotInFlow, notInFlow, rowsAreAll, setManual, settled } from '../lib/case.js';
@@ -157,6 +158,10 @@ export function stepsCard(context) {
   const cur = openStep(c, lib, { url: ui.page?.url, chosen: ui.view.step });
   const auto = openStep(c, lib, { url: ui.page?.url });
   const main = nextAction(context);
+  // A graph flow on a grounded stretch carries on by itself (sidebar/carry-on.js): only from the step the case is
+  // at, not one the caseworker opened to look at, and only in Casework.
+  const carries = !!main?.run && carryingOn(data) && (!cur || !auto || cur.step.id === auto.step.id) && runsByItself(c, lib, main);
+  const soon = carries ? carryOn(c.id, main) === 'soon' : (holdCarryOn(), false);
   const addressOf = (s) => { const tpl = stepAddress(lib, s); return tpl ? fillTemplate(tpl, vars) : { url: null, missing: [] }; };
   const open = (url) => { ui.view.step = null; act.openUrl(url); };
   const { body, showsPage } = cur ? stepBody(context, { cur, steps, status, vars, addressOf, main, open }) : { body: null, showsPage: false };
@@ -184,8 +189,9 @@ export function stepsCard(context) {
     const a = !isCur && !here && !blocked ? addressOf(s) : null;
     const ifNeeded = s.when && st === 'todo' && !c.steps?.[s.id]?.wanted && stepNeeded(c, lib, s) === null;
     const waiting = isWaitStep(s) && st === 'todo' && waitOf(c, s);
-    const tag = blocked ? 'Blocked' : here ? 'This page' : waiting ? `Until ${display({ type: 'date' }, waiting.until)}` : s.notVisited && st === 'todo' ? 'Manually' : st === 'done' ? (s.role === 'guide' && s.choose && c.ref ? c.ref : 'Done') : st === 'filled' ? 'Filled' : st === 'skipped' ? 'Not needed' : ifNeeded ? 'If needed' : '';
-    const words = st === 'done' ? 'done' : st === 'filled' ? 'filled, not submitted' : st === 'skipped' ? 'not needed' : 'to do';
+    const offWay = st === 'skipped' && onCaseWay(c, lib, s) === false;
+    const tag = blocked ? 'Blocked' : here ? 'This page' : waiting ? `Until ${display({ type: 'date' }, waiting.until)}` : s.notVisited && st === 'todo' ? 'Manually' : st === 'done' ? (s.role === 'guide' && s.choose && c.ref ? c.ref : 'Done') : st === 'filled' ? 'Filled' : st === 'skipped' ? (offWay ? 'Not on this way' : 'Not needed') : ifNeeded ? 'If needed' : '';
+    const words = st === 'done' ? 'done' : st === 'filled' ? 'filled, not submitted' : st === 'skipped' ? (offWay ? 'not on this case’s way' : 'not needed') : 'to do';
     return h('li', { class: `step ${st}${isCur ? ' open' : ''}${here ? ' here' : ''}` },
       h('div', { class: 'step-row' },
         Button({
@@ -207,6 +213,7 @@ export function stepsCard(context) {
     h('div', { class: 'steps-head' },
       h('h3', {}, c.library?.flow?.name || 'Steps'),
       h('span', { class: 'muted', 'data-key': 'steps-count' }, `${done} of ${steps.length} steps done${skipped ? ` · ${skipped} not needed` : ''}${roundOf(c) > 1 ? ` · round ${roundOf(c)}` : ''}`)),
+    carryOnNotice(context, main, { soon }),
     // A case waiting: when to check again, at the top, while it stays open.
     caseWaiting(c, lib) ? Paragraph({ class: 'notice', 'data-key': 'steps-waiting', role: 'status' }, h('b', {}, `Check again on ${display({ type: 'date' }, caseWaiting(c, lib).until)}. `), 'This case is waiting.') : null,
     // Resumed from a bookmark of a flow that has changed since: said plainly, with the steps done it no longer has.
@@ -293,6 +300,8 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
   const parts = [];
   const after = [];
   let showsPage = false;
+  // Where the flow stops for now: the caseworker carries on with the procedure, then finishes the case.
+  if (isCutStep(s) && st !== 'done' && st !== 'skipped') parts.push(h('div', { class: 'notice warn', role: 'status', 'data-key': 'step-cut' }, Paragraph({}, CUT_TEXT)));
   // A step that isn't needed: why, and Do it anyway, which opens it as a normal step for this case.
   if (st === 'skipped') {
     parts.push(h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'step-not-needed' },
@@ -306,7 +315,7 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
   // stretch begins, with the choice to ground the route with this case (first: it makes the next case like this
   // one easier) or carry on alone. Each step of it has the procedure's words and boxes for what it would clip.
   // A step that depends on a decision the case hasn't answered: the question, with its answers, here.
-  const undecided = st === 'todo' ? decisionsFor(context, s) : [];
+  const undecided = st === 'todo' || wayQuestion(c, lib, s) ? decisionsFor(context, s) : [];
   // A decision worked out from the case's values: the answer and why, on the first step it leads to, to change.
   const worked = st !== 'skipped' ? workedFor(context, s) : [];
   if (worked.length) parts.push(workedBlock(context, worked));
@@ -543,6 +552,9 @@ function byHandBlock(context, s, steps, status) {
         }, 'Carry on alone'))) : null,
     !starts || chosen ? Paragraph({ muted: true, 'data-key': 'step-by-hand-chosen' }, 'Manually for this case: no automation from here yet. ',
       Button({ variant: 'link', size: 's', 'data-key': 'step-ground', onclick: () => act.fixInBuild(s.id, { ground: true }) }, '✦ Ground this route with this case')) : null,
+    // A flow made from a procedure can stop here for now, for the cases after this one: set on the page, in Build.
+    starts && c.library?.flow?.id ? Paragraph({ muted: true, 'data-key': 'step-cut-offer' }, 'Not worth automating yet? ',
+      Button({ variant: 'link', size: 's', 'data-key': 'step-cut-open', onclick: () => act.fixInBuild(s.id) }, 'Stop the flow here for now'), ' (on the page, in Build).') : null,
     missing.length ? h('div', { class: 'stack needs', style: 'gap:4px', 'data-key': 'step-by-hand-types' },
       h('span', {}, `Type what this step would clip: the ${missing.map((k) => varLabel(lib, k)).join(' and ')}.`),
       missing.map((k) => missingInput(context, k))) : null);
@@ -555,6 +567,9 @@ function byHandBlock(context, s, steps, status) {
 function decisionsFor(context, s) {
   const { data, lib } = context;
   const c = data.case;
+  // In a graph, the step the case's way stops at asks its decision.
+  const q = wayQuestion(c, lib, s);
+  if (q) return [{ key: q, label: lib.fields?.[q]?.label || q, options: lib.fields?.[q]?.options?.length ? lib.fields[q].options : Object.keys(s.go.to || {}) }];
   if (!conditionsOf(s.when).length || stepNeeded(c, lib, s) !== null) return [];
   const keys = [...new Set(conditionsOf(s.when).filter((w) => w.is === 'equals' && lib.fields?.[w.field]?.options?.length && !settled(fieldState(c, lib, w.field).status)).map((w) => w.field))];
   return keys.map((k) => ({ key: k, label: lib.fields[k].label || k, options: lib.fields[k].options }));

@@ -152,9 +152,10 @@ test('import: several files, one bad and one too big; each says why, and the bad
   const hostile = { ...claim, name: '<img src=x onerror="globalThis.pwned=1">Claim review', steps: [{ ...claim.steps[0], text: '<b>Open</b> the case' }, ...claim.steps.slice(1)] };
   await choose([file('unknown.json', unknown), file('wrong.json', '{"schema":"powerloader-procedure/1"}'), file('claim.json', JSON.stringify(hostile)), file('huge.json', '', LIMITS.bytes + 1)]);
   await until(() => byKey('proc-import-results'), 'the results');
-  const lines = all('[data-key="proc-import-results"] p').map((p) => p.textContent);
+  const lines = all('[data-key="proc-import-results"] > div > p').map((p) => p.textContent);
   assert.equal(lines.length, 4);
-  assert.match(lines[0], /^Imported .* \(\d+ warnings?: open it to read/);
+  assert.match(lines[0], /^Imported .* \d+ warnings?; it can still be used:$/);
+  assert.ok(byKey('proc-import-warning-0-0'), 'its warnings are listed under it');
   assert.match(lines[1], /^wrong\.json isn't kept: /);
   assert.match(lines[2], /^Imported <img src=x onerror="globalThis\.pwned=1">Claim review version 4$/);
   assert.match(lines[3], /^huge\.json isn't kept: The file is over 500000 bytes$/);

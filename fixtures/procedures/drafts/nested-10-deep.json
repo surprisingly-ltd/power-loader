@@ -2,7 +2,7 @@
   "about": "The flow draftFromProcedure() must give for valid/nested-10-deep.json with the inputs below (fields: a library fields.json; systems: this computer’s addresses). flow.procedure.doc, the copy of the procedure, is left out here and checked by the test.",
   "input": {},
   "flow": {
-    "schema": "powerloader-flow/1",
+    "schema": "powerloader-flow/5",
     "id": "f-arrears-escalation",
     "name": "Arrears escalation",
     "guidance": "",
@@ -136,7 +136,13 @@
         "procedure": [
           "start"
         ],
-        "drafted": true
+        "drafted": true,
+        "go": {
+          "field": "question1IsTheTenantInArrearsForMoreThan",
+          "to": {
+            "No": "p-carry-on-1"
+          }
+        }
       },
       {
         "id": "p-q2",
@@ -148,15 +154,16 @@
         "match": "",
         "step": {
           "text": "Answer “Question 2: is the tenant in arrears for more than 2 months?”",
-          "links": [],
-          "when": {
-            "field": "question1IsTheTenantInArrearsForMoreThan",
-            "is": "equals",
-            "value": "Yes"
-          }
+          "links": []
         },
         "procedure": [],
-        "drafted": true
+        "drafted": true,
+        "go": {
+          "field": "question2IsTheTenantInArrearsForMoreThan",
+          "to": {
+            "No": "p-carry-on-2"
+          }
+        }
       },
       {
         "id": "p-q3",
@@ -168,22 +175,16 @@
         "match": "",
         "step": {
           "text": "Answer “Question 3: is the tenant in arrears for more than 3 months?”",
-          "links": [],
-          "when": [
-            {
-              "field": "question1IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question2IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            }
-          ]
+          "links": []
         },
         "procedure": [],
-        "drafted": true
+        "drafted": true,
+        "go": {
+          "field": "question3IsTheTenantInArrearsForMoreThan",
+          "to": {
+            "No": "p-carry-on-3"
+          }
+        }
       },
       {
         "id": "p-q4",
@@ -195,27 +196,16 @@
         "match": "",
         "step": {
           "text": "Answer “Question 4: is the tenant in arrears for more than 4 months?”",
-          "links": [],
-          "when": [
-            {
-              "field": "question1IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question2IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question3IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            }
-          ]
+          "links": []
         },
         "procedure": [],
-        "drafted": true
+        "drafted": true,
+        "go": {
+          "field": "question4IsTheTenantInArrearsForMoreThan",
+          "to": {
+            "No": "p-carry-on-4"
+          }
+        }
       },
       {
         "id": "p-q5",
@@ -227,32 +217,16 @@
         "match": "",
         "step": {
           "text": "Answer “Question 5: is the tenant in arrears for more than 5 months?”",
-          "links": [],
-          "when": [
-            {
-              "field": "question1IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question2IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question3IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question4IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            }
-          ]
+          "links": []
         },
         "procedure": [],
-        "drafted": true
+        "drafted": true,
+        "go": {
+          "field": "question5IsTheTenantInArrearsForMoreThan",
+          "to": {
+            "No": "p-carry-on-5"
+          }
+        }
       },
       {
         "id": "p-q6",
@@ -264,37 +238,16 @@
         "match": "",
         "step": {
           "text": "Answer “Question 6: is the tenant in arrears for more than 6 months?”",
-          "links": [],
-          "when": [
-            {
-              "field": "question1IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question2IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question3IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question4IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question5IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            }
-          ]
+          "links": []
         },
         "procedure": [],
-        "drafted": true
+        "drafted": true,
+        "go": {
+          "field": "question6IsTheTenantInArrearsForMoreThan",
+          "to": {
+            "No": "p-carry-on-6"
+          }
+        }
       },
       {
         "id": "p-q7",
@@ -306,42 +259,16 @@
         "match": "",
         "step": {
           "text": "Answer “Question 7: is the tenant in arrears for more than 7 months?”",
-          "links": [],
-          "when": [
-            {
-              "field": "question1IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question2IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question3IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question4IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question5IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question6IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            }
-          ]
+          "links": []
         },
         "procedure": [],
-        "drafted": true
+        "drafted": true,
+        "go": {
+          "field": "question7IsTheTenantInArrearsForMoreThan",
+          "to": {
+            "No": "p-carry-on-7"
+          }
+        }
       },
       {
         "id": "p-q8",
@@ -353,47 +280,16 @@
         "match": "",
         "step": {
           "text": "Answer “Question 8: is the tenant in arrears for more than 8 months?”",
-          "links": [],
-          "when": [
-            {
-              "field": "question1IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question2IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question3IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question4IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question5IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question6IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question7IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            }
-          ]
+          "links": []
         },
         "procedure": [],
-        "drafted": true
+        "drafted": true,
+        "go": {
+          "field": "question8IsTheTenantInArrearsForMoreThan",
+          "to": {
+            "No": "p-carry-on-8"
+          }
+        }
       },
       {
         "id": "p-q9",
@@ -405,52 +301,16 @@
         "match": "",
         "step": {
           "text": "Answer “Question 9: is the tenant in arrears for more than 9 months?”",
-          "links": [],
-          "when": [
-            {
-              "field": "question1IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question2IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question3IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question4IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question5IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question6IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question7IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question8IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            }
-          ]
+          "links": []
         },
         "procedure": [],
-        "drafted": true
+        "drafted": true,
+        "go": {
+          "field": "question9IsTheTenantInArrearsForMoreThan",
+          "to": {
+            "No": "p-carry-on-9"
+          }
+        }
       },
       {
         "id": "p-q10",
@@ -462,57 +322,16 @@
         "match": "",
         "step": {
           "text": "Answer “Question 10: is the tenant in arrears for more than 10 months?”",
-          "links": [],
-          "when": [
-            {
-              "field": "question1IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question2IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question3IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question4IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question5IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question6IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question7IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question8IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question9IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            }
-          ]
+          "links": []
         },
         "procedure": [],
-        "drafted": true
+        "drafted": true,
+        "go": {
+          "field": "question10IsTheTenantInArrearsForMoreTha",
+          "to": {
+            "No": "p-carry-on-10"
+          }
+        }
       },
       {
         "id": "p-deepest",
@@ -524,64 +343,13 @@
         "match": "",
         "step": {
           "text": "Refer the case to the Harbour Homes arrears team",
-          "links": [],
-          "when": [
-            {
-              "field": "question1IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question2IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question3IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question4IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question5IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question6IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question7IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question8IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question9IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question10IsTheTenantInArrearsForMoreTha",
-              "is": "equals",
-              "value": "Yes"
-            }
-          ]
+          "links": []
         },
         "procedure": [
           "deepest"
         ],
-        "drafted": true
+        "drafted": true,
+        "next": "p-end"
       },
       {
         "id": "p-carry-on-10",
@@ -593,64 +361,13 @@
         "match": "",
         "step": {
           "text": "Carry on with the review",
-          "links": [],
-          "when": [
-            {
-              "field": "question1IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question2IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question3IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question4IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question5IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question6IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question7IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question8IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question9IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question10IsTheTenantInArrearsForMoreTha",
-              "is": "equals",
-              "value": "No"
-            }
-          ]
+          "links": []
         },
         "procedure": [
           "carry-on-10"
         ],
-        "drafted": true
+        "drafted": true,
+        "next": "p-end"
       },
       {
         "id": "p-carry-on-9",
@@ -662,59 +379,13 @@
         "match": "",
         "step": {
           "text": "Carry on with the review",
-          "links": [],
-          "when": [
-            {
-              "field": "question1IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question2IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question3IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question4IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question5IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question6IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question7IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question8IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question9IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "No"
-            }
-          ]
+          "links": []
         },
         "procedure": [
           "carry-on-9"
         ],
-        "drafted": true
+        "drafted": true,
+        "next": "p-end"
       },
       {
         "id": "p-carry-on-8",
@@ -726,54 +397,13 @@
         "match": "",
         "step": {
           "text": "Carry on with the review",
-          "links": [],
-          "when": [
-            {
-              "field": "question1IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question2IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question3IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question4IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question5IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question6IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question7IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question8IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "No"
-            }
-          ]
+          "links": []
         },
         "procedure": [
           "carry-on-8"
         ],
-        "drafted": true
+        "drafted": true,
+        "next": "p-end"
       },
       {
         "id": "p-carry-on-7",
@@ -785,49 +415,13 @@
         "match": "",
         "step": {
           "text": "Carry on with the review",
-          "links": [],
-          "when": [
-            {
-              "field": "question1IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question2IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question3IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question4IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question5IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question6IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question7IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "No"
-            }
-          ]
+          "links": []
         },
         "procedure": [
           "carry-on-7"
         ],
-        "drafted": true
+        "drafted": true,
+        "next": "p-end"
       },
       {
         "id": "p-carry-on-6",
@@ -839,44 +433,13 @@
         "match": "",
         "step": {
           "text": "Carry on with the review",
-          "links": [],
-          "when": [
-            {
-              "field": "question1IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question2IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question3IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question4IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question5IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question6IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "No"
-            }
-          ]
+          "links": []
         },
         "procedure": [
           "carry-on-6"
         ],
-        "drafted": true
+        "drafted": true,
+        "next": "p-end"
       },
       {
         "id": "p-carry-on-5",
@@ -888,39 +451,13 @@
         "match": "",
         "step": {
           "text": "Carry on with the review",
-          "links": [],
-          "when": [
-            {
-              "field": "question1IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question2IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question3IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question4IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question5IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "No"
-            }
-          ]
+          "links": []
         },
         "procedure": [
           "carry-on-5"
         ],
-        "drafted": true
+        "drafted": true,
+        "next": "p-end"
       },
       {
         "id": "p-carry-on-4",
@@ -932,34 +469,13 @@
         "match": "",
         "step": {
           "text": "Carry on with the review",
-          "links": [],
-          "when": [
-            {
-              "field": "question1IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question2IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question3IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question4IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "No"
-            }
-          ]
+          "links": []
         },
         "procedure": [
           "carry-on-4"
         ],
-        "drafted": true
+        "drafted": true,
+        "next": "p-end"
       },
       {
         "id": "p-carry-on-3",
@@ -971,29 +487,13 @@
         "match": "",
         "step": {
           "text": "Carry on with the review",
-          "links": [],
-          "when": [
-            {
-              "field": "question1IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question2IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question3IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "No"
-            }
-          ]
+          "links": []
         },
         "procedure": [
           "carry-on-3"
         ],
-        "drafted": true
+        "drafted": true,
+        "next": "p-end"
       },
       {
         "id": "p-carry-on-2",
@@ -1005,24 +505,13 @@
         "match": "",
         "step": {
           "text": "Carry on with the review",
-          "links": [],
-          "when": [
-            {
-              "field": "question1IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "Yes"
-            },
-            {
-              "field": "question2IsTheTenantInArrearsForMoreThan",
-              "is": "equals",
-              "value": "No"
-            }
-          ]
+          "links": []
         },
         "procedure": [
           "carry-on-2"
         ],
-        "drafted": true
+        "drafted": true,
+        "next": "p-end"
       },
       {
         "id": "p-carry-on-1",
@@ -1034,12 +523,7 @@
         "match": "",
         "step": {
           "text": "Carry on with the review",
-          "links": [],
-          "when": {
-            "field": "question1IsTheTenantInArrearsForMoreThan",
-            "is": "equals",
-            "value": "No"
-          }
+          "links": []
         },
         "procedure": [
           "carry-on-1"
@@ -1061,7 +545,8 @@
         "procedure": [
           "end"
         ],
-        "drafted": true
+        "drafted": true,
+        "end": true
       },
       {
         "id": "p-clip",

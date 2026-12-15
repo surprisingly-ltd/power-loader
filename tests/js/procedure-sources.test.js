@@ -56,7 +56,7 @@ test('steps.json carries each page’s sources as { text, url }, and validateSte
 });
 
 test('validateSteps() refuses sources that aren’t a short list of { text, url } with web addresses', () => {
-  const one = (sources) => validateSteps({ schema: 'powerloader-steps/1', steps: [{ id: 'a', name: 'A', role: 'guide', text: '', links: [], sources }] });
+  const one = (sources) => validateSteps({ schema: 'powerloader-steps/4', steps: [{ id: 'a', name: 'A', role: 'guide', text: '', links: [], sources }] });
   assert.deepEqual(one([{ text: 'Open it', url: 'https://a.example/s1' }]), []);
   for (const bad of ['https://a.example', [{ text: 'x', url: 'javascript:alert(1)' }], [{ url: 'https://a.example' }], [{ text: 'x', url: 'https://a.example/a b' }], Array.from({ length: MAX_SOURCES + 1 }, () => ({ text: 'x', url: 'https://a.example' }))]) {
     assert.equal(one(bad).length, 1, JSON.stringify(bad).slice(0, 60));

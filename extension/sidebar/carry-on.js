@@ -1,4 +1,4 @@
-// Carrying on by itself in a graph flow (docs/plans/graph-procedures.md, "Auto-advance"): on a grounded stretch the
+// Carrying on by itself in a flow (docs/procedures-and-flows.md; docs/plans/graph-procedures.md, "Auto-advance"): on a grounded stretch the
 // open step's Next or Go to runs by itself after a short pause, so the caseworker is asked only where a person is
 // needed (lib/journey.js runsByItself()). Each render says what it would run; a timer runs it only if the next
 // render still says the same. The same action twice in a case means nothing moved on: it stops, and says so.
@@ -121,6 +121,6 @@ export function carryOnSetting({ data, act }) {
   const on = data.settings?.autoAdvance === true;
   return h('label', { class: 'check' }, h('input', {
     type: 'checkbox', 'data-key': 'auto-advance', checked: on,
-    onchange: async (e) => { await saveSettings({ autoAdvance: e.target.checked }); announce(e.target.checked ? 'Graph flows carry on by themselves where they are grounded' : 'Graph flows wait for you at every step'); act.refresh(); },
-  }), h('span', {}, 'In a flow made from a graph procedure, carry on by itself through steps already grounded'));
+    onchange: async (e) => { await saveSettings({ autoAdvance: e.target.checked }); announce(e.target.checked ? 'Flows carry on by themselves where they are grounded' : 'Flows wait for you at every step'); act.refresh(); },
+  }), h('span', {}, 'Carry on by itself through steps already grounded'));
 }

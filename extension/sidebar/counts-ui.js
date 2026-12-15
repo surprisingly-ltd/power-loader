@@ -10,7 +10,7 @@ import { KEEP_MONTHS, MIN_COUNT, countsAvailable, countsOn, exportCounts, newCou
 
 /** What counting is for, and what it never holds: said where the caseworker chooses, and in each export. */
 export const COUNTS_ABOUT = [
-  'For each graph procedure you work through, Power Loader counts how often each of its steps is reached, and whether it was done with Power Loader or by hand. Exported beside the flows you ground, and added up with other people’s, the counts show which routes, steps and systems are used most, and where automation would help most.',
+  'For each procedure you work through, Power Loader counts how often each of its steps is reached, and whether it was done with Power Loader or by hand. Exported beside the flows you ground, and added up with other people’s, the counts show which routes, steps and systems are used most, and where automation would help most.',
   `Never counted: any value, case reference, address, time or anything you type, or which case did what. Only finished cases are counted, only the month is kept, and anything counted fewer than ${MIN_COUNT} times is left out of what you export. Nothing is sent anywhere: you choose when to save a file, and you see all of it first. Each file has a random name, new each time. Counts not saved within ${KEEP_MONTHS} months, and all of them when you stop counting, are deleted.`,
 ];
 

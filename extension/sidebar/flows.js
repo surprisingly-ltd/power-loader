@@ -725,36 +725,16 @@ function problemsList(context, flow, all, { title = 'Checks', page = false, made
     quiet);
 }
 
-// "the routes grounded" for the pill of a flow partly grounded: "1 of 9 routes", or "no route yet".
+// The pages grounded, for the pill of a flow partly grounded: "3 of 9 pages".
 const routesGrounded = (flow) => {
-  const routes = routesOfFlow(flow) || [];
-  const n = routes.filter((r) => r.grounded).length;
-  // A graph's pages are grounded one by one.
-  if (routes.some((r) => r.page)) return `${n} of ${plural(routes.length, 'page')}`;
-  return n ? `${n} of ${plural(routes.length, 'route')}` : 'no route yet';
+  const pages = routesOfFlow(flow) || [];
+  return `${pages.filter((r) => r.grounded).length} of ${plural(pages.length, 'page')}`;
 };
 
-/**
- * A flow made from a procedure with more than one route: its routes, folded, each by its last question and answer
- * in the procedure's words, grounded (with the date) or not visited yet.
- */
-function routesSection(flow, routes = routesOfFlow(flow)) {
-  if (!routes || routes.length < 2) return null;
-  // A graph: its pages are grounded one by one, wherever a case reaches them from; the count, and each page's state
-  // is on the page.
-  if (routes.some((r) => r.page)) {
-    return Paragraph({ muted: true, 'data-key': 'fl-routes' }, `Pages grounded: ${routes.filter((r) => r.grounded).length} of ${routes.length}. Each page is grounded once, by any case that reaches it.`);
-  }
-  const doc = flow.procedure.doc;
-  const question = new Map(flattenSteps(doc).map(({ step }) => [step.id, step.text]));
-  const day = (on) => { const d = new Date(`${on}T00:00:00Z`); return Number.isNaN(d.getTime()) ? on : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }); };
-  const n = routes.filter((r) => r.grounded).length;
-  return h('details', { 'data-key': 'fl-routes' },
-    h('summary', {}, `Routes: ${n} of ${routes.length} grounded`),
-    h('ol', { class: 'stack', style: 'gap:6px;margin-top:6px' }, routes.map((r, i) => h('li', { 'data-key': `fl-route-${i}` },
-      // The question that sets the route apart, and its answer: the ones before it are left out, to keep it short.
-      r.path.length ? [h('span', {}, `${question.get(r.path.at(-1).step) || r.path.at(-1).step} `), h('b', {}, r.path.at(-1).answer)] : h('span', {}, 'Every case'), ' ',
-      h('span', { class: `pill ${r.grounded ? 'ok' : ''}`.trim() }, r.grounded ? (r.on ? `✓ Grounded ${day(r.on)}` : '✓ Grounded') : 'Not visited yet')))));
+/** A flow made from a procedure: how many of its pages are grounded. Each page's state is on the page. */
+function routesSection(flow, pages = routesOfFlow(flow)) {
+  if (!pages || pages.length < 2) return null;
+  return Paragraph({ muted: true, 'data-key': 'fl-routes' }, `Pages grounded: ${pages.filter((r) => r.grounded).length} of ${pages.length}. Each page is grounded once, by any case that reaches it.`);
 }
 
 // ------------------------------------------------------------------ the list

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setManual } from '../../extension/lib/case.js';
-import { NOT_ON_WAY, caseWay, casePath, currentStep, goBack, isGraphSteps, markStep, nextStepAction, nextStepAfter, notNeededWhy, onCaseWay, stepStatus, wayQuestion } from '../../extension/lib/journey.js';
+import { NOT_ON_WAY, caseWay, casePath, currentStep, goBack, markStep, nextStepAction, nextStepAfter, notNeededWhy, onCaseWay, stepStatus, wayQuestion } from '../../extension/lib/journey.js';
 import { bookmarkOf, resumeSteps } from '../../extension/lib/bookmarks.js';
 
 // start → ask (route: A goes on in order, B to b) → a (next: join) | b → join → check (back to ask) → done (end) ; after: never on a way.
@@ -28,10 +28,7 @@ const at = (l, id) => l.steps.find((s) => s.id === id);
 const doneAll = (c, ...ids) => ids.forEach((id) => markStep(c, id, true, '2026-12-14T00:00:00.000Z'));
 const statuses = (c, l) => Object.fromEntries(l.steps.map((s) => [s.id, stepStatus(c, s, l)]));
 
-test('a library of steps is a graph when a step says where the case goes on to', () => {
-  assert.equal(isGraphSteps(lib()), true);
-  assert.equal(isGraphSteps({ steps: [guide('x'), guide('y')] }), false);
-  // Not a graph: every step on the way, as before.
+test('steps that say nowhere they go on to: every step on the way, in order', () => {
   const tree = { steps: [guide('x'), guide('y')] };
   assert.equal(onCaseWay(blank(), tree, tree.steps[1]), true);
 });
@@ -153,7 +150,6 @@ test('a flow drafted from a graph procedure: a case answers its first decision, 
   for (const s of files['steps.json'].steps) if (s.role === 'email') s.email = { ...s.email, subject: 'Signed form' };
   const l = indexLibrary({ files }, { approvedHosts: [] });
   assert.equal(l.steps.length, files['steps.json'].steps.length);
-  assert.equal(isGraphSteps(l), true);
   const ask = l.steps.find((s) => s.go);
   assert.ok(ask, 'a step that asks the first decision');
   const c = { ...blank(), forms: Object.keys(l.forms).map((id) => ({ id, version: 'v1' })) };

@@ -66,15 +66,13 @@ export { LINK_FILTERS };
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const str = (v, max = 200) => typeof v === 'string' && v.trim() && v.length <= max;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
-export const STEPS_SCHEMA = 'powerloader-steps/1';
-// Version 2 is version 1 and a graph: a step says where the case goes on to, go { field, to: { option: stepId } } (by
-// the answer to a choice field), next (a step) or end (docs/plans/graph-procedures.md). Each goes to a later step, so
-// the file's order stays one the routes can be walked in. A version that reads only /1 would take every step in order.
-export const STEPS_SCHEMA_2 = 'powerloader-steps/2';
-// Version 3 is version 2 and the flow's named patterns (patterns, for a link's {name|re:pattern}: lib/value-rules.js).
-// A version that reads only /2 would refuse such a link's filter, or open a link without it.
-export const STEPS_SCHEMA_3 = 'powerloader-steps/3';
-const STEPS_SCHEMAS = [STEPS_SCHEMA, STEPS_SCHEMA_2, STEPS_SCHEMA_3];
+// Version 4 (library format 5, docs/plans/one-model.md): every flow is one model. A step may say where the case goes
+// on to, go { field, to: { option: stepId } } (by the answer to a choice field), next (a step) or end; each goes to a
+// later step, so the file's order stays one the routes can be walked in, and a step with none goes on to the step
+// after it. The flow's named patterns (patterns, for a link's {name|re:pattern}: lib/value-rules.js) are beside
+// them. Versions 1 to 3 (one in a tree, the jumps of version 2, the patterns of version 3) aren't read: a library
+// keeps them in older/<n>/ for the versions of Power Loader that read them.
+export const STEPS_SCHEMA = 'powerloader-steps/4';
 /** The longest value a step sets (a procedure's sets, version 3). */
 export const SET_TO_MAX = 500;
 export const TIMELINES_SCHEMA = 'powerloader-timelines/1';
@@ -561,18 +559,12 @@ export function whenErrors(when, fields = {}, at = '"when"') {
 export const newerCondition = (w, fields = {}) => isCompare(w) || isAny(w) || (w?.is === 'equals' && w.field !== 'ref' && !(fields[w.field]?.options?.length));
 
 export function validateSteps(doc, fields = {}) {
-  if (!isObj(doc) || !STEPS_SCHEMAS.includes(doc.schema) || !Array.isArray(doc.steps)) return [`steps.json must be { schema: "${STEPS_SCHEMA}", "${STEPS_SCHEMA_2}" or "${STEPS_SCHEMA_3}", steps: [...] }`];
+  if (!isObj(doc) || doc.schema !== STEPS_SCHEMA || !Array.isArray(doc.steps)) return [`steps.json must be { schema: "${STEPS_SCHEMA}", steps: [...] }`];
   const errors = [];
   const ids = new Set();
-  // Version 3 is version 2 and patterns: a graph either way.
-  const graph = doc.schema === STEPS_SCHEMA_2 || doc.schema === STEPS_SCHEMA_3;
-  // The flow's named patterns, for its links' re:name (steps /3): checked as patterns, run on their examples.
-  const v3 = doc.schema === STEPS_SCHEMA_3;
-  if (doc.patterns !== undefined) {
-    if (!v3) errors.push(`"patterns" needs { schema: "${STEPS_SCHEMA_3}" }`);
-    else errors.push(...patternsErrors(doc.patterns));
-  }
-  const patterns = v3 && isObj(doc.patterns) ? doc.patterns : {};
+  // The flow's named patterns, for its links' re:name: checked as patterns, run on their examples.
+  if (doc.patterns !== undefined) errors.push(...patternsErrors(doc.patterns));
+  const patterns = isObj(doc.patterns) ? doc.patterns : {};
   // A step a graph goes on to: one after it (at, its place).
   const later = (to, i) => { const t = doc.steps.findIndex((x) => isObj(x) && x.id === to); return t > i; };
   doc.steps.forEach((s, i) => {
@@ -600,32 +592,29 @@ export function validateSteps(doc, fields = {}) {
       else if (!isObj(s.back) || !str(s.back.to, 80)) errors.push(`${at}: "back" must be { to }, an earlier step's id`);
       else if (to < 0 || to >= i) errors.push(`${at}: "back.to" must be the id of a step before it`);
     }
-    if (!graph && (s.go !== undefined || s.next !== undefined || s.end !== undefined || s.cut !== undefined || s.sets !== undefined)) errors.push(`${at}: "go", "next", "end", "sets" and "cut" need { schema: "${STEPS_SCHEMA_2}" }`);
-    if (graph) {
-      if (s.go !== undefined) {
-        const f = fields[s.go?.field];
-        if (!isObj(s.go) || !str(s.go.field, 80) || !isObj(s.go.to) || !Object.keys(s.go.to).length) errors.push(`${at}: "go" must be { field, to: { option: step id } }`);
-        else if (!f || !Array.isArray(f.options)) errors.push(`${at}: "go.field" must be a field with options`);
-        else for (const [k, to] of Object.entries(s.go.to)) {
-          if (!f.options.includes(k)) errors.push(`${at}: "go.to" has "${k}", which isn’t one of ${s.go.field}’s options`);
-          else if (typeof to !== 'string' || !later(to, i)) errors.push(`${at}: "go.to.${k}" must be the id of a step after it`);
-        }
-        if (s.back !== undefined) errors.push(`${at}: a step that goes back can’t have "go" as well`);
+    if (s.go !== undefined) {
+      const f = fields[s.go?.field];
+      if (!isObj(s.go) || !str(s.go.field, 80) || !isObj(s.go.to) || !Object.keys(s.go.to).length) errors.push(`${at}: "go" must be { field, to: { option: step id } }`);
+      else if (!f || !Array.isArray(f.options)) errors.push(`${at}: "go.field" must be a field with options`);
+      else for (const [k, to] of Object.entries(s.go.to)) {
+        if (!f.options.includes(k)) errors.push(`${at}: "go.to" has "${k}", which isn’t one of ${s.go.field}’s options`);
+        else if (typeof to !== 'string' || !later(to, i)) errors.push(`${at}: "go.to.${k}" must be the id of a step after it`);
       }
-      if (s.next !== undefined && (typeof s.next !== 'string' || !later(s.next, i))) errors.push(`${at}: "next" must be the id of a step after it`);
-      if (s.end !== undefined && s.end !== true) errors.push(`${at}: "end" must be true when it is there`);
-      // A stop for now: the flow goes no further than this step yet (docs/plans/graph-procedures.md).
-      if (s.cut !== undefined && s.cut !== true) errors.push(`${at}: "cut" must be true when it is there`);
-      if (s.next !== undefined && s.end !== undefined) errors.push(`${at}: a step has "next" or "end", not both`);
-      // What the step sets as a case passes it (a procedure's sets): fields the flow has; on, an option of a question.
-      if (s.sets !== undefined) {
-        if (!Array.isArray(s.sets) || !s.sets.length || s.sets.length > 100) errors.push(`${at}: "sets" must be a list of 1 to 100 { field, to, on? }`);
-        else s.sets.forEach((x, k) => {
-          if (!isObj(x) || !str(x.field, 80) || typeof x.to !== 'string' || !fields[x.field]) errors.push(`${at}: "sets[${k}]" must be { field, to } with a field of the flow's`);
-          else if (x.to.length > SET_TO_MAX) errors.push(`${at}: "sets[${k}].to" must be at most ${SET_TO_MAX} characters`);
-          else if (x.on !== undefined && (!isObj(x.on) || !str(x.on.field, 80) || !Array.isArray(fields[x.on.field]?.options) || !fields[x.on.field].options.includes(x.on.answer))) errors.push(`${at}: "sets[${k}].on" must be { field, answer }, an option of a question`);
-        });
-      }
+      if (s.back !== undefined) errors.push(`${at}: a step that goes back can’t have "go" as well`);
+    }
+    if (s.next !== undefined && (typeof s.next !== 'string' || !later(s.next, i))) errors.push(`${at}: "next" must be the id of a step after it`);
+    if (s.end !== undefined && s.end !== true) errors.push(`${at}: "end" must be true when it is there`);
+    // A stop for now: the flow goes no further than this step yet (docs/plans/graph-procedures.md).
+    if (s.cut !== undefined && s.cut !== true) errors.push(`${at}: "cut" must be true when it is there`);
+    if (s.next !== undefined && s.end !== undefined) errors.push(`${at}: a step has "next" or "end", not both`);
+    // What the step sets as a case passes it (a procedure's sets): fields the flow has; on, an option of a question.
+    if (s.sets !== undefined) {
+      if (!Array.isArray(s.sets) || !s.sets.length || s.sets.length > 100) errors.push(`${at}: "sets" must be a list of 1 to 100 { field, to, on? }`);
+      else s.sets.forEach((x, k) => {
+        if (!isObj(x) || !str(x.field, 80) || typeof x.to !== 'string' || !fields[x.field]) errors.push(`${at}: "sets[${k}]" must be { field, to } with a field of the flow's`);
+        else if (x.to.length > SET_TO_MAX) errors.push(`${at}: "sets[${k}].to" must be at most ${SET_TO_MAX} characters`);
+        else if (x.on !== undefined && (!isObj(x.on) || !str(x.on.field, 80) || !Array.isArray(fields[x.on.field]?.options) || !fields[x.on.field].options.includes(x.on.answer))) errors.push(`${at}: "sets[${k}].on" must be { field, answer }, an option of a question`);
+      });
     }
     if (s.wait !== undefined && (s.role !== 'guide' || !isObj(s.wait) || !Number.isInteger(s.wait.days) || s.wait.days < 1 || s.wait.days > MAX_WAIT || s.back !== undefined)) errors.push(`${at}: "wait" must be { days }, 1 to ${MAX_WAIT}, on a page to visit that doesn’t go back`);
     if (s.match !== undefined && !(Array.isArray(s.match) && s.match.every((m) => typeof m === 'string'))) errors.push(`${at}: "match" must be a list of URL patterns`);
@@ -797,8 +786,6 @@ export function stepNeeded(c, lib, step) {
 
 // ------------------------------------------------------------------ a graph: the case's way (docs/plans/graph-procedures.md)
 
-/** Do the library's steps say where the case goes on to (steps.json version 2: go, next, end)? */
-export const isGraphSteps = (lib) => (lib?.steps || []).some((s) => isObj(s?.go) || typeof s?.next === 'string' || s?.end === true || s?.cut === true || Array.isArray(s?.sets));
 
 const setKeysKept = new WeakMap();
 /** The fields a graph's steps set (a procedure's sets): a Set, kept for each copy of the steps. */

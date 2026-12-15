@@ -817,6 +817,13 @@ function takeOff(flow, { steps, to }) {
   for (const q of flow.pages) {
     const lost = conditionsOf(q.step?.when).find((w) => goneFields.has(w?.field));
     if (lost) refuse(`${tag(q.id)} is needed only for an answer to a question that would go: name its steps too`);
+    // A page that goes on by the answer to a question that would go: the pages its answers lead to go too, and the
+    // case then goes on from it its own way.
+    if (isObj(q.go) && goneFields.has(q.go.field)) {
+      const still = [...new Set(Object.values(isObj(q.go.to) ? q.go.to : {}).filter((id) => id && pageOf(flow, id)))];
+      if (still.length) refuse(`${tag(still[0])} is needed only for an answer to a question that would go: name its steps too`);
+      delete q.go;
+    }
   }
   for (const key of goneFields) for (const q of flow.pages) q.required = (q.required || []).filter((k) => k !== key);
   const numbers = named.map((s) => s.number).join(', ');

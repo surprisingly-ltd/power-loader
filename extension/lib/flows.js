@@ -47,11 +47,11 @@ import { canonical } from './hash.js';
 import { TYPES, ruleErrors, typeOf, validateFieldDefs, validateValue } from './fields.js';
 import { partFits } from './fill.js';
 import { indexLibrary } from './library.js';
-import { addressFromSystem, coverage, flattenSteps, flowRoutes, KINDS, kindOf, LIMITS as PROCEDURE_LIMITS, pageSources } from './procedures.js';
+import { addressFromSystem, coverage, flattenSteps, flowRoutes, groundedRoutesToPages, KINDS, kindOf, LIMITS as PROCEDURE_LIMITS, pageSources } from './procedures.js';
 import { allowed, globVerdict, isBackgroundRule } from './access.js';
 import { LIMITS as NOTE_LIMITS, annotationErrors, noteVars } from './annotations.js';
 import { newerMessage, unreadableSchemas } from './schemas.js';
-import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, MAX_WAIT, SET_TO_MAX, SHAPES, STEPS_SCHEMA, STEPS_SCHEMA_2, STEPS_SCHEMA_3, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, newerCondition, showErrors, emailErrors, documentErrors, documentKeys, cleanTemplate, FILENAME_MAX, externalErrors, EXTERNAL_MAX, SYSTEM_MAX, fetchTemplateErrors, scanErrors, templateErrors, templateVars, linkNames, linkPatterns, linkUsesFilters, whenErrors } from './journey.js';
+import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, MAX_WAIT, SET_TO_MAX, SHAPES, STEPS_SCHEMA, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, showErrors, emailErrors, documentErrors, documentKeys, cleanTemplate, FILENAME_MAX, externalErrors, EXTERNAL_MAX, SYSTEM_MAX, fetchTemplateErrors, scanErrors, templateErrors, templateVars, linkNames, linkPatterns, whenErrors } from './journey.js';
 import { COMPARE, LIST_KINDS, MAX_ANY, MAX_SUM, MAX_WAYS, conditionFields, deriveErrors, deriveSources, isAny, waysOf, wayKind } from './logic.js';
 import { ITEM, isList, itemWords } from './lists.js';
 import { MAX_TEMPLATE } from './docx.js';
@@ -62,44 +62,31 @@ import {
   elsewhereBoxes,
 } from './drafts.js';
 
-export const FLOW_SCHEMA = 'powerloader-flow/1';
-// Version 2 adds two things, each written only when a flow uses it (flowSchemaFor()), so a flow that uses neither
-// still reads in a Power Loader that knows only /1: an address that writes a value another way ({key|filter}) or
-// leaves a part to the caseworker ({*}) (lib/journey.js); and working something out (a comparison, an "either … or",
-// a worked-out value) or waiting (lib/logic.js, docs/plans/worked-out-logic.md); and a flow with no form to fill, or no
-// page to clip, which a version that knows only /1 would give an empty one and not start.
-export const FLOW_SCHEMA_2 = 'powerloader-flow/2';
-// Version 3 is version 2, and a graph: pages that say where the case goes on to (go, next, end), drafted from a graph
-// procedure (docs/plans/graph-procedures.md). A version that reads only /2 would take such a flow's pages in order,
-// every answer's pages one after another, so it refuses the file instead.
-export const FLOW_SCHEMA_3 = 'powerloader-flow/3';
-// Version 4 is version 3 and named patterns (patterns: a regex that writes a value another way, in a link's
-// {key|re:name} or a form's box: lib/value-rules.js). Nothing else: it reads every version 3 file, graph or not.
-export const FLOW_SCHEMA_4 = 'powerloader-flow/4';
-const FLOW_SCHEMAS = [FLOW_SCHEMA, FLOW_SCHEMA_2, FLOW_SCHEMA_3, FLOW_SCHEMA_4];
+// Version 5 (library format 5, docs/plans/one-model.md): every flow is one model. Its pages say where the case goes
+// on to (go, next, end, a stop), a page with none going on to the page after it, and a page's condition is a reason
+// to pass it over; its named patterns (a regex that writes a value another way, in a link's {key|re:name} or a form's
+// box: lib/value-rules.js) are beside them. A flow file of an older version, exported by a person, is read and
+// brought up to date as it is imported (OLD_FLOW_SCHEMAS); a library's flows are read in version 5 only.
+export const FLOW_SCHEMA = 'powerloader-flow/5';
+// Versions 1 to 4: a tree (1), with worked-out logic (2), a graph (3), with patterns (4). Each is read as version 5.
+const OLD_FLOW_SCHEMAS = ['powerloader-flow/1', 'powerloader-flow/2', 'powerloader-flow/3', 'powerloader-flow/4'];
+const OLD_STEPS = /^powerloader-steps\/[123]$/;
+
+/** The flow file's schema: always the one version, whatever the flow uses. */
+export const flowSchemaFor = () => FLOW_SCHEMA;
 
 /**
- * The flow file's schema: the lowest version that holds what it uses. Version 2: a link, a page's address, a fetch's
- * or a template's address with a filter or a part left to the caseworker; a field worked out (`derive`); a condition
- * comparing an amount or a date, an "either … or" or equals on a field without options; a step that waits; a list's
- * value (`each`, lib/lists.js); or no form to fill (and no list of links), or no page to clip.
+ * A flow kept on this computer before the one model, brought up to it (docs/plans/one-model.md, Phase 5): its schema
+ * the one version, and the dates its routes were first grounded its pages' dates (groundedRoutesToPages()). A flow
+ * drafted from a procedure as a tree keeps its pages and their conditions, which the walk runs as they are. Returns
+ * whether it changed.
  */
-export function flowSchemaFor(flow) {
-  if (hasPatterns(flow)) return FLOW_SCHEMA_4;
-  if (usesV3(flow)) return FLOW_SCHEMA_3;
-  if (usesV2Content(flow)) return FLOW_SCHEMA_2;
-  // A flow with no page to clip, or no form to fill and no list of links: 1.5.1 would add an empty one and refuse to
-  // start it. As version 2, 1.5.1 refuses the file instead.
-  if (!pagesOf(flow, 'input').length || (!pagesOf(flow, 'output').length && !hasListRequest(flow))) return FLOW_SCHEMA_2;
-  return FLOW_SCHEMA;
-}
-/** Whether a flow holds what only version 2 can: a link filter, a worked-out or list value, a wait, a newer condition. */
-export function usesV2Content(flow) {
-  const urls = flow.pages.flatMap((p) => [p.url, p.draft?.profile?.urlPattern, ...(p.step?.links || []).map((l) => l.url), ...(p.fetch?.requests || []).map((r) => r.url), p.fetch?.then?.url]);
-  if (urls.some((u) => typeof u === 'string' && linkUsesFilters(u))) return true;
-  const fields = flow.fields || {};
-  const conds = flow.pages.flatMap((p) => conditionsOf(p.step?.when));
-  return Object.values(fields).some((f) => f?.derive !== undefined || f?.yesNoFirst === true || f?.each !== undefined) || flow.pages.some(isWaitPage) || conds.some((w) => newerCondition(w, fields));
+export function upgradeFlow(flow) {
+  if (!isObj(flow)) return false;
+  let changed = false;
+  if (flow.schema !== FLOW_SCHEMA) { flow.schema = FLOW_SCHEMA; changed = true; }
+  if (Array.isArray(flow.pages) && groundedRoutesToPages(flow, (p) => pageGrounded(flow, p))) changed = true;
+  return changed;
 }
 export const ROLES = { output: 'Form to fill', input: 'Page to clip', guide: 'Page to visit', email: 'Email to send', scan: 'Screenshot to read', fetch: 'Pages to fetch', document: 'Document to make', external: 'External application' };
 // Steps that aren't a web page: nothing to bind, read or fill on a page.
@@ -201,7 +188,9 @@ export function journeyOf(flow) {
 }
 
 /**
- * Move a page earlier (-1) or later (+1) in the caseworker's steps. In a graph flow every route stays as it was: a page
+ * Move a page earlier (-1) or later (+1) in the caseworker's steps. Every route stays as it was, but for the two pages
+ * swapped: where the first went straight on to the second, and nothing else goes on to the second, they swap places
+ * on the way too, so a case meets the second first (a flow with no jumps is one way, and its pages just swap). A page
  * that went on to the page after it goes on to that page still, by next, and a move that would put a page before one
  * that goes on to it is refused (it throws, saying which), so the order stays one the routes can be walked in.
  */
@@ -212,30 +201,46 @@ export function moveStep(flow, id, delta) {
   if (i < 0 || j < 0 || j >= order.length) return false;
   const was = [...order];
   [order[i], order[j]] = [order[j], order[i]];
-  if (isGraphFlow(flow)) keepRoutes(flow, was, order);
+  keepRoutes(flow, was, order, [was[Math.min(i, j)], was[Math.max(i, j)]]);
   flow.journey = order;
   return true;
 }
 
-// A graph flow's routes through a new order of its pages (moveStep()): each page's way on (its next, the end, or the
-// page after it in the old order) is checked against the new order, then written as next only where it isn't the page
-// after it now. Nothing changes when a way would go to an earlier page: it throws instead.
-function keepRoutes(flow, was, order) {
+// A flow's routes through a new order of its pages (moveStep()): each page's way on (its next, the end, or the page
+// after it in the old order) is checked against the new order, then written as next only where it isn't the page after
+// it now. The two pages swapped ([a, b], a first before) swap on the way too when a went straight on to b, a asks no
+// question and nothing else goes on to b. Nothing changes when a way would go to an earlier page: it throws instead.
+function keepRoutes(flow, was, order, [a, b]) {
   const at = new Map(order.map((x, n) => [x, n]));
   const way = new Map(was.map((x, n) => { const p = pageOf(flow, x); return [x, p.end === true ? null : typeof p.next === 'string' ? p.next : was[n + 1] ?? null]; }));
+  const pa = pageOf(flow, a);
+  const swap = way.get(a) === b && !isObj(pa.go) && !was.some((y) => y !== a && (way.get(y) === b || jumpsOf(pageOf(flow, y)).includes(b)));
+  // Swapped on the way: what went on to a goes on to b, b to a, and a to where b went.
+  const to = (x) => (swap && x === a ? b : x);
+  if (swap) {
+    const after = way.get(b);
+    for (const x of was) if (way.get(x) === a) way.set(x, b);
+    way.set(b, a);
+    way.set(a, after);
+  }
   for (const x of order) {
     const p = pageOf(flow, x);
-    for (const to of [way.get(x), ...jumpsOf(p)].filter(Boolean)) {
-      if (at.has(to) && at.get(to) <= at.get(x)) throw new Error(`${p.name} goes on to ${pageOf(flow, to)?.name || 'a step'}, so ${pageOf(flow, to)?.name || 'it'} has to stay after it`);
+    for (const y of [way.get(x), ...jumpsOf(p).map(to)].filter(Boolean)) {
+      if (at.has(y) && at.get(y) <= at.get(x)) throw new Error(`${p.name} goes on to ${pageOf(flow, y)?.name || 'a step'}, so ${pageOf(flow, y)?.name || 'it'} has to stay after it`);
     }
+  }
+  if (swap) {
+    for (const p of flow.pages) if (isObj(p.go?.to)) for (const k of Object.keys(p.go.to)) p.go.to[k] = to(p.go.to[k]);
+    const pb = pageOf(flow, b);
+    if (pb.end === true) { delete pb.end; pa.end = true; }
   }
   order.forEach((x, n) => {
     const p = pageOf(flow, x);
-    const to = way.get(x);
-    if (p.end === true || to === '') return;
-    if (to === null) { if (n < order.length - 1) p.end = true; return; }
-    if (to === order[n + 1]) delete p.next;
-    else p.next = to;
+    const y = way.get(x);
+    if (p.end === true || y === '') return;
+    if (y === null) { if (n < order.length - 1) p.end = true; return; }
+    if (y === order[n + 1]) delete p.next;
+    else p.next = y;
   });
 }
 
@@ -377,8 +382,6 @@ export function setBack(page, to) {
 
 /** Does the page say where it goes on to? */
 export const isJumpPage = (p) => isObj(p?.go) || typeof p?.next === 'string' || p?.end === true;
-/** Is the flow a graph: does any page say where it goes on to? */
-export const isGraphFlow = (flow) => (flow?.pages || []).some(isJumpPage);
 
 /**
  * The pages a flow made from a procedure stops at for now (flow.procedure.cuts: [{ page, on }]): a case that reaches
@@ -398,7 +401,6 @@ export function setCut(flow, pageId, on, today = new Date().toISOString().slice(
 /** The flow's named patterns, { name: { match, write?, examples? } } (lib/value-rules.js). */
 export const patternsOf = (flow) => (isObj(flow?.patterns) ? flow.patterns : {});
 const hasPatterns = (flow) => Object.keys(patternsOf(flow)).length > 0;
-const usesV3 = (flow) => isGraphFlow(flow) || cutsOf(flow).size > 0 || (flow?.pages || []).some((p) => setsOfPage(p).length);
 /**
  * What a graph flow's page sets as a case passes it (a procedure's sets, version 3): [{ field, to, on? }], on: { field,
  * answer } for a value set only when the page's decision has that answer. to is text, as a value typed is.
@@ -411,18 +413,21 @@ export const jumpsOf = (p) => [...(isObj(p?.go) && isObj(p.go.to) ? Object.value
 const ownWay = (order, at, p, i) => (p.end === true ? -1 : p.next && at.has(p.next) ? at.get(p.next) : i + 1 < order.length ? i + 1 : -1);
 
 /**
- * A case's way through a graph flow's pages, from its answers (answerOf(field): the answer, or undefined when not
- * given yet): from the first page, each page's go by its answer, else its own way. { on: Set of page ids,
- * stopped: the page whose decision has no answer yet (the way after it isn't known), or null }.
+ * A case's way through a flow's pages, from its answers (answerOf(field): the answer, or undefined when not given
+ * yet): from the first page, each page's go by its answer, else its own way. A page whose condition asks for another
+ * answer than one given is passed over, as the caseworker's Next passes it (a flow drafted before every procedure was
+ * drafted with jumps has such conditions). { on: Set of page ids, stopped: the page whose decision has no answer yet
+ * (the way after it isn't known), or null }.
  */
 export function flowWay(flow, answerOf) {
   const order = journeyOf(flow);
   const at = new Map(order.map((p, i) => [p.id, i]));
   const cuts = cutsOf(flow);
   const on = new Set();
+  const otherAnswer = (w) => w?.is === 'equals' && typeof w.field === 'string' && typeof w.value === 'string' && answerOf(w.field) !== undefined && answerOf(w.field) !== w.value;
   for (let i = 0; i >= 0 && i < order.length;) {
     const p = order[i];
-    on.add(p.id);
+    if (!conditionsOf(p.step?.when).some(otherAnswer)) on.add(p.id);
     // Where the flow stops for now: the way goes no further.
     if (cuts.has(p.id)) return { on, stopped: null, cut: p };
     let to = ownWay(order, at, p, i);
@@ -1462,11 +1467,11 @@ export function validateFlow(flow, { access = null } = {}) {
   const later = todoKeys(flow, todo);
   for (const e of defErrors) out.push(issue('error', 'field-def', e));
   const first = journeyOf(flow)[0]?.id;
-  const graphOrder = isGraphFlow(flow) ? new Map(journeyOf(flow).map((x, i) => [x.id, i])) : null;
+  const graphOrder = new Map(journeyOf(flow).map((x, i) => [x.id, i]));
   for (const p of flow.pages) {
     const what = `${p.name}`;
     stepIssues(flow, p, out, first);
-    if (graphOrder && (isJumpPage(p) || setsOfPage(p).length)) jumpIssues(flow, p, out, graphOrder);
+    if (isJumpPage(p) || setsOfPage(p).length) jumpIssues(flow, p, out, graphOrder);
     if (isBackPage(p)) {
       if (!p.back.to) out.push(issue('error', 'back-to', `${what}: choose the step to go back to`, { pageId: p.id }));
       else if (!backTarget(flow, p)) out.push(issue('error', 'back-to', `${what} goes back to ${pageOf(flow, p.back.to)?.name || 'a step the flow doesn’t have'}, which isn’t a step before it: choose another`, { pageId: p.id }));
@@ -1844,8 +1849,8 @@ function gatheredLater(flow, out) {
   // with no condition are, and one with a condition may not be (null: can't tell).
   const routes = flowRoutes(flow, () => true);
   const conditioned = (p) => conditionsOf(p.step?.when).length > 0;
-  // In a graph (its pages each an entry of their own), two pages are on one way when a case can go from one to the other.
-  const reach = routes?.some((r) => r.page) || (!routes && isGraphFlow(flow)) ? reachOf(flow) : null;
+  // Made from a procedure, or with jumps: two pages are on one way when a case can go from one to the other.
+  const reach = routes || flow.pages.some(isJumpPage) ? reachOf(flow) : null;
   const together = (a, b) => (reach ? !!(reach.get(a.id)?.has(b.id) || reach.get(b.id)?.has(a.id)) : routes ? routes.some((r) => r.pages.includes(a.id) && r.pages.includes(b.id)) : !conditioned(a) && !conditioned(b) ? true : null);
   const before = new Set(); // what the pages before this one gather
   let fetched = false; // a page before this one fetches pages
@@ -1959,8 +1964,8 @@ export function compileFlow(flow, { identifierTypes = null } = {}) {
     }
   }
   files['steps.json'] = compileSteps(flow, compiled);
-  // The flow's patterns go with its steps (a link's re:name), and so the steps are version 3.
-  if (hasPatterns(flow)) Object.assign(files['steps.json'], { schema: STEPS_SCHEMA_3, patterns: structuredClone(patternsOf(flow)) });
+  // The flow's patterns go with its steps (a link's re:name).
+  if (hasPatterns(flow)) files['steps.json'].patterns = structuredClone(patternsOf(flow));
   const timelines = compileTimelines(flow, compiled);
   if (timelines) files['timelines.json'] = timelines;
   return { files, hosts: flowHosts(flow) };
@@ -2015,19 +2020,16 @@ function compileSteps(flow, compiled) {
     if (to) st.back = { to: to.id };
     else delete st.back;
   }
-  // A step a graph goes on to that isn't a step of its own is the next step after it that is; with none, the case ends.
-  const graph = steps.some((st) => st.go || st.next || st.end || st.cut || st.sets);
-  if (graph) {
-    const onward = (here, id) => steps.find((x, i) => i > here && order.indexOf(x.id) >= order.indexOf(id))?.id || '';
-    steps.forEach((st, here) => {
-      if (st.go) {
-        st.go.to = Object.fromEntries(Object.entries(st.go.to).map(([k, id]) => [k, id ? onward(here, id) : '']).filter(([, id]) => id));
-        if (!Object.keys(st.go.to).length) delete st.go;
-      }
-      if (st.next) { const to = onward(here, st.next); if (to) st.next = to; else { delete st.next; st.end = true; } }
-    });
-  }
-  return { schema: graph ? STEPS_SCHEMA_2 : STEPS_SCHEMA, steps };
+  // A step the flow goes on to that isn't a step of its own is the next step after it that is; with none, the case ends.
+  const onward = (here, id) => steps.find((x, i) => i > here && order.indexOf(x.id) >= order.indexOf(id))?.id || '';
+  steps.forEach((st, here) => {
+    if (st.go) {
+      st.go.to = Object.fromEntries(Object.entries(st.go.to).map(([k, id]) => [k, id ? onward(here, id) : '']).filter(([, id]) => id));
+      if (!Object.keys(st.go.to).length) delete st.go;
+    }
+    if (st.next) { const to = onward(here, st.next); if (to) st.next = to; else { delete st.next; st.end = true; } }
+  });
+  return { schema: STEPS_SCHEMA, steps };
 }
 
 // A fetch step as steps.json has it: requests whose page is made, read by that page's profile, GET only.
@@ -2142,7 +2144,7 @@ function pageExtras(p) {
     };
   }
   // Where a page drafted from a procedure came from: its steps' ids, and whether the person has changed it.
-  if (Array.isArray(p.procedure)) out.procedure = [...new Set(p.procedure.filter((x) => typeof x === 'string' && PROCEDURE_ID.test(x)))].slice(0, PROCEDURE_LIMITS.graphSteps);
+  if (Array.isArray(p.procedure)) out.procedure = [...new Set(p.procedure.filter((x) => typeof x === 'string' && PROCEDURE_ID.test(x)))].slice(0, PROCEDURE_LIMITS.steps);
   if (p.drafted === true) out.drafted = true;
   if (typeof p.formId === 'string' && /^[A-Za-z0-9][\w-]*$/.test(p.formId)) out.formId = p.formId;
   if (typeof p.profileId === 'string' && /^[\w.-]+(\/[\w.-]+)*$/.test(p.profileId)) out.profileId = p.profileId;
@@ -2180,13 +2182,14 @@ export function procedureLink(b) {
   if (!isObj(b) || typeof b.id !== 'string' || !PROCEDURE_ID.test(b.id)) return null;
   return {
     id: b.id, version: typeof b.version === 'string' ? b.version.slice(0, 200) : '', name: typeof b.name === 'string' ? b.name.slice(0, PROCEDURE_LIMITS.name) : '', from: ['file', 'described'].includes(b.from) ? b.from : 'library',
-    notNeeded: (Array.isArray(b.notNeeded) ? [...new Set(b.notNeeded.filter((x) => typeof x === 'string' && PROCEDURE_ID.test(x)))] : []).slice(0, PROCEDURE_LIMITS.graphSteps),
-    // The date each route was first grounded: a route key and a date, nothing about the case.
+    notNeeded: (Array.isArray(b.notNeeded) ? [...new Set(b.notNeeded.filter((x) => typeof x === 'string' && PROCEDURE_ID.test(x)))] : []).slice(0, PROCEDURE_LIMITS.steps),
+    // The date each route was first grounded, in a file from before pages were grounded one at a time: a route key and
+    // a date, nothing about the case. Made the pages' dates on import (groundedRoutesToPages()), then dropped.
     ...(Array.isArray(b.grounded) && b.grounded.length ? { grounded: b.grounded.filter((g) => isObj(g) && typeof g.route === 'string' && g.route.length <= 2000 && /^\d{4}-\d{2}-\d{2}$/.test(String(g.on))).slice(0, 500).map((g) => ({ route: g.route, on: g.on })) } : {}),
     // Where the flow stops for now, and since when: a page id and a date.
-    ...(Array.isArray(b.cuts) && b.cuts.length ? { cuts: b.cuts.filter((g) => isObj(g) && typeof g.page === 'string' && g.page.length <= 80 && /^\d{4}-\d{2}-\d{2}$/.test(String(g.on))).slice(0, PROCEDURE_LIMITS.graphSteps).map((g) => ({ page: g.page, on: g.on })) } : {}),
+    ...(Array.isArray(b.cuts) && b.cuts.length ? { cuts: b.cuts.filter((g) => isObj(g) && typeof g.page === 'string' && g.page.length <= 80 && /^\d{4}-\d{2}-\d{2}$/.test(String(g.on))).slice(0, PROCEDURE_LIMITS.steps).map((g) => ({ page: g.page, on: g.on })) } : {}),
     // A graph's: the date each page was first grounded, by its id (lib/procedures.js flowRoutes()).
-    ...(Array.isArray(b.groundedPages) && b.groundedPages.length ? { groundedPages: b.groundedPages.filter((g) => isObj(g) && typeof g.page === 'string' && g.page.length <= 80 && /^\d{4}-\d{2}-\d{2}$/.test(String(g.on))).slice(0, PROCEDURE_LIMITS.graphSteps).map((g) => ({ page: g.page, on: g.on })) } : {}),
+    ...(Array.isArray(b.groundedPages) && b.groundedPages.length ? { groundedPages: b.groundedPages.filter((g) => isObj(g) && typeof g.page === 'string' && g.page.length <= 80 && /^\d{4}-\d{2}-\d{2}$/.test(String(g.on))).slice(0, PROCEDURE_LIMITS.steps).map((g) => ({ page: g.page, on: g.on })) } : {}),
   };
 }
 
@@ -2214,8 +2217,10 @@ export const exportBlocked = (issues) => issues.find((i) => i.code === 'leaks') 
 const PAGE_ID = /^p-[\w-]{1,40}$/;
 export function importFlow(doc, { keepIds = false } = {}) {
   // A template, steps or a flow in a version this one can't read would be read wrong: refused, not guessed at.
-  const newer = unreadableSchemas(doc);
-  if (!isObj(doc) || !(FLOW_SCHEMAS.includes(doc.schema) || newer.includes(doc.schema))) throw new Error('This isn’t a Power Loader flow file');
+  // A flow file of an older version is read as this one (OLD_FLOW_SCHEMAS): what it holds is a strict part of it.
+  // Its steps.json, of the version it was written with, isn't read: the flow's steps are compiled from its pages.
+  const newer = unreadableSchemas(doc).filter((x) => !OLD_FLOW_SCHEMAS.includes(x) && !(doc.schema !== FLOW_SCHEMA && OLD_STEPS.test(x)));
+  if (!isObj(doc) || !([FLOW_SCHEMA, ...OLD_FLOW_SCHEMAS].includes(doc.schema) || newer.includes(doc.schema))) throw new Error('This isn’t a Power Loader flow file');
   if (newer.length) throw new Error(`This flow needs a newer Power Loader. ${newerMessage(newer)}`);
   if (!isObj(doc.fields) || validateFieldDefs(doc.fields).length) throw new Error('The flow’s fields aren’t valid');
   if (!Array.isArray(doc.pages) || !doc.pages.length) throw new Error('The flow has no pages');
@@ -2225,7 +2230,6 @@ export function importFlow(doc, { keepIds = false } = {}) {
   flow.fields = Object.fromEntries(Object.entries(doc.fields).map(([k, f]) => [k, cleanDef(f)]));
   // Named patterns: kept as they are written (cleaned), checked by the flow's checks like any other part.
   if (isObj(doc.patterns)) {
-    if (doc.schema !== FLOW_SCHEMA_4) throw new Error(`This flow file says ${doc.schema} but has patterns, which only ${FLOW_SCHEMA_4} holds: export it again from the Power Loader it was made in`);
     for (const [name, def] of Object.entries(doc.patterns).slice(0, PATTERNS_MAX)) if (PATTERN_NAME.test(name) && isObj(def)) setPattern(flow, name, def);
   }
   const ids = new Map();
@@ -2254,6 +2258,7 @@ export function importFlow(doc, { keepIds = false } = {}) {
     flow.procedure[k] = flow.procedure[k].filter((g) => ids.has(g.page)).map((g) => ({ page: id(g.page), on: g.on }));
     if (!flow.procedure[k].length) delete flow.procedure[k];
   }
+  groundedRoutesToPages(flow, (p) => pageGrounded(flow, p));
   // A choose step follows the page it reads the reference from, and is dropped if that page is missing.
   for (const p of flow.pages) if (p.choose) { p.choose.next = id(p.choose.next); if (!p.choose.next) delete p.choose; }
   // A back step follows the step it goes back to; one that is missing is left to choose (a problem).
@@ -2290,13 +2295,6 @@ export function importFlow(doc, { keepIds = false } = {}) {
     }
     return out;
   });
-  // A file that says version 1 but uses what only version 2 holds (a worked-out value, a wait, a comparison, a link
-  // filter) would be read differently by a version that reads only 1: refused, as a file in a newer version is.
-  // Only what it holds: a version 1 file with no form or no page to clip (written before such a flow was version 2)
-  // reads as it says.
-  if (doc.schema === FLOW_SCHEMA && usesV2Content(flow)) throw new Error(`This flow file says ${FLOW_SCHEMA} but uses what only ${FLOW_SCHEMA_2} holds (a worked-out value, a list, a wait, a comparison or a link filter): export it again from the Power Loader it was made in`);
-  // A graph (pages that say where the case goes on to) is only version 3: an older file is read as its version says.
-  if (![FLOW_SCHEMA_3, FLOW_SCHEMA_4].includes(doc.schema) && usesV3(flow)) throw new Error(`This flow file says ${doc.schema} but has pages that say where the case goes on to or a stop, which only ${FLOW_SCHEMA_3} holds: export it again from the Power Loader it was made in`);
   return flow;
 }
 

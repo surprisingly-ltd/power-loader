@@ -7,8 +7,8 @@ import { readFileSync } from 'node:fs';
 import '../../extension/lib/extract.js';
 import '../../extension/lib/locators.js';
 import { draftFromProcedure } from '../../extension/lib/procedures.js';
-import { FLOW_SCHEMA_3, compileFlow, cutsOf, exportFlow, flowSchemaFor, importFlow, journeyOf, procedureLink, reachOf, removePage, setCut } from '../../extension/lib/flows.js';
-import { CUT_TEXT, STEPS_SCHEMA, STEPS_SCHEMA_2, caseWay, isGraphSteps, nextStepAction, stepStatus, validateSteps } from '../../extension/lib/journey.js';
+import { FLOW_SCHEMA, compileFlow, cutsOf, exportFlow, flowSchemaFor, importFlow, journeyOf, procedureLink, reachOf, removePage, setCut } from '../../extension/lib/flows.js';
+import { CUT_TEXT, STEPS_SCHEMA, caseWay, nextStepAction, stepStatus, validateSteps } from '../../extension/lib/journey.js';
 import { routeMark } from '../../extension/lib/assistant/flowfiles.js';
 
 const fixture = (f) => JSON.parse(readFileSync(new URL(`../../fixtures/procedures/valid/${f}`, import.meta.url), 'utf8'));
@@ -33,19 +33,18 @@ test('a stop is kept on the flow with its date, taken away again, and only on a 
   assert.equal(flow.procedure.cuts, undefined);
 });
 
-test('a stop compiles to cut: true, which needs steps version 2 and flow version 3, even in a tree', () => {
+test('a stop compiles to cut: true, in a flow from a procedure with no joins too', () => {
   const flow = tree();
   assert.equal(compileFlow(flow).files['steps.json'].schema, STEPS_SCHEMA);
   const p = journeyOf(flow)[1];
   setCut(flow, p.id, true, '2026-12-14');
   const steps = compileFlow(flow).files['steps.json'];
-  assert.equal(steps.schema, STEPS_SCHEMA_2);
+  assert.equal(steps.schema, STEPS_SCHEMA);
   assert.equal(steps.steps.find((s) => s.id === p.id).cut, true);
   assert.deepEqual(validateSteps(steps, flow.fields), []);
-  assert.equal(flowSchemaFor(flow), FLOW_SCHEMA_3);
-  // The format: cut only in version 2, and only true.
-  assert.match(validateSteps({ schema: STEPS_SCHEMA, steps: [{ ...steps.steps[0], cut: true }] }, flow.fields).join(), /"cut" need/);
-  assert.match(validateSteps({ schema: STEPS_SCHEMA_2, steps: [{ ...steps.steps[0], cut: 'yes' }] }, flow.fields).join(), /"cut" must be true/);
+  assert.equal(flowSchemaFor(flow), FLOW_SCHEMA);
+  // Only true.
+  assert.match(validateSteps({ schema: STEPS_SCHEMA, steps: [{ ...steps.steps[0], cut: 'yes' }] }, flow.fields).join(), /"cut" must be true/);
 });
 
 test('a case that reaches the stop finishes there: the steps after it are off its way', () => {
@@ -54,7 +53,6 @@ test('a case that reaches the stop finishes there: the steps after it are off it
   const stop = order[1];
   setCut(flow, stop.id, true, '2026-12-14');
   const lib = libOf(flow);
-  assert.equal(isGraphSteps(lib), true);
   const c = blank();
   const way = caseWay(c, lib);
   assert.equal(way.on.has(stop.id), true);
@@ -76,10 +74,11 @@ test('the stop goes with the flow file, its page’s id mapped on import', () =>
   const back = importFlow(JSON.parse(JSON.stringify(exportFlow(flow))));
   const same = journeyOf(back)[2];
   assert.deepEqual(back.procedure.cuts, [{ page: same.id, on: '2026-12-14' }]);
-  // A file of an older version with a stop is refused, as one with jumps is.
+  // A file of an older version is read as this version, its stop with it.
   const old = JSON.parse(JSON.stringify(exportFlow(tree())));
+  old.schema = 'powerloader-flow/3';
   old.procedure.cuts = [{ page: old.pages[1].id, on: '2026-12-14' }];
-  assert.throws(() => importFlow(old), /or a stop, which only powerloader-flow\/3 holds/);
+  assert.equal(importFlow(old).procedure.cuts.length, 1);
 });
 
 test('the assistant grounds nothing past a stop, in a graph and in a tree', () => {

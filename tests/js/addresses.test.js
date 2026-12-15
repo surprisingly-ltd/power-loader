@@ -335,9 +335,9 @@ test('filtered parts read back from an address: {x|path} is the value, a part wr
   assert.deepEqual(L.urlVars(`${B}x/{clientId}`, `${B}x/NC-1?tab=a`), { clientId: 'NC-1' }, 'as before');
 });
 
-test('versions: a template whose address uses a filter or {*} is profile 3, a flow whose link does is flow 2; others as before', async () => {
+test('versions: a template whose address uses a filter or {*} is profile 3; a flow is the one version, whatever its links use', async () => {
   const { exportBody } = await import('../../extension/lib/drafts.js');
-  const { exportFlow, importFlow, addPage: add, FLOW_SCHEMA_2 } = await import('../../extension/lib/flows.js');
+  const { exportFlow, importFlow, addPage: add, FLOW_SCHEMA } = await import('../../extension/lib/flows.js');
   const d = newPageDraft({ url: `${B}rents/statement/0037571.html`, title: 'Rent' });
   assert.equal(exportBody(d).schema, 'powerloader-profile/2');
   d.profile.urlPattern = `${B}rents/statement/{tenancyRef|digits|pad:7}.html`;
@@ -348,13 +348,13 @@ test('versions: a template whose address uses a filter or {*} is profile 3, a fl
   addField(flow, { key: 'tenancyRef', label: 'Tenancy reference' });
   const g = add(flow, 'guide');
   g.url = `${B}rents/statement/{tenancyRef}.html`;
-  assert.equal(exportFlow(flow).schema, 'powerloader-flow/1', 'no filter: as before');
+  assert.equal(exportFlow(flow).schema, FLOW_SCHEMA, 'no filter');
   g.url = `${B}rents/statement/{tenancyRef|digits|pad:7}.html`;
   const doc = exportFlow(flow);
-  assert.equal(doc.schema, FLOW_SCHEMA_2);
+  assert.equal(doc.schema, FLOW_SCHEMA);
   const back = importFlow(doc);
   assert.equal(back.pages.find((p) => p.role === 'guide').url, g.url, 'read back');
-  assert.throws(() => importFlow({ ...doc, schema: 'powerloader-flow/5' }), /flow/);
+  assert.throws(() => importFlow({ ...doc, schema: 'powerloader-flow/6' }), /flow/);
 });
 
 test('a library template’s link pattern with a filter it doesn’t know is refused; one without filters is checked as before', async () => {
@@ -366,12 +366,14 @@ test('a library template’s link pattern with a filter it doesn’t know is ref
   assert.deepEqual(validateLibraryProfile({ ...base, schema: 'powerloader-profile/2', urlPattern: `${B}rents/statement/{ref}.html` }, hosts), []);
 });
 
-test('old files read as before: the demo library’s flows (flow 1) open, and are written as flow 1 again, uses no filter', async () => {
-  const { exportFlow, importFlow } = await import('../../extension/lib/flows.js');
-  const dir = new URL('../../demo/library/flows/', import.meta.url);
-  for (const f of readdirSync(dir).filter((x) => x.endsWith('.json'))) {
+test('old files read: the demo library’s flows as format 3 kept them (flow 1) open, and are written in this version', async () => {
+  const { exportFlow, importFlow, FLOW_SCHEMA } = await import('../../extension/lib/flows.js');
+  const dir = new URL('../../demo/library/older/3/flows/', import.meta.url);
+  const files = readdirSync(dir).filter((x) => x.endsWith('.json'));
+  assert.ok(files.length);
+  for (const f of files) {
     const doc = JSON.parse(readFileSync(new URL(f, dir), 'utf8'));
     assert.equal(doc.schema, 'powerloader-flow/1', f);
-    assert.equal(exportFlow(importFlow(doc, { keepIds: true })).schema, 'powerloader-flow/1', f);
+    assert.equal(exportFlow(importFlow(doc, { keepIds: true })).schema, FLOW_SCHEMA, f);
   }
 });

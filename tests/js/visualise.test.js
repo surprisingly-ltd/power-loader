@@ -34,15 +34,16 @@ test('a procedure: every step a node, numbered in order, answers as edges in the
   assert.deepEqual(procedureGraph({ steps: [] }).edges.map((e) => [e.source, e.target]), [['start', 'end']]);
 });
 
-test('a flow: pages in order, a question for each decision’s field, its answers as edges, rejoining after', () => {
+test('a flow: pages in order, each decision’s answers as edges from the page that asks it, rejoining after', () => {
   const flow = arrears();
   const g = flowGraph(flowItems(flow), flow.fields);
-  const qs = g.nodes.filter((x) => x.type === 'question');
-  assert.equal(qs.length, 8, 'one question for each of the 8 decisions');
-  const q5 = qs[0];
-  assert.match(q5.name, /arrears more than two months/);
-  assert.deepEqual(out(g, q5.id).map((e) => [e.label, e.target]), [['No', 'p-r6'], ['Yes', 'p-r7']]);
-  assert.ok(qs.every((q) => !out(g, q.id).some((e) => e.label === 'Otherwise')), 'a decision’s answers cover all its options');
+  assert.equal(g.nodes.filter((x) => x.type === 'question').length, 0, 'a decision is the page that asks it');
+  const asks = flow.pages.filter((p) => p.go);
+  assert.equal(asks.length, 8, 'a page asking each of the 8 decisions');
+  assert.match(flow.fields[asks[0].go.field].label, /arrears more than two months/);
+  assert.deepEqual(out(g, asks[0].id).map((e) => [e.label, e.target]), [['Yes', 'p-r7'], ['No', 'p-r6']]);
+  assert.ok(asks.every((p) => out(g, p.id).length === flow.fields[p.go.field].options.length), 'an edge for each answer');
+  assert.ok(asks.every((p) => !out(g, p.id).some((e) => e.label === 'Otherwise')), 'each named: two answers each');
   assert.deepEqual(into(g, 'p-r35').map((e) => e.source).sort(), ['p-r13', 'p-r18e', 'p-r22', 'p-r24e', 'p-r28', 'p-r32', 'p-r33', 'p-r6', 'p-r9'].sort());
   assert.deepEqual(g.nodes.filter((x) => x.type === 'page').map((x) => x.id), flow.pages.map((p) => p.id));
 });

@@ -40,17 +40,18 @@ test('answered, the stretch goes on along the way; grounded pages before it are 
 test('the files are the stretch’s only: its pages with their steps’ words, its fields, and the index says so', () => {
   const files = flowFiles(joins, { grounding: grounding() });
   assert.deepEqual(Object.keys(files).filter((k) => k.includes('/pages/')).sort(), ['/flow/pages/p-s1.md', '/flow/pages/p-s3.md', '/flow/pages/p-s5.md']);
-  assert.ok(files['/flow/flow.md'].includes('This flow is a graph of'));
+  assert.ok(files['/flow/flow.md'].includes('This flow has '));
   assert.ok(files['/flow/flow.md'].includes('Where the way stops'));
   assert.match(files['/flow/pages/p-s1.md'], /Step 1 \(s1\) is on it: visit, “Open the case”/);
   assert.ok(Object.keys(files).includes(`/flow/fields/${asks}.md`));
 });
 
-test('a tree, or a graph not being grounded with a case, is shown whole as before', () => {
+test('a procedure with no joins is grounded a stretch at a time too; a flow not being grounded is shown whole', () => {
   const tree = drafted(fixture('claim-review.json'));
-  assert.equal(graphScope(tree, { route: { answers: [] }, locked: new Set() }), null);
+  assert.ok(graphScope(tree, { route: { answers: [] }, locked: new Set() }).stretch.length, 'one model: a stretch of its way');
   assert.equal(graphScope(joins, {}), null);
-  assert.equal(flowIndex(tree, { route: { answers: [] }, locked: new Set() }).includes('This flow is a graph'), false);
+  assert.equal(graphScope(tree, {}), null);
+  assert.match(flowIndex(tree, { route: { answers: [] }, locked: new Set() }), /This flow has \d+ pages: you see only the stretch/);
   assert.ok(Object.keys(flowFiles(joins)).length > Object.keys(flowFiles(joins, { grounding: grounding() })).length);
 });
 

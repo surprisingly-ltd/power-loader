@@ -8,8 +8,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createSession } from '../../extension/lib/assistant/session.js';
 import { scriptedGateway } from '../tools/fake-gateway.mjs';
-import { bundle, makeHost, PROMPT, draftOf, COC, RSR, call, bindWrite, fieldWrite, pageWrite } from './helpers/assistant.js';
+import { bundle, makeHost, PROMPT, draftOf, COC, RSR, RSR_ROUTE, call, bindWrite, fieldWrite, pageWrite } from './helpers/assistant.js';
 import { pageOf, renamePage, setStepWhen, validateFlow } from '../../extension/lib/flows.js';
+import { graphScope } from '../../extension/lib/assistant/flowfiles.js';
 
 globalThis.fetch = () => { throw new Error('globalThis.fetch was used, not the assistant’s fetch'); };
 // bedrock-invoke: Claude behind a gateway's Bedrock InvokeModel API, the Messages API's events in AWS event stream frames.
@@ -21,7 +22,7 @@ const NOTE = '# Harbour Homes partner portal\n\nA tenancy is at /demo/harbour/te
 function conversation(api, script, options = {}) {
   const gw = scriptedGateway(script);
   const host = makeHost({ api, gateway: gw.fetch, ...options });
-  const session = createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT });
+  const session = createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT, route: options.route === undefined ? RSR_ROUTE : options.route });
   return { gw, host, session };
 }
 const told = (gw, n) => JSON.stringify(gw.requests[n].body.messages.slice(-3));
@@ -241,7 +242,7 @@ test('a model calling tools and writing files with nonsense, 500 times, leaves t
   const gw = scriptedGateway(script);
   const host = makeHost({ gateway: gw.fetch, flow });
   const errorsBefore = new Set(validateFlow(flow).filter((i) => i.level === 'error').map((i) => i.code));
-  const result = await createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT }).start();
+  const result = await createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT, route: RSR_ROUTE }).start();
   assert.equal(result.ok, true, result.error);
   assert.equal(gw.requests.length, 51);
   // Still a flow validateFlow() reads, with no kind of error the draft didn't already have (its pages not made).
@@ -343,7 +344,7 @@ test('the opt-in eval (tests/tools/assistant-eval.mjs) runs a whole grounding ag
     { text: 'Done for now.' },
     { text: 'Nothing more.' },
   ]);
-  const r = await runEval('rent-support-review', { m: { api: 'openai-completions', baseUrl: 'https://ai.example.test/v1', model: 'test-model' }, key: 'k', fetchFn: gw.fetch, turns: 1 });
+  const r = await runEval('rent-support-review', { m: { api: 'openai-completions', baseUrl: 'https://ai.example.test/v1', model: 'test-model' }, key: 'k', fetchFn: gw.fetch, turns: 1, route: RSR_ROUTE });
   assert.equal(r.ok, true, r.error);
   assert.deepEqual(r.values, { bound: 2, correct: 1, incorrect: ['arrears'], typed: 0, notOnPage: { tenancyEndDate: 'unbound', postcode: 'unbound' } });
   assert.deepEqual(r.changes, ['open_page', 'bind_value', 'bind_value']);
@@ -395,7 +396,7 @@ test('ask_user: options chosen (several with multiple), or the person’s own wo
     { text: 'OK' },
   ], { answers: [{ chosen: ['Money advice', 'Housing officer'], answer: '' }, { chosen: [], answer: 'The north team, for postcodes NE1 to NE9' }, { chosen: ['Money advice'], answer: 'and the area team' }] });
   const { createSession: make } = await import('../../extension/lib/assistant/session.js');
-  const session = make({ bundle, host, flowId: 'f', systemPrompt: PROMPT });
+  const session = make({ bundle, host, flowId: 'f', systemPrompt: PROMPT, route: RSR_ROUTE });
   await session.start();
   assert.equal(host.asked[0].multiple, true, 'checkboxes when the model says more than one can apply');
   assert.equal(host.asked[1].multiple, false, 'radios otherwise');
@@ -453,8 +454,11 @@ test('a page’s name: a drafted page gets a short name in its file, kept for Un
 
 test('the flow’s files: merging pages by adding another’s steps, splitting one with a new page’s file, a rule, a condition; read-only parts refused', async () => {
   const flow = draftOf(COC, {});
-  // A drafted page with two steps or more, not made yet: split, then merged back.
-  const two = flow.pages.find((p) => p.drafted && !p.draft && (p.procedure || []).length >= 2);
+  // A drafted page with two steps or more, not made yet, in the stretch of a route that a move takes: split, then
+  // merged back.
+  const route = { answers: [{ field: 'whatHasChanged', value: 'moving' }] };
+  const first = graphScope(flow, { route });
+  const two = flow.pages.find((p) => first.stretch.includes(p.id) && p.drafted && !p.draft && (p.procedure || []).length >= 2);
   const p3 = two.procedure;
   const script = [
     { calls: [call('ls', { path: '/flow/pages' }), call('read_file', { file_path: `/flow/pages/${two.id}.md` })] },
@@ -464,7 +468,7 @@ test('the flow’s files: merging pages by adding another’s steps, splitting o
     { calls: [fieldWrite('firstName', { bound: null }), call('write_file', { file_path: '/flow/flow.md', content: 'x' }), call('edit_file', { file_path: '/flow/fields/firstName.md', old_string: '- From the procedure', new_string: '- From me' })] },
     { text: 'Done.' },
   ];
-  const { gw, host, session } = conversation('openai-completions', script, { flow });
+  const { gw, host, session } = conversation('openai-completions', script, { flow, route });
   assert.equal((await session.start()).ok, true);
   assert.match(told(gw, 1), new RegExp(`${two.id}\\.md`));
   assert.match(told(gw, 1), /steps: \[/);
@@ -474,7 +478,7 @@ test('the flow’s files: merging pages by adding another’s steps, splitting o
   assert.deepEqual(made.procedure, [p3.at(-1)]);
   assert.deepEqual(session.changes.map((c) => c.tool), ['split_page']);
   // Merged back: every step of the new page added to the first's.
-  const back = conversation('openai-completions', [{ calls: [pageWrite(two.id, { steps: p3 })] }, { text: 'ok' }], { flow: host.flowNow });
+  const back = conversation('openai-completions', [{ calls: [pageWrite(two.id, { steps: p3 })] }, { text: 'ok' }], { flow: host.flowNow, route });
   await back.session.start();
   assert.deepEqual(back.session.changes.map((c) => c.tool), ['merge_pages']);
   assert.equal(pageOf(back.host.flowNow, made.id), null);

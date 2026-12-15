@@ -94,13 +94,13 @@ test('X6 the Playwright export doesn’t silently leave a worked-out value’s b
 });
 
 // X7 (W4 no-form flows × W1 flow/2 in the same release): Power Loader 1.5.1 refuses a flow it would misread.
-test('X7 a flow with no form to fill is written as flow/2, so 1.5.1 refuses it rather than adding an empty form', () => {
+test('X7 a flow with no form to fill is written in the one version, so 1.5.1 refuses it rather than adding an empty form', () => {
   const f = newFlow({ name: 'No form' });
   const e = addPage(f, 'email');
   Object.assign(e.email, { to: 'team@example.org', subject: 'A case', body: 'Please look at {ref}.' });
   removePage(f, pagesOf(f, 'output')[0].id);
-  assert.equal(exportFlow(f).schema, 'powerloader-flow/2');
-  assert.equal(flowSchemaFor(f), 'powerloader-flow/2');
+  assert.equal(exportFlow(f).schema, 'powerloader-flow/5');
+  assert.equal(flowSchemaFor(f), 'powerloader-flow/5');
 });
 
 // X8 (W1 × W2 format 3): the schemas.js comment and docs say format 3 has form 2; FORMATS[3] has form 1.
@@ -142,15 +142,17 @@ test('XR2-2 a wait added in the Flow builder (no step) left with nothing after i
   assert.throws(() => offPlan(g, { steps: ['s16', 's17', 's18', 's19', 's20'], to: 'notNeeded' }), /the wait \(step 15\)/);
 });
 
-test('XR2-3 a flow/1 file with no form to fill reads as it says; one with version 2 content is refused', () => {
+test('XR2-3 an older flow file with no form to fill reads as it says, and one with later content as this version', () => {
   const f = newFlow({ name: 'No form' });
   const e = addPage(f, 'email');
   Object.assign(e.email, { to: 'team@example.org', subject: 'A case', body: 'Please look at {ref}.' });
   removePage(f, pagesOf(f, 'output')[0].id);
   const doc = JSON.parse(JSON.stringify(exportFlow(f)));
-  assert.equal(doc.schema, 'powerloader-flow/2');
+  assert.equal(doc.schema, 'powerloader-flow/5');
   const back = importFlow({ ...doc, schema: 'powerloader-flow/1' });
   assert.equal((back.flow || back).name, 'No form');
+  assert.equal(pagesOf(back.flow || back, 'output').length, 0);
   addWaitPage(f, { days: 3 });
-  assert.throws(() => importFlow({ ...JSON.parse(JSON.stringify(exportFlow(f))), schema: 'powerloader-flow/1' }), /says powerloader-flow\/1/);
+  const waits = importFlow({ ...JSON.parse(JSON.stringify(exportFlow(f))), schema: 'powerloader-flow/1' });
+  assert.equal((waits.flow || waits).pages.filter((p) => p.wait).length, 1);
 });

@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { evalModel } from './eval-model.mjs';
 import { createSession, Refusal } from '../../extension/lib/assistant/session.js';
 import { addressFromSystem, confirmVisits, coverage, draftFromProcedure, flattenSteps } from '../../extension/lib/procedures.js';
-import { pageOf, routesOfFlow } from '../../extension/lib/flows.js';
+import { flowWay, pageOf } from '../../extension/lib/flows.js';
 import { canonical } from '../../extension/lib/hash.js';
 import { routeMark } from '../../extension/lib/assistant/flowfiles.js';
 import { makeHost, bundle as realBundle, PROMPT } from '../js/helpers/assistant.js';
@@ -116,7 +116,7 @@ export function scoreValues(flow) {
  * request header, by aquarium); fetchFn: the transport (the real fetch, or a scripted gateway in tests); turns: how
  * many times the person says "carry on" after the first turn. Returns the report's numbers.
  */
-export async function runEval(id, { m, key, fetchFn = globalThis.fetch, turns = 3, bundle = realBundle, external = [] } = {}) {
+export async function runEval(id, { m, key, fetchFn = globalThis.fetch, turns = 3, bundle = realBundle, external = [], route = null } = {}) {
   // A demo procedure by its id, or a fixture by its path (steps and coverage only: no pages of its systems).
   const fixture = id.includes('/');
   const doc = JSON.parse(read(fixture ? id : PROCEDURE_FILES[id] || `demo/library/procedures/northshire-handbook/${id}.json`));
@@ -170,7 +170,7 @@ export async function runEval(id, { m, key, fetchFn = globalThis.fetch, turns = 
   };
   host.pageText = async (tab) => ({ text: pageText(tab.url.slice(DEMO.length)), url: tab.url, title: tab.title });
   host.makeTemplate = async () => { throw new Refusal('This run has no browser to make templates in: carry on with the other steps'); };
-  const session = createSession({ bundle, host, flowId: flow.id, systemPrompt: PROMPT });
+  const session = createSession({ bundle, host, flowId: flow.id, systemPrompt: PROMPT, route });
   const before = coverage(flow, doc).missing;
   const runs = [await session.start()];
   for (let i = 0; i < turns && session.started && runs.at(-1).ok; i++) runs.push(await session.send('Carry on, please.'));
@@ -209,14 +209,16 @@ export async function runEval(id, { m, key, fetchFn = globalThis.fetch, turns = 
 // asked from ROUTE_ANSWERS, by the procedure's step id.
 export const ROUTE_GIVEN = { r5: 'Yes', r8: 'Yes', r12: 'Yes', r17: 'Yes', r21: 'The claimant', r23: 'No' };
 export const ROUTE_ANSWERS = { r26: 'Yes' };
-const DEEPEST = 'r5=Yes>r8=Yes>r12=Yes>r17=Yes>r21=The claimant>r23=No>r26=No>r30=Yes';
+const DEEPEST = { ...ROUTE_GIVEN, r26: 'No', r30: 'Yes' };
 
 export async function runRouteEval({ m, key, fetchFn = globalThis.fetch, turns = 3, bundle = realBundle } = {}) {
   const doc = JSON.parse(read('demo/library/procedures/northshire-handbook/arrears-recovery.json'));
   const { flow } = draftFromProcedure(doc, { systems: FIXTURE.systems, at: '2026-12-04T00:00:00.000Z' });
   const reads = new Map(flattenSteps(doc).map(({ step }) => [step.id, step.reads || []]));
   // The deepest route, made and tested as case 1035 left it.
-  const grounded = routesOfFlow(flow).find((r) => r.key === DEEPEST).pages;
+  const fieldOf = (step) => Object.keys(flow.fields).find((k) => flow.fields[k].procedure === step);
+  const deepest = new Map(Object.entries(DEEPEST).map(([s, v]) => [fieldOf(s), v]));
+  const grounded = [...flowWay(flow, (f) => deepest.get(f)).on];
   confirmVisits(flow, grounded); // a case went through the deepest route's visits
   for (const id of grounded) {
     const p = pageOf(flow, id);
@@ -225,7 +227,6 @@ export async function runRouteEval({ m, key, fetchFn = globalThis.fetch, turns =
     const profile = { id: `x/${id}`, match: [`${DEMO}*`], fields: Object.fromEntries(p.procedure.flatMap((s) => reads.get(s)).map((k) => [k, `#${k}`])) };
     p.draft = { kind: 'extract', profile, tested: { ok: true, fields: {}, leaks: [], snapshot: canonical(profile) } };
   }
-  const fieldOf = (step) => Object.keys(flow.fields).find((k) => flow.fields[k].procedure === step);
   const route = { caseId: 'case-1011', answers: Object.entries(ROUTE_GIVEN).map(([s, value]) => ({ field: fieldOf(s), value })) };
   const byField = Object.fromEntries(Object.entries(ROUTE_ANSWERS).map(([s, v]) => [fieldOf(s), v]));
   const locked = flow.pages.filter((p) => (p.role === 'guide' ? !!p.url && !addressFromSystem(p) : !!p.draft)).map((p) => p.id);

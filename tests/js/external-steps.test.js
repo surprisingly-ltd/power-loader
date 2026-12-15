@@ -139,7 +139,7 @@ test('steps.json checks an external step: a bad key, an empty list, a value twic
   assert.ok(externalErrors({ fields: ['a'], copy: { format: 'xml' } }, fields).some((e) => /copy must be/.test(e)));
   assert.ok(externalErrors({ fields: ['a'], system: 7 }, fields).some((e) => /application’s name/.test(e)));
   assert.deepEqual(externalErrors(null, fields), ['needs the values it takes']);
-  const doc = { schema: 'powerloader-steps/1', steps: [{ id: 's', name: 'S', role: 'external', text: '', external: { fields: ['zz'] } }] };
+  const doc = { schema: 'powerloader-steps/4', steps: [{ id: 's', name: 'S', role: 'external', text: '', external: { fields: ['zz'] } }] };
   assert.ok(validateSteps(doc, fields).some((e) => /the external application step takes zz/.test(e)));
 });
 

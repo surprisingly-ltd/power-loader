@@ -13,7 +13,7 @@ const fixture = (f) => JSON.parse(readFileSync(new URL(`../../fixtures/procedure
 const drafted = (f) => draftFromProcedure(fixture(f), { at: '2026-01-01T00:00:00.000Z' }).flow;
 const asks = (flow) => journeyOf(flow).find((p) => p.go);
 
-test('a graph flow’s routes are its pages, each grounded on its own; a tree’s stay routes', () => {
+test('a flow’s routes are its pages, each grounded on its own, from a procedure with no joins too', () => {
   const flow = drafted('joins.json');
   const routes = flowRoutes(flow, (p) => p.role === 'guide');
   const top = flow.pages.filter((p) => !p.parent);
@@ -24,7 +24,8 @@ test('a graph flow’s routes are its pages, each grounded on its own; a tree’
     assert.equal(r.grounded, flow.pages.find((p) => p.id === r.page).role === 'guide');
   }
   const tree = draftFromProcedure(JSON.parse(readFileSync(new URL('../../demo/library/procedures/northshire-handbook/hardship-fund.json', import.meta.url), 'utf8')), { at: '2026-01-01T00:00:00.000Z' }).flow;
-  assert.ok(flowRoutes(tree, () => true).every((r) => !r.page));
+  assert.ok(flowRoutes(tree, () => true).every((r) => r.page && r.grounded));
+  assert.equal(flowRoutes(tree, () => true).length, tree.pages.filter((p) => !p.parent).length);
 });
 
 test('markGrounded keeps the date each page was first grounded, and keeps it once the page breaks', () => {

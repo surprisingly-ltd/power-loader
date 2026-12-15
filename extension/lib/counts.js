@@ -6,7 +6,6 @@
 // Off unless the caseworker turns it on; the organisation can switch it off (policy activityLog.visitCounts: false),
 // and so can a build (features.json, tools/build-ext.mjs --no-visit-counts).
 import features from '../features.json' with { type: 'json' };
-import { isGraphFlow } from './flows.js';
 
 export const COUNTS_SCHEMA = 'powerloader-counts/1';
 /** A route, an edge or a step counted fewer times than this is left out of an export, and of a merge. */
@@ -63,12 +62,12 @@ export function pruneCounts(counts, month) {
 export const countIds = (procedure, decision) => [...(Array.isArray(procedure) ? procedure : []), ...(typeof decision === 'string' ? [decision] : [])].filter((x) => isId(x));
 
 /**
- * What a graph flow made from a procedure is counted by: the procedure (id, name), and for each page the procedure's
+ * What a flow made from a procedure is counted by: the procedure (id, name), and for each page the procedure's
  * steps it counts as (countIds()). From the flow on this computer, which keeps them, made here or imported from a
- * flow file (lib/flows.js exportFlow()). null for a tree, or a flow made from no procedure.
+ * flow file (lib/flows.js exportFlow()). null for a flow made from no procedure.
  */
 export function countingOf(flow) {
-  if (!isObj(flow?.procedure) || !isId(String(flow.procedure.id)) || !isGraphFlow(flow)) return null;
+  if (!isObj(flow?.procedure) || !isId(String(flow.procedure.id))) return null;
   const asked = (p) => { const d = p.go ? flow.fields?.[p.go.field]?.procedure : null; return typeof d === 'string' && isId(d) ? d : null; };
   const ids = new Map(flow.pages.map((p) => [p.id, countIds(p.procedure, asked(p))]));
   // The decision each page asks, by its step id: a route is counted by them.

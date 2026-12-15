@@ -10,7 +10,7 @@ import { MAX_GROUP_NAME, groupName, isGroupId } from './procedures.js';
 import { allowedFor, checkAllowed, getPolicy } from './policy.js';
 import { sha256Hex } from './hash.js';
 import { recordFailure } from './diagnostics.js';
-import { LIBRARY_FORMAT } from './schemas.js';
+import { LIBRARY_FORMAT, LOWEST_FORMAT } from './schemas.js';
 
 // A library file, at most: 4 MB, so a flow's steps.json holds a 2 MB Word template as base64 (lib/docx.js).
 const MAX_FILE = 4_000_000;
@@ -162,11 +162,16 @@ const olderOk = (older) => older && typeof older === 'object' && !Array.isArray(
  * does. A manifest with no format is read as it is: each file's own version is still checked (indexLibrary()).
  * Resolves { dir } or throws why none can be read.
  */
-export function pickFormat(m, reads = LIBRARY_FORMAT) {
-  if (m.format === undefined || m.format <= reads) return { dir: '' };
-  const usable = Object.entries(m.older || {}).map(([n, dir]) => [Number(n), dir]).filter(([n]) => n <= reads).sort((a, b) => b[0] - a[0]);
+export function pickFormat(m, reads = LIBRARY_FORMAT, lowest = LOWEST_FORMAT) {
+  // A library with no format was published before formats: format 1.
+  const format = m.format ?? 1;
+  if (format >= lowest && format <= reads) return { dir: '' };
+  // An older format the library keeps for older versions: never one older than this version reads.
+  const usable = Object.entries(m.older || {}).map(([n, dir]) => [Number(n), dir]).filter(([n]) => n >= lowest && n <= reads).sort((a, b) => b[0] - a[0]);
   if (usable.length) return { dir: usable[0][1], format: usable[0][0] };
-  throw new Error(`The library needs a newer Power Loader: it is in format ${m.format}, and this version reads up to format ${reads}. Update Power Loader (Firefox: Add-ons, Check for updates).`);
+  // Older than this version reads: its flows are in two models (docs/plans/one-model.md).
+  if (format < lowest) throw new Error(`This library needs updating: it is in format ${format}, and this version of Power Loader reads format ${lowest}${reads > lowest ? ` to ${reads}` : ''}. Whoever looks after it publishes it again from this version.`);
+  throw new Error(`The library needs a newer Power Loader: it is in format ${format}, and this version reads up to format ${reads}. Update Power Loader (Firefox: Add-ons, Check for updates).`);
 }
 
 export function validateManifest(m) {
@@ -219,7 +224,8 @@ async function get(url, cfg, fetchFn, { leaveOut = false, allowedAs = url } = {}
  * have: the set already held. When the manifest names its commit, resolves { unchanged: true, commit } after
  * fetching only library.json; otherwise a file whose hash is the same as the held copy's isn't fetched again.
  */
-export async function fetchLibrary(cfg, { fetchFn = globalThis.fetch, now = new Date(), have = null } = {}) {
+// reads and lowest: the formats this version reads (the tests pass an older version's).
+export async function fetchLibrary(cfg, { fetchFn = globalThis.fetch, now = new Date(), have = null, reads = LIBRARY_FORMAT, lowest = LOWEST_FORMAT } = {}) {
   if (!cfg.baseUrl) throw new Error('Enter the library address');
   const host = libraryHost(cfg.baseUrl, cfg.host);
   const hasRef = String(cfg.baseUrl).includes('{ref}');
@@ -236,7 +242,7 @@ export async function fetchLibrary(cfg, { fetchFn = globalThis.fetch, now = new 
   };
   let manifest = await readManifest('');
   // The newest format this version reads: the library's own, or an older one it keeps beside it.
-  const { dir, format } = pickFormat(manifest);
+  const { dir, format } = pickFormat(manifest, reads, lowest);
   if (dir) {
     manifest = await readManifest(dir);
     if (manifest.format !== undefined && manifest.format !== format) throw new Error(`${dir}library.json is in format ${manifest.format}, not ${format}`);

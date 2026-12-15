@@ -77,22 +77,21 @@ function patternFlow() {
   return { f, g };
 }
 
-test('a flow with patterns is flow 4 (flow 3 and its patterns), its steps 3; both read back, and flow 3 still reads', () => {
+test('a flow with patterns is flow 5, its steps 4, the patterns in both; both read back, and an older flow file still reads', () => {
   const { f } = patternFlow();
-  assert.equal(flowSchemaFor(f), 'powerloader-flow/4');
+  assert.equal(flowSchemaFor(f), 'powerloader-flow/5');
   const { files } = compileFlow(f);
-  assert.equal(files['steps.json'].schema, 'powerloader-steps/3');
+  assert.equal(files['steps.json'].schema, 'powerloader-steps/4');
   assert.deepEqual(files['steps.json'].patterns, f.patterns);
   assert.deepEqual(validateSteps(files['steps.json'], f.fields), []);
-  assert.match(validateSteps({ ...files['steps.json'], schema: 'powerloader-steps/2' }, f.fields).join(' '), /"patterns" needs/);
   const lib = indexLibrary({ files }, { approvedHosts: ['x.example'] });
   assert.deepEqual(lib.patterns, f.patterns);
   // A case's values carry the patterns, so a step's link fills with them.
   assert.equal(fillTemplate('https://x.example/{nino|re:niDigits}', { nino: 'QQ123456C' }, lib.patterns).url, 'https://x.example/123456');
   const doc = exportFlow(f);
-  assert.equal(doc.schema, 'powerloader-flow/4');
+  assert.equal(doc.schema, 'powerloader-flow/5');
   assert.deepEqual(importFlow(doc).patterns, f.patterns);
-  assert.throws(() => importFlow({ ...doc, schema: 'powerloader-flow/3' }), /only powerloader-flow\/4 holds/);
+  assert.deepEqual(importFlow({ ...doc, schema: 'powerloader-flow/4' }).patterns, f.patterns);
   assert.deepEqual(patternUses(f, 'niDigits').map((u) => u.what), ['Search: Open']);
 });
 
@@ -145,7 +144,7 @@ test('the assistant’s links: shown as shapes, given back as they were; refused
   g.step.links[0].url = 'https://x.example/team/42/client-{nino}.html';
   const file = pageFile(f, g);
   assert.match(file, /^links: \[\{"label":"Open","to":"","url":"https:\/\/x\.example\/team\/\{part\}\/client-\{nino\}\.html"\}\]$/m);
-  assert.doesNotMatch(file, /42/);
+  assert.doesNotMatch(file, /team\/42/);
   // Given back as shown: the link keeps its address.
   const shown = JSON.parse(/^links: (.*)$/m.exec(file)[1]);
   const ops = changesOf(f, `/flow/pages/${g.id}.md`, `---\nlinks: ${JSON.stringify([...shown, { label: 'Search', to: '', url: 'https://x.example/search?q={nino|upper|nospace}' }])}\n---`, file);
@@ -180,7 +179,7 @@ test('a link tried on the addresses seen here: counts for the assistant, real ro
 test('set_links in a conversation: the person approves on a card with the real addresses; the model gets counts only', async () => {
   const { createSession } = await import('../../extension/lib/assistant/session.js');
   const { scriptedGateway } = await import('../tools/fake-gateway.mjs');
-  const { bundle, makeHost, PROMPT, pageWrite, draftOf } = await import('./helpers/assistant.js');
+  const { bundle, makeHost, PROMPT, pageWrite, draftOf, RSR_ROUTE } = await import('./helpers/assistant.js');
   const flow = draftOf();
   flow.pages.find((p) => p.id === 'p-s9').url = 'http://localhost:8787/demo/cm/search';
   globalThis.fetch = () => { throw new Error('globalThis.fetch was used, not the assistant’s fetch'); };
@@ -194,7 +193,7 @@ test('set_links in a conversation: the person approves on a card with the real a
       linkSamples: async () => [{ pageId: 'p-s34', url: 'http://localhost:8787/demo/cm/case/RX-778812', vars: { ref: 'rx-778812' } }],
       approveLinks: async (card) => { cards.push(card); return reply; },
     });
-    const session = createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT });
+    const session = createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT, route: RSR_ROUTE });
     assert.equal((await session.start()).ok, true);
     return { host, cards, told: JSON.stringify(gw.requests[1].body.messages.slice(-2)), all: JSON.stringify(gw.requests.map((r) => r.body)) };
   };
@@ -215,7 +214,7 @@ test('set_links in a conversation: the person approves on a card with the real a
 test('a pattern the assistant writes in /flow/patterns.md: checked, approved, refused with a case’s value or while format hints are off', async () => {
   const { createSession } = await import('../../extension/lib/assistant/session.js');
   const { scriptedGateway } = await import('../tools/fake-gateway.mjs');
-  const { bundle, makeHost, PROMPT, call } = await import('./helpers/assistant.js');
+  const { bundle, makeHost, PROMPT, call, RSR_ROUTE } = await import('./helpers/assistant.js');
   const { patternsFile, changesOf: ch } = await import('../../extension/lib/assistant/flowfiles.js');
   const write = (front) => call('write_file', { file_path: '/flow/patterns.md', content: `---\n${Object.entries(front).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join('\n')}\n---\n` });
   const run = async (front, { format = { on: true }, reply = { use: true } } = {}) => {
@@ -227,7 +226,7 @@ test('a pattern the assistant writes in /flow/patterns.md: checked, approved, re
       linkSamples: async () => [{ pageId: 'p-s34', url: 'http://localhost:8787/demo/cm/case/1', vars: { nino: 'QQ123456C' } }],
       approvePattern: async (card) => { cards.push(card); return reply; },
     });
-    const session = createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT });
+    const session = createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT, route: RSR_ROUTE });
     assert.equal((await session.start()).ok, true);
     return { host, cards, told: JSON.stringify(gw.requests[1].body.messages.slice(-1)) };
   };

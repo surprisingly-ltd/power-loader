@@ -12,7 +12,7 @@ import { CHARS_PER_TOKEN, START_SHARE, headOf } from '../../extension/lib/assist
 import { procedureText } from '../../extension/lib/assistant/view.js';
 import { createSession } from '../../extension/lib/assistant/session.js';
 import { scriptedGateway } from '../tools/fake-gateway.mjs';
-import { bundle, makeHost, PROMPT, call } from './helpers/assistant.js';
+import { bundle, makeHost, PROMPT } from './helpers/assistant.js';
 import { agentOnDom } from './helpers/agent.js';
 import { JSDOM } from 'jsdom';
 import '../../extension/lib/extract.js';
@@ -34,7 +34,7 @@ test('the procedure near every limit is valid, and each copy just over one limit
   assert.deepEqual([near.errors, near.warnings], [[], []]);
   assert.ok(Buffer.byteLength(text(`${NEAR_LIMITS}.json`)) > LIMITS.bytes - 1000);
   const expected = {
-    steps: 'The procedure has 1001 steps counting nested ones: at most 1000 (2000 for a graph, version 3)', bytes: 'The file is over 500000 bytes', name: "The procedure's name is over 120 characters",
+    steps: 'The procedure has 2001 steps counting nested ones: at most 2000', bytes: 'The file is over 500000 bytes', name: "The procedure's name is over 120 characters",
     systems: 'The procedure has 51 systems: at most 50', values: 'The procedure has 501 values: at most 500', answers: /^Step s\d+ is a decision with 41 answers: it needs 2 to 40$/,
     text: /^Step s\d+ has text over 5000 characters$/, uses: /^Step s\d+ reads 101 values: at most 100$/, intro: "The procedure's intro is over 20000 characters",
   };
@@ -50,11 +50,13 @@ test('a flow drafted from it is checked, and its files for the assistant made, i
   assert.ok(f.pages.length > 300 && Object.keys(f.fields).length >= LIMITS.values);
   const checked = timed(() => validateFlow(f));
   assert.ok(checked.ms < 2000, `validateFlow took ${Math.round(checked.ms)} ms`);
-  for (const grounding of [{}, { route: { answers: [] } }]) {
-    const files = timed(() => flowFiles(f, { grounding }));
-    assert.ok(files.ms < 4000, `flowFiles took ${Math.round(files.ms)} ms`);
-    assert.equal(Object.keys(files.r).length, 2 + f.pages.length + Object.keys(f.fields).length, 'the index, /flow/patterns.md, each page and field');
-  }
+  const whole = timed(() => flowFiles(f, { grounding: {} }));
+  assert.ok(whole.ms < 4000, `flowFiles took ${Math.round(whole.ms)} ms`);
+  assert.equal(Object.keys(whole.r).length, 2 + f.pages.length + Object.keys(f.fields).length, 'the index, /flow/patterns.md, each page and field');
+  // Grounding: only the stretch's pages and fields.
+  const stretch = timed(() => flowFiles(f, { grounding: { route: { answers: [] } } }));
+  assert.ok(stretch.ms < 4000, `flowFiles took ${Math.round(stretch.ms)} ms`);
+  assert.ok(Object.keys(stretch.r).length < Object.keys(whole.r).length / 4);
 });
 
 test('headOf: the first lines that fit, the offset read_file starts the rest from, and a first line too long cut', () => {
@@ -71,29 +73,22 @@ test('headOf: the first lines that fit, the offset read_file starts the rest fro
   assert.equal(headOf('😀😀', 3, '/x').text, '😀', 'never half a character');
 });
 
-test('the assistant starts from the first part of a long procedure and draft, is told where the rest is, and the person sees all of it', async () => {
+test('a long procedure: the assistant starts from the stretch it grounds, not the whole, and the person sees all it is sent', async () => {
   const f = flow();
   const procedure = procedureText(near.doc);
   const index = flowIndex(f);
   assert.ok((procedure.length + index.length) / CHARS_PER_TOKEN > 150000, 'whole, the start would be most of a 200k conversation');
-  const gw = scriptedGateway([
-    { calls: [call('read_file', { file_path: '/procedure/procedure.md', offset: 0, limit: 1 })] },
-    { text: 'I have the start of the procedure.' },
-  ]);
+  const gw = scriptedGateway([{ text: 'I have the start of the procedure.' }]);
   const host = makeHost({ flow: f, api: 'anthropic-messages', gateway: gw.fetch, systems });
   const session = createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT });
   const result = await session.start();
   assert.equal(result.ok, true, result.error);
   const start = host.previews.find((p) => p.purpose === 'assistant-start');
-  assert.equal(start.parts.find((p) => p.id === 'procedure').text, procedure, 'the person sees the whole procedure');
+  const shown = start.parts.find((p) => p.id === 'procedure').text;
+  assert.ok(shown.length < procedure.length / 4, `the stretch's steps only: ${shown.length} of ${procedure.length} characters`);
   const first = gw.requests[0].body.messages[0].content.map((c) => c.text ?? '').join('');
-  assert.ok(first.length < 200000 * (START_SHARE.procedure + START_SHARE.flow) * CHARS_PER_TOKEN + 20000, `the start is ${first.length} characters`);
-  const m = /\[The procedure is long, (\d+) lines; lines 1 to (\d+) here: find what you need in \/procedure\/procedure\.md with grep, or read the rest with read_file, offset (\d+)\.\]/.exec(first);
-  assert.ok(m, 'it says where the rest of the procedure is');
-  assert.equal(m[2], m[3], 'the offset is the first line not given');
-  assert.match(first, /\[The draft is long, \d+ lines; lines 1 to \d+ here: find what you need in \/flow\/flow\.md with grep/);
-  const lines = procedure.split('\n');
-  assert.ok(first.includes(lines[Number(m[2]) - 1]) && !first.includes(`\n${lines[Number(m[2])]}\n`), 'the start ends at the line before the offset');
+  assert.ok(first.includes(shown), 'the person sees all the assistant is sent of the procedure');
+  assert.ok(first.length < 200000 * (START_SHARE.procedure + START_SHARE.flow) * CHARS_PER_TOKEN, `the start is ${first.length} characters`);
 });
 
 // ------------------------------------------------------------------ long pages

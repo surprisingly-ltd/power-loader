@@ -1,14 +1,14 @@
-// Flows drafted from a graph procedure (docs/plans/graph-procedures.md, *Flows: jumps, not conditions*): pages that say
-// where the case goes on to (go, next, end), powerloader-flow/3 and powerloader-steps/2, the checks on them, and
-// moveStep() keeping every route as it was.
+// Flows drafted from a procedure (docs/plans/graph-procedures.md, *Flows: jumps, not conditions*; one-model.md): pages
+// that say where the case goes on to (go, next, end), powerloader-flow/5 and powerloader-steps/4, the checks on them,
+// and moveStep() keeping every route as it was.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import '../../extension/lib/extract.js';
 import '../../extension/lib/locators.js';
 import { draftFromProcedure } from '../../extension/lib/procedures.js';
-import { FLOW_SCHEMA, FLOW_SCHEMA_3, compileFlow, exportFlow, flowSchemaFor, importFlow, isGraphFlow, journeyOf, moveStep, removePage, validateFlow } from '../../extension/lib/flows.js';
-import { STEPS_SCHEMA, STEPS_SCHEMA_2, validateSteps } from '../../extension/lib/journey.js';
+import { FLOW_SCHEMA, compileFlow, exportFlow, flowSchemaFor, importFlow, isJumpPage, journeyOf, moveStep, removePage, validateFlow } from '../../extension/lib/flows.js';
+import { STEPS_SCHEMA, validateSteps } from '../../extension/lib/journey.js';
 
 const fixture = (f) => JSON.parse(readFileSync(new URL(`../../fixtures/procedures/valid/${f}`, import.meta.url), 'utf8'));
 const drafted = (f) => draftFromProcedure(fixture(f), { at: '2026-01-01T00:00:00.000Z' }).flow;
@@ -25,21 +25,19 @@ const ways = (flow, answers = {}) => {
   }));
 };
 
-test('a flow drafted from a graph is powerloader-flow/3, its steps powerloader-steps/2; a tree’s stay as they were', () => {
-  const flow = drafted('joins-and-back.json');
-  assert.ok(isGraphFlow(flow));
-  assert.equal(flowSchemaFor(flow), FLOW_SCHEMA_3);
-  assert.equal(exportFlow(flow).schema, FLOW_SCHEMA_3);
-  const steps = compileFlow(flow).files['steps.json'];
-  assert.equal(steps.schema, STEPS_SCHEMA_2);
-  assert.deepEqual(validateSteps(steps, flow.fields), []);
-  const tree = drafted('tree-as-graph.json');
-  assert.ok(!isGraphFlow(tree));
-  assert.equal(flowSchemaFor(tree), FLOW_SCHEMA);
-  assert.equal(compileFlow(tree).files['steps.json'].schema, STEPS_SCHEMA);
+test('every flow is powerloader-flow/5, its steps powerloader-steps/4: one drafted from a procedure with joins or without', () => {
+  for (const f of ['joins-and-back.json', 'tree-as-graph.json']) {
+    const flow = drafted(f);
+    assert.ok(flow.pages.some(isJumpPage), `${f}: its pages say where the case goes on to`);
+    assert.equal(flowSchemaFor(flow), FLOW_SCHEMA);
+    assert.equal(exportFlow(flow).schema, FLOW_SCHEMA);
+    const steps = compileFlow(flow).files['steps.json'];
+    assert.equal(steps.schema, STEPS_SCHEMA);
+    assert.deepEqual(validateSteps(steps, flow.fields), []);
+  }
 });
 
-test('a graph flow’s jumps go through export and import, following new page ids; an older file that has them is refused', () => {
+test('a flow’s jumps go through export and import, following new page ids; an older file is read as this version', () => {
   const flow = drafted('joins-and-back.json');
   const doc = exportFlow(flow);
   const back = importFlow(structuredClone(doc));
@@ -50,7 +48,7 @@ test('a graph flow’s jumps go through export and import, following new page id
     assert.equal(q.end, p.end);
     assert.deepEqual(q.go, p.go && { field: p.go.field, to: Object.fromEntries(Object.entries(p.go.to).map(([k, v]) => [k, same.get(v)])) });
   }
-  assert.throws(() => importFlow({ ...structuredClone(doc), schema: 'powerloader-flow/2' }), /only powerloader-flow\/3 holds/);
+  assert.equal(importFlow({ ...structuredClone(doc), schema: 'powerloader-flow/2' }).schema, FLOW_SCHEMA);
 });
 
 test('validateFlow(): a jump goes to a later page the flow has, by an option of a choice field, and next or end, not both', () => {
@@ -101,24 +99,29 @@ test('moveStep() in a graph flow writes next where a page no longer has its way 
   routes.forEach((a, n) => assert.deepEqual(ways(flow, a), was[n]));
 });
 
-test('moveStep() in a tree flow is as it was: any two pages swap', () => {
+test('moveStep() in a flow with no jumps: any two pages swap, as the way through it is just their order', () => {
   const flow = drafted('tree-as-graph.json');
+  for (const p of flow.pages) { delete p.go; delete p.next; delete p.end; }
   const before = order(flow);
+  const k = before.at(-2);
+  assert.equal(moveStep(flow, k, 1), true);
+  assert.equal(moveStep(flow, k, -1), true);
+  assert.deepEqual(order(flow), before);
   assert.equal(moveStep(flow, before[1], -1), true);
   assert.deepEqual(order(flow), [before[1], before[0], ...before.slice(2)]);
   assert.ok(flow.pages.every((p) => p.next === undefined && p.end === undefined));
 });
 
-test('steps.json version 2: go, next and end only there, each to a later step, go by a field’s options', () => {
+test('steps.json: go, next and end, each to a later step, go by a field’s options', () => {
   const fields = { q: { label: 'Q', type: 'choice', options: ['Yes', 'No'] } };
   const step = (id, extra = {}) => ({ id, name: id, role: 'guide', text: '', links: [], ...extra });
   const doc = (schema, ...steps) => ({ schema, steps });
-  assert.deepEqual(validateSteps(doc(STEPS_SCHEMA_2, step('a', { go: { field: 'q', to: { No: 'c' } } }), step('b', { end: true }), step('c', { next: 'd' }), step('d')), fields), []);
-  assert.match(validateSteps(doc(STEPS_SCHEMA, step('a', { next: 'b' }), step('b')), fields).join('\n'), /need \{ schema: "powerloader-steps\/2" \}/);
-  assert.match(validateSteps(doc(STEPS_SCHEMA_2, step('a'), step('b', { next: 'a' })), fields).join('\n'), /"next" must be the id of a step after it/);
-  assert.match(validateSteps(doc(STEPS_SCHEMA_2, step('a', { go: { field: 'q', to: { Maybe: 'b' } } }), step('b')), fields).join('\n'), /"Maybe", which isn’t one of q’s options/);
-  assert.match(validateSteps(doc(STEPS_SCHEMA_2, step('a', { next: 'b', end: true }), step('b')), fields).join('\n'), /"next" or "end", not both/);
-  assert.match(validateSteps(doc(STEPS_SCHEMA_2, step('a', { end: 'yes' })), fields).join('\n'), /"end" must be true/);
+  assert.deepEqual(validateSteps(doc(STEPS_SCHEMA, step('a', { go: { field: 'q', to: { No: 'c' } } }), step('b', { end: true }), step('c', { next: 'd' }), step('d')), fields), []);
+  assert.match(validateSteps(doc('powerloader-steps/2', step('a', { next: 'b' }), step('b')), fields).join('\n'), /steps\.json must be \{ schema: "powerloader-steps\/4"/, 'an older version isn’t read');
+  assert.match(validateSteps(doc(STEPS_SCHEMA, step('a'), step('b', { next: 'a' })), fields).join('\n'), /"next" must be the id of a step after it/);
+  assert.match(validateSteps(doc(STEPS_SCHEMA, step('a', { go: { field: 'q', to: { Maybe: 'b' } } }), step('b')), fields).join('\n'), /"Maybe", which isn’t one of q’s options/);
+  assert.match(validateSteps(doc(STEPS_SCHEMA, step('a', { next: 'b', end: true }), step('b')), fields).join('\n'), /"next" or "end", not both/);
+  assert.match(validateSteps(doc(STEPS_SCHEMA, step('a', { end: 'yes' })), fields).join('\n'), /"end" must be true/);
 });
 
 test('compiling: each step keeps where it goes on to', () => {

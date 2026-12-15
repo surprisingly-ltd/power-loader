@@ -1,0 +1,100 @@
+{
+  "schema": "powerloader-profile/2",
+  "id": "fill/rent-review",
+  "kind": "fill",
+  "name": "Rent support review",
+  "version": "v1",
+  "form": {
+    "id": "rsr",
+    "version": "v1"
+  },
+  "match": [
+    "http://localhost:8787/demo/rent-review.html*"
+  ],
+  "urlPattern": "http://localhost:8787/demo/rent-review.html",
+  "fields": [
+    {
+      "target": "page.locator('#r-client')",
+      "value": "CaseData.clientId"
+    },
+    {
+      "target": "page.locator('#r-first')",
+      "value": "CaseData.firstName"
+    },
+    {
+      "target": "page.locator('#r-last')",
+      "value": "CaseData.lastName"
+    },
+    {
+      "target": "page.locator('#r-dob')",
+      "value": "CaseData.dob"
+    },
+    {
+      "target": "page.locator('#r-nino')",
+      "value": "CaseData.nino"
+    },
+    {
+      "target": "page.locator('#r-address')",
+      "value": "CaseData.address"
+    },
+    {
+      "target": "page.locator('#r-postcode')",
+      "value": "CaseData.postcode"
+    },
+    {
+      "target": "page.locator('#r-tenancy')",
+      "value": "CaseData.tenancyRef"
+    },
+    {
+      "target": "page.locator('#r-rent')",
+      "value": "CaseData.monthlyRent"
+    },
+    {
+      "target": "page.locator('#r-arrears')",
+      "value": "CaseData.arrears"
+    },
+    {
+      "target": "page.locator('#r-start')",
+      "value": "CaseData.tenancyStart"
+    },
+    {
+      "target": "page.locator('#r-type')",
+      "value": "CaseData.tenancyType"
+    },
+    {
+      "target": "page.locator('#r-end')",
+      "value": "CaseData.tenancyEndDate"
+    },
+    {
+      "target": "page.locator('#r-status')",
+      "value": "CaseData.employmentStatus"
+    },
+    {
+      "target": "page.locator('#r-employer')",
+      "value": "CaseData.currentEmployer"
+    },
+    {
+      "target": "page.locator('#r-income')",
+      "value": "CaseData.weeklyIncome"
+    },
+    {
+      "target": "page.locator('#r-change')",
+      "value": "CaseData.changeEffectiveDate"
+    },
+    {
+      "target": "page.locator('#r-new-income')",
+      "value": "CaseData.newWeeklyIncome"
+    },
+    {
+      "target": "page.locator('#r-reason')",
+      "value": "CaseData.reason"
+    }
+  ],
+  "expect": [
+    {
+      "check": "expect(page.locator('form#rent-review')).not.toHaveCount(0)",
+      "kind": "page",
+      "message": "This isn’t the page this template reads"
+    }
+  ]
+}

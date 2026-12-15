@@ -2,7 +2,7 @@
   "about": "The flow draftFromProcedure() must give for valid/joins-and-back.json with the inputs below (fields: a library fields.json; systems: this computer’s addresses). flow.procedure.doc, the copy of the procedure, is left out here and checked by the test.",
   "input": {},
   "flow": {
-    "schema": "powerloader-flow/1",
+    "schema": "powerloader-flow/5",
     "id": "f-arrears-graph",
     "name": "Arrears chase as a graph",
     "guidance": "",

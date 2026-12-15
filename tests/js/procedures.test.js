@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { DESCRIBED, KINDS, LIMITS, PROCEDURES, SCHEMA, SCHEMA_2, SCHEMA_3, procedureSchemaFor, unreachedSteps, describedId, procedureFromAnswer, procedureMatches, byGroup, bySource, draftFromProcedure, groupOf, isGroupId, MAX_GROUP_NAME, flattenSteps, kindOf, readProcedure, searchText, startLabel, stepLimit, tabName, validateProcedure } from '../../extension/lib/procedures.js';
+import { DESCRIBED, KINDS, LIMITS, PROCEDURES, SCHEMA, SCHEMA_2, SCHEMA_3, unreachedSteps, upgradeProcedure, addImported, describedId, procedureFromAnswer, procedureMatches, byGroup, bySource, draftFromProcedure, groupOf, isGroupId, MAX_GROUP_NAME, flattenSteps, kindOf, readProcedure, searchText, startLabel, tabName, validateProcedure } from '../../extension/lib/procedures.js';
 import { procedureLink } from '../../extension/lib/flows.js';
 import { TYPES } from '../../extension/lib/fields.js';
 
@@ -54,12 +54,13 @@ test('a kind this version doesn’t know is treated as other, keeping its kind',
   assert.equal(kindOf(copy.steps[1], { ...copy, schema: 'powerloader-procedure/2' }), 'wait');
 });
 
-test('the checker says which version a file needs: version 2 for what only it holds, version 1 when nothing needs 2', () => {
+test('the checker says when a version 1 file holds what only a later version does: make it version 3', () => {
   const base = { schema: 'powerloader-procedure/1', id: 'p', name: 'P', steps: [{ id: 's1', kind: 'other', text: 'Do it', url: 'https://intranet.example.org/p#s1' }] };
-  assert.deepEqual(validateProcedure(base).warnings, ['Version 1 can’t hold a step’s url: make the schema "powerloader-procedure/2" (read by Power Loader after 1.5.1)']);
+  assert.deepEqual(validateProcedure(base).warnings, ['Version 1 can’t hold a step’s url: make the schema "powerloader-procedure/3"']);
   assert.deepEqual(validateProcedure({ ...base, schema: 'powerloader-procedure/2' }).warnings, []);
   const plain = { ...base, schema: 'powerloader-procedure/2', steps: [{ id: 's1', kind: 'other', text: 'Do it' }] };
-  assert.deepEqual(validateProcedure(plain).warnings, ['Nothing in this procedure needs version 2: write it as "powerloader-procedure/1", which Power Loader 1.5.1 reads too']);
+  assert.deepEqual(validateProcedure(plain).warnings, [], 'never told to write an older version');
+  assert.deepEqual(validateProcedure({ ...plain, schema: SCHEMA_3 }).warnings, []);
   // A date a month doesn't have is refused, as the flow refuses it.
   const dated = { ...plain, values: [{ id: 'd', name: 'Date', type: 'date' }], steps: [{ id: 's1', kind: 'read', text: 'Note the date', reads: ['d'] }, { id: 's2', kind: 'decide', text: 'Before?', answers: [{ answer: 'Yes', when: { value: 'd', before: '2026-02-30' } }, { answer: 'No' }] }] };
   assert.ok(validateProcedure(dated).errors.length, 'the 30th of February');
@@ -105,11 +106,11 @@ const VALID_WARNINGS = {
     'Step s4\'s check has a key this version doesn\'t use, "strict": it is ignored',
     'Step s5\'s email has a key this version doesn\'t use, "bcc": it is ignored',
     'Step s6, answer 1, has a key this version doesn\'t use, "confidence": it is ignored',
-    'Version 1 can’t hold a wait: make the schema "powerloader-procedure/2" (read by Power Loader after 1.5.1)',
+    'Version 1 can’t hold a wait: make the schema "powerloader-procedure/3"',
   ],
   // Version 1 reads as before: a version 2 key is a key it doesn't use, and the value only a derive used is unused.
   'when-in-version-1.json': ['s3', 's4', 's4', 's6', 's7', 's12'].map((st, i, all) => `Step ${st}, answer ${all.slice(0, i).includes(st) ? 2 : 1}, has a key this version doesn't use, "when": it is ignored`)
-    .concat('Value monthlyCharge isn\'t used by any step', 'Version 1 can’t hold an answer’s when: make the schema "powerloader-procedure/2" (read by Power Loader after 1.5.1)'),
+    .concat('Value monthlyCharge isn\'t used by any step', 'Version 1 can’t hold an answer’s when: make the schema "powerloader-procedure/3"'),
   'worked-out.json': [],
 };
 
@@ -154,7 +155,7 @@ test('the at-limits fixture is exactly at every limit, so one more of anything i
 });
 
 test('the limits are the plan’s', () => {
-  assert.deepEqual(LIMITS, { url: 2000, steps: 1000, depth: 10, answers: [2, 40], text: 5000, name: 120, values: 500, uses: 100, intro: 20000, systems: 50, bytes: 500_000, graphSteps: 2000 });
+  assert.deepEqual(LIMITS, { url: 2000, steps: 2000, depth: 10, answers: [2, 40], text: 5000, name: 120, values: 500, uses: 100, intro: 20000, systems: 50, bytes: 500_000 });
   assert.equal(SCHEMA, 'powerloader-procedure/1');
 });
 
@@ -439,31 +440,38 @@ const graph = (steps) => ({ schema: SCHEMA_3, id: 'g', name: 'G', steps });
 const other = (id, extra = {}) => ({ id, kind: 'other', text: `Step ${id}`, ...extra });
 const decide = (id, answers) => ({ id, kind: 'decide', text: `Decide ${id}`, answers });
 
-test('a procedure with next or end is version 3; without, as low a version as before', () => {
-  assert.equal(procedureSchemaFor(fixture('joins.json')), SCHEMA_3);
-  assert.equal(procedureSchemaFor(fixture('joins-and-back.json')), SCHEMA_3);
-  assert.equal(procedureSchemaFor(fixture('tree-as-graph.json')), SCHEMA);
-  assert.equal(procedureSchemaFor(fixture('worked-out.json')), SCHEMA_2);
-  assert.equal(procedureSchemaFor(graph([other('a', { end: true })])), SCHEMA_3);
-  assert.equal(procedureSchemaFor(graph([decide('a', [{ answer: 'Yes', next: 'b' }, { answer: 'No' }]), other('b')])), SCHEMA_3);
+test('a version 1 or 2 procedure imported is kept as version 3, read as it said; a version 3 one as it is', () => {
+  for (const f of ['tree-as-graph.json', 'worked-out.json', 'when-in-version-1.json', 'joins.json', 'unknown-kind.json']) {
+    const doc = fixture(f);
+    const up = upgradeProcedure(doc);
+    assert.equal(up.schema, SCHEMA_3, f);
+    assert.deepEqual(validateProcedure(up).errors, [], f);
+    assert.ok(!validateProcedure(up).warnings.some((w) => /make the schema/.test(w)), `${f}: ${validateProcedure(up).warnings}`);
+    assert.deepEqual(draftFromProcedure(up, {}).flow.pages.map((x) => x.procedure), draftFromProcedure(doc, {}).flow.pages.map((x) => x.procedure), `${f}: drafts as it did`);
+  }
+  // Version 1 has no answer's when: left out, as version 1 reads it.
+  const v1 = upgradeProcedure(fixture('when-in-version-1.json'));
+  assert.ok(flattenSteps(v1).every(({ step }) => !(step.answers || []).some((a) => 'when' in a)));
+  const { list, results } = addImported([], [{ name: 'p.json', text: JSON.stringify(fixture('worked-out.json')) }], '2026-12-15T00:00:00.000Z');
+  assert.equal(results[0].ok, true);
+  assert.equal(list[0].doc.schema, SCHEMA_3);
 });
 
-test('the checker says which version a graph needs, and when it doesn’t need version 3', () => {
-  // Version 3 with nothing of its own: version 1 is enough.
-  assert.deepEqual(validateProcedure({ ...fixture('tree-as-graph.json'), schema: SCHEMA_3 }).warnings, ['Nothing in this procedure needs version 3: write it as "powerloader-procedure/1", which Power Loader 1.5.1 reads too']);
-  // Version 3 with only version 2's: version 2 is enough, and 1.6.0 reads it.
-  assert.deepEqual(validateProcedure({ ...fixture('worked-out.json'), schema: SCHEMA_3 }).warnings, ['Nothing in this procedure needs version 3: write it as "powerloader-procedure/2", which Power Loader 1.6.0 reads too']);
+test('the checker says what a version 1 or 2 file can’t hold, and that version 3 holds it', () => {
+  // Version 3 with nothing of its own: never told to write an older version.
+  assert.deepEqual(validateProcedure({ ...fixture('tree-as-graph.json'), schema: SCHEMA_3 }).warnings, []);
+  assert.deepEqual(validateProcedure({ ...fixture('worked-out.json'), schema: SCHEMA_3 }).warnings, []);
   // Version 2 with a jump: its next is a key it doesn't use, ignored (so the answer has nothing), and the file needs version 3.
   const two = { ...graph([decide('a', [{ answer: 'Yes', next: 'c' }, { answer: 'No' }]), other('b'), other('c', { end: true })]), schema: SCHEMA_2 };
   assert.deepEqual(validateProcedure(two), { errors: [], warnings: [
     'Step a, answer 1, has a key this version doesn\'t use, "next": it is ignored',
     'Step a is a decision whose answers all have no steps',
     'Step c has a key its kind doesn\'t use, "end": it is ignored',
-    'Version 2 can’t hold an answer’s next, a step’s end: make the schema "powerloader-procedure/3" (read by Power Loader after 1.6.0)',
+    'Version 2 can’t hold an answer’s next, a step’s end: make the schema "powerloader-procedure/3"',
   ] });
   // Version 1 with a wait and a jump: both are named.
   const one = { ...graph([other('a', { next: 'c' }), { id: 'b', kind: 'wait', text: 'Wait', days: 7 }, other('c')]), schema: SCHEMA };
-  assert.equal(validateProcedure(one).warnings.at(-1), 'Version 1 can’t hold a wait, a step’s next: make the schema "powerloader-procedure/3" (read by Power Loader after 1.6.0)');
+  assert.equal(validateProcedure(one).warnings.at(-1), 'Version 1 can’t hold a wait, a step’s next: make the schema "powerloader-procedure/3"');
 });
 
 test('a version 1 or 2 file with next is read as before: next is ignored, and drafts as it did', () => {
@@ -651,7 +659,7 @@ test('a procedure the AI wrote from a description: the person’s name, an id fr
   const { doc, errors, warnings } = procedureFromAnswer(answer, { name: '  Rent arrears help  ' });
   assert.deepEqual(errors, []);
   assert.deepEqual(warnings, []);
-  assert.equal(doc.schema, SCHEMA);
+  assert.equal(doc.schema, SCHEMA_3);
   assert.equal(doc.id, 'described-rent-arrears-help');
   assert.equal(doc.name, 'Rent arrears help');
   assert.equal(doc.intro, 'Ask [first name] in the rents team if unsure.');
@@ -711,15 +719,13 @@ test('a procedure that isn’t an object is refused', () => {
   assert.deepEqual(validateProcedure([]).errors, ['A procedure must be a JSON object']);
 });
 
-test('a graph (version 3) may have 2000 steps; a tree keeps 1000, as 1.6.0 checks it', () => {
+test('a procedure may have 2000 steps, counting nested ones, whatever its version', () => {
   const steps = (n, schema) => ({
     schema, id: 'long', name: 'Long',
     steps: Array.from({ length: n }, (_, i) => ({ id: `s${i + 1}`, kind: 'other', text: `Step ${i + 1}`, ...(schema === SCHEMA_3 && i === n - 1 ? { end: true } : {}) })),
   });
-  assert.equal(LIMITS.graphSteps, 2000);
-  assert.deepEqual(validateProcedure(steps(LIMITS.graphSteps, SCHEMA_3)).errors, []);
-  assert.match(validateProcedure(steps(LIMITS.graphSteps + 1, SCHEMA_3)).errors.join(), /2001 steps counting nested ones: at most 2000/);
-  assert.match(validateProcedure(steps(LIMITS.steps + 1, SCHEMA_2)).errors.join(), /1001 steps counting nested ones: at most 1000 \(2000 for a graph, version 3\)/);
-  assert.equal(stepLimit(steps(5, SCHEMA_2)), 1000);
-  assert.equal(stepLimit(steps(5, SCHEMA_3)), 2000);
+  assert.equal(LIMITS.steps, 2000);
+  assert.deepEqual(validateProcedure(steps(LIMITS.steps, SCHEMA_3)).errors, []);
+  assert.match(validateProcedure(steps(LIMITS.steps + 1, SCHEMA_3)).errors.join(), /2001 steps counting nested ones: at most 2000$/);
+  assert.match(validateProcedure(steps(LIMITS.steps + 1, SCHEMA_2)).errors.join(), /2001 steps counting nested ones: at most 2000$/);
 });

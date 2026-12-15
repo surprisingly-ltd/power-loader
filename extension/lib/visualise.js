@@ -218,7 +218,7 @@ export function flowGraph(items, fields = {}) {
 
 /**
  * A graph flow's pages (or a graph's steps) as a graph: each page a node, in order; an edge for each answer its go
- * names (when: the answer), one for its own way (Otherwise, when its answers don't cover the field's options), and a
+ * names (when: the answer), one for its own way (the answer left, or Otherwise, when its answers don't cover the field's options), and a
  * next or an end in place of the page after it. A page that goes back has its edge back (back: true) and carries on
  * by its next. A page where the flow stops for now (cut) leads nowhere.
  */
@@ -242,7 +242,9 @@ function graphFlowGraph(items, fields) {
     for (const [answer, to] of answers) edge(it.id, to, answer, { when: { field: it.go.field, is: 'equals', value: answer }, ...jump(to) });
     const opts = Array.isArray(fields[it.go.field]?.options) ? fields[it.go.field].options.map(String) : [];
     const covered = opts.length > 0 && opts.every((o) => answers.some(([a]) => a === o));
-    if (!covered) edge(it.id, own, answers.length ? 'Otherwise' : '', { when: { field: it.go.field, not: answers.map(([a]) => ({ field: it.go.field, is: 'equals', value: a })) }, ...jump(own) });
+    // Its own way, by the one answer left when only one is (No, past a Yes that jumps), else Otherwise.
+    const left = opts.filter((o) => !answers.some(([a]) => a === o));
+    if (!covered) edge(it.id, own, !answers.length ? '' : left.length === 1 ? left[0] : 'Otherwise', { when: { field: it.go.field, not: answers.map(([a]) => ({ field: it.go.field, is: 'equals', value: a })) }, ...jump(own) });
   });
   return { nodes, edges };
 }

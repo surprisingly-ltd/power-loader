@@ -10,7 +10,7 @@ import { writeSteps } from '../../extension/lib/assistant/tools.js';
 import { draftFromProcedure, externalWords, markExternal, markInBrowser } from '../../extension/lib/procedures.js';
 import { externalKeys, newFlow, pageOf, validateFlow } from '../../extension/lib/flows.js';
 import { scriptedGateway } from '../tools/fake-gateway.mjs';
-import { bundle, makeHost, PROMPT, RSR, call, draftOf, pageWrite } from './helpers/assistant.js';
+import { bundle, makeHost, PROMPT, RSR, call, draftOf, pageWrite, RSR_ROUTE } from './helpers/assistant.js';
 
 globalThis.fetch = () => { throw new Error('globalThis.fetch was used, not the assistant’s fetch'); };
 const roles = (flow, ids) => ids.map((id) => pageOf(flow, id).role);
@@ -92,7 +92,7 @@ test('open_page answered “It’s an external application”: what changed is s
   ];
   const gw = scriptedGateway(script);
   const host = makeHost({ gateway: gw.fetch, answers: [{ external: true }], systems: {} });
-  const session = createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT });
+  const session = createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT, route: RSR_ROUTE });
   const result = await session.start();
   assert.equal(result.ok, true, result.error);
   assert.equal(host.asked.length, 1, 'asked once');
@@ -119,7 +119,7 @@ test('an external step’s fields reordered through its page file: only its own 
   const order = [...keys].reverse();
   const gw = scriptedGateway([{ calls: [pageWrite('p-s36', { fields: order })] }, { calls: [pageWrite('p-s9', { fields: ['ref'] })] }, { text: 'Done.' }]);
   const host = makeHost({ flow, gateway: gw.fetch });
-  const session = createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT });
+  const session = createSession({ bundle, host, flowId: 'f', systemPrompt: PROMPT, route: RSR_ROUTE });
   assert.equal((await session.start()).ok, true);
   assert.deepEqual(externalKeys(pageOf(host.flowNow, 'p-s36')), order);
   assert.match(JSON.stringify(gw.requests[2].body.messages.slice(-2)), /isn’t a form in an external application/);

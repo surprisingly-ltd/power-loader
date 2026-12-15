@@ -1,0 +1,221 @@
+{
+  "schema": "powerloader-library/1",
+  "format": 3,
+  "commit": "d6a27ba",
+  "message": "Demo library for the fictional Northshire pages",
+  "approvedHosts": [
+    "localhost:8787",
+    "127.0.0.1:8787"
+  ],
+  "sources": {
+    "northshire-handbook": {
+      "name": "Northshire Handbook"
+    }
+  },
+  "files": [
+    {
+      "path": "access.json",
+      "sha256": "232243c7bc234465000f61851805644dd856ec4b2a50830b9ab40474e04ad729"
+    },
+    {
+      "path": "context/systems/harbourHomes.md",
+      "sha256": "553af323dd76434feb365f950dd3d7c0a8dbf83e63722ed55c5623b37321e293"
+    },
+    {
+      "path": "fields.json",
+      "sha256": "8a9453ab617f85defb5e306732a640c6f0c62febbebaf8a0b5c4890410745886"
+    },
+    {
+      "path": "flows/change-of-circumstances.flow.json",
+      "sha256": "a6f98cb7897b8abeb5202ba0ec050474738b5cb4856da6a275a39f6b6b3427fd"
+    },
+    {
+      "path": "flows/discretionary-housing-payment.flow.json",
+      "sha256": "b76fc08bfbaf51a2fe5fcafa4e40cefb5b865ab46030e08eefdf94291b0295a2"
+    },
+    {
+      "path": "flows/housing-support-referral.flow.json",
+      "sha256": "a1c86017ebe51363fd5bf368c91b1de0cdebf32c027389389e206c287a9de3eb"
+    },
+    {
+      "path": "flows/inbox-triage.flow.json",
+      "sha256": "a53102bce85130ea5ded00b5bfaaf187fb1f8e520169ffebf935005533656bf5"
+    },
+    {
+      "path": "flows/rent-support-review-messages-as-data.flow.json",
+      "sha256": "2924f4df050eac0ed0447b8fd4beeacb9e2c6b78ef0767cb194cea4589e6a76d"
+    },
+    {
+      "path": "flows/rent-support-review.flow.json",
+      "sha256": "f58c1d8279ee70c794228ceb24bbd7a5b1fce7af53c49fd3a72292b155a2b6bd"
+    },
+    {
+      "path": "forms/coc.json",
+      "sha256": "62a516480790d7f1f20a54c6a5ee5a5c3c3940ab57b8a3217bf0d88a8ece74d4"
+    },
+    {
+      "path": "forms/dhp.json",
+      "sha256": "0fe63cddc6f5e79d0824220d649ef4590b78a93540bcd3a4643d8dcbb782122d"
+    },
+    {
+      "path": "forms/hsr.json",
+      "sha256": "3c6611e64acf4847a3405af4e586906a3723a361890c7087dd0ae63e612c731f"
+    },
+    {
+      "path": "forms/rsr.json",
+      "sha256": "f780bf8f4019754f260c9645c6120ff478384f13bef6e607332a318f75a5d1f5"
+    },
+    {
+      "path": "privacy.json",
+      "sha256": "62fae0bb38d0504fe9c23513bcee2a6a4db0598d0358dfe1a113a5afe18776b2"
+    },
+    {
+      "path": "procedures/northshire-handbook/arrears-chase.json",
+      "sha256": "fe1cebca20d1bf8d36f2dd6c3079310bf65df43188b56123aae670de82c06817"
+    },
+    {
+      "path": "procedures/northshire-handbook/arrears-recovery.json",
+      "sha256": "191590931506cb0f6ffb9cf5dc0be259d5ff04e2f874fad44fd33c442edffadf"
+    },
+    {
+      "path": "procedures/northshire-handbook/change-of-circumstances.json",
+      "sha256": "69db4ff176164032246710e655c57fb6987ed2535cfac4d726b4ec99952c958d"
+    },
+    {
+      "path": "procedures/northshire-handbook/council-tax-support.json",
+      "sha256": "f949fae3d694dc4942ca32eb2385c7538bbccdf7221cb1a2e0c65b820a5959fd"
+    },
+    {
+      "path": "procedures/northshire-handbook/hardship-fund.json",
+      "sha256": "bb08a2d8a087f0d2dfa0653abf9502ce67f6583389bd1518a725b7ead8798c80"
+    },
+    {
+      "path": "procedures/northshire-handbook/housing-costs-check.json",
+      "sha256": "0db4f1b439ff633ca66afc963a42cc68c04c75308ef2552805ea020a6aabe86e"
+    },
+    {
+      "path": "procedures/northshire-handbook/rent-support-review.json",
+      "sha256": "115556410925bcc2c80997e0163701e745c9c2fe13d6745237ef88dca80e4367"
+    },
+    {
+      "path": "procedures/northshire-handbook/tenancy-records-check.json",
+      "sha256": "d762a60ad8fd200029ac7669b9801a8926628ab5f69adfd8eb460b238ac19318"
+    },
+    {
+      "path": "procedures/northshire-handbook/tenancy-support-award.json",
+      "sha256": "0157ef0f632a74490e8d7c43db406b4a8778065f8ac3dd8421437ffbbded0234"
+    },
+    {
+      "path": "procedures/northshire-handbook/tenancy-sustainment.json",
+      "sha256": "57d86dadacf3d735c96abcfbb518a9985c20e99782c1c5b0cc3823217617f320"
+    },
+    {
+      "path": "profiles/documents/payslip.json",
+      "sha256": "6efa8c9d7fd750be9a28b28de518e86e19f19410857eefd474d22b1ab848fea5"
+    },
+    {
+      "path": "profiles/documents/tenancy-agreement.json",
+      "sha256": "bb1abd54e22e43126557db775550e3608ad2c0d85144ffc1b9b40cd48c5bbd44"
+    },
+    {
+      "path": "profiles/fill/dhp.json",
+      "sha256": "8a39bd098afc9b3ec2e2de1db90642dc4c0581f3cd5f443d28f4c8aeaad3b1e4"
+    },
+    {
+      "path": "profiles/fill/housing-referral.json",
+      "sha256": "334e845cc4640e7115246818798d7a7b6acee5434bb1417cc9ae22ae53cc438c"
+    },
+    {
+      "path": "profiles/fill/rent-review.json",
+      "sha256": "d0cf70833c116746153b0eefdb241e8ecb9642e33ba229ee5841183d6c912bc4"
+    },
+    {
+      "path": "profiles/pages/biv/employment.json",
+      "sha256": "2bef8266d1b626fe6dad47c26791ffe16084def32007da63ddd2c2fa16ed95b4"
+    },
+    {
+      "path": "profiles/pages/biv/income.json",
+      "sha256": "1c0fcde8b2ff6209614eadceee697634242893765a2a0da38eb7061d6421106d"
+    },
+    {
+      "path": "profiles/pages/cm/case-notes.json",
+      "sha256": "b70da02175a0204a9b2b610c87a809320f5e1d5bcb397a7d3fe8d2988d0487e1"
+    },
+    {
+      "path": "profiles/pages/cm/case.json",
+      "sha256": "15cb06589809f9716712cb6eeefde30a8a521ba632670119e7f44da553635f39"
+    },
+    {
+      "path": "profiles/pages/cm/client-record.json",
+      "sha256": "0317877d0123a35e27ebd28ef7083f157a7cb89a4490ea2cbea647a5f437f28e"
+    },
+    {
+      "path": "profiles/pages/cm/notes.json",
+      "sha256": "47e2c8e470f6c6f13de06266f973aa72401a39b7c57a48d5acb522978085bf08"
+    },
+    {
+      "path": "profiles/pages/harbour-homes/rent-account.json",
+      "sha256": "acc61dd2e349b74c65ef0bd467b6b4147ce0b2872d10f93b2a88ff0e4a0145c5"
+    },
+    {
+      "path": "profiles/pages/harbour-homes/tenancy.json",
+      "sha256": "453adb1f7eb960ed21c750a88ee03926d64e06f3344094d451ff538e3836bc48"
+    },
+    {
+      "path": "profiles/pages/messages/inbox-message.json",
+      "sha256": "a4406c46acfb8b8c40f77fb4bcb495d037053884d42f0bae28018e08253e1105"
+    },
+    {
+      "path": "profiles/pages/messages/inbox.json",
+      "sha256": "7b2fcc818ff33a3794968cc41416800828e0a47055ddb014968495fab3065e0b"
+    },
+    {
+      "path": "profiles/pages/messages/message.json",
+      "sha256": "24241974d8eaa071898b5efdbd66b0352356d405ebf652c5956e76cc9ded7e12"
+    },
+    {
+      "path": "profiles/pages/messages/messages-data.json",
+      "sha256": "2a6596743fa7da69e6693b24cb0a8aeb31c5b067da738f0326cb879f84c47d31"
+    },
+    {
+      "path": "profiles/pages/messages/referral.json",
+      "sha256": "ad68c3600176d2aecf0e808a48f3e99fa6ff5e9027b8dc1a203c3e6ff742d75d"
+    }
+  ],
+  "history": {
+    "profiles/pages/cm/client-record.json": [
+      {
+        "version": "v3",
+        "commit": "9b1e044",
+        "date": "2026-08-12",
+        "message": "Read preferred language"
+      },
+      {
+        "version": "v2",
+        "commit": "51c7a2d",
+        "date": "2026-03-03",
+        "message": "New Case Manager layout"
+      },
+      {
+        "version": "v1",
+        "commit": "0d4f1aa",
+        "date": "2026-01-09",
+        "message": "First version"
+      }
+    ],
+    "profiles/fill/dhp.json": [
+      {
+        "version": "v2",
+        "commit": "c3a91f0",
+        "date": "2026-10-16",
+        "message": "Add weekly income"
+      },
+      {
+        "version": "v1",
+        "commit": "7e20b5c",
+        "date": "2026-05-20",
+        "message": "First version"
+      }
+    ]
+  }
+}

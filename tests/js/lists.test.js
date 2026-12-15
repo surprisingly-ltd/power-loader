@@ -13,9 +13,9 @@ import { addClip, newCase, caseText, fieldState, fillStale, formProgress, remove
 import { deriveErrors, deriveText, workOut } from '../../extension/lib/logic.js';
 import { buildFillPlan, fillTargets, rowTarget } from '../../extension/lib/fill.js';
 import { SCHEMA, judgeFillTest, newFillDraft, picksOf, probeTarget, editPicks } from '../../extension/lib/drafts.js';
-import { applyFormAnswer, compileFlow, everyRow, exportFlow, formBoxes, flowSchemaFor, FLOW_SCHEMA, FLOW_SCHEMA_2, importFlow, newFlow, validateFlow } from '../../extension/lib/flows.js';
+import { applyFormAnswer, compileFlow, everyRow, exportFlow, formBoxes, flowSchemaFor, FLOW_SCHEMA, importFlow, newFlow, validateFlow } from '../../extension/lib/flows.js';
 import { validateLibraryProfile } from '../../extension/lib/library.js';
-import { SCHEMA as PROCEDURE_1, SCHEMA_2 as PROCEDURE_2, deriveWords, draftFromProcedure, procedureSchemaFor, readProcedure, validateProcedure } from '../../extension/lib/procedures.js';
+import { SCHEMA as PROCEDURE_1, deriveWords, draftFromProcedure, readProcedure, validateProcedure } from '../../extension/lib/procedures.js';
 import { procedureText } from '../../extension/lib/assistant/view.js';
 import { writeSteps } from '../../extension/lib/assistant/tools.js';
 import { procedureGraph } from '../../extension/lib/visualise.js';
@@ -316,15 +316,11 @@ test('a template’s list picks: read, rebuilt, probed on the first row', () => 
 
 test('procedure 2: a value with each, and a count, least or most of it; version 1 reads as before', () => {
   assert.deepEqual(validateProcedure(structuredClone(LISTS)), { errors: [], warnings: [] });
-  assert.equal(procedureSchemaFor(LISTS), PROCEDURE_2);
-  const noEach = structuredClone(LISTS);
-  for (const v of noEach.values) { delete v.each; delete v.derive; }
-  assert.equal(procedureSchemaFor({ ...noEach, steps: noEach.steps.map((s) => (s.kind === 'decide' ? { ...s, answers: s.answers.map(({ when, ...a }) => a) } : s)) }), PROCEDURE_1, 'without them, the lowest version');
   // A version 1 file with each: a key that version doesn't use, ignored, as before.
   const v1 = { schema: PROCEDURE_1, id: 'p', name: 'P', steps: [{ id: 's1', kind: 'read', text: 'Read each person', reads: ['memberName'] }], values: [{ id: 'memberName', name: 'Name', each: 'householdMember' }] };
   const r = readProcedure(JSON.stringify(v1));
   assert.deepEqual(r.errors, []);
-  assert.deepEqual(r.warnings, ['Value memberName has a key this version doesn\'t use, "each": it is ignored', 'Version 1 can’t hold a value’s each: make the schema "powerloader-procedure/2" (read by Power Loader after 1.5.1)']);
+  assert.deepEqual(r.warnings, ['Value memberName has a key this version doesn\'t use, "each": it is ignored', 'Version 1 can’t hold a value’s each: make the schema "powerloader-procedure/3"']);
   assert.equal(draftFromProcedure(r.doc, {}).flow.fields.memberName.each, undefined, 'drafted as version 1 reads it: one value, as before');
   assert.equal(deriveWords({ count: 'memberName' }, (id) => id), 'how many memberName');
 });
@@ -335,7 +331,7 @@ test('drafted, a value with each is a flow 2 field with each; the hardship demo�
   assert.equal(flow.fields.memberIncome.each, 'householdMember');
   assert.deepEqual(flow.fields.householdIncome.derive, { sum: ['memberIncome'] });
   assert.deepEqual(flow.fields.membersNoted.derive, { count: 'memberName' });
-  assert.equal(flowSchemaFor(flow), FLOW_SCHEMA_2);
+  assert.equal(flowSchemaFor(flow), FLOW_SCHEMA);
   assert.equal(flowSchemaFor({ ...flow, fields: { a: { label: 'A' } }, pages: [{ id: 'p1', role: 'input' }, { id: 'p2', role: 'output' }] }), FLOW_SCHEMA);
   assert.deepEqual(validateFlow(flow).filter((i) => i.severity === 'error' && /list|each/.test(`${i.code} ${i.message}`)), []);
   // Exported and imported: each kept.
@@ -425,7 +421,6 @@ test('write_steps: the assistant writes a value with each and a count of it; the
   });
   assert.match(said, /^The steps are written/);
   assert.equal(flow.fields.memberName.each, 'householdMember');
-  assert.equal(procedureSchemaFor(flow.procedure.doc), PROCEDURE_2);
   // A decision on the list itself is refused, with what to do instead.
   const bad = newFlow({ name: 'Household' });
   bad.pages = [];

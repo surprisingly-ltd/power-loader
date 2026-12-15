@@ -184,9 +184,11 @@ test('a procedure reads as its numbered steps, kinds and branches, values and wa
   assert.equal(doc.activeElement, byKey('proc-back'), 'focus on the way back');
   const warnings = byKey('proc-warnings');
   assert.match(warnings.textContent, /warning/);
-  assert.match(warnings.textContent, /doesn't know/);
+  assert.match(warnings.textContent, /doesn't use/);
   assert.ok(warnings.compareDocumentPosition(byKey('proc-make')) & window.Node.DOCUMENT_POSITION_FOLLOWING, 'warnings at the top');
-  assert.match(text('proc-steps'), /Other \(/, 'a kind this version doesn’t know is shown as other, with its own kind');
+  // Kept as version 3, read as its version 1 said: a wait, a kind version 1 didn't know, is other.
+  assert.equal(local.procedures.find((b) => b.id === 'evidence-wait').doc.schema, 'powerloader-procedure/3');
+  assert.match(text('proc-steps'), /2\. Other Wait up to 14 days/);
   byKey('proc-back').click();
   await until(() => byKey('proc-library'), 'back');
   assert.equal(doc.activeElement, byKey('proc-open-file-evidence-wait'), 'focus back on the procedure');
@@ -488,11 +490,9 @@ test('a step made under a question whose field is gone: always needed, said once
   await until(() => !flowOf().procedure.notes.some((n) => n.code === 'condition-lost') && !lost().length, 'dismissed');
   assert.equal(all('[data-key="proc-notes"] li').length, notes - 1);
   assert.match(doc.activeElement.dataset.key, /^proc-note-\d+-dismiss$/);
-  // The field back, with a condition that isn't the procedure's answer: said so; then the procedure's.
-  await updateFlow(flow.id, (f) => { f.fields[key] = def; f.pages.find((p) => p.id === 'p-s11').step.when = { field: key, is: 'equals', value: 'Yes' }; });
-  await until(() => text('proc-condition-s11') === 'Its condition isn’t the procedure’s answer', 'a changed condition');
-  await updateFlow(flow.id, (f) => { f.pages.find((p) => p.id === 'p-s11').step.when = { field: key, is: 'equals', value: 'No' }; });
-  await until(() => !byKey('proc-condition-s11'), 'conditioned again');
+  // The field back: no longer said.
+  await updateFlow(flow.id, (f) => { f.fields[key] = def; });
+  await until(() => !byKey('proc-condition-s11'), 'its question’s field there again');
 });
 
 test('What changed, between the copy the flow keeps and the library’s; Use this version', async () => {
@@ -670,26 +670,28 @@ test('a group of procedures is a row that opens to them, groups first; while sea
   await until(() => tabNamed('Procedures') && byKey('proc-group-northshire-handbook'), 'as it was');
 });
 
-test('a flow from a deep procedure, partly grounded: its routes, and pages not visited yet flagged, never a problem', async () => {
+test('a flow from a deep procedure, partly grounded: its pages grounded, and pages not visited yet flagged, never a problem', async () => {
   const { canonical } = await import('../../extension/lib/hash.js');
   tabNamed('Northshire Handbook')?.click();
   (await until(() => byKey('proc-open-library-arrears-recovery'), 'the procedure')).click();
   (await until(() => byKey('proc-make-by-rule'), 'Make it by rule')).click();
   const ofArrears = () => flowsOf(local).find((f) => f.procedure?.id === 'arrears-recovery');
-  await until(() => ofArrears() && byKey('fl-routes'), 'the flow, with its routes');
-  // Nothing grounded: every route not visited yet, and no problem for any page not made.
-  assert.equal(doc.querySelector('[data-key="fl-routes"] > summary').textContent, 'Routes: 0 of 9 grounded');
-  assert.equal(all('[data-key^="fl-route-"]').length, 9);
-  assert.match(text('fl-route-0'), /^Are the arrears more than two months’ rent\? No Not visited yet$/);
-  assert.match(text('fl-route-8'), /^Does a note say the client agreed to the housing element being paid to Harbour Homes\? No Not visited yet$/);
+  await until(() => ofArrears() && byKey('fl-routes'), 'the flow, with its pages grounded');
+  const { flowWay, routesOfFlow } = await import('../../extension/lib/flows.js');
+  const flow = ofArrears();
+  const pages = () => routesOfFlow(ofArrears());
+  // Nothing grounded but the pages that need nothing from a system (its emails), and no problem for any page not made.
+  const count = (list) => `Pages grounded: ${list.filter((r) => r.grounded).length} of ${list.length}.`;
+  assert.ok(text('fl-routes').startsWith(count(pages())));
+  const roleOf = (r) => flow.pages.find((p) => p.id === r.page).role;
+  assert.ok(pages().filter((r) => roleOf(r) === 'email').every((r) => r.grounded) && pages().filter((r) => ['input', 'output'].includes(roleOf(r))).every((r) => !r.grounded));
   assert.match(text('fl-not-visited'), /^Not visited yet: \d+ pages, on routes no case has taken\./);
   assert.ok(!all('.notice.bad').some((n) => /isn’t made yet/.test(n.textContent)), 'no page not made is shouted');
-  // Ground the deepest route (case 1035's), as grounding with that case would: six routes are grounded with it,
-  // as the others only add emails, and the date is kept.
-  const flow = ofArrears();
-  const deepest = 'r5=Yes>r8=Yes>r12=Yes>r17=Yes>r21=The claimant>r23=No>r26=No>r30=Yes';
-  const { routesOfFlow } = await import('../../extension/lib/flows.js');
-  const ids = routesOfFlow(flow).find((r) => r.key === deepest).pages;
+  // Ground the deepest way (case 1035's), as grounding with that case would: its pages grounded, and dated.
+  const deepest = { r5: 'Yes', r8: 'Yes', r12: 'Yes', r17: 'Yes', r21: 'The claimant', r23: 'No', r26: 'No', r30: 'Yes' };
+  const fieldOf = (st) => Object.keys(flow.fields).find((k) => flow.fields[k].procedure === st);
+  const answers = new Map(Object.entries(deepest).map(([st, v]) => [fieldOf(st), v]));
+  const ids = [...flowWay(flow, (f) => answers.get(f)).on];
   const reads = new Map(flattenSteps(flow.procedure.doc).map(({ step }) => [step.id, step.reads || []]));
   await updateFlow(flow.id, (f) => {
     for (const p of f.pages.filter((x) => ids.includes(x.id))) {
@@ -699,11 +701,10 @@ test('a flow from a deep procedure, partly grounded: its routes, and pages not v
       p.draft = { kind: 'extract', profile, tested: { ok: true, fields: {}, leaks: [], snapshot: canonical(profile) } };
     }
   });
-  await until(() => /Routes: 6 of 9 grounded/.test(doc.querySelector('[data-key="fl-routes"] > summary')?.textContent), 'six routes grounded');
+  await until(() => ids.every((id) => pages().find((r) => r.page === id)?.grounded) && text('fl-routes').startsWith(count(pages())), 'its pages grounded');
   const today = new Date().toISOString().slice(0, 10);
-  assert.deepEqual(ofArrears().procedure.grounded.map((g) => g.on), Array(6).fill(today));
-  assert.match(text('fl-route-4'), /✓ Grounded \d+ [A-Z][a-z]+$/);
-  assert.match(text('fl-route-3'), /Not visited yet$/, 'no Universal Credit: its form not made yet');
+  await until(() => ids.every((id) => (ofArrears().procedure.groundedPages || []).some((g) => g.page === id && g.on === today)), 'each dated');
+  assert.equal(ofArrears().procedure.grounded, undefined);
   const pill = () => doc.querySelector('[data-key="fl-not-visited"]').parentElement.querySelector('.sec-title .pill');
   // The procedure reads a value nothing uses: a real warning, still said. The employment status works out whether
   // the client is in work (r23), so it is used.
@@ -711,7 +712,8 @@ test('a flow from a deep procedure, partly grounded: its routes, and pages not v
   assert.deepEqual(all('.notice.warn').map((n) => n.textContent.split(/(?<=it)\b/)[0]).filter((t) => /gathered, but no form or email uses it/.test(t)).length, 1);
   assert.ok(!all('.notice.warn').some((n) => /^Employment status is gathered/.test(n.textContent)));
   await updateFlow(flow.id, (f) => { f.fields.clientId.manual = true; });
-  await until(() => pill().textContent === '✓ Ready for 6 of 9 routes', 'ready for the routes grounded');
-  assert.equal(pill().className, 'pill', 'neither green nor a warning: three routes are still to ground');
+  const grounded = () => pages().filter((r) => r.grounded).length;
+  await until(() => pill().textContent === `✓ Ready for ${grounded()} of ${pages().length} pages`, 'ready for the pages grounded');
+  assert.equal(pill().className, 'pill', 'neither green nor a warning: pages are still to ground');
   await storeFlows(browser.storage.local, flowsOf(local).filter((f) => f.procedure?.id !== 'arrears-recovery'));
 });

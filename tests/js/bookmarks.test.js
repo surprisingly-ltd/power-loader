@@ -37,6 +37,11 @@ const aCase = () => {
   for (const s of before) c.steps[s.id] = { done: true, at: '2026-12-12T09:00:00.000Z' };
   setManual(c, 'arrears', '1623.55');
   setManual(c, 'dob', '1983-07-19');
+  // The answers that take the case's way to the wait: worked out from these, or given.
+  setManual(c, 'employmentStatus', 'Not working');
+  setManual(c, 'isThereAnyoneElseInTheHouseholdYouHavenT', 'No');
+  setManual(c, 'theHouseholdSWeeklyIncomeEveryoneAddedUp', 'Under £700');
+  setManual(c, 'hasHarbourHomesServedANoticeOfSeekingPos', 'Yes');
   return c;
 };
 

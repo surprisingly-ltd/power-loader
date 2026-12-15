@@ -9,14 +9,14 @@ import { readFileSync } from 'node:fs';
 import { createSession } from '../../extension/lib/assistant/session.js';
 import { scriptedGateway } from '../tools/fake-gateway.mjs';
 import { bundle, makeHost, PROMPT, draftOf, call, fieldWrite, pageWrite } from './helpers/assistant.js';
-import { pageOf, routesOfFlow } from '../../extension/lib/flows.js';
-import { addressFromSystem, flattenSteps, onRoute, routesOf, useSystemAddress } from '../../extension/lib/procedures.js';
+import { flowWay, pageOf } from '../../extension/lib/flows.js';
+import { addressFromSystem, flattenSteps, useSystemAddress } from '../../extension/lib/procedures.js';
 import { canonical } from '../../extension/lib/hash.js';
 
 globalThis.fetch = () => { throw new Error('globalThis.fetch was used, not the assistant’s fetch'); };
 const ARREARS = JSON.parse(readFileSync(new URL('../../demo/library/procedures/northshire-handbook/arrears-recovery.json', import.meta.url), 'utf8'));
 const CM = 'http://localhost:8787/demo/cm/';
-const DEEPEST = 'r5=Yes>r8=Yes>r12=Yes>r17=Yes>r21=The claimant>r23=No>r26=No>r30=Yes';
+const DEEPEST = { r5: 'Yes', r8: 'Yes', r12: 'Yes', r17: 'Yes', r21: 'The claimant', r23: 'No', r26: 'No', r30: 'Yes' };
 const reads = new Map(flattenSteps(ARREARS).map(({ step }) => [step.id, step.reads || []]));
 
 function made(flow, id) {
@@ -28,18 +28,20 @@ function made(flow, id) {
   p.draft = { kind: 'extract', profile, tested: { ok: true, fields: {}, leaks: [], snapshot: canonical(profile) } };
   for (const k of keys) flow.fields[k].bound = { page: id, label: `${k} label` };
 }
+const fieldOf = (flow, step) => Object.keys(flow.fields).find((k) => flow.fields[k].procedure === step);
+// The pages a case with these answers (by the procedure's step ids) goes through.
+const wayOf = (flow, answers) => { const by = new Map(Object.entries(answers).map(([st, v]) => [fieldOf(flow, st), v])); return [...flowWay(flow, (f) => by.get(f)).on]; };
 function arrears(extra = []) {
   const flow = draftOf(ARREARS, { cm: CM });
-  for (const id of [...routesOfFlow(flow).find((r) => r.key === DEEPEST).pages, ...extra]) made(flow, id);
+  for (const id of [...wayOf(flow, DEEPEST), ...extra]) made(flow, id);
   return flow;
 }
-const fieldOf = (flow, step) => Object.keys(flow.fields).find((k) => flow.fields[k].procedure === step);
 const told = (gw, n) => JSON.stringify(gw.requests[n].body.messages.slice(-3));
 
 test('a route to ground: said at the start, pages marked, locks on what earlier routes made, the case’s answer asked and put into the case', async () => {
   const flow = arrears();
   const [k5, k8, k12, k17] = ['r5', 'r8', 'r12', 'r17'].map((s) => fieldOf(flow, s));
-  const locked = routesOfFlow(flow).find((r) => r.key === DEEPEST).pages.find((id) => pageOf(flow, id).role === 'input' && pageOf(flow, id).draft);
+  const locked = wayOf(flow, DEEPEST).find((id) => pageOf(flow, id).role === 'input' && pageOf(flow, id).draft);
   const boundKey = Object.keys(flow.fields).find((k) => flow.fields[k].bound?.page === locked);
   const script = [
     { calls: [call('ask_user', { question: 'Does the client get Universal Credit?', decision: k17 })] },
@@ -61,28 +63,29 @@ test('a route to ground: said at the start, pages marked, locks on what earlier 
   const session = createSession({ bundle, host, flowId: flow.id, systemPrompt: PROMPT, route });
   const r = await session.start();
   assert.equal(r.ok, true, r.error);
-  // The start: the route in the case's answers, and every page marked.
+  // The start: the case's answers, and the stretch: every page on the way so far is grounded, so the way stops at
+  // the decision the case hasn't answered, with where each answer goes.
   const start = host.previews.find((p) => p.purpose === 'assistant-start').parts.find((p) => p.id === 'draft').text;
-  assert.match(start, /## The route you are grounding, with a case/);
+  assert.match(start, /## The stretch you are grounding, with a case/);
   assert.match(start, new RegExp(`The case answered: [^\\n]*\\(${k5}\\): “Yes”`));
-  assert.match(start, new RegExp(`- ${locked} [^\\n]* · grounded for an earlier route: locked`));
-  assert.match(start, /- p-r18e [^\n]* · on this route if the case answers [^\n]*“No”/);
+  assert.match(start, new RegExp(`asks [^\\n]*\\(${k17}\\)`));
+  assert.match(start, /- Any other answer goes on to p-r18a [^\n]* · on this route if the case answers [^\n]*“No”/);
   assert.match(JSON.stringify(gw.requests[0].body), /along the route a case of mine takes/);
-  // The decision: the person chose among its answers, the case has it, and the pages follow.
+  // The decision: the person chose among its answers, the case has it, and the stretch goes on.
   assert.deepEqual(host.asked[0].options, flow.fields[k17].options);
   assert.deepEqual(caseValues, [[k17, 'No']]);
-  assert.match(told(gw, 1), new RegExp(`The case answers “No” for \`${k17}\`, put into the case\\. Pages on this route not locked now: [^"]*\`p-r18e\``));
-  // Locks: a template, a rename and an unbinding refused, the flow as it was.
+  assert.match(told(gw, 1), new RegExp(`The case answers “No” for \`${k17}\`, put into the case\\. The stretch now: [^"]*\`p-r18e\``));
+  // Locks: a template refused, and a page or field before the stretch isn't the assistant's to change: the flow as it was.
   assert.match(told(gw, 2), new RegExp(`\`${locked}\` is made and tested for an earlier route, so it is locked`));
-  assert.match(told(gw, 3), /locked: leave it as it is/);
-  assert.match(told(gw, 4), new RegExp(`\`${boundKey}\` is bound on \`${locked}\`[^"]*locked`));
+  assert.match(told(gw, 3), new RegExp(`\`${locked}\` isn’t in the stretch you are grounding`));
+  assert.match(told(gw, 4), /There is no field with that key/);
   assert.equal(canonical(pageOf(host.flowNow, locked)), canonical(pageOf(flow, locked)));
   assert.deepEqual(host.flowNow.fields[boundKey], flow.fields[boundKey]);
   // Another route's page isn't opened, and a decision is answered once.
   assert.match(told(gw, 5), /`p-r24e` is on another route/);
   assert.match(told(gw, 6), /has answered `[^`]+` already: \\"No\\"/);
-  assert.match(told(gw, 7), /p-r24e [^\\]* · another route, not grounded/);
-  assert.match(told(gw, 7), /p-r18e [^\\]* · on this route/);
+  assert.ok(!/p-r24e/.test(JSON.stringify(gw.requests[7].body.messages.at(-1)).split('## Fields')[0]), 'another route’s page isn’t in the stretch');
+  assert.match(told(gw, 7), /p-r18e/);
   assert.equal(host.asked.length, 1, 'the person was asked once');
 });
 
@@ -101,9 +104,7 @@ test('visits given only their system’s address aren’t locked, and those on t
   const start = host.previews.find((x) => x.purpose === 'assistant-start').parts.find((x) => x.id === 'draft').text;
   assert.ok(!/· grounded for an earlier route: locked/.test(start), 'no visit is locked by its system’s address alone');
   // The route as answered: trunk and the pages under Yes, Yes, Yes, No. A page needing a later answer, or another one, waits.
-  const path = routesOf(ARREARS, flow).find((r) => r.length === 4 && r[3].answer === 'No' && r[3].step === 'r17');
-  const decisions = new Set(routesOf(ARREARS, flow).flat().map((x) => x.field));
-  const on = new Set(flow.pages.filter((p) => onRoute(p, path, decisions)).map((p) => p.id));
+  const on = new Set(wayOf(flow, { r5: 'Yes', r8: 'Yes', r12: 'Yes', r17: 'No' }));
   const still = host.flowNow.pages.filter((p) => addressFromSystem(p)).map((p) => p.id);
   assert.deepEqual(still, waiting.filter((id) => !on.has(id)));
   assert.ok(still.length < waiting.length, 'some were confirmed');
@@ -187,9 +188,9 @@ test('a flow with no procedure: its first conversation writes every route’s st
   assert.match(JSON.stringify(gw.requests[0].body.tools), /decision/, 'ask_user can ask a decision from the first turn: the tools stay pinned');
   // The decision: kept on the route (no case is open to put it in); the other route's page refused, and marked.
   assert.deepEqual(host.asked.at(-1).options, ['Yes', 'No']);
-  assert.match(told(gw, 2), new RegExp(`The case answers “Yes” for \`${decision()}\`\\. Pages on this route not locked now: [^"]*\`${pageFor('s3')}\``));
+  assert.match(told(gw, 2), new RegExp(`The case answers “Yes” for \`${decision()}\`\\. The stretch now: [^"]*\`${pageFor('s3')}\``));
   assert.match(told(gw, 3), new RegExp(`\`${pageFor('s4')}\` is on another route`));
-  assert.match(told(gw, 4), new RegExp(`${pageFor('s4')} [^\\\\]* · another route, not grounded`));
+  assert.ok(!JSON.stringify(gw.requests[4].body.messages.at(-1)).split('## Fields')[0].includes(pageFor('s4')), 'the other route’s page isn’t in the stretch');
   assert.deepEqual(caseValues, []);
 });
 

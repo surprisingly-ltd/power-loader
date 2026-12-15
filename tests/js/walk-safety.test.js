@@ -100,7 +100,7 @@ test('16. a decision whose values are in conflict stops the way and asks, even w
 
 test('17. checks: a set value’s length, a typed value never replaced, a loop needs an answer that leaves, no false “on no route”', () => {
   // The length of what a step sets.
-  const steps = (to) => ({ schema: 'powerloader-steps/2', steps: [guide('x', { sets: [{ field: 'prio', to }] }), guide('y', { end: true })] });
+  const steps = (to) => ({ schema: 'powerloader-steps/4', steps: [guide('x', { sets: [{ field: 'prio', to }] }), guide('y', { end: true })] });
   const fields = lib().fields;
   assert.deepEqual(validateSteps(steps('High'), fields), []);
   assert.match(validateSteps(steps('x'.repeat(SET_TO_MAX + 1)), fields).join(), /sets\[0\]\.to" must be at most 500/);

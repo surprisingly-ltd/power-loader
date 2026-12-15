@@ -13,7 +13,7 @@ import { isAddress, linkPatterns } from '../journey.js';
 import { exampleResults } from '../link-preview.js';
 import { escapeRe } from '../pii.js';
 import { leaksIn } from '../drafts.js';
-import { ROLES, externalSystems, isBackPage as goesBack, isGraphFlow, isWaitPage, keysOf, pageOf, patternLeaks, patternsOf, renamePage, testCurrent, validateFlow } from '../flows.js';
+import { ROLES, externalSystems, isBackPage as goesBack, isWaitPage, keysOf, pageOf, patternLeaks, patternsOf, renamePage, testCurrent, validateFlow } from '../flows.js';
 import { canonical } from '../hash.js';
 import { CHARS_PER_TOKEN, START_SHARE, donePages, headOf, meteredFetch, trimReads } from './context.js';
 import { DESCRIBED, LIMITS, addressFromSystem, confirmVisits, externalWords, flattenSteps, groupOf, markExternal, useSystemAddress } from '../procedures.js';
@@ -931,7 +931,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
   async function askDecision(question, said) {
     if (!grounding.route) throw new Refusal('decision is for grounding a route with a case: there is no case to answer it');
     const flow = await host.flow();
-    const decides = (k) => Object.hasOwn(flow.fields, k) && flow.fields[k].options?.length && flow.pages.some((p) => (p.step?.when ? [p.step.when].flat() : []).some((w) => w?.field === k && w.is === 'equals'));
+    const decides = (k) => Object.hasOwn(flow.fields, k) && flow.fields[k].options?.length && flow.pages.some((p) => p.go?.field === k || (p.step?.when ? [p.step.when].flat() : []).some((w) => w?.field === k && w.is === 'equals'));
     const restored = placeholdersIn(said).length ? ledger.restore(said) : null;
     const key = restored?.ok && decides(restored.value) ? restored.value : said;
     const f = flow.fields[key];
@@ -1302,11 +1302,11 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
     const flow = await host.flow();
     const proc = doc(flow);
     if (!proc) return beginWithout(flow);
-    // A graph is grounded one route at a time, a stretch at a time (graphScope()), even with no case open: its
+    // A flow is grounded one route at a time, a stretch at a time (graphScope()), even with no case open: its
     // answers are asked as each decision is met (ask_user with decision) and kept on the route only. Without a route
     // the start would hold the whole procedure and flow: on a large process, tens of thousands of tokens sent again
     // on every turn. Set before the first turn: the tools are pinned from it.
-    if (!grounding.route && isGraphFlow(flow)) grounding.route = { answers: [], caseId: null };
+    grounding.route ??= { answers: [], caseId: null };
     for (const p of flow.pages) if (lockable(p)) grounding.locked.add(p.id);
     const notes = await host.notes.all();
     const l = host.library();
@@ -1346,8 +1346,7 @@ export function createSession({ bundle, host, flowId, systemPrompt, resumed = fa
           resumed
             ? 'Help me carry on grounding this draft flow. An earlier conversation with you about it ended before we finished (the sidebar closed), and you don’t have it: the draft below is the flow as it is now, with what you changed then. Carry on from there, without redoing what is done. Here is what I let you see.'
             : grounding.route?.caseId ? 'Help me ground this draft flow along the route a case of mine takes: the pages on it that aren’t grounded yet. Pages grounded for earlier routes are locked. Here is what I let you see.'
-              : grounding.route ? 'Help me ground this draft flow one route at a time: no case is open, so ask me which answer to take at each decision as you meet it. Ground the pages on the route that aren’t grounded yet; pages grounded for earlier routes are locked. Here is what I let you see.'
-                : 'Help me ground this draft flow. Here is what I let you see.',
+              : 'Help me ground this draft flow one route at a time: no case is open, so ask me which answer to take at each decision as you meet it. Ground the pages on the route that aren’t grounded yet; pages grounded for earlier routes are locked. Here is what I let you see.',
           `## /procedure/procedure.md\n\n${part(s.procedure, '/procedure/procedure.md', START_SHARE.procedure, 'The procedure')}`,
           `## /flow/flow.md\n\n${part(s.draft, '/flow/flow.md', START_SHARE.flow, 'The draft')}`,
           ...systemNotes.map((n, i) => `## ${n.path}\n\n${s[`note${i}`]}`),

@@ -4,7 +4,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { MAX_IMPORTED, addImported, removeImported, setSystemAddress, systemAddress, systemAddressFromTab } from '../../extension/lib/procedures.js';
+import { MAX_IMPORTED, addImported, removeImported, setSystemAddress, systemAddress, systemAddressFromTab, upgradeProcedure } from '../../extension/lib/procedures.js';
 import { registerStorageWriter, KEYS } from '../../extension/lib/storage.js';
 
 const text = (name) => readFileSync(new URL(`../../demo/library/procedures/northshire-handbook/${name}.json`, import.meta.url), 'utf8');
@@ -12,6 +12,8 @@ const rsr = text('rent-support-review');
 const coc = text('change-of-circumstances');
 const withVersion = (t, version) => JSON.stringify({ ...JSON.parse(t), version });
 const AT = '2026-12-04T10:00:00.000Z';
+// Kept as version 3, read as the file said (one-model.md).
+const kept = (t) => upgradeProcedure(JSON.parse(t));
 
 let state;
 globalThis.browser = {
@@ -35,8 +37,8 @@ test('importing several files keeps each good one as { id, doc, file, importedAt
     { name: 'coc.json', text: coc },
   ], AT);
   assert.deepEqual(list, [
-    { id: 'rent-support-review', doc: JSON.parse(rsr), file: 'rent-support-review.json', importedAt: AT },
-    { id: 'change-of-circumstances', doc: JSON.parse(coc), file: 'coc.json', importedAt: AT },
+    { id: 'rent-support-review', doc: kept(rsr), file: 'rent-support-review.json', importedAt: AT },
+    { id: 'change-of-circumstances', doc: kept(coc), file: 'coc.json', importedAt: AT },
   ]);
   assert.deepEqual(results.map((r) => [r.file, r.ok, r.id]), [['rent-support-review.json', true, 'rent-support-review'], ['broken.json', false, undefined], ['no-steps.json', false, undefined], ['coc.json', true, 'change-of-circumstances']]);
   assert.deepEqual(results.map((r) => r.text).toSpliced(1, 1), [
@@ -159,7 +161,7 @@ test('importProcedures keeps the good files in storage and says what happened to
   const now = new Date(AT);
   const out = await importProcedures([{ name: 'rsr.json', text: rsr }, { name: 'bad.json', text: 'nope' }], { now });
   assert.deepEqual(out.map((r) => r.ok), [true, false]);
-  assert.deepEqual(state.procedures, [{ id: 'rent-support-review', doc: JSON.parse(rsr), file: 'rsr.json', importedAt: AT }]);
+  assert.deepEqual(state.procedures, [{ id: 'rent-support-review', doc: kept(rsr), file: 'rsr.json', importedAt: AT }]);
   const again = await importProcedures([{ name: 'rsr2.json', text: withVersion(rsr, '2026-12-20') }], { now });
   assert.equal(again[0].text, 'Replaced Rent support review version 2026-12-09 with version 2026-12-20');
   assert.deepEqual(state.procedures.map((b) => [b.id, b.file]), [['rent-support-review', 'rsr2.json']]);

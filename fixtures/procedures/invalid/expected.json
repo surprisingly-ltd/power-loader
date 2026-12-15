@@ -423,7 +423,7 @@
   },
   "too-many-steps.json": {
     "errors": [
-      "The procedure has 1001 steps counting nested ones: at most 1000 (2000 for a graph, version 3)"
+      "The procedure has 2001 steps counting nested ones: at most 2000"
     ]
   },
   "too-many-systems.json": {

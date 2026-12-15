@@ -10,7 +10,7 @@ let shown = null;
 let selected = null;
 
 function render() {
-  if (!shown) return [h('h1', {}, 'Visualise'), Paragraph({}, 'This graph has gone: open it again from the sidebar.')];
+  if (!shown) return [h('h1', {}, 'Visualise'), Paragraph({}, 'This diagram has gone: open it again from the sidebar.')];
   if (shown.gone) return [h('h1', { 'data-key': 'big-title' }, shown.title || 'Visualise'), Paragraph({ 'data-key': 'big-gone' }, 'This isn’t in the sidebar any more: it was deleted, or its case ended.')];
   const x = selected ? shown.graph.nodes.find((n) => n.id === selected) : null;
   return [

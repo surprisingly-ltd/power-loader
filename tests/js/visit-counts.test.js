@@ -54,10 +54,14 @@ test('a graph flow is counted by the procedure’s steps of each page, in every 
   assert.deepEqual(again.ids.get(copy.pages[0].id), ['s1', 's2'], 'a copy counts by the same steps');
 });
 
-test('a tree flow is unchanged: nothing is counted', () => {
+test('every flow made from a procedure is counted, one with no joins too; a flow made from none isn’t', () => {
   const { flow } = draftFromProcedure(fixture('claim-review.json'), { at: '2026-01-01T00:00:00.000Z' });
-  assert.equal(countingOf(flow), null);
-  assert.equal(addPath(undefined, { steps: [], route: [] }, countingOf(flow), '2026-12'), undefined);
+  const counting = countingOf(flow);
+  assert.equal(counting.procedure.id, flow.procedure.id);
+  assert.ok(counting.asks.size, 'its decisions, by the page that asks each');
+  const { procedure, ...hand } = flow;
+  assert.equal(countingOf(hand), null);
+  assert.equal(addPath(undefined, { steps: [], route: [] }, countingOf(hand), '2026-12'), undefined);
 });
 
 test('a path is counted by the procedure’s step ids: reached, how, the edges walked and the route', () => {

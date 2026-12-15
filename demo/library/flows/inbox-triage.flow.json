@@ -1,5 +1,5 @@
 {
-  "schema": "powerloader-flow/1",
+  "schema": "powerloader-flow/5",
   "id": "inbox-triage",
   "name": "Inbox triage",
   "guidance": "1. Team inbox. Go to the Housing Support Team’s inbox at http://localhost:8787/demo/messages/index.html and press Fetch: Power Loader reads every message on the page, 4 at a time, and lists the urgent referrals nobody has picked up, marked in the inbox too. This flow fills no form and the case has no reference.\n2. Deal with each referral. Open each one from the list, call the referrer and accept it in your own system. Then finish this triage and start a Rent support review for the client: Power Loader works on one case at a time.",
@@ -245,7 +245,7 @@
       }
     },
     "steps.json": {
-      "schema": "powerloader-steps/1",
+      "schema": "powerloader-steps/4",
       "steps": [
         {
           "id": "p-00000001",

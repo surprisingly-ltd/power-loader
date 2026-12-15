@@ -156,7 +156,7 @@ function autoClipCard(context) {
     // Graph flows: carrying on by itself through grounded steps (sidebar/carry-on.js).
     h('div', { class: 'with-info' },
       carryOnSetting(context),
-      Info({ label: 'About carrying on by itself' }, 'Only in a flow made from a graph procedure, and only through steps already grounded: Power Loader goes to their pages, clips them and moves on, with a moment to press Stop. It stops wherever a person is needed: a question to answer, a step not grounded yet, a form to fill, an email, a wait, going back, and finishing.')));
+      Info({ label: 'About carrying on by itself' }, 'Only through steps already grounded: Power Loader goes to their pages, clips them and moves on, with a moment to press Stop. It stops wherever a person is needed: a question to answer, a step not grounded yet, a form to fill, an email, a wait, going back, and finishing.')));
 }
 
 // One list of every tool and its switch. Those with a switch elsewhere say where it is, and aren't switched twice.

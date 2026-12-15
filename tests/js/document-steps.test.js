@@ -68,7 +68,7 @@ test('a document’s file name is its template filled in and made safe to save',
 
 test('a flow’s document step is untrusted: a bad one is reported', () => {
   const set = { ...demoSet(), flow: { id: 'f-x', name: 'Imported' } };
-  set.files['steps.json'] = { schema: 'powerloader-steps/1', steps: [
+  set.files['steps.json'] = { schema: 'powerloader-steps/4', steps: [
     { id: 'd', name: 'Letter', role: 'document', text: '', document: { template: { name: 'x.docx', data: '%%%' }, filename: '{nope}' } },
   ] };
   const lib = indexLibrary(set, { approvedHosts: ['localhost:8787'] });

@@ -2,7 +2,7 @@
   "about": "The flow draftFromProcedure() must give for valid/unknown-kind.json with the inputs below (fields: a library fields.json; systems: this computer’s addresses). flow.procedure.doc, the copy of the procedure, is left out here and checked by the test.",
   "input": {},
   "flow": {
-    "schema": "powerloader-flow/1",
+    "schema": "powerloader-flow/5",
     "id": "f-evidence-wait",
     "name": "Waiting for evidence",
     "guidance": "",
@@ -78,7 +78,13 @@
         "procedure": [
           "s5"
         ],
-        "drafted": true
+        "drafted": true,
+        "go": {
+          "field": "didTheEvidenceArriveInTime",
+          "to": {
+            "No": "p-s8"
+          }
+        }
       },
       {
         "id": "p-s7",
@@ -90,17 +96,13 @@
         "match": "",
         "step": {
           "text": "Carry on with the review",
-          "links": [],
-          "when": {
-            "field": "didTheEvidenceArriveInTime",
-            "is": "equals",
-            "value": "Yes"
-          }
+          "links": []
         },
         "procedure": [
           "s7"
         ],
-        "drafted": true
+        "drafted": true,
+        "end": true
       },
       {
         "id": "p-s8",
@@ -112,17 +114,13 @@
         "match": "",
         "step": {
           "text": "Close the request",
-          "links": [],
-          "when": {
-            "field": "didTheEvidenceArriveInTime",
-            "is": "equals",
-            "value": "No"
-          }
+          "links": []
         },
         "procedure": [
           "s8"
         ],
-        "drafted": true
+        "drafted": true,
+        "end": true
       }
     ],
     "journey": [

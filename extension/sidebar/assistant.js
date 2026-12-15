@@ -17,7 +17,7 @@ import { allowed } from '../lib/access.js';
 import { getPolicy } from '../lib/policy.js';
 import { approveUnseen, previewBeforeSend } from '../lib/ai/boundary.js';
 import { ASSISTANT_OFF_TEXT, aiAllowed, aiReady, assistantAllowed, assistantConfig, assistantOffered, getSettings, saveSettings, toolCallingCheck } from '../lib/ai/settings.js';
-import { DESCRIBED, coverage, flattenSteps, setSystemAddress, systemAddressFromTab } from '../lib/procedures.js';
+import { DESCRIBED, EXTERNAL_INFO, coverage, flattenSteps, setSystemAddress, systemAddressFromTab } from '../lib/procedures.js';
 import { captureTab, changedFlowFor, labelledKnown, pageTextOf, readFlow, setProcedureSystem, updateCase, updateFlow } from '../lib/core.js';
 import { setManual } from '../lib/case.js';
 import { validateFlow } from '../lib/flows.js';
@@ -60,8 +60,9 @@ let heard = 0; // the last log entry announced
 // A log entry, said once through announce(): the entries since the last, together, once the current task is done
 // (several can arrive at once, and a second announcement would cut off the first). What the person did themselves
 // isn't said back to them, nor is a question once answered ({ quiet }: it was said as the question card).
-const say = (who, text, { quiet = false, page = null } = {}) => {
-  asUi.log.push({ n: ++n, who, text: String(text), quiet, page });
+// external: a system marked external, { system, pages: [text], kept: [text] }: its line, with the pages behind ⓘ.
+const say = (who, text, { quiet = false, page = null, external = null } = {}) => {
+  asUi.log.push({ n: ++n, who, text: String(text), quiet, page, ...(external ? { external } : {}) });
   if (n === heard + 1) queueMicrotask(sayNew);
   setTimeout(toLatest);
 };
@@ -213,7 +214,7 @@ function hostFor(start, flowId) {
     },
     readAllowed: (url) => allowed(live().data.access, url, 'read').ok,
     askUser: ({ question, options, multiple, answerTo, change }) => ask({ kind: 'ask', question, options, multiple, answerTo, change }),
-    askOpen: ({ request, page, system }) => ask({ kind: 'open', request, page, system }).then((v) => v || null),
+    askOpen: ({ request, page, system, of = null }) => ask({ kind: 'open', request, page, system, of }).then((v) => v || null),
     // Its request is shown on the page too, the values in it drawn by their words; one exactly like a request
     // already let in isn't asked about again.
     makeTemplate: (pageId) => templateForAssistant(live(), flowId, pageId, {
@@ -231,7 +232,7 @@ function hostFor(start, flowId) {
     // Each entry is said once, by say().
     onEvent: (e) => {
       if (e.type === 'message') say('assistant', e.plain || e.text);
-      else if (e.type === 'change') say('tool', e.plain || e.said);
+      else if (e.type === 'change') say('tool', e.plain || e.said, { external: e.external || null });
       else if (e.type === 'tool' && e.refused) say('couldnt', e.plain || e.said);
       else if (e.type === 'refused') say('refused', e.why);
       else if (e.type === 'failure') say('error', `${e.name} didn’t work: ${describeError(e.error)}`);
@@ -425,8 +426,12 @@ function pendingCard(context) {
       h('div', { class: 'row' },
         Button({ variant: 'magic', size: 's', 'data-key': 'as-open-done', disabled: !here, onclick: open }, make ? 'It’s open: use this tab' : 'It’s open'),
         skip('Skip'),
-        // A system's first page: where the system is comes from this tab, and is kept on this computer.
-        p.system ? Info({ label: `About where ${p.system.name} is`, 'data-key': 'as-open-system' }, `Power Loader keeps where ${p.system.name} is on this computer, from this tab’s address. The assistant only sees its shape.`) : null));
+        // A page of a system: the person can say the system is outside the browser. Power Loader changes its pages.
+        p.of ? Button({ variant: 'link', size: 's', 'data-key': 'as-open-external', onclick: () => { answered(p, `${p.of.name} is an external application.`); p.resolve({ external: true }); } }, 'It’s an external application') : null,
+        // A system's first page: where the system is comes from this tab, and is kept on this computer. One ⓘ for both.
+        p.system || p.of ? Info({ label: p.system ? `About where ${p.system.name} is` : 'What’s an external application?', 'data-key': p.system ? 'as-open-system' : 'as-open-external-info' },
+          p.system ? h('p', null, `Power Loader keeps where ${p.system.name} is on this computer, from this tab’s address. The assistant only sees its shape.`) : null,
+          p.of ? h('p', null, EXTERNAL_INFO) : null) : null));
   }
   if (p.answerTo) {
     // An email's recipient: typed, kept on this computer, and the assistant is told only that it was set.
@@ -525,7 +530,24 @@ function bubble(x, context) {
     h(label ? 'span' : 'b', { class: label ? 'sr' : undefined }, `${WHO[x.who]}: `),
     // The assistant's words as Markdown, drawn as text nodes (ui/markdown.js): never HTML.
     // An address that isn't one of the person's sites is plain text, said so (lib/assistant/addresses.js).
-    x.who === 'assistant' ? h('div', { class: 'as-md' }, markdown(x.text, { foreign: foreignFor(context) })) : h('span', { class: 'as-text' }, x.text));
+    x.who === 'assistant' ? h('div', { class: 'as-md' }, markdown(x.text, { foreign: foreignFor(context) }))
+      : x.external ? externalLine(x.external) : h('span', { class: 'as-text' }, x.text));
+}
+
+// A system marked external, in Power Loader's words: one line, the pages it changed behind ⓘ.
+function externalLine(x) {
+  const n = (to) => x.pages.filter((t) => t.endsWith(`: ${to}`)).length;
+  const words = [
+    n('External application') ? `${plural(n('External application'), 'step')} ${n('External application') === 1 ? 'is' : 'are'} copied by hand` : '',
+    n('Screenshot to read') ? `${n('Screenshot to read')} ${n('Screenshot to read') === 1 ? 'is' : 'are'} read from a screenshot` : '',
+    n('Page to visit') ? `${n('Page to visit')} ${n('Page to visit') === 1 ? 'is' : 'are'} words only` : '',
+  ].filter(Boolean).join(', ');
+  return h('span', { class: 'as-text', 'data-key': 'as-external' },
+    h('b', {}, x.system), ` is now an external application${words ? `: ${words}` : ''}`,
+    x.pages.length || x.kept.length ? Info({ label: 'About what changed', 'data-key': 'as-external-info' },
+      // Each page as "name: Role": the role first, so the list reads at a glance.
+      x.pages.length ? h('ul', null, x.pages.map((t) => { const at = t.lastIndexOf(': '); return at < 0 ? h('li', null, t) : h('li', null, h('b', null, t.slice(at + 2)), ` · ${t.slice(0, at)}`); })) : null,
+      x.kept.length ? [h('p', { class: 'muted' }, 'Made already, so left as they are:'), h('ul', null, x.kept.map((t) => h('li', null, t)))] : null) : null);
 }
 
 // When the assistant's turn has ended: a way to the flow builder, at the first page its checks name, to check the

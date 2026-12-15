@@ -5,7 +5,7 @@
 //
 // Flow: { schema, id, name, guidance, created, updated, fields: { key: FieldDef }, pages: [Page],
 //         journey?: [pageId] (the order the caseworker takes the pages), timelines?: [Timeline] }
-// Page: { id, role: 'output' | 'input' | 'guide' | 'email' | 'scan' | 'fetch' | 'document', name, url, required: [key], draft: Draft | null,
+// Page: { id, role: 'output' | 'input' | 'guide' | 'email' | 'scan' | 'fetch' | 'document' | 'external', name, url, required: [key], draft: Draft | null,
 //         match? (guide pages and fetch steps), step?: { text, links: [{ id, label, url, to }], when? (a condition or a list: lib/journey.js) },
 //         back?: { to: pageId, procedure?: { step, answer } } (a guide page with no address that goes back to an
 //         earlier step, to, to do the steps from there again: docs/plans/procedure-loops.md; procedure, the answer it
@@ -21,6 +21,10 @@
 //         parent?: fetch step id (a page to clip that a fetch step fetches: not a step of its own),
 //         email? { to, cc, subject, body } (email steps), scan? { reads: [{ key, anchor, pattern }] } (scan steps),
 //         document? { template: Template | null, filename } (document steps; Template as lib/journey.js has it),
+//         external? { system, fields: [key], copy: { format, header } } (external application steps: the
+//         application's name, may be empty; the fields it takes, in the form's order, a field or ref; Copy all's
+//         format, lib/copy.js), with formId? and form? as an output page has them,
+//         fromExternal?: role (a page made from one of that role when its system was marked external: markExternal()),
 //         annotations?: [{ id, selector, type, style, html }] (notes drawn on the page; see lib/annotations.js),
 //         autoClipDelay?: ms (input pages: with auto-clip on, how long to wait after the page loads) }
 //   An output page's draft is a fill draft (box → field); an input page's is an extraction draft. A guide
@@ -31,7 +35,11 @@
 //   from its trigger page (url and match, as for a page to visit) when the caseworker presses its button; each
 //   request's page is an ordinary page to clip with parent set, so its profile, tests and the contract are reused.
 //   A document step is a Word template, kept in the flow as base64, filled in from the case and saved by the
-//   caseworker on their computer (lib/docx.js).
+//   caseworker on their computer (lib/docx.js). An external application step is a form in an application outside
+//   the browser: made in Build without opening it, its values copied across by the caseworker (lib/copy.js).
+// flow.external?: [systemId]: the systems of the procedure the flow was drafted from that are external
+//   applications here (markExternal()). On the flow, not the procedure: a procedure is shared, and where a system
+//   runs is a fact about this organisation's set-up.
 // Timeline: { id, name, series: [{ id, label, kind: 'bar' | 'point', colour, shape, gaps,
 //             source: { type: 'page', pageId, rows, label, start, end, at } | { type: 'fields', start, end, at } }] }
 import './locators.js';
@@ -43,10 +51,11 @@ import { addressFromSystem, coverage, flattenSteps, flowRoutes, KINDS, kindOf, L
 import { allowed, globVerdict, isBackgroundRule } from './access.js';
 import { LIMITS as NOTE_LIMITS, annotationErrors, noteVars } from './annotations.js';
 import { newerMessage, unreadableSchemas } from './schemas.js';
-import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, MAX_WAIT, SHAPES, STEPS_SCHEMA, STEPS_SCHEMA_2, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, newerCondition, showErrors, emailErrors, documentErrors, documentKeys, cleanTemplate, FILENAME_MAX, fetchTemplateErrors, scanErrors, templateErrors, templateVars, linkNames, linkUsesFilters, whenErrors } from './journey.js';
+import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_LIST, MAX_REQUESTS, MAX_WAIT, SHAPES, STEPS_SCHEMA, STEPS_SCHEMA_2, TIMELINES_SCHEMA, WHEN_IS, chooseTemplateErrors, conditionsOf, newerCondition, showErrors, emailErrors, documentErrors, documentKeys, cleanTemplate, FILENAME_MAX, externalErrors, EXTERNAL_MAX, SYSTEM_MAX, fetchTemplateErrors, scanErrors, templateErrors, templateVars, linkNames, linkUsesFilters, whenErrors } from './journey.js';
 import { COMPARE, LIST_KINDS, MAX_ANY, MAX_SUM, MAX_WAYS, conditionFields, deriveErrors, deriveSources, isAny, waysOf, wayKind } from './logic.js';
 import { ITEM, isList, itemWords } from './lists.js';
 import { MAX_TEMPLATE } from './docx.js';
+import { DEFAULT_COPY, isCopyFormat } from './copy.js';
 import {
   editDraft, editPicks, exportBody, isV2, settleSchema, MAX_FORM_PAGES, newFillDraft, pageMarker, newPageDraft, picksOf, randomDraftId, rowPicksOf, SCHEMA as PROFILE_SCHEMA, SCHEMA_1, suggestPatterns,
   elsewhereBoxes,
@@ -87,9 +96,9 @@ export function usesV2Content(flow) {
   const conds = flow.pages.flatMap((p) => conditionsOf(p.step?.when));
   return Object.values(fields).some((f) => f?.derive !== undefined || f?.yesNoFirst === true || f?.each !== undefined) || flow.pages.some(isWaitPage) || conds.some((w) => newerCondition(w, fields));
 }
-export const ROLES = { output: 'Form to fill', input: 'Page to clip', guide: 'Page to visit', email: 'Email to send', scan: 'Screenshot to read', fetch: 'Pages to fetch', document: 'Document to make' };
+export const ROLES = { output: 'Form to fill', input: 'Page to clip', guide: 'Page to visit', email: 'Email to send', scan: 'Screenshot to read', fetch: 'Pages to fetch', document: 'Document to make', external: 'External application' };
 // Steps that aren't a web page: nothing to bind, read or fill on a page.
-export const OFF_PAGE = ['email', 'scan', 'document'];
+export const OFF_PAGE = ['email', 'scan', 'document', 'external'];
 // A flow needs a form to fill and a page to clip; pages to visit are optional. A flow that fetches a list of
 // links can have no form: its results are rows (an inbox triage), and the page that reads each link is its page.
 const NEEDED = ['output', 'input'];
@@ -99,7 +108,8 @@ export const hasListRequest = (flow) => flow.pages.some((p) => p.role === 'fetch
 // (a page to visit with instructions), or a list of links it fetches (an inbox triage, whose results are rows). A
 // flow made from a procedure ends with what the procedure does.
 const endsInWords = (flow) => flow.pages.some((p) => p.role === 'email' || (p.role === 'guide' && !isBackPage(p) && !isWaitPage(p) && String(p.step?.text || '').trim()));
-const endsOffForm = (flow) => hasListRequest(flow) || isObj(flow.procedure) || endsInWords(flow);
+// A form in an external application is a form the flow fills too, by hand.
+const endsOffForm = (flow) => hasListRequest(flow) || isObj(flow.procedure) || endsInWords(flow) || flow.pages.some((p) => p.role === 'external');
 /** Whether a flow needs a page of this role: a form to fill unless it ends off a form; a page to clip unless it ends
  *  with an email or a note (all its work done manually, say). */
 export const needed = (flow, role) => (role === 'input' ? !endsInWords(flow) : !endsOffForm(flow));
@@ -114,6 +124,7 @@ export function newPage(role, n = 1) {
     ...(role === 'email' ? { email: { to: '', cc: '', subject: '', body: '' } } : {}), ...(role === 'scan' ? { scan: { reads: [] } } : {}),
     ...(role === 'fetch' ? { fetch: { requests: [], then: { to: '', url: '', open: 'ask' } } } : {}),
     ...(role === 'document' ? { document: { template: null, filename: '' } } : {}),
+    ...(role === 'external' ? { external: { system: '', fields: [], copy: { ...DEFAULT_COPY } } } : {}),
   };
 }
 
@@ -170,7 +181,7 @@ export function removePage(flow, id) {
 
 // ------------------------------------------------------------------ the caseworker's steps
 
-const ROLE_ORDER = { guide: 0, fetch: 0, input: 1, scan: 1, output: 2, email: 3, document: 3 };
+const ROLE_ORDER = { guide: 0, fetch: 0, input: 1, scan: 1, output: 2, external: 2, email: 3, document: 3 };
 
 /**
  * The pages in the order the caseworker takes them: the author's order, then any page not placed yet. A page
@@ -225,8 +236,10 @@ function keepRoutes(flow, was, order) {
 
 const stepOf = (page) => { page.step = { text: '', links: [], ...(page.step || {}) }; page.step.links = page.step.links || []; return page.step; };
 
-// A page drafted from a procedure stays marked as drafted until the person changes it: its name, step or profile.
-const changed = (page) => { delete page.drafted; };
+// A page drafted from a procedure stays marked as drafted until the person changes it: its name, step or profile. So
+// does a page changed when its system was marked external: once the person changes it, it stays as it is
+// (lib/procedures.js markInBrowser()).
+const changed = (page) => { delete page.drafted; delete page.fromExternal; };
 
 export function setStepText(page, text) { stepOf(page).text = String(text || '').slice(0, 5000); changed(page); }
 
@@ -625,7 +638,8 @@ export function setDocument(page, { template, filename } = {}) {
 
 /** The values a scan step reads: { key, anchor, pattern }, key a field of the flow or ref. */
 export const readsOf = (page) => (Array.isArray(page.scan?.reads) ? page.scan.reads : []);
-const scanOf = (page) => { page.scan = { reads: readsOf(page) }; return page.scan; };
+// Changing what a screenshot reads makes it the person's (markInBrowser() leaves it as it is).
+const scanOf = (page) => { page.scan = { reads: readsOf(page) }; delete page.fromExternal; return page.scan; };
 
 export function addRead(page, key, { anchor = '', pattern = '' } = {}) {
   const sc = scanOf(page);
@@ -644,6 +658,59 @@ export function removeRead(page, key) { const sc = scanOf(page); sc.reads = sc.r
 
 /** The case fields a scan step gathers (not ref, which is the case's own reference). */
 export const scanKeys = (page) => (page.role === 'scan' ? readsOf(page).map((r) => r.key).filter((k) => k !== 'ref') : []);
+
+// ------------------------------------------------------------------ external application steps
+
+/** The systems this flow treats as external applications: ids of its procedure's systems (flow.external). */
+export const externalSystems = (flow) => (Array.isArray(flow?.external) ? flow.external.filter((x) => typeof x === 'string') : []);
+
+/** The values an external step takes, in the form's order: fields of the flow, or ref. */
+export const externalKeys = (page) => (page?.role === 'external' && Array.isArray(page.external?.fields) ? page.external.fields : []);
+const externalOf = (page) => {
+  const x = isObj(page.external) ? page.external : {};
+  page.external = { system: typeof x.system === 'string' ? x.system : '', fields: externalKeys(page), copy: isObj(x.copy) && isCopyFormat(x.copy.format) ? { format: x.copy.format, header: x.copy.header === true } : { ...DEFAULT_COPY } };
+  return page.external;
+};
+
+/** Change an external step: { system?: the application's name, copy?: { format?, header? } }. */
+export function setExternal(page, { system, copy } = {}) {
+  const x = externalOf(page);
+  if (typeof system === 'string') x.system = system.trim().slice(0, SYSTEM_MAX);
+  if (isObj(copy)) {
+    if (isCopyFormat(copy.format)) x.copy.format = copy.format;
+    if (typeof copy.header === 'boolean') x.copy.header = copy.header;
+  }
+  changed(page);
+}
+
+/** Add a value to an external step, at the end (or at index): once each, at most EXTERNAL_MAX. */
+export function addExternalField(page, key, at = null) {
+  const x = externalOf(page);
+  if (!key || x.fields.includes(key)) return false;
+  if (x.fields.length >= EXTERNAL_MAX) throw new Error(`A form takes at most ${EXTERNAL_MAX} values`);
+  if (Number.isInteger(at) && at >= 0 && at < x.fields.length) x.fields.splice(at, 0, String(key));
+  else x.fields.push(String(key));
+  changed(page);
+  return true;
+}
+
+export function removeExternalField(page, key) {
+  const x = externalOf(page);
+  x.fields = x.fields.filter((k) => k !== key);
+  page.required = (page.required || []).filter((k) => k !== key);
+  changed(page);
+}
+
+/** Move a value earlier (-1) or later (+1) in the form's order. */
+export function moveExternalField(page, key, delta) {
+  const x = externalOf(page);
+  const i = x.fields.indexOf(key);
+  const j = i + delta;
+  if (i < 0 || j < 0 || j >= x.fields.length) return false;
+  [x.fields[i], x.fields[j]] = [x.fields[j], x.fields[i]];
+  changed(page);
+  return true;
+}
 
 // ------------------------------------------------------------------ notes on a page
 
@@ -927,13 +994,16 @@ export function removeField(flow, key) {
   for (const p of flow.pages) {
     p.required = (p.required || []).filter((k) => k !== key);
     if (p.role === 'scan') removeRead(p, key);
+    if (p.role === 'external') p.external.fields = externalKeys(p).filter((k) => k !== key);
     if (p.draft && picksOf(p.draft).some((x) => x.key === key)) editPicks(p.draft, (ps) => { for (let i = ps.length - 1; i >= 0; i--) if (ps[i].key === key) ps.splice(i, 1); });
   }
 }
 
 export const keysOf = (page) => (page.draft ? [...new Set(picksOf(page.draft).map((p) => p.key).filter(Boolean))] : []);
-export const requiredBy = (flow, key) => pagesOf(flow, 'output').filter((p) => keysOf(p).includes(key) && (p.required || []).includes(key));
-export const neededBy = (flow, key) => pagesOf(flow, 'output').filter((p) => keysOf(p).includes(key));
+// A form fills a field: a form to fill whose template maps it, or a form in an external application that takes it.
+const formKeys = (p) => (p.role === 'external' ? externalKeys(p) : p.role === 'output' ? keysOf(p) : []);
+export const requiredBy = (flow, key) => flow.pages.filter((p) => formKeys(p).includes(key) && (p.required || []).includes(key));
+export const neededBy = (flow, key) => flow.pages.filter((p) => formKeys(p).includes(key));
 // A field is gathered by a page to clip that reads it, or a screenshot to read that does.
 export const gatheredBy = (flow, key) => flow.pages.filter((p) => (p.role === 'input' && keysOf(p).includes(key)) || scanKeys(p).includes(key));
 
@@ -992,6 +1062,8 @@ export function bindPage(flow, pageId, { url, title = '', values = [], known: gi
     // A fetched page's request is named after it too.
     for (const q of flow.pages) for (const r of requestsOf(q)) if (r.pageId === p.id) r.name = name;
   }
+  // Made on its page now: the person's, not a page to turn back when its system is said to be in the browser.
+  delete p.fromExternal;
   // A fetch step's trigger page is opened and recognised as a page to visit is.
   if (p.role === 'guide' || p.role === 'fetch') {
     // A page to visit is opened as it is (a case list, a search page) and recognised by its match pattern.
@@ -1271,7 +1343,7 @@ export const routesOfFlow = (flow) => flowRoutes(flow, (p) => pageGrounded(flow,
  */
 /** The fields the procedure's steps on pages not visited yet read, fill or note. */
 function todoKeys(flow, todo) {
-  if (!todo.size) return new Set();
+  if (!todo.size || !isObj(flow.procedure?.doc)) return new Set();
   const steps = new Map(flattenSteps(flow.procedure.doc).map(({ step }) => [step.id, step]));
   const keys = new Set();
   for (const p of flow.pages) {
@@ -1355,6 +1427,10 @@ export function validateFlow(flow, { access = null } = {}) {
   const out = [];
   if (access) accessFlowIssues(flow, access, out);
   if (!String(flow.name || '').trim()) out.push(issue('error', 'no-name', 'Give the flow a name'));
+  // Systems marked external: the procedure's own, by id.
+  const systemIds = new Set((Array.isArray(flow.procedure?.doc?.systems) ? flow.procedure.doc.systems : []).map((x) => x?.id));
+  const strays = externalSystems(flow).filter((id) => !systemIds.has(id));
+  if (strays.length && isObj(flow.procedure?.doc)) out.push(issue('error', 'external-system', `The flow treats ${strays.join(', ')} as ${strays.length === 1 ? 'an external application, but its procedure has no such system' : 'external applications, but its procedure has no such systems'}`));
   for (const p of flow.pages) for (const e of annotationErrors(notesOf(p), flow.fields)) out.push(issue('error', 'note-bad', `${p.name}: ${e}`, { pageId: p.id }));
   const lib = flowLib(flow);
   const defErrors = validateFieldDefs(flow.fields);
@@ -1392,6 +1468,11 @@ export function validateFlow(flow, { access = null } = {}) {
     }
     if (p.role === 'document') {
       for (const e of documentErrors(p.document, flow.fields)) out.push(issue('error', 'document-bad', `${what}: the document ${e}`, { pageId: p.id }));
+      continue;
+    }
+    // Made in Build, never on a page: nothing to open, nothing about an address.
+    if (p.role === 'external') {
+      for (const e of externalErrors(externalSpec(p, true), flow.fields)) out.push(issue('error', 'external-bad', `${what} ${e}`, { pageId: p.id }));
       continue;
     }
     if (p.role === 'scan') {
@@ -1433,10 +1514,13 @@ export function validateFlow(flow, { access = null } = {}) {
   const elsewhere = usedElsewhere(flow);
   const toDecide = readToDecide(flow);
   for (const e of deriveErrors(flow.fields, (w, at) => whenErrors(w, flow.fields, at))) out.push(issue('error', 'field-def', e));
+  // Values a page to clip not made yet reads by its procedure steps: its own check (unbound) says so. An external
+  // application step needs its values from the start, where a form not made yet needs none.
+  const toRead = todoKeys(flow, new Set(inputs.filter((p) => !p.draft).map((p) => p.id)));
   for (const row of contract(flow)) {
     // Typed by the caseworker, or worked out from other values: no page gathers it.
     if (row.manual || row.derive !== undefined) continue;
-    if (!row.gathered.length && row.needed.length) {
+    if (!row.gathered.length && row.needed.length && !toRead.has(row.key)) {
       const req = row.required.length > 0;
       out.push(issue(req ? 'error' : 'warn', 'not-gathered', `No page gathers ${row.label}${req ? ', which a form requires' : ''}`, { key: row.key, keys: [row.key], ai: inputs.some((p) => p.draft) }));
     }
@@ -1572,7 +1656,9 @@ function stepsById(doc) {
 function instructionsOnly(flow, p) {
   if (!Array.isArray(p.procedure) || !isObj(flow.procedure?.doc)) return false;
   const steps = stepsById(flow.procedure.doc);
-  return p.procedure.every((id) => { const st = steps.get(id); return !st || !(Object.hasOwn(KINDS[kindOf(st)].keys, 'system') && st.system); });
+  // A step on an external application is words too: there is no page of it to open.
+  const ext = externalSystems(flow);
+  return p.procedure.every((id) => { const st = steps.get(id); return !st || !(Object.hasOwn(KINDS[kindOf(st)].keys, 'system') && st.system) || ext.includes(st.system); });
 }
 
 // Fields used other than by a form: a timeline, a link, a fetch, an email, a note, a step's condition, or a check of
@@ -1606,6 +1692,7 @@ function usedElsewhere(flow) {
   for (const p of pagesOf(flow, 'fetch')) for (const u of [...requestsOf(p).map((r) => requestUrl(flow, r)), thenUrl(flow, p)]) linkNames(u).forEach((v) => keys.add(v));
   for (const p of pagesOf(flow, 'email')) for (const v of Object.values(p.email || {})) templateVars(v).forEach((k) => keys.add(k));
   for (const p of pagesOf(flow, 'document')) documentKeys(p.document, flow.fields).forEach((k) => keys.add(k));
+  for (const p of pagesOf(flow, 'external')) externalKeys(p).forEach((k) => keys.add(k));
   for (const p of flow.pages) for (const n of notesOf(p)) noteVars(n).forEach((k) => keys.add(k));
   return keys;
 }
@@ -1656,6 +1743,7 @@ function gatheredLater(flow, out) {
     return gathered.get(p);
   };
   const uses = (p) => (p.role === 'output' ? [...keysOf(p), ...(p.required || []), ...ofSteps(p, 'fill')]
+    : p.role === 'external' ? externalKeys(p)
     : p.role === 'email' ? Object.keys(EMAIL_PARTS).flatMap((k) => templateVars(p.email?.[k])) : []);
   const order = journeyOf(flow);
   // Whether two pages are on one route a case can take: from the procedure's routes; on a flow with none, pages
@@ -1731,6 +1819,24 @@ export function compileFlow(flow, { identifierTypes = null } = {}) {
   const pageIds = new Set();
   const compiled = {}; // flow page id → { formId } | { profileId }
   for (const p of flow.pages) {
+    // A form in an external application: fields only, no address and no fill profile. The case reference isn't a
+    // field of the library's, so it is the step's only (its fields, below), never the form's.
+    if (p.role === 'external') {
+      const keys = externalKeys(p).filter((k) => Object.hasOwn(flow.fields, k));
+      if (!keys.length) continue;
+      const id = uniq(p.formId || slug(p.name), formIds);
+      const meta = p.form || {};
+      const version = /^v\d+$/.test(meta.version || '') ? meta.version : 'v1';
+      const rules = (meta.rules || []).filter((r) => keys.includes(r?.field) && !ruleErrors(r, flow.fields).length).map(({ procedure, ...r }) => r); // eslint-disable-line no-unused-vars
+      const { fields: _, ...ext } = externalSpec(p); // eslint-disable-line no-unused-vars
+      files[`forms/${id}.json`] = {
+        schema: 'powerloader-form/1', id, name: p.name, ...(meta.short ? { short: meta.short } : {}), category: meta.category || section, version,
+        fields: keys.map((key) => ({ key, ...((p.required || []).includes(key) ? { required: true } : {}) })),
+        ...(rules.length ? { rules } : {}), external: { system: '', ...ext },
+      };
+      compiled[p.id] = { formId: id };
+      continue;
+    }
     if (!p.draft || !['input', 'output'].includes(p.role)) continue;
     if (p.role === 'output') {
       // A form that came from a library keeps its id, version, rules and confirmation page.
@@ -1797,6 +1903,7 @@ function compileSteps(flow, compiled) {
       ...(p.role === 'fetch' ? { fetch: fetchSpec(flow, p, compiled) } : {}),
       ...(p.role === 'email' ? { email: emailSpec(p) } : {}), ...(p.role === 'scan' ? { scan: scanSpec(p) } : {}),
       ...(p.role === 'document' ? { document: documentSpec(p) } : {}),
+      ...(p.role === 'external' ? { external: externalSpec(p) } : {}),
       ...(notesOf(p).length ? { annotations: structuredClone(notesOf(p)) } : {}),
       ...(sourcesOf(p).length ? { sources: sourcesOf(p) } : {}),
       ...(p.role === 'input' && p.autoClipDelay ? { autoClipDelay: p.autoClipDelay } : {}),
@@ -1840,6 +1947,17 @@ function fetchSpec(flow, p, compiled) {
 const emailSpec = (p) => Object.fromEntries(Object.keys(EMAIL_PARTS).map((k) => [k, String(p.email?.[k] || '')]).filter(([k, v]) => v || k === 'to'));
 // A document step as steps.json has it: its template, and its file name when it has one.
 const documentSpec = (p) => ({ template: cleanTemplate(p.document?.template), ...(String(p.document?.filename || '').trim() ? { filename: p.document.filename.trim() } : {}) });
+/**
+ * An external step as steps.json has it: { system?, fields, copy? }, system left out when empty and copy when it is
+ * the default (tab-separated, no header). whole: every part, for the flow's own checks.
+ */
+function externalSpec(p, whole = false) {
+  const x = isObj(p.external) ? p.external : {};
+  const system = typeof x.system === 'string' ? x.system.trim() : '';
+  const copy = isObj(x.copy) && isCopyFormat(x.copy.format) ? { format: x.copy.format, ...(x.copy.header === true ? { header: true } : {}) } : null;
+  const plain = !copy || (copy.format === DEFAULT_COPY.format && !copy.header);
+  return { ...(system || whole ? { system } : {}), fields: [...externalKeys(p)], ...(copy && (!plain || whole) ? { copy } : {}) };
+}
 // A scan step as steps.json has it: { fields: { key: { anchor?, pattern? } } }.
 const scanSpec = (p) => ({
   fields: Object.fromEntries(readsOf(p).map((r) => [r.key, { ...(r.anchor?.trim() ? { anchor: r.anchor.trim() } : {}), ...(r.pattern?.trim() ? { pattern: r.pattern.trim() } : {}) }])),
@@ -1908,6 +2026,8 @@ function pageExtras(p) {
     const d = isObj(p.document) ? p.document : {};
     out.document = { template: cleanTemplate(d.template), filename: typeof d.filename === 'string' ? d.filename.slice(0, FILENAME_MAX) : '' };
   }
+  if (p.role === 'external') out.external = cleanExternal(p.external);
+  if (typeof p.fromExternal === 'string' && ROLES[p.fromExternal]) out.fromExternal = p.fromExternal;
   if (p.role === 'scan') {
     const reads = Array.isArray(p.scan?.reads) ? p.scan.reads : [];
     out.scan = { reads: reads.filter((r) => isObj(r) && typeof r.key === 'string' && /^[A-Za-z][A-Za-z0-9_]*$/.test(r.key)).slice(0, 40).map((r) => ({ key: r.key, anchor: String(r.anchor || '').slice(0, 80), pattern: String(r.pattern || '').slice(0, 200) })) };
@@ -1942,6 +2062,19 @@ function pageExtras(p) {
   return out;
 }
 
+const KEYLIKE = /^[A-Za-z][A-Za-z0-9_]*$/;
+// An external step as a flow file has it: the application's name cut to SYSTEM_MAX, values once each, at most
+// EXTERNAL_MAX, an unknown format tab-separated. (Its values are cut to the flow's fields on import.)
+function cleanExternal(x) {
+  const e = isObj(x) ? x : {};
+  const c = isObj(e.copy) ? e.copy : {};
+  return {
+    system: typeof e.system === 'string' ? e.system.trim().slice(0, SYSTEM_MAX) : '',
+    fields: [...new Set((Array.isArray(e.fields) ? e.fields : []).filter((k) => typeof k === 'string' && KEYLIKE.test(k)))].slice(0, EXTERNAL_MAX),
+    copy: { format: isCopyFormat(c.format) ? c.format : DEFAULT_COPY.format, header: c.header === true },
+  };
+}
+
 /**
  * The procedure a flow was made from, as a flow file carries it: { id, version, name, from, notNeeded }, without
  * the copy of the procedure itself (doc), which the flow keeps on this computer. from: 'library', 'file', or
@@ -1966,6 +2099,7 @@ export function exportFlow(flow, issues = validateFlow(flow)) {
   const { files, hosts } = compileFlow(flow);
   return {
     schema: flowSchemaFor(flow), id: flow.id, name: flow.name, guidance: flow.guidance || '', hosts, ...(flow.procedure ? { procedure: procedureLink(flow.procedure) } : {}),
+    ...(externalSystems(flow).length ? { external: externalSystems(flow) } : {}),
     fields: structuredClone(flow.fields), journey: journeyOf(flow).map((p) => p.id), timelines: structuredClone(flow.timelines || []),
     pages: flow.pages.map((p) => ({ id: p.id, role: p.role, name: p.name, url: p.url || '', required: [...(p.required || [])], ...pageExtras(p), ...(p.draft ? { kind: p.draft.kind, profile: settleSchema(structuredClone(p.draft.profile)), picks: structuredClone(picksOf(p.draft)) } : {}) })),
     problems: issues.filter((i) => i.level === 'error').map((i) => i.text),
@@ -2038,8 +2172,12 @@ export function importFlow(doc, { keepIds = false } = {}) {
   }
   for (const p of flow.pages) if (p.parent && pageOf(flow, p.parent)?.role !== 'fetch') delete p.parent;
   for (const p of flow.pages) if (p.parent && !requestsOf(pageOf(flow, p.parent)).some((r) => r.pageId === p.id || r.each?.pageId === p.id)) delete p.parent;
-  // A scan step reads only fields this flow has, and the case reference.
+  // A scan step reads only fields this flow has, and the case reference; an external step takes only those.
   for (const p of pagesOf(flow, 'scan')) p.scan.reads = p.scan.reads.filter((r) => r.key === 'ref' || flow.fields[r.key]);
+  for (const p of pagesOf(flow, 'external')) p.external.fields = p.external.fields.filter((k) => k === 'ref' || flow.fields[k]);
+  // The systems that are external applications here: ids only, the procedure's own checked with the flow's checks.
+  const ext = [...new Set((Array.isArray(doc.external) ? doc.external : []).filter((x) => typeof x === 'string' && PROCEDURE_ID.test(x)))].slice(0, PROCEDURE_LIMITS.systems);
+  if (ext.length) flow.external = ext;
   flow.journey = (Array.isArray(doc.journey) ? doc.journey : []).map(id).filter(Boolean);
   flow.timelines = (Array.isArray(doc.timelines) ? doc.timelines : []).filter((t) => isObj(t) && Array.isArray(t.series)).slice(0, 20).map((t) => {
     const out = addTimeline(flow, String(t.name || ''));
@@ -2064,6 +2202,7 @@ export function importFlow(doc, { keepIds = false } = {}) {
 // The order and timelines count only once set, so a flow exported before they existed isn't "changed since".
 export const flowSnapshot = (flow) => canonical({
   name: flow.name, guidance: flow.guidance, fields: flow.fields, pages: flow.pages.map((p) => ({ ...p, draft: p.draft?.profile || null })),
+  ...(externalSystems(flow).length ? { external: externalSystems(flow) } : {}),
   ...(flow.journey?.length ? { journey: flow.journey } : {}), ...(flow.timelines?.length ? { timelines: flow.timelines } : {}),
   ...(flow.procedure ? { procedure: procedureLink(flow.procedure) } : {}),
 });
@@ -2095,10 +2234,19 @@ export function flowFromLibrary(lib, formIds) {
   const keys = new Set(forms.flatMap((f) => f.fields.map((x) => x.key)));
   for (const k of keys) if (lib.fields[k]) flow.fields[k] = libraryDef(lib.fields[k]);
   for (const f of forms) {
+    const form = pageExtras({ form: { version: f.version, short: f.short, category: f.category, rules: f.rules, confirmation: f.confirmation, sideEffects: f.sideEffects } }).form;
+    // A form in an external application comes back as its step, ready to use: its values in order, nothing to make.
+    if (isObj(f.external)) {
+      const { confirmation, ...meta } = form; // eslint-disable-line no-unused-vars
+      flow.pages.push({
+        id: rid('p'), role: 'external', name: f.name, url: '', formId: f.id, form: meta, required: f.fields.filter((x) => x.required).map((x) => x.key), draft: null,
+        external: cleanExternal({ system: f.external.system, copy: f.external.copy, fields: f.fields.map((x) => x.key) }),
+      });
+      continue;
+    }
     const fill = lib.fill.find((p) => p.id === f.fill) || lib.fill.find((p) => p.form?.id === f.id) || null;
     flow.pages.push({
-      id: rid('p'), role: 'output', name: f.name, url: f.url || '', formId: f.id,
-      form: pageExtras({ form: { version: f.version, short: f.short, category: f.category, rules: f.rules, confirmation: f.confirmation, sideEffects: f.sideEffects } }).form,
+      id: rid('p'), role: 'output', name: f.name, url: f.url || '', formId: f.id, form,
       required: f.fields.filter((x) => x.required).map((x) => x.key), draft: fill ? publishedDraft(fill, lib.commit, 'fill') : null,
     });
   }
@@ -2260,28 +2408,33 @@ export function templatesOf({ lib = null, flows = [] } = {}) {
   for (const { flow, library } of all) {
     const order = journeyOf(flow).map((p) => p.id);
     for (const p of flow.pages) {
-      if (!['input', 'output'].includes(p.role)) continue;
-      const kind = p.role === 'output' ? 'form' : 'page';
+      if (!['input', 'output', 'external'].includes(p.role)) continue;
+      const kind = p.role === 'input' ? 'page' : 'form';
+      const external = p.role === 'external';
       // A page copied from the library says so in its draft's base, when the flow doesn't name it.
       const libId = kind === 'form' ? p.formId || p.draft?.profile.form?.id : p.profileId || p.draft?.base?.id;
-      const address = (kind === 'page' ? [p.draft?.profile.match].flat()[0] : '') || p.url || '';
-      const id = libId || address;
+      const address = external ? '' : (kind === 'page' ? [p.draft?.profile.match].flat()[0] : '') || p.url || '';
+      // A form in an external application has no address: with no library id, it is this flow's own.
+      const id = libId || address || (external ? `${flow.id}/${p.id}` : '');
       if (!id) continue;
       const key = `${kind}:${id}`;
       const fields = p.draft?.profile.fields || {};
-      const values = kind === 'form'
-        ? keysOf(p).map((k) => ({ key: k, label: flow.fields[k]?.label || lib?.fields?.[k]?.label || k }))
+      const values = external
+        ? externalKeys(p).map((k) => ({ key: k, label: k === 'ref' ? 'Case reference' : flow.fields[k]?.label || lib?.fields?.[k]?.label || k }))
+        : kind === 'form'
+          ? keysOf(p).map((k) => ({ key: k, label: flow.fields[k]?.label || lib?.fields?.[k]?.label || k }))
         : Object.keys(fields).filter((k) => !k.startsWith('@')).map((k) => ({ key: k, label: flow.fields[k]?.label || lib?.fields?.[k]?.label || k }));
       const step = order.indexOf(p.parent || p.id);
       const copy = {
-        values, address, signature: canonical({ fields, match: p.draft?.profile.match || null, required: kind === 'form' ? [...(p.required || [])].sort() : [] }),
-        tested: !!(p.draft && testCurrent(p.draft) && p.draft.tested.ok),
+        values, address, signature: canonical({ fields: external ? externalKeys(p) : fields, match: p.draft?.profile.match || null, required: kind === 'form' ? [...(p.required || [])].sort() : [] }),
+        // Nothing to test: the caseworker copies its values across.
+        tested: external || !!(p.draft && testCurrent(p.draft) && p.draft.tested.ok),
       };
       const use = { flowId: flow.id, flowName: flow.name || 'Untitled flow', pageId: p.id, stepNumber: step < 0 ? null : step + 1, library, copy };
       if (!byKey.has(key)) {
         const known = kind === 'form' ? lib?.forms?.[id] : lib?.profiles?.find((x) => x.id === id);
         byKey.set(key, {
-          kind, id, name: known?.name || p.name, host: hostOfAddress(address || known?.urlPattern || known?.url || [known?.match].flat()[0]),
+          kind, id, name: known?.name || p.name || ROLES.external, ...(external ? { system: String(p.external?.system || known?.external?.system || '').trim() } : {}), host: external ? String(p.external?.system || known?.external?.system || '').trim() || ROLES.external : hostOfAddress(address || known?.urlPattern || known?.url || [known?.match].flat()[0]),
           address: address || known?.urlPattern || known?.url || '', version: known?.version || p.draft?.profile.version || '',
           values, ...(kind === 'form' ? { required: (p.required || []).length } : {}), from: known ? 'library' : 'computer', tested: false, uses: [],
         });

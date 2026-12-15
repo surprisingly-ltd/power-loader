@@ -11,7 +11,8 @@ import { logEvent } from '../lib/activity.js';
 import { pageLogInfo } from '../lib/core.js';
 import { confirmDialog } from '../ui/dialog.js';
 import { aiReady } from '../lib/ai/settings.js';
-import { MAILTO_SAFE, caseVars, documentFor, documentKeys, documentUnknown, emailFor, markStep, stepAddress } from '../lib/journey.js';
+import { MAILTO_SAFE, caseVars, documentFor, documentKeys, documentUnknown, emailFor, enteredLabel, markStep, stepAddress } from '../lib/journey.js';
+import { COPY_FORMATS, DEFAULT_COPY, copyText as copyValues, isCopyFormat } from '../lib/copy.js';
 import { DOCX_TYPE, MAX_PICKED, fromBase64, mergeDocx, templateFields } from '../lib/docx.js';
 import { saveFile } from '../ui/download.js';
 import { stepReader } from './tools/reader-ui.js';
@@ -45,7 +46,7 @@ const NO_OPEN = 'Power Loader doesn’t open this address: the site rules block 
 
 // Is a step's own page one the site rules block? Judged by its address or pattern.
 export const stepBlocked = (data, lib, s) => !!(data.access && STEP_ACTION[s.role] && stepAddress(lib, s) && globVerdict(data.access, stepAddress(lib, s), STEP_ACTION[s.role]).verdict === 'blocked');
-export const STEP_ROLE = { guide: 'Page to visit', input: 'Page to clip', output: 'Form to fill', email: 'Email to send', scan: 'Screenshot to read', fetch: 'Pages to fetch', document: 'Document to make' };
+export const STEP_ROLE = { guide: 'Page to visit', input: 'Page to clip', output: 'Form to fill', email: 'Email to send', scan: 'Screenshot to read', fetch: 'Pages to fetch', document: 'Document to make', external: 'External application' };
 export const varLabel = (lib, k) => (k === 'ref' ? 'Case reference' : label(lib, k));
 
 // A value a link needs and the case doesn't have yet: the case reference, or a value typed by the caseworker.
@@ -98,6 +99,73 @@ export function emailBlock(context, s, done, { main = !done } = {}) {
       e.subject ? Button({ icon: 'copy', size: 's', 'data-key': 'step-email-subject', onclick: () => copyText(e.subject, 'Subject') }, 'Copy the subject') : null,
       e.body ? Button({ icon: 'copy', size: 's', 'data-key': 'step-email-text', onclick: () => copyText(e.body, 'Text') }, 'Copy the text') : null),
     h('span', { class: 'muted' }, `Power Loader doesn’t send it: ${where} opens with it written, for you to check and send.`));
+}
+
+// ------------------------------------------------------------------ external application steps
+
+// Copy all's format the caseworker chose for one copy, by step id, while the sidebar is open: never saved.
+const copyAs = new Map();
+
+/** An external step's values, in the form's order: { fields: [{ key, label, def }], vars, missing, required }. */
+function externalPlan(context, s) {
+  const { data, lib } = context;
+  const vars = caseVars(data.case, lib, { lists: true });
+  const keys = Array.isArray(s.external?.fields) ? s.external.fields : [];
+  const fields = keys.map((key) => ({ key, label: varLabel(lib, key), def: lib.fields[key] }));
+  const has = (k) => (Array.isArray(vars[k]) ? vars[k].some((v) => v != null && v !== '') : vars[k] != null && vars[k] !== '');
+  const missing = keys.filter((k) => !has(k));
+  const required = new Set((lib.forms?.[s.formId]?.fields || []).filter((x) => x.required).map((x) => x.key));
+  return { fields, vars, missing, blocking: missing.filter((k) => required.has(k)) };
+}
+
+/** The values an external step still needs from the case. */
+export const externalMissing = (context, s) => externalPlan(context, s).missing;
+
+/**
+ * An external application step: the values its form takes, in order, each with Copy, and Copy all in the step's
+ * format (the caseworker can choose another for one copy). Entered in … marks it done, and the form submitted. The
+ * log has the step's name and how many values were copied, never a value.
+ */
+export function externalBlock(context, s, done, { main = !done } = {}) {
+  const { lib, act } = context;
+  const { fields, vars, blocking } = externalPlan(context, s);
+  const system = String(s.external?.system || '').trim();
+  const step = isCopyFormat(s.external?.copy?.format) ? s.external.copy : DEFAULT_COPY;
+  const format = copyAs.get(s.id) || step.format;
+  const header = format === step.format ? step.header === true : false;
+  const log = (n) => act.update((cs) => logEvent(cs, 'copy_values', { detail: `${s.name}: ${plural(n, 'value')}` })).catch(() => {});
+  // The button pressed says Copied for a moment, as well as the announcement.
+  const copy = async (text, said, n, button) => {
+    try { await navigator.clipboard.writeText(text); announce(said); log(n); } catch { announce('Copy was blocked by the browser', { error: true }); return; }
+    if (button) { button.classList.add('copied'); setTimeout(() => button.classList.remove('copied'), 1500); }
+  };
+  const selectId = `ext-as-${s.id}`;
+  const entered = () => act.update((cs) => {
+    logEvent(cs, 'enter_in_external', { detail: s.name });
+    if (!done) markStep(cs, s.id, true);
+    // Its form, when the case has it, is submitted as the caseworker says: Power Loader can't see it.
+    if (s.formId && cs.forms.some((f) => f.id === s.formId) && !cs.submitted[s.formId]) markSubmitted(cs, s.formId, { how: 'reported' });
+  }, `${s.name} is done`);
+  return h('div', { class: 'stack', style: 'gap:6px', 'data-key': 'step-external' },
+    Paragraph({}, 'Enter these in ', system ? h('b', {}, system) : 'the application'),
+    h('div', { class: 'stack', style: 'gap:2px;border:1px solid var(--border);border-radius:6px;padding:6px 8px', 'data-key': 'step-external-values' },
+      fields.map((f) => {
+        const text = copyValues([f], vars, { format: 'lines' });
+        return h('div', { class: 'row', style: 'gap:6px;flex-wrap:nowrap;align-items:baseline', 'data-key': `ext-row-${f.key}` },
+          h('span', { class: 'muted', style: 'flex:0 0 38%;min-width:0;overflow-wrap:break-word' }, f.label),
+          h('span', { style: 'flex:1;min-width:0;overflow-wrap:break-word;white-space:pre-line', 'data-key': `ext-value-${f.key}` }, text || h('i', { class: 'muted' }, 'none')),
+          Button({ variant: 'icon', icon: 'copy', size: 's', class: 'ext-copy', 'data-key': `ext-copy-${f.key}`, label: `Copy ${f.label}`, disabled: !text, onclick: (e) => copy(text, `${f.label} copied`, 1, e.currentTarget) }));
+      })),
+    h('div', { class: 'row', style: 'gap:6px' },
+      Button({ icon: 'copy', size: 's', class: 'ext-copy', 'data-key': 'ext-copy-all', onclick: (e) => copy(copyValues(fields, vars, { format, header }), `${plural(fields.length, 'value')} copied`, fields.length, e.currentTarget) }, 'Copy all'),
+      h('label', { class: 'sr', for: selectId }, 'Copy all as'),
+      h('select', { id: selectId, 'data-key': 'ext-copy-as', onchange: (e) => { copyAs.set(s.id, e.target.value); act.render(); } },
+        Object.entries(COPY_FORMATS).map(([k, words]) => h('option', { value: k, selected: k === format }, words)))),
+    done ? null : h('div', { class: 'row' },
+      Button({
+        class: main ? 'primary big' : 'sm', 'data-key': 'step-external-done', disabled: blocking.length > 0,
+        title: blocking.length ? `Needs ${blocking.map((k) => varLabel(lib, k)).join(', ')}` : undefined, onclick: entered,
+      }, enteredLabel(s))));
 }
 
 // A template the caseworker picked for one document step instead of the flow's: held here while the sidebar

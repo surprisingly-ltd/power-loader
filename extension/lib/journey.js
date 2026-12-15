@@ -3,13 +3,14 @@
 // steps.json and timelines.json, so they are validated like any other library input. Pure functions.
 //
 // steps.json      { schema: 'powerloader-steps/1', steps: [Step] }, in the order the caseworker takes them
-//   Step          { id, name, role: 'guide' | 'input' | 'output' | 'email' | 'scan' | 'fetch' | 'document', text, links: [{ label, url, to? }],
+//   Step          { id, name, role: 'guide' | 'input' | 'output' | 'email' | 'scan' | 'fetch' | 'document' | 'external', text, links: [{ label, url, to? }],
 //                   url?, match? (guide pages, and a fetch step's trigger page), profileId? (input), formId? (output),
 //                   choose? { label, next, url } (guide: the caseworker chooses the case here, and the next page's
 //                   address, url, a template with {ref} in it once, gives the case reference),
 //                   fetch? { requests: [Request], then?: { url, to?, open: 'ask' } } (fetch),
 //                   email? { to, cc?, subject, body } (email), scan? { fields: { key: { anchor?, pattern? } } } (scan),
 //                   document? { template: Template, filename? } (document),
+//                   external? { system?, fields: [key], copy?: { format, header? } } (external; formId too, its form),
 //                   annotations? [Annotation] (notes drawn on the step's page; see lib/annotations.js),
 //                   sources? [{ text, url }] (where the procedure steps it came from are written, to refer back to),
 //                   autoClipDelay? ms (input: with auto-clip on, wait this long after the page loads, for pages that load their data),
@@ -44,6 +45,9 @@
 //                 caseworker saves it on their computer; Power Loader sends it nowhere (lib/docx.js).
 //   A scan step reads a screenshot or document with OCR on this computer: each field (or ref) is the text
 //   after its anchor, or the first text that matches its pattern, else what follows the field's label.
+//   An external step is a form in an application outside the browser (system, its name): the caseworker copies its
+//   fields' values, in their order, from the sidebar into it (lib/copy.js; copy, Copy all's format, default tsv
+//   with no header), then marks the step done.
 // timelines.json  { schema: 'powerloader-timelines/1', timelines: [{ id, name, series: [Series] }] }
 //   Series        { id, label, kind: 'bar' | 'point', colour, shape?, gaps?,
 //                   source: { profile, group } (rows a page profile reads) | { start, end? } | { at } (date fields) }
@@ -55,6 +59,7 @@ import { literalOrigin } from './access.js';
 import { MAX_TEMPLATE, isBase64, mergeKey, TODAY, isoDay } from './docx.js';
 import { DOTS, encodeLinkValue, LINK_FILTERS, parseLinkFilter } from './value-rules.js';
 import { closeRows, eachLine, isList, itemOf, itemWords, listsShort } from './lists.js';
+import { isCopyFormat } from './copy.js';
 
 export { LINK_FILTERS };
 
@@ -67,7 +72,9 @@ export const STEPS_SCHEMA = 'powerloader-steps/1';
 // the file's order stays one the routes can be walked in. A version that reads only /1 would take every step in order.
 export const STEPS_SCHEMA_2 = 'powerloader-steps/2';
 export const TIMELINES_SCHEMA = 'powerloader-timelines/1';
-export const STEP_ROLES = ['guide', 'input', 'output', 'email', 'scan', 'fetch', 'document'];
+export const STEP_ROLES = ['guide', 'input', 'output', 'email', 'scan', 'fetch', 'document', 'external'];
+// Steps done away from any web page: nothing to open, clip or fill in the browser.
+export const OFF_PAGE_STEPS = ['email', 'scan', 'document', 'external'];
 // A fetch step's requests, at most, so a mistaken flow can't hammer a system (docs/plans/fetch-steps.md).
 export const MAX_REQUESTS = 6;
 // A list request's addresses, at most: one page of a list (docs/plans/system-homepages-and-inbox-triage.md at v1.1.0, D1).
@@ -449,6 +456,32 @@ export function documentFor(doc, vars, templateName = doc?.template?.name, now =
   return { filename: `${name}.docx`, missing: f.missing };
 }
 
+// ------------------------------------------------------------------ external application steps
+
+// An application's name, at most; and the values one form takes, at most.
+export const SYSTEM_MAX = 60;
+export const EXTERNAL_MAX = 60;
+
+/** Problems with an external step: { system?, fields: [key] (a field or ref, at least one), copy?: { format, header? } }. */
+export function externalErrors(ext, fields) {
+  if (!isObj(ext)) return ['needs the values it takes'];
+  const out = [];
+  if (ext.system !== undefined && (typeof ext.system !== 'string' || ext.system.length > SYSTEM_MAX)) out.push(`application’s name must be text of at most ${SYSTEM_MAX} characters`);
+  const keys = Array.isArray(ext.fields) ? ext.fields : null;
+  if (!keys || !keys.length) out.push('needs at least one value to copy');
+  else {
+    if (keys.length > EXTERNAL_MAX) out.push(`takes at most ${EXTERNAL_MAX} values`);
+    if (keys.some((k) => typeof k !== 'string')) out.push('values must be field names');
+    else {
+      const unknown = keys.filter((k) => k !== 'ref' && !Object.hasOwn(fields, k));
+      if (unknown.length) out.push(`takes ${unknown.join(', ')}, which ${unknown.length === 1 ? 'isn’t a field' : 'aren’t fields'}`);
+      if (new Set(keys).size !== keys.length) out.push('takes a value twice');
+    }
+  }
+  if (ext.copy !== undefined && (!isObj(ext.copy) || !isCopyFormat(ext.copy.format) || (ext.copy.header !== undefined && typeof ext.copy.header !== 'boolean'))) out.push('copy must be { format: "lines" | "labelled" | "tsv" | "csv", header? }');
+  return out;
+}
+
 // ------------------------------------------------------------------ scan steps
 
 export const REF_LABEL = 'Case reference';
@@ -525,13 +558,14 @@ export function validateSteps(doc, fields = {}) {
     if (!str(s.id, 80) || ids.has(s.id)) errors.push(`${at}: "id" must be a unique string`);
     ids.add(s.id);
     if (!str(s.name, 80)) errors.push(`${at}: "name" must be a non-empty string`);
-    if (!STEP_ROLES.includes(s.role)) errors.push(`${at}: "role" must be guide, input, output, email, scan, fetch or document`);
+    if (!STEP_ROLES.includes(s.role)) errors.push(`${at}: "role" must be guide, input, output, email, scan, fetch, document or external`);
     if (s.text !== undefined && (typeof s.text !== 'string' || s.text.length > 5000)) errors.push(`${at}: "text" must be a string of at most 5000 characters`);
     if (s.role === 'output' && !str(s.formId, 80)) errors.push(`${at}: a form step needs "formId"`);
     if (s.role === 'input' && !str(s.profileId, 120)) errors.push(`${at}: a page step needs "profileId"`);
     if (s.url !== undefined && !/^https?:\/\//.test(String(s.url))) errors.push(`${at}: "url" must be a web address`);
     if (s.role === 'email') for (const e of emailErrors(s.email, fields)) errors.push(`${at}: the email ${e}`);
     if (s.role === 'document') for (const e of documentErrors(s.document, fields)) errors.push(`${at}: the document ${e}`);
+    if (s.role === 'external') for (const e of externalErrors(s.external, fields)) errors.push(`${at}: the external application step ${e}`);
     for (const e of annotationErrors(s.annotations, fields)) errors.push(`${at}: ${e}`);
     if (s.when !== undefined) for (const e of whenErrors(s.when, fields)) errors.push(`${at}: ${e}`);
     if (s.autoClipDelay !== undefined && !(Number.isInteger(s.autoClipDelay) && s.autoClipDelay >= 0 && s.autoClipDelay <= MAX_CLIP_DELAY)) errors.push(`${at}: "autoClipDelay" must be a whole number of milliseconds, at most ${MAX_CLIP_DELAY}`);
@@ -961,7 +995,7 @@ export function nextStepAfter(c, lib, step) {
  * { kind, label, stepId, url?, missing?, text?, linkIndex? } or null for no main button. kind is one of
  * 'go' (to the step's page), 'needs' (its address needs a value the case lacks: no button), 'clip', 'fill',
  * 'on-page' (the step is done on the page: no button, text says what), 'link' (a page to visit's first link),
- * 'email', 'document', 'fetch', 'yourself' (its address has a part no value fills: no button, text says to open it), 'next' (to the next step not done), 'finish', 'blocked' (no button), 'back' (go back to toId: goBack())
+ * 'email', 'document', 'external', 'fetch', 'yourself' (its address has a part no value fills: no button, text says to open it), 'next' (to the next step not done), 'finish', 'blocked' (no button), 'back' (go back to toId: goBack())
  * 'carry-on' (a step that has gone back the most times, or a wait that is over: mark it done), 'wait' (start a
  * wait: startWait()) and 'waiting' (a wait started, until its date: no button, text says when).
  */
@@ -1014,6 +1048,7 @@ export function nextStepAction(c, lib, { url = null, info = {}, chosen = null, b
   }
   if (s.role === 'email') return { kind: 'email', label: 'Open in your email app', ...base };
   if (s.role === 'document') return { kind: 'document', label: 'Make the document', ...base };
+  if (s.role === 'external') return { kind: 'external', label: enteredLabel(s), ...base };
   if (s.role === 'scan') return null;
   const own = stepUrl(c, lib, s, vars);
   if (own.url) {
@@ -1031,6 +1066,9 @@ export function nextStepAction(c, lib, { url = null, info = {}, chosen = null, b
   }
   return null;
 }
+
+/** An external step's main button: Entered in its application. */
+export const enteredLabel = (s) => (String(s?.external?.system || '').trim() ? `Entered in ${s.external.system.trim()}` : 'Entered in the application');
 
 // ------------------------------------------------------------------ carrying on by itself (graph flows only)
 
@@ -1185,7 +1223,7 @@ export function sameForEveryCase(lib, step) {
 
 export function stepAddress(lib, step) {
   if (step.role === 'guide' || step.role === 'fetch') return step.url || '';
-  if (step.role === 'email' || step.role === 'scan' || step.role === 'document') return '';
+  if (OFF_PAGE_STEPS.includes(step.role)) return '';
   if (step.role === 'output') return lib.forms[step.formId]?.url || '';
   return lib.profiles.find((p) => p.id === step.profileId)?.urlPattern || '';
 }

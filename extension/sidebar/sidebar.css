@@ -369,3 +369,7 @@ div.fcard.proc-grp-head { cursor: default; }
 .welcome-body { border-top: 1px solid var(--border); padding-top: 12px; }
 .welcome-nav { border-top: 1px solid var(--border); padding-top: 12px; }
 .welcome-nav .spacer { flex: 1; }
+
+/* External application step (caseview.js externalBlock): the copy button pressed shows a tick for a moment. */
+button.ext-copy.copied { color: var(--ok); }
+button.ext-copy.copied::after { content: ' ✓'; }

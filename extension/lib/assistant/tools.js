@@ -5,8 +5,8 @@
 // under the operation's name. Never through the assistant: a page's role being `scan` or `fetch`, removing
 // anything the person made, selectors, addresses, and sending email: no operation takes any of them.
 import { addressesIn, foreignIn } from './addresses.js';
-import { DESCRIBED, coverage, draftFromProcedure, flattenSteps, kindOf, makeStep, messWarnings, pageNameFrom, procedureFromAnswer } from '../procedures.js';
-import { EMAIL_PARTS, ROLES, cleanDef, guessType, isBackPage, isWaitPage, journeyOf, keysOf, needed, pageOf, pagesOf, removePage, setEmail, validateFlow } from '../flows.js';
+import { DESCRIBED, coverage, draftFromProcedure, flattenSteps, kindOf, makeStep, markExternal, messWarnings, pageNameFrom, procedureFromAnswer } from '../procedures.js';
+import { EMAIL_PARTS, ROLES, cleanDef, externalKeys, externalSystems, guessType, isBackPage, isWaitPage, journeyOf, keysOf, needed, pageOf, pagesOf, removePage, setEmail, validateFlow } from '../flows.js';
 import { MAX_CONDITIONS, conditionsOf, templateVars, whenErrors } from '../journey.js';
 import { typeOf } from '../fields.js';
 import { conditionFields, deriveSources, waysOf } from '../logic.js';
@@ -483,7 +483,14 @@ const endsSaid = (doc, { made = false } = {}) => {
  */
 export function writeSteps(flow, args, { systems = {}, fields = {}, known = [], hosts = null } = {}) {
   if (flow.procedure && flow.procedure.from !== DESCRIBED) refuse('This flow is made from a procedure: its steps are the procedure’s, in /procedure/procedure.md, and the assistant can’t change them');
+  // A system the person says is an external application: the flow keeps that (flow.external), never the procedure,
+  // whose systems stay { id, name }.
+  const given = isObj(args) && Array.isArray(args.systems) ? args.systems : null;
+  const outside = (given || []).filter((x) => isObj(x) && x.external === true && typeof x.id === 'string').map((x) => x.id);
+  if (given) args = { ...args, systems: given.map((x) => (isObj(x) ? Object.fromEntries(Object.entries(x).filter(([k]) => k !== 'external')) : x)) };
   const { doc, errors } = procedureFromAnswer(isObj(args) ? args : {}, { name: flow.name || 'New flow' });
+  const ids = new Set((doc?.systems || []).map((x) => x?.id));
+  const external = [...new Set([...externalSystems(flow), ...outside])].filter((x) => ids.has(x));
   const was = isObj(flow.procedure?.doc) ? flow.procedure.doc : null;
   // What the checks say about how the steps are written (a value used before it is read, one value under two
   // names, work weeks later…), only what is new since the steps were last written: the steps stand, and the
@@ -528,19 +535,24 @@ export function writeSteps(flow, args, { systems = {}, fields = {}, known = [], 
   }
   if (errors.length) refuse(`The steps can’t be used, so nothing changed: ${errors.slice(0, 10).join('; ')}${errors.length > 10 ? `; and ${errors.length - 10} more` : ''}. Fix each and write them again`);
   if (flow.pages.every(unmade)) {
-    const { flow: drafted, notes } = draftFromProcedure(doc, { fields, systems, from: DESCRIBED, id: flow.id, at: flow.updated || '' });
+    const { flow: drafted, notes } = draftFromProcedure(doc, { fields, systems, from: DESCRIBED, id: flow.id, at: flow.updated || '', external });
     // The person's words for the work stay the flow's guidance; else the steps' intro is.
     const guidance = String(flow.guidance || '').trim() ? flow.guidance : drafted.guidance;
     Object.assign(flow, { fields: drafted.fields, pages: drafted.pages, journey: drafted.journey, guidance, procedure: { ...drafted.procedure, ...(notes.length ? { notes } : {}) } });
+    if (external.length) flow.external = external; else delete flow.external;
     const n = flattenSteps(doc).length;
     return `${was ? 'The steps are written again' : 'The steps are written'} (${n} step${n === 1 ? '' : 's'}, /procedure/procedure.md), and the flow is drafted from them: ${flow.pages.length} page${flow.pages.length === 1 ? '' : 's'}, ${journeyOf(flow).map((p) => tag(p.id)).join(', ')}. Read /flow/flow.md, then ground the pages in order${endsSaid(doc)}${warnedUnmade}`;
   }
   const lost = was ? keptFrom(was, doc) : [];
   if (lost.length) refuse(`Pages of the flow are made, so the steps written before must stay as they are, with steps added: ${lost.slice(0, 8).join('; ')}`);
   const added = flattenSteps(doc).filter(({ step }) => !was || !flattenSteps(was).some((x) => x.step.id === step.id)).map(({ step }) => step.id);
-  if (was && !added.length && canon(was.values) === canon(doc.values)) return 'Nothing changed: the steps are as they were (once pages are made, steps written before keep their place: moving a page is the person’s, in the Flow builder)';
+  const newly = external.filter((x) => !externalSystems(flow).includes(x));
+  if (was && !added.length && !newly.length && canon(was.values) === canon(doc.values)) return 'Nothing changed: the steps are as they were (once pages are made, steps written before keep their place: moving a page is the person’s, in the Flow builder)';
   flow.procedure = { ...(flow.procedure || { id: doc.id, version: '', name: doc.name, from: DESCRIBED, notNeeded: [] }), doc };
-  return `The steps are written (/procedure/procedure.md). Pages of the flow are made, so ${added.length ? `add the new steps, ${added.map(tag).join(', ')}, to the \`steps\` of the page each belongs on, or a new page’s file` : 'nothing else changed'}${endsSaid(doc, { made: true })}${warnedMade}`;
+  // A system newly said to be external: its pages not made yet are changed to be done there.
+  const moved = newly.map((sid) => markExternal(flow, sid).pages.length).reduce((a, b) => a + b, 0);
+  const outsideSaid = newly.length ? `. ${newly.map(tag).join(', ')} ${newly.length === 1 ? 'is an external application' : 'are external applications'}: ${moved} of ${newly.length === 1 ? 'its' : 'their'} pages not made yet ${moved === 1 ? 'is' : 'are'} now done there` : '';
+  return `The steps are written (/procedure/procedure.md). Pages of the flow are made, so ${added.length ? `add the new steps, ${added.map(tag).join(', ')}, to the \`steps\` of the page each belongs on, or a new page’s file` : 'nothing else changed'}${outsideSaid}${endsSaid(doc, { made: true })}${warnedMade}`;
 }
 
 /**
@@ -554,6 +566,22 @@ export function wordlessEmail(flow, p) {
   const steps = flattenSteps(flow.procedure.doc).filter(({ step }) => (p.procedure || []).includes(step.id) && kindOf(step) === 'email').map(({ step }) => step);
   return steps.length > 0 && steps.every((st) => !['subject', 'body'].some((k) => typeof st.email?.[k] === 'string' && st.email[k].trim()))
     && ['subject', 'body'].every((k) => !String(p.email?.[k] || '').trim() || p.emailBy?.[k] === 'ai');
+}
+
+/**
+ * order_fields(page, fields): the order of an external application step's values, as the boxes are on the
+ * application's screen. Only their order: the person adds or takes away values, in the Flow builder.
+ */
+export function orderFields(flow, { page, fields }) {
+  const p = pageNamed(flow, page);
+  if (p.role !== 'external') refuse(`${tag(p.id)} isn’t a form in an external application: only those have fields in an order`);
+  const was = externalKeys(p);
+  if (!Array.isArray(fields) || fields.length !== was.length || new Set(fields).size !== fields.length || !fields.every((k) => was.includes(k))) {
+    refuse(`fields is the order of ${tag(p.id)}’s values, each once: ${was.map(tag).join(', ')}. The person adds or takes away values, in the Flow builder`);
+  }
+  if (fields.every((k, i) => k === was[i])) return `${tag(p.id)}’s values are in that order already`;
+  p.external = { ...p.external, fields: [...fields] };
+  return `${tag(p.id)}’s values are in the order ${fields.map(tag).join(', ')}`;
 }
 
 /**
@@ -796,4 +824,4 @@ function takeOff(flow, { steps, to }) {
 }
 
 /** The operations the tools run on a copy of the flow, by tool name. */
-export const OPERATIONS = { write_steps: writeSteps, write_email: writeEmail, place_step: placeStep, merge_pages: mergePages, split_page: splitPage, bind_value: bindValue, mark_typed: markTyped, mark_sometimes: markSometimes, set_rule: setRule, set_condition: setCondition };
+export const OPERATIONS = { write_steps: writeSteps, write_email: writeEmail, order_fields: orderFields, place_step: placeStep, merge_pages: mergePages, split_page: splitPage, bind_value: bindValue, mark_typed: markTyped, mark_sometimes: markSometimes, set_rule: setRule, set_condition: setCondition };

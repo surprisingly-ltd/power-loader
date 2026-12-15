@@ -21,7 +21,7 @@ import { changedFlowFor } from '../lib/core.js';
 import { scanTarget } from './tools/reader-ui.js';
 import { fetchBlock, fetchMissing } from './fetch-ui.js';
 import {
-  STEP_ROLE, aiButton, blockedLink, contextCard, documentBlock, documentMissing, emailBlock, fixLink, missingInput, refNotice, scanBlock, stepBlocked, typeRefInput, varLabel,
+  STEP_ROLE, aiButton, blockedLink, contextCard, documentBlock, documentMissing, emailBlock, externalBlock, externalMissing, fixLink, missingInput, refNotice, scanBlock, stepBlocked, typeRefInput, varLabel,
   rowLine,
 } from './caseview.js';
 import { Button, Info, Paragraph } from '../ui/components.js';
@@ -344,6 +344,7 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
   }
   if (s.role === 'email') parts.push(emailBlock(context, s, st === 'done', { main: isMain('email') }));
   if (s.role === 'document') parts.push(documentBlock(context, s, st === 'done', { main: isMain('document') }));
+  if (s.role === 'external') parts.push(externalBlock(context, s, st === 'done', { main: isMain('external') }));
   if (s.role === 'scan') parts.push(scanBlock(context, s, st === 'done'));
   // The fetch step's own way on is the same place as Next, so it isn't repeated.
   if (s.role === 'fetch' && (cur.here || st === 'done')) parts.push(fetchBlock(context, s, { done: st === 'done', main: isMain('fetch'), then: !next }));
@@ -393,12 +394,13 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
     ...(nextAt?.missing || []),
     ...(s.role === 'email' ? emailFor(s.email, caseVars(c, lib, { text: true, lists: true })).missing : []),
     ...(s.role === 'document' ? documentMissing(context, s) : []),
+    ...(s.role === 'external' ? externalMissing(context, s) : []),
     ...(s.role === 'fetch' && (cur.here || st === 'done') ? fetchMissing(c, lib, s) : []),
   ])];
   if (missing.length) {
     const from = missing.map((k) => (k === 'ref' ? steps.find((x) => x.role === 'guide' && x.choose) : steps.find((x) => x.role === 'input' && x.id !== s.id && Object.prototype.hasOwnProperty.call(lib.profiles.find((p) => p.id === x.profileId)?.fields || {}, k)))).find(Boolean);
     parts.push(h('div', { class: 'stack needs', style: 'gap:4px', 'data-key': 'step-needs' },
-      h('span', {}, `${s.role === 'email' ? 'The email needs' : s.role === 'document' ? 'The document needs' : 'To go on, Power Loader needs'} the ${missing.map((k) => varLabel(lib, k)).join(' and ')}. `,
+      h('span', {}, `${s.role === 'email' ? 'The email needs' : s.role === 'document' ? 'The document needs' : s.role === 'external' ? 'The form needs' : 'To go on, Power Loader needs'} the ${missing.map((k) => varLabel(lib, k)).join(' and ')}. `,
         from ? [Button({ variant: 'link', size: 's', 'data-key': 'step-needs-from', onclick: () => { ui.view.step = from.id; act.render(); } }, `${from.name} has ${missing.length === 1 ? 'it' : 'them'}`), ', or type ', missing.length === 1 ? 'it' : 'them', ' here:'] : `Type ${missing.length === 1 ? 'it' : 'them'} here:`),
       missing.map((k) => missingInput(context, k))));
   }
@@ -406,7 +408,7 @@ function stepBody(context, { cur, steps, status, vars, addressOf, main, open }) 
   // After the main button: a page or form that reads the wrong thing is mended in Build.
   if ((s.role === 'input' && st === 'done' && !showsPage) || (s.role === 'output' && cur.here)) after.push(fixLink(context, { stepId: s.id }));
 
-  const skip = isBackStep(s) ? 'Carry on without going back' : isWaitStep(s) ? 'Carry on now' : s.role === 'input' ? 'Skip this page' : s.role === 'output' ? 'Done with this form' : s.role === 'email' ? 'Sent another way, or not needed' : s.role === 'document' ? 'Made another way, or not needed' : s.role === 'guide' ? 'Mark as done' : 'Skip this step';
+  const skip = isBackStep(s) ? 'Carry on without going back' : isWaitStep(s) ? 'Carry on now' : s.role === 'input' ? 'Skip this page' : s.role === 'output' ? 'Done with this form' : s.role === 'email' ? 'Sent another way, or not needed' : s.role === 'document' ? 'Made another way, or not needed' : s.role === 'external' ? 'Not needed' : s.role === 'guide' ? 'Mark as done' : 'Skip this step';
   const foot = h('div', { class: 'row step-foot' },
     // A step that has gone back the most times has Carry on as its button: no second way past it.
     // A wait that is over has Carry on as its button, and one set aside goes from its bookmark: no second way past it.

@@ -9,6 +9,9 @@
 // arrears-recovery is run as one route grounded with a case (docs/plans/per-case-grounding.md): its deepest route
 // made already, case 1011's route given up to a decision it hasn't answered (runRouteEval()). It reports whether a
 // locked page changed, whether a page on another route changed, and which decisions the person was asked.
+// rent-support-review is run again with Case Manager an external application (--only external): the person
+// answers its first page's request with It's an external application. It reports what changed and whether the
+// assistant asked for a page of it again.
 // Reports, for each procedure: steps placed, values bound (and how many match the reviewed labels below), tools
 // refused and why, requests, previews shown, tokens. Tokens are what the provider reports: the anthropic api always
 // does; for chat completions aquarium asks for them (stream_options.include_usage), and a provider may still
@@ -113,7 +116,7 @@ export function scoreValues(flow) {
  * request header, by aquarium); fetchFn: the transport (the real fetch, or a scripted gateway in tests); turns: how
  * many times the person says "carry on" after the first turn. Returns the report's numbers.
  */
-export async function runEval(id, { m, key, fetchFn = globalThis.fetch, turns = 3, bundle = realBundle } = {}) {
+export async function runEval(id, { m, key, fetchFn = globalThis.fetch, turns = 3, bundle = realBundle, external = [] } = {}) {
   // A demo procedure by its id, or a fixture by its path (steps and coverage only: no pages of its systems).
   const fixture = id.includes('/');
   const doc = JSON.parse(read(fixture ? id : PROCEDURE_FILES[id] || `demo/library/procedures/northshire-handbook/${id}.json`));
@@ -151,8 +154,10 @@ export async function runEval(id, { m, key, fetchFn = globalThis.fetch, turns = 
   // The person opens the page asked for: its system's demo page, the system's address from their tab on its first.
   host.askOpen = async (q) => {
     const sid = q.system?.id;
-    host.asked.push({ open: q.request, ...(q.page ? { page: q.page } : {}), ...(sid ? { system: sid } : {}) });
+    host.asked.push({ open: q.request, ...(q.page ? { page: q.page } : {}), ...(sid ? { system: sid } : {}), ...(q.of ? { of: q.of.id } : {}) });
     if (fixture) return false;
+    // A system the person says is outside the browser: It's an external application, on the card.
+    if (external.includes(q.of?.id)) return { external: true };
     lookFor = q.page ?? null;
     if (!sid) return true;
     if (!FIXTURE.systems[sid]) return false;
@@ -187,6 +192,15 @@ export async function runEval(id, { m, key, fetchFn = globalThis.fetch, turns = 
     changes: session.changes.map((c) => c.tool), refused, requestsRefused: host.events.filter((e) => e.type === 'refused').map((e) => e.why),
     requests, previews: host.previews.map((p) => p.purpose), notes: Object.keys(host.notesData), tokens: usage,
   };
+  if (external.length) {
+    const asks = host.asked.filter((a) => a.open && external.includes(a.of));
+    const last = host.events.filter((e) => e.type === 'message').map((e) => (typeof e.text === 'string' ? e.text : JSON.stringify(e.text))).at(-1) || '';
+    report.external = {
+      marked: after.external || [], pages: after.pages.filter((p) => p.fromExternal).map((p) => `${p.id}: ${p.fromExternal} → ${p.role}`),
+      askedAgain: Math.max(0, asks.length - 1), openRefused: refused.filter((r) => /external application/.test(r)).length,
+      fieldsOrdered: session.changes.filter((c) => c.tool === 'order_fields').length, closing: last.slice(0, 400),
+    };
+  }
   session.close();
   return report;
 }
@@ -274,6 +288,15 @@ async function main() {
       console.log(JSON.stringify(r, (k, v) => (typeof v === 'string' ? v.replaceAll(env[m.keyName], '[key]') : v), 2));
     } catch (e) {
       console.log(`arrears-recovery (route): didn’t run: ${String(e?.message ?? e).replaceAll(env[m.keyName], '[key]')}`);
+      process.exitCode = 1;
+    }
+  }
+  if (!only || only === 'external') {
+    try {
+      const r = await runEval('rent-support-review', { m, key: env[m.keyName], turns, external: ['cm'] });
+      console.log(JSON.stringify({ ...r, procedure: 'rent-support-review (Case Manager external)' }, (k, v) => (typeof v === 'string' ? v.replaceAll(env[m.keyName], '[key]') : v), 2));
+    } catch (e) {
+      console.log(`rent-support-review (external): didn’t run: ${String(e?.message ?? e).replaceAll(env[m.keyName], '[key]')}`);
       process.exitCode = 1;
     }
   }

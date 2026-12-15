@@ -3,7 +3,8 @@
 // starts a case and adds no hosts or site rules. Pure functions, no browser APIs.
 
 import { TYPES, ruleErrors, typeOf, validateValue } from './fields.js';
-import { BACK_NAME, EMAIL_PARTS as EMAIL_LIMITS, FLOW_SCHEMA, ROLES, cleanDef, fieldKey, guessType, journeyOf, libraryDef } from './flows.js';
+import { BACK_NAME, EMAIL_PARTS as EMAIL_LIMITS, FLOW_SCHEMA, ROLES, cleanDef, externalSystems, fieldKey, guessType, journeyOf, libraryDef } from './flows.js';
+import { DEFAULT_COPY } from './copy.js';
 import { MAX_CONDITIONS, MAX_SOURCES, MAX_WAIT, conditionsOf, isAddress, templateVars } from './journey.js';
 import { COMPARE, LIST_KINDS, MAX_ANY, MAX_DAYS, MAX_SUM, MAX_WAYS, comparedAs, compare as compareValues, compareFits } from './logic.js';
 import { ITEM, itemWords } from './lists.js';
@@ -1136,7 +1137,7 @@ const addressFor = (role, system, systems) => (['guide', 'input', 'output'].incl
  * decision or a yes/no check) or rules (`rule.procedure`). Returns { flow, notes }: notes are what the panel
  * says about the draft, each { code, text, step? }.
  */
-export function draftFromProcedure(original, { fields: library = {}, systems = {}, from = 'library', id = `f-${original.id}`, at = '' } = {}) {
+export function draftFromProcedure(original, { fields: library = {}, systems = {}, from = 'library', id = `f-${original.id}`, at = '', external = [] } = {}) {
   const procedure = asRead(original);
   const flat = flattenSteps(procedure);
   const graph = isGraph(procedure);
@@ -1303,6 +1304,8 @@ export function draftFromProcedure(original, { fields: library = {}, systems = {
   }
   flow.pages = entries.map((e) => e.page);
   flow.journey = flow.pages.map((p) => p.id);
+  // Systems that are external applications here: their pages are drafted as they are done there.
+  for (const sid of external) if ((procedure.systems || []).some((x) => x?.id === sid)) markExternal(flow, sid);
   return { flow, notes };
 }
 
@@ -1775,7 +1778,10 @@ export function makeStep(flow, stepId, as, { fields: library = {}, systems = {},
   order.splice(at, 0, p.id);
   flow.pages.push(p);
   flow.journey = order;
-  return finish({ text: `Step ${i + 1} is now ${ROLES[as].toLowerCase()}, ${p.name}${lost ? `. It is always needed: ${lostText}` : ''}`, pageId: p.id });
+  // On a system that is an external application here: made as it is done there.
+  const sys = onSystem(step) && externalSystems(flow).includes(step.system) ? (doc.systems || []).find((x) => x?.id === step.system) : null;
+  const ext = sys ? toExternal(flow, p, sys.name) : null;
+  return finish({ text: `Step ${i + 1} is now ${(ext ? ROLES[ext] : ROLES[as]).toLowerCase()}, ${p.name}${lost ? `. It is always needed: ${lostText}` : ''}`, pageId: p.id });
 }
 
 /** Mark a step that isn't in the flow as not needed, or (on false) as needed after all. */
@@ -1808,6 +1814,118 @@ export function useSystemAddress(flow, systemId, address) {
     }
   }
   return set;
+}
+
+// ------------------------------------------------------------------ systems that are external applications
+
+/** What an external application is, in one place: the ⓘ on the assistant's open-page card and on Build's systems list. */
+export const EXTERNAL_INFO = 'An application outside the browser, such as a desktop app. Power Loader can’t see into it or fill it. The caseworker snips its screen to read values, and copies values from the sidebar to type or paste into it.';
+
+/** The system a page drafted from a procedure is for: its first step on a system names it. null for none. */
+export function pageSystem(flow, p) {
+  const doc = flow.procedure?.doc;
+  if (!isObj(doc) || !Array.isArray(p?.procedure)) return null;
+  const steps = new Map(flattenSteps(doc).map(({ step }) => [step.id, step]));
+  return p.procedure.map((sid) => steps.get(sid)).find((st) => st && onSystem(st))?.system || null;
+}
+
+// A page of an external system not made yet: a form, a page to clip with no template, a visit with no address of
+// its own (none, or only its system's start). One made from a tab is the person's.
+const notMade = (p) => (['input', 'output'].includes(p.role) ? !p.draft : p.role === 'guide' && !isObj(p.back) && !isObj(p.wait) && (!p.url || addressFromSystem(p)));
+
+// The values a page's procedure steps of a kind name, in the procedure's order: a form's fills, a page's reads.
+const stepValues = (flow, p, key) => {
+  const steps = new Map(flattenSteps(flow.procedure.doc).map(({ step }) => [step.id, step]));
+  return [...new Set((p.procedure || []).flatMap((sid) => (Array.isArray(steps.get(sid)?.[key]) ? steps.get(sid)[key] : [])))].filter((k) => Object.hasOwn(flow.fields, k));
+};
+
+/**
+ * A page not made yet, of a system that is an external application, as it is done there: a form to fill becomes an
+ * external step taking its fills in order (required kept), a page to clip a screenshot to read reading the same
+ * values (found next to each value's name, for the person to refine), a page to visit words only. Its id, name,
+ * procedure steps, condition and place in the order stay. Marked fromExternal, so markInBrowser() can turn it back
+ * while the person hasn't changed it. The new role, or null when the page is left as it is.
+ */
+function toExternal(flow, p, systemName) {
+  if (!notMade(p)) return null;
+  const from = p.role;
+  if (from === 'output') {
+    Object.assign(p, { role: 'external', url: '', draft: null, external: { system: String(systemName || '').slice(0, 60), fields: stepValues(flow, p, 'fills'), copy: { ...DEFAULT_COPY } } });
+    p.required = (p.required || []).filter((k) => p.external.fields.includes(k));
+  } else if (from === 'input') {
+    Object.assign(p, { role: 'scan', url: '', draft: null, required: [], scan: { reads: stepValues(flow, p, 'reads').map((key) => ({ key, anchor: '', pattern: '' })) } });
+    delete p.autoClipDelay;
+    delete p.annotations;
+  } else {
+    p.url = '';
+    p.match = '';
+    delete p.fromSystem;
+  }
+  p.fromExternal = from;
+  return p.role;
+}
+
+/**
+ * Mark one of the procedure's systems as an external application (an application outside the browser) in this flow:
+ * flow.external has it, and every page of that system not made yet is changed to be done there (toExternal()). A
+ * page already made from a tab is left as it is. { pages: [{ id, from, to }], kept: [pageId] }. Throws for a system
+ * the procedure doesn't have.
+ */
+export function markExternal(flow, systemId) {
+  const sys = (Array.isArray(flow.procedure?.doc?.systems) ? flow.procedure.doc.systems : []).find((x) => isObj(x) && x.id === systemId);
+  if (!sys) throw new Error('The flow’s procedure has no such system');
+  flow.external = [...new Set([...externalSystems(flow), systemId])];
+  const out = { pages: [], kept: [] };
+  for (const p of flow.pages) {
+    if (p.parent || pageSystem(flow, p) !== systemId || p.fromExternal) continue;
+    const from = p.role;
+    const to = toExternal(flow, p, sys.name);
+    if (to) out.pages.push({ id: p.id, from, to });
+    else if (['input', 'output', 'guide'].includes(from)) out.kept.push(p.id);
+  }
+  return out;
+}
+
+/**
+ * Undo markExternal(): the system is in the browser again, and each page it changed that the person hasn't changed
+ * since goes back to what it was, not made yet, to make from a tab. A page they changed stays as it is.
+ * { pages: [{ id, from, to }], kept: [pageId] }.
+ */
+export function markInBrowser(flow, systemId) {
+  const was = externalSystems(flow);
+  if (was.includes(systemId)) {
+    flow.external = was.filter((x) => x !== systemId);
+    if (!flow.external.length) delete flow.external;
+  }
+  const out = { pages: [], kept: [] };
+  for (const p of flow.pages) {
+    if (pageSystem(flow, p) !== systemId) continue;
+    const back = p.fromExternal;
+    if (!back) { if (['external', 'scan'].includes(p.role) || (p.role === 'guide' && !p.url)) out.kept.push(p.id); continue; }
+    const from = p.role;
+    if (back === 'output') { delete p.external; p.role = 'output'; p.url = ''; p.draft = null; }
+    else if (back === 'input') { delete p.scan; p.role = 'input'; p.url = ''; p.draft = null; }
+    else { p.role = 'guide'; p.url = ''; p.match = ''; }
+    delete p.fromExternal;
+    out.pages.push({ id: p.id, from, to: p.role });
+  }
+  return out;
+}
+
+/** In one line, what marking a system external (or back) changed: "2 steps are copied by hand, 1 is read from a screenshot". */
+export function externalWords({ pages = [], kept = [] } = {}) {
+  const n = (to) => pages.filter((x) => x.to === to).length;
+  // A visit is words only on the way out, and a page to visit in the browser on the way back.
+  const back = pages.some((x) => x.from === 'external' || x.from === 'scan');
+  const parts = [
+    n('external') ? `${n('external')} ${n('external') === 1 ? 'step is' : 'steps are'} copied by hand` : '',
+    n('scan') ? `${n('scan')} ${n('scan') === 1 ? 'is' : 'are'} read from a screenshot` : '',
+    n('guide') ? `${n('guide')} ${back ? (n('guide') === 1 ? 'page is to visit in the browser' : 'pages are to visit in the browser') : n('guide') === 1 ? 'is words only' : 'are words only'}` : '',
+    n('output') ? `${n('output')} ${n('output') === 1 ? 'form is' : 'forms are'} to fill in the browser` : '',
+    n('input') ? `${n('input')} ${n('input') === 1 ? 'page is' : 'pages are'} to clip in the browser` : '',
+    kept.length ? `${kept.length} already made ${kept.length === 1 ? 'stays' : 'stay'} as ${kept.length === 1 ? 'it is' : 'they are'}` : '',
+  ].filter(Boolean);
+  return parts.join(', ') || 'no steps change';
 }
 
 /** Is a page's address only its system's start, given by useSystemAddress() and not yet gone through by a case? */

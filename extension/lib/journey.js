@@ -40,9 +40,10 @@
 //                 (row, a selector) whose attribute equals a shown row's key value; fixed text, no case value.
 //   A link's url is a template: {ref} is the case reference, {fieldKey} the case's value for that field.
 //   An email's parts are templates too; the caseworker opens it in their email app with a mailto: link.
-//   Template      { name, data (the .docx, base64, at most 2 MB), size, uses: [name], merge: [name] }: a Word
-//                 document whose {fieldKey}s (uses) and merge fields (merge, matched to fields by key or label)
-//                 are filled in from the case; filename, a text template, names the document it makes. The
+//   Template      { name, kind?: 'docx' | 'xlsx', data (the file, base64, at most 2 MB), size, uses: [name],
+//                 merge: [name] }: a Word document (kind docx, or none) whose {fieldKey}s (uses) and merge fields
+//                 (merge, matched to fields by key or label), or an Excel workbook (kind xlsx) whose {fieldKey}s
+//                 in its cells (lib/xlsx.js), are filled in from the case; filename, a text template, names the document it makes. The
 //                 caseworker saves it on their computer; Power Loader sends it nowhere (lib/docx.js). Or the
 //                 document's words, markdown (at most MARKDOWN_MAX characters) with {fieldKey}s, written by the
 //                 ✦ assistant or the flow's author and made into a .docx when the caseworker makes it
@@ -61,6 +62,7 @@ import { COMPARE, addDays, isAny, isCompare, listCompared, logicErrors, todayIso
 import { annotationErrors } from './annotations.js';
 import { literalOrigin } from './access.js';
 import { MAX_TEMPLATE, isBase64, mergeKey, TODAY, isoDay } from './docx.js';
+import { KINDS, kindOf } from './templates.js';
 import { MARKDOWN_MAX } from './markdown-docx.js';
 import { DOTS, encodeLinkValue, LINK_FILTERS, PATTERN_NAME, parseLinkFilter, patternsErrors } from './value-rules.js';
 import { closeRows, eachLine, isList, itemOf, itemWords, listsShort } from './lists.js';
@@ -423,11 +425,16 @@ export function emailErrors(email, fields) {
 
 export const FILENAME_MAX = 300;
 const NAME_LIST = (v) => Array.isArray(v) && v.length <= 200 && v.every((n) => typeof n === 'string' && n.length <= 120);
-/** A template as a flow or steps.json keeps it, or null when it isn't one: its .docx as base64, at most MAX_TEMPLATE. */
+/**
+ * A template as a flow or steps.json keeps it, or null when it isn't one: its .docx or .xlsx as base64, at most
+ * MAX_TEMPLATE. One kept before Excel templates has no kind, and is Word's.
+ */
 export function cleanTemplate(t) {
   if (!isObj(t) || !isBase64(t.data) || !t.data || t.data.length > Math.ceil(MAX_TEMPLATE / 3) * 4) return null;
+  if (t.kind !== undefined && !Object.hasOwn(KINDS, t.kind)) return null;
+  const kind = kindOf(t);
   return {
-    name: String(t.name || 'template.docx').replace(/[\u0000-\u001f]/g, '').slice(0, 120), data: t.data, size: Math.floor(t.data.length / 4) * 3,
+    name: String(t.name || `template${KINDS[kind].ext}`).replace(/[\u0000-\u001f]/g, '').slice(0, 120), ...(kind === 'xlsx' ? { kind } : {}), data: t.data, size: Math.floor(t.data.length / 4) * 3,
     uses: NAME_LIST(t.uses) ? [...new Set(t.uses)] : [], merge: NAME_LIST(t.merge) ? [...new Set(t.merge)] : [],
   };
 }
@@ -457,13 +464,13 @@ export function documentKeys(doc, fields) {
  */
 export function documentErrors(doc, fields) {
   const out = [];
-  if (!isObj(doc)) return ['needs its words, or a Word template'];
+  if (!isObj(doc)) return ['needs its words, or a Word or Excel template'];
   const words = doc.markdown !== undefined && doc.markdown !== '';
   if (doc.markdown !== undefined && (typeof doc.markdown !== 'string' || doc.markdown.length > MARKDOWN_MAX)) out.push(`words must be text of at most ${MARKDOWN_MAX.toLocaleString('en-GB')} characters`);
-  else if (words && !doc.markdown.trim()) out.push('needs its words, or a Word template');
-  if (words && doc.template) out.push('has both its own words and a Word template: keep one');
-  else if (!doc.template && !words) out.push('needs its words, or a Word template');
-  else if (doc.template && !cleanTemplate(doc.template)) out.push(`template must be a .docx of at most ${MAX_TEMPLATE / 1_000_000} MB`);
+  else if (words && !doc.markdown.trim()) out.push('needs its words, or a Word or Excel template');
+  if (words && doc.template) out.push('has both its own words and a template: keep one');
+  else if (!doc.template && !words) out.push('needs its words, or a Word or Excel template');
+  else if (doc.template && !cleanTemplate(doc.template)) out.push(`template must be a .docx or .xlsx of at most ${MAX_TEMPLATE / 1_000_000} MB`);
   if (doc.filename !== undefined && (typeof doc.filename !== 'string' || doc.filename.length > FILENAME_MAX)) out.push(`file name must be text of at most ${FILENAME_MAX} characters`);
   const { names, merge } = documentUnknown(doc, fields);
   if (names.length) out.push(`uses ${names.map((v) => `{${v}}`).join(', ')}, which ${names.length === 1 ? 'isn’t a field' : 'aren’t fields'}`);
@@ -471,20 +478,24 @@ export function documentErrors(doc, fields) {
   return out;
 }
 
-// A file name: no folder, nothing a file system refuses, at most 120 characters, ending .docx.
+// The kind a file's name says it is, or null: a picked template's, which needn't be the flow's.
+const nameKind = (name) => (/\.xl[st]x$/i.test(String(name || '')) ? 'xlsx' : /\.do[ct]x$/i.test(String(name || '')) ? 'docx' : null);
+// A file name: no folder, nothing a file system refuses, at most 120 characters, ending .docx or .xlsx.
 const fileSafe = (s) => s.replace(/[\u0000-\u001f\u007f/\\:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s.]+|[\s.]+$/g, '');
 
 /**
  * The name of the document a step makes for this case: its file name template filled in (else the template's
  * name and the case reference), made safe to save; {today} is the day, as 2026-03-03, so names sort by date.
+ * kind: the template's, 'docx' or 'xlsx', which the name ends with (else as the template's name says).
  * { filename, missing: [name] }.
  */
-export function documentFor(doc, vars, templateName = doc?.template?.name, now = new Date()) {
-  const base = String(templateName || 'document').replace(/\.docx$/i, '');
+export function documentFor(doc, vars, templateName = doc?.template?.name, now = new Date(), kind = nameKind(templateName) || kindOf(doc?.template)) {
+  const EXT = /\.(docx|dotx|xlsx|xltx)$/i;
+  const base = String(templateName || 'document').replace(EXT, '');
   const tpl = String(doc?.filename || '').trim() || `${base} {ref}`;
-  const f = fillText(tpl.replace(/\.docx$/i, ''), { [TODAY]: isoDay(now), ...vars });
+  const f = fillText(tpl.replace(EXT, ''), { [TODAY]: isoDay(now), ...vars });
   const name = (fileSafe(f.text).slice(0, 115).trim() || fileSafe(base) || 'document');
-  return { filename: `${name}.docx`, missing: f.missing };
+  return { filename: `${name}${KINDS[kind].ext}`, missing: f.missing };
 }
 
 // ------------------------------------------------------------------ external application steps

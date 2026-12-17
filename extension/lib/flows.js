@@ -34,7 +34,7 @@
 //   its fields like a page to clip, and can read the case reference (key "ref"). A fetch step fetches pages
 //   from its trigger page (url and match, as for a page to visit) when the caseworker presses its button; each
 //   request's page is an ordinary page to clip with parent set, so its profile, tests and the contract are reused.
-//   A document step is a Word template, kept in the flow as base64, filled in from the case and saved by the
+//   A document step is a Word or Excel template, kept in the flow as base64, filled in from the case and saved by the
 //   caseworker on their computer (lib/docx.js). An external application step is a form in an application outside
 //   the browser: made in Build without opening it, its values copied across by the caseworker (lib/copy.js).
 // flow.external?: [systemId]: the systems of the procedure the flow was drafted from that are external
@@ -637,7 +637,7 @@ export function setEmail(page, change) {
 }
 
 /**
- * Set a document step's template, { name, data (base64), uses, merge } from lib/docx.js templateFields(), or
+ * Set a document step's template, { name, kind, data (base64), uses, merge } from lib/templates.js templateInfo(), or
  * null to take it off; its words, markdown (lib/markdown-docx.js), instead of a template; and its file name, a text
  * template. A template takes the place of the words, and words of the template. Throws when the template is too
  * large to keep. The words or file name changed here are the person's (documentBy goes: the assistant's are marked).
@@ -647,7 +647,7 @@ export function setDocument(page, { template, markdown, filename } = {}) {
   if (template === null) page.document.template = null;
   else if (template !== undefined) {
     const t = cleanTemplate(template);
-    if (!t) throw new Error(`The template must be a Word document (.docx) of at most ${MAX_TEMPLATE / 1_000_000} MB`);
+    if (!t) throw new Error(`The template must be a Word document (.docx) or Excel workbook (.xlsx) of at most ${MAX_TEMPLATE / 1_000_000} MB`);
     page.document.template = t;
     delete page.document.markdown;
     delete page.documentBy;

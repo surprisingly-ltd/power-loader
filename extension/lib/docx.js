@@ -1,11 +1,10 @@
 // A Word document (.docx) filled in from a case: a document step's template, with each {fieldKey} and each
 // Word merge field (Mailings › Insert Merge Field) replaced by the case's value, as a person reads it. No
-// library: a .docx is a zip of XML parts, read here and written again, stored, with lib/zip.js. Pure apart from
-// DecompressionStream, which Firefox and Node both have.
+// library: a .docx is a zip of XML parts (lib/ooxml.js), read and written again, stored, with lib/zip.js.
 import { zipFiles } from './zip.js';
+import { VAR, asDocument, escapeXml, packageKind, readZip, unescape, xmlSafe } from './ooxml.js';
 
-const VAR = /\{([A-Za-z][A-Za-z0-9_]*)\}/g;
-export const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+export { DOCX_TYPE, fromBase64, isBase64, readZip, toBase64 } from './ooxml.js';
 // A template kept with a flow, at most: as base64 in the flow's JSON (about 2.7 MB) it stays under library sync's
 // 4 MB a file (MAX_FILE in lib/library-sync.js).
 export const MAX_TEMPLATE = 2_000_000;
@@ -46,79 +45,13 @@ export function formatDate(iso, picture = 'd MMM yyyy') {
 const PICTURE = /\\@\s*(?:"([^"]*)"|([^\s\\]+))/;
 const pictureOf = (instr) => { const m = PICTURE.exec(unescape(instr)); return m ? (m[1] ?? m[2]) : null; };
 
-// ------------------------------------------------------------------ zip
-
-const u16 = (b, i) => b[i] | (b[i + 1] << 8);
-const u32 = (b, i) => (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16) | (b[i + 3] << 24)) >>> 0;
-
-async function inflate(data) {
-  const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-
-/** The files in a .zip, in their order: [{ name, data: Uint8Array }]. Throws, in plain words, on one it can't read. */
-export async function readZip(input) {
-  const b = input instanceof Uint8Array ? input : new Uint8Array(input);
-  let end = -1;
-  for (let i = b.length - 22; i >= Math.max(0, b.length - 22 - 0xffff); i--) if (u32(b, i) === 0x06054b50) { end = i; break; }
-  if (end < 0) throw new Error('This isn’t a Word document (.docx)');
-  const count = u16(b, end + 10);
-  let at = u32(b, end + 16);
-  if (count === 0xffff || at === 0xffffffff) throw new Error('This Word document is too large to read');
-  const dec = new TextDecoder();
-  const out = [];
-  for (let n = 0; n < count; n++) {
-    if (at + 46 > b.length || u32(b, at) !== 0x02014b50) throw new Error('This Word document is damaged');
-    const flags = u16(b, at + 8);
-    const method = u16(b, at + 10);
-    const size = u32(b, at + 20);
-    const nameLen = u16(b, at + 28);
-    const local = u32(b, at + 42);
-    const name = dec.decode(b.subarray(at + 46, at + 46 + nameLen));
-    if (flags & 1) throw new Error('This Word document is protected with a password: save a copy without one');
-    if (size === 0xffffffff || local === 0xffffffff) throw new Error('This Word document is too large to read');
-    if (u32(b, local) !== 0x04034b50) throw new Error('This Word document is damaged');
-    const start = local + 30 + u16(b, local + 26) + u16(b, local + 28);
-    const raw = b.subarray(start, start + size);
-    if (method === 0) out.push({ name, data: raw.slice() });
-    else if (method === 8) out.push({ name, data: await inflate(raw) });
-    else throw new Error('This Word document is compressed in a way Power Loader can’t read');
-    at += 46 + nameLen + u16(b, at + 30) + u16(b, at + 32);
-  }
-  return out;
-}
-
-// ------------------------------------------------------------------ base64, for a template kept with a flow
-
-export function toBase64(bytes) {
-  let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(s);
-}
-export function fromBase64(text) {
-  const s = atob(String(text || ''));
-  const out = new Uint8Array(s.length);
-  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
-  return out;
-}
-export const isBase64 = (s) => typeof s === 'string' && /^[A-Za-z0-9+/]*={0,2}$/.test(s) && s.length % 4 === 0;
-
-// ------------------------------------------------------------------ XML text
-
-const unescape = (s) => s.replace(/&(amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);/gi, (m, e) => {
-  const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'' }[e.toLowerCase()];
-  if (named) return named;
-  const code = e[1] === 'x' || e[1] === 'X' ? Number.parseInt(e.slice(2), 16) : Number.parseInt(e.slice(1), 10);
-  try { return String.fromCodePoint(code); } catch { return m; }
-});
 // Characters XML can't hold (a value from a page could have them) go; a new line is a line break in Word.
 const BREAK = '\u0000';
-const clean = (v) => String(v).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/g, '').replace(/\t/g, ' ').replace(/\n/g, BREAK);
-const escape = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-  .replace(new RegExp(BREAK, 'g'), '</w:t><w:br/><w:t xml:space="preserve">');
+const clean = (v) => xmlSafe(v).replace(/\n/g, BREAK);
+const escape = (s) => escapeXml(s).replace(new RegExp(BREAK, 'g'), '</w:t><w:br/><w:t xml:space="preserve">');
 
 // The parts of a document that hold its words.
-const isTextPart = (name) => /^word\/(document|header\d*|footer\d*|footnotes|endnotes)\.xml$/.test(name);
+export const isTextPart = (name) => /^word\/(document|header\d*|footer\d*|footnotes|endnotes)\.xml$/.test(name);
 // A run's text, <w:t>…</w:t> or <w:t/>; not <w:tab/>, <w:tbl> or <w:txbxContent>.
 const T = /<w:t(?:\s[^>]*[^/])?>([\s\S]*?)<\/w:t>|<w:t(?:\s[^>]*)?\/>/g;
 const PARA = /<\/?w:p[\s>/]/;
@@ -186,10 +119,16 @@ function partNames(xml) {
   return { names, merge };
 }
 
+// A Word document's parts, from its bytes (or the parts already read). Throws on any other file.
+async function wordFiles(input) {
+  const files = Array.isArray(input) ? input : await readZip(input);
+  if (packageKind(files) !== 'docx') throw new Error('This isn’t a Word document (.docx)');
+  return files;
+}
+
 /** What a template uses: { names: [{name}s], merge: [merge field names] }. Throws on a file that isn't a .docx. */
 export async function templateFields(bytes) {
-  const files = await readZip(bytes);
-  if (!files.some((f) => f.name === 'word/document.xml')) throw new Error('This isn’t a Word document (.docx)');
+  const files = await wordFiles(bytes);
   const dec = new TextDecoder();
   const names = new Set();
   const merge = new Set();
@@ -205,7 +144,7 @@ export async function templateFields(bytes) {
 
 // The runs' texts of each paragraph: [{ items: [{ start, end, open, text }], text }], where a paragraph
 // starts or ends between two texts. A {name} Word split over several runs is whole in a group's text.
-function textGroups(xml) {
+export function textGroups(xml) {
   const groups = [];
   let items = [];
   let last = 0;
@@ -251,7 +190,7 @@ function mergeText(xml, vars, missing) {
   return applyEdits(xml, edits);
 }
 
-function applyEdits(xml, edits) {
+export function applyEdits(xml, edits) {
   let out = xml;
   for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.text + out.slice(e.end);
   return out;
@@ -302,8 +241,7 @@ export async function mergeDocx(bytes, values, fields = {}, { now = new Date(), 
   const today = Object.hasOwn(fields, TODAY) ? {} : { [TODAY]: formatDate(isoDay(now)) };
   const vars = { ...values, ...today };
   const dates = { ...caseDates, ...(today[TODAY] ? { [TODAY]: isoDay(now) } : {}) };
-  const files = await readZip(bytes);
-  if (!files.some((f) => f.name === 'word/document.xml')) throw new Error('This isn’t a Word document (.docx)');
+  const files = await wordFiles(bytes);
   const dec = new TextDecoder();
   const enc = new TextEncoder();
   const missing = new Set();
@@ -316,5 +254,5 @@ export async function mergeDocx(bytes, values, fields = {}, { now = new Date(), 
     if (name === 'word/settings.xml') return [name, enc.encode(dec.decode(data).replace(/<w:mailMerge>[\s\S]*?<\/w:mailMerge>|<w:mailMerge\/>/g, ''))];
     return [name, data];
   });
-  return { bytes: zipFiles(out, now), missing: [...missing] };
+  return { bytes: zipFiles(asDocument(out.map(([name, data]) => ({ name, data }))).map((f) => [f.name, f.data]), now), missing: [...missing] };
 }

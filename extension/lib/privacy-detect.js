@@ -2,7 +2,7 @@
 // patterns (with a date-of-birth context rule), the on-device model's spans and the caseworker's own
 // additions. Overlaps cover the union. Pure functions, no browser APIs.
 import { CATEGORIES, DEFAULT_GROUPS, MODEL_LABELS, escapeRe, sameValue, unionCover } from './pii.js';
-import { display } from './fields.js';
+import { dateVariants } from './fields.js';
 
 // Built-in patterns, used where the library's privacy.json doesn't define a category.
 // Written as people paste them too: an NI number in any case when strictly shaped (prefix letters HMRC issues, six
@@ -86,13 +86,7 @@ export function knownValues(c, lib) {
     if (!category || v == null || v === '') continue;
     const s = String(v);
     add(category, s);
-    if (category === 'date_of_birth' && /^\d{4}-\d{2}-\d{2}$/.test(s)) {
-      const [y, m, d] = s.split('-');
-      add(category, display({ type: 'date' }, s));
-      add(category, `${d}/${m}/${y}`);
-      add(category, `${Number(d)}/${Number(m)}/${y}`);
-      add(category, new Date(`${s}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }));
-    }
+    if (category === 'date_of_birth') for (const v of dateVariants(s)) add(category, v);
     if (['nino', 'postcode', 'phone'].includes(category)) add(category, s.replace(/\s+/g, ''));
     if (category === 'nino' && s.replace(/\s+/g, '').length === 9) { const n = s.replace(/\s+/g, ''); add(category, `${n.slice(0, 2)} ${n.slice(2, 4)} ${n.slice(4, 6)} ${n.slice(6, 8)} ${n.slice(8)}`); }
     if (category === 'address' && s.includes(',')) add(category, s.replace(/,[^,]*$/, '').trim());

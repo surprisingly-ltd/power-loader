@@ -26,8 +26,9 @@ export const PURPOSES = {
   calc: { title: '✦ Ask about these amounts', activity: 'Calculator question' },
   tlFind: { title: '✦ Find periods in the notes', activity: 'Timeline: find periods' },
   tlExplain: { title: '✦ Explain the timeline', activity: 'Timeline: explain' },
+  templateFields: { title: '✦ Find the values in the example', activity: 'Flow: template from an example' },
 };
-const PROMPTS = { extract: 'extract-values', read: 'extract-values', readImage: 'read-image', flowSteps: 'flow-steps', form: 'map-form', profile: 'profile', flowForm: 'flow-form', calc: 'ask-amounts', tlFind: 'find-periods', tlExplain: 'explain-timeline' };
+const PROMPTS = { extract: 'extract-values', read: 'extract-values', readImage: 'read-image', flowSteps: 'flow-steps', form: 'map-form', profile: 'profile', flowForm: 'flow-form', calc: 'ask-amounts', tlFind: 'find-periods', tlExplain: 'explain-timeline', templateFields: 'template-fields' };
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const money = (n) => display({ type: 'money' }, n);
 // Case notes as numbered lines, with the date each was written, for the calculator and the timeline.
@@ -140,6 +141,18 @@ export function buildRequest(purpose, input, { lib, system, maxHtmlChars = 12000
           { type: 'text', text: `Case fields:\n${JSON.stringify(fieldList(lib, keys))}\n\n${sent.meta}\n\nRead the values from this picture.` },
           { type: 'image_url', image_url: { url: sent.image } },
         ] },
+      ],
+    };
+  }
+  if (purpose === 'templateFields') {
+    // The example's words, a numbered line for each paragraph or cell, and the flow's fields: keys, labels, types.
+    const known = Object.entries(lib.fields).map(([key, f]) => ({ key, label: f.label, type: f.type || 'text' }));
+    return {
+      purpose, title: PURPOSES.templateFields.title,
+      parts: [{ id: 'example', label: `The example: ${input.name || 'its words'}`, kind: 'text', text: input.segments.map((x, i) => `[${i + 1}] ${x.text}`).join('\n') }],
+      compose: (sent) => [
+        { role: 'system', content: system },
+        { role: 'user', content: `Fields the flow has:\n${JSON.stringify(known)}\n\nField types: ${TYPES.join(', ')}\n\nThe example:\n${sent.example}` },
       ],
     };
   }
@@ -257,6 +270,20 @@ export function parseAnswer(purpose, payload, text, { lib, request, input }) {
   if (purpose === 'tlExplain') {
     const r = free(typeof reply.explanation === 'string' ? reply.explanation.slice(0, 3000) : '');
     return { explanation: r.text, problems: r.bad };
+  }
+  if (purpose === 'templateFields') {
+    // Each value as the example has it, placeholders restored here; a field of the flow, or a new one to add.
+    // One whose words can't be restored exactly is dropped, never shown half-filled.
+    const values = [];
+    for (const v of (Array.isArray(reply.values) ? reply.values : []).slice(0, 100)) {
+      const text = free(String(v?.text || '').slice(0, 300));
+      if (!text.text.trim() || text.bad.length) continue;
+      const why = free(String(v?.why || '').slice(0, 120));
+      const key = typeof v?.key === 'string' && (v.key === 'ref' || Object.hasOwn(lib.fields, v.key)) ? v.key : '';
+      const label = !key && typeof v?.label === 'string' ? free(v.label.slice(0, 60)) : null;
+      values.push({ text: text.text, replace: key ? `{${key}}` : '', ...(label && label.text.trim() && !label.bad.length ? { label: label.text.trim(), type: TYPES.includes(v.type) ? v.type : 'text' } : {}), why: why.bad.length ? '' : why.text });
+    }
+    return { values, notes: typeof reply.notes === 'string' ? free(reply.notes.slice(0, 500)).text : '' };
   }
   if (purpose === 'flowSteps') {
     const ids = new Map(input.pages.map((p) => [p.id, p]));

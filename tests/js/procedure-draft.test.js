@@ -213,7 +213,7 @@ function checkDraft(bp, { fields: library = {}, systems = {} } = {}) {
     // An email's {name} is the procedure's words, copied and noted: one that isn't a field is for the person.
     const unknownName = e.code === 'email-bad' && /\{[A-Za-z]\w*\}/.test(e.text) && notes.some((n) => n.code === 'email-placeholder' && p.procedure.includes(n.step));
     // A page that goes back to a step on no page before it has no target yet, and the draft says so.
-    const noWords = e.code === 'document-bad' && /needs its words, or a Word template$/.test(e.text) && notes.some((n) => n.code === 'document-no-words' && p.procedure.includes(n.step));
+    const noWords = e.code === 'document-bad' && /needs its words, or a Word or Excel template$/.test(e.text) && notes.some((n) => n.code === 'document-no-words' && p.procedure.includes(n.step));
     const docName = e.code === 'document-bad' && /\{[A-Za-z]\w*\}/.test(e.text) && notes.some((n) => n.code === 'document-placeholder' && p.procedure.includes(n.step));
     const noTarget = e.code === 'back-to' && !p.back.to && notes.some((n) => n.code === 'back-no-page' && n.step === p.back.procedure.step);
     const ok = noTarget || (e.code === 'unbound' && ['input', 'output'].includes(p?.role)) || (e.code === 'email-bad' && /needs a subject or some text$/.test(e.text) && !p.email.subject.trim() && !p.email.body.trim()) || unknownName || noWords || docName;

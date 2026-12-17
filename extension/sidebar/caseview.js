@@ -13,7 +13,8 @@ import { confirmDialog } from '../ui/dialog.js';
 import { aiReady } from '../lib/ai/settings.js';
 import { MAILTO_SAFE, caseVars, documentFor, documentKeys, documentUnknown, documentWords, isWritten, emailFor, enteredLabel, markStep, stepAddress } from '../lib/journey.js';
 import { COPY_FORMATS, DEFAULT_COPY, copyText as copyValues, isCopyFormat } from '../lib/copy.js';
-import { DOCX_TYPE, MAX_PICKED, fromBase64, mergeDocx, templateFields } from '../lib/docx.js';
+import { DOCX_TYPE, MAX_PICKED, fromBase64 } from '../lib/docx.js';
+import { KINDS, TEMPLATE_ACCEPT, kindOf, mergeTemplate, templateInfo } from '../lib/templates.js';
 import { markValues, markdownDocx } from '../lib/markdown-docx.js';
 import { saveFile } from '../ui/download.js';
 import { stepReader } from './tools/reader-ui.js';
@@ -170,7 +171,7 @@ export function externalBlock(context, s, done, { main = !done } = {}) {
 }
 
 // A template the caseworker picked for one document step instead of the flow's: held here while the sidebar
-// is open, by step id, and never stored. { name, bytes, uses, merge } or { name, error }.
+// is open, by step id, and never stored. { name, kind, bytes, uses, merge } or { name, error }.
 const picked = new Map();
 
 /**
@@ -189,15 +190,15 @@ function documentPlan(context, s) {
       .filter((k, i, a) => a.indexOf(k) === i && (k === 'ref' || Object.hasOwn(lib.fields, k)));
     return { vars: all, written: markdown, template: null, picked: mine || null, missing, unknown: documentUnknown(s.document, lib.fields), filename: documentFor(s.document, vars, s.name).filename };
   }
-  // The case's dates as YYYY-MM-DD, for a merge field that says how to write a date (\@ "d MMMM yyyy").
+  // The case's values as it holds them (2026-03-03, 1234.56): for a merge field that says how to write a date
+  // (\@ "d MMMM yyyy"), and an Excel cell that takes a number or a date.
   const raw = caseVars(data.case, lib);
-  const dates = Object.fromEntries(Object.keys(raw).filter((k) => lib.fields[k]?.type === 'date').map((k) => [k, raw[k]]));
   const template = mine && !mine.error ? mine : s.document?.template || null;
   const doc = { ...s.document, template };
   // A name the template uses that isn't a field can't be given a value: it is left in, and said, not asked for.
   const missing = documentKeys(doc, lib.fields).filter((k) => (k === 'ref' || Object.hasOwn(lib.fields, k)) && (vars[k] == null || vars[k] === ''));
-  const { filename } = documentFor(s.document, vars, template?.name);
-  return { vars, dates, template, doc, picked: mine || null, missing, unknown: documentUnknown(doc, lib.fields), filename };
+  const { filename } = documentFor(s.document, vars, template?.name, new Date(), kindOf(template));
+  return { vars, raw, template, doc, picked: mine || null, missing, unknown: documentUnknown(doc, lib.fields), filename };
 }
 
 /** The values a document step still needs from the case. */
@@ -208,8 +209,8 @@ async function pickTemplate(context, s, file) {
   try {
     if (file.size > MAX_PICKED) throw new Error(`It is over ${MAX_PICKED / 1_000_000} MB`);
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const { names, merge } = await templateFields(bytes);
-    picked.set(s.id, { name: file.name, bytes, uses: names, merge });
+    const { kind, names, merge } = await templateInfo(bytes);
+    picked.set(s.id, { name: file.name, kind, bytes, uses: names, merge });
     announce(`Using ${file.name} for this document`);
   } catch (e) {
     picked.set(s.id, { name: file.name, error: describeError(e) });
@@ -218,7 +219,7 @@ async function pickTemplate(context, s, file) {
 }
 
 /**
- * A document step: a Word template filled in from the case, saved where the caseworker chooses. The flow's
+ * A document step: a Word or Excel template (or the flow's words, made a Word document) filled in from the case, saved where the caseworker chooses. The flow's
  * template, or one they pick for this document only. Nothing is sent by Power Loader: the file is on their
  * computer, for them to check and send.
  */
@@ -230,8 +231,8 @@ export function documentBlock(context, s, done, { main = !done } = {}) {
   const make = async () => {
     try {
       const out = plan.written ? await markdownDocx(plan.written, plan.vars, { title: s.name })
-        : await mergeDocx(plan.picked && !plan.picked.error ? plan.picked.bytes : fromBase64(template.data), plan.vars, lib.fields, { dates: plan.dates });
-      await saveFile(filename, out.bytes, DOCX_TYPE, { saveAs: true });
+        : await mergeTemplate(plan.picked && !plan.picked.error ? plan.picked.bytes : fromBase64(template.data), plan.vars, lib.fields, { raw: plan.raw });
+      await saveFile(filename, out.bytes, out.kind ? KINDS[out.kind].type : DOCX_TYPE, { saveAs: true });
       await act.update((cs) => {
         logEvent(cs, 'make_document', { detail: s.name });
         if (!done) markStep(cs, s.id, true);
@@ -258,7 +259,7 @@ export function documentBlock(context, s, done, { main = !done } = {}) {
       // Written words are the flow's: there is no template to swap for this one document.
       plan.written ? null : Button({ icon: 'upload', size: 's', 'data-key': 'step-document-pick', onclick: () => document.getElementById(inputId)?.click() }, 'Use a different template…'),
       plan.picked ? Button({ variant: 'link', size: 's', 'data-key': 'step-document-unpick', onclick: () => { picked.delete(s.id); act.render(); } }, 'Back to the flow’s template') : null,
-      h('input', { type: 'file', id: inputId, accept: '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document', hidden: true, 'aria-label': 'Word template to use', onchange: (e) => { const f = e.target.files?.[0]; e.target.value = ''; pickTemplate(context, s, f); } })),
+      h('input', { type: 'file', id: inputId, accept: TEMPLATE_ACCEPT, hidden: true, 'aria-label': 'Word or Excel template to use', onchange: (e) => { const f = e.target.files?.[0]; e.target.value = ''; pickTemplate(context, s, f); } })),
     h('span', { class: 'muted' }, 'Power Loader saves the document on this computer, where you choose. It sends it nowhere.'));
 }
 

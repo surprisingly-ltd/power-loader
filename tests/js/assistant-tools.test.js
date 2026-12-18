@@ -699,7 +699,7 @@ test('write_document: the words of a document on a flow whose steps the assistan
   refused(() => writeDocument(flow, { page: doc.id, markdown: 'Again' }), /The person wrote `p-s4`’s words: they change them in the Flow builder/);
 });
 
-test('write_document refuses: not a document; a Word template; a procedure’s words; an unknown {name}; an address; nothing or too much', () => {
+test('write_document refuses: not a document; a Word or Excel template; a procedure’s words; an unknown {name}; an address; nothing or too much', () => {
   const flow = newFlow({ name: 'Arrears help' });
   writeSteps(flow, WITH_DOCUMENT);
   const doc = flow.pages.find((p) => p.role === 'document').id;
@@ -714,6 +714,8 @@ test('write_document refuses: not a document; a Word template; a procedure’s w
   assert.match(writeDocument(flow, { page: doc, filename: '{ref} letter {today}' }), /file name is written/);
   pageOf(flow, doc).document.template = { name: 't.docx', data: 'AAAA', uses: [], merge: [] };
   refused(() => writeDocument(flow, { page: doc, markdown: 'x' }), /made from a Word template the person gave/);
+  pageOf(flow, doc).document.template = { name: 't.xlsx', kind: 'xlsx', data: 'AAAA', uses: [], merge: [] };
+  refused(() => writeDocument(flow, { page: doc, markdown: 'x' }), /made from an Excel template the person gave/);
 });
 
 test('a procedure’s document with no words is the assistant’s to write; one with words is the procedure’s', () => {
@@ -749,5 +751,7 @@ test('a document’s page file: its words in the front matter when they are the 
   const after = flowFiles(flow)[pagePath(doc.id)];
   assert.doesNotMatch(after, /^document:/m);
   assert.match(after, /from a Word template the person gave: not yours to change/);
+  doc.document = { template: { name: 'Arrears.xlsx', kind: 'xlsx', data: 'AAAA', uses: [], merge: [] }, filename: '' };
+  assert.match(flowFiles(flow)[pagePath(doc.id)], /from an Excel template the person gave: not yours to change/);
   assert.ok(OPERATIONS.write_document);
 });

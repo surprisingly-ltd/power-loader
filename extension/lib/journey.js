@@ -439,9 +439,9 @@ export function cleanTemplate(t) {
   };
 }
 
-/** A document step's words, when it is written in markdown rather than from a Word template; else ''. */
+/** A document step's words, when it is written in markdown rather than from a Word or Excel template; else ''. */
 export const documentWords = (doc) => (typeof doc?.markdown === 'string' ? doc.markdown : '');
-/** Is a document step written in markdown (lib/markdown-docx.js), not a Word template? */
+/** Is a document step written in markdown (lib/markdown-docx.js), not a Word or Excel template? */
 export const isWritten = (doc) => !doc?.template && documentWords(doc).trim() !== '';
 
 /** The names a document uses that aren't the case reference, today or a field: its {name}s and merge fields. */

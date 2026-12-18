@@ -14,6 +14,8 @@ export const TEMPLATE_ACCEPT = `.docx,.dotx,.xlsx,.xltx,${DOCX_TYPE},${XLSX_TYPE
 
 /** A template record's kind: one kept before Excel templates has none, and is Word's. */
 export const kindOf = (t) => (t?.kind === 'xlsx' ? 'xlsx' : 'docx');
+/** A template record in words, with its article: "a Word template" or "an Excel template". */
+export const aTemplate = (t) => (kindOf(t) === 'xlsx' ? 'an Excel template' : 'a Word template');
 
 /** Which kind of template a file is, and the names it uses: { kind, names, merge }. Throws, in plain words, on any other file. */
 export async function templateInfo(bytes) {

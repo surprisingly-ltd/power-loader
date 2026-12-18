@@ -8,6 +8,7 @@ import { DESCRIBED, coverage, flattenSteps } from '../procedures.js';
 import { cutsOf, externalKeys, flowWay, patternUses, patternsOf, isBackPage, isWaitPage, journeyOf, keysOf, pageGrounded, pageOf, reachOf, roleName, testCurrent } from '../flows.js';
 import { conditionText as inWords } from '../logic.js';
 import { conditionsOf, documentWords } from '../journey.js';
+import { aTemplate } from '../templates.js';
 import { addressShape, checksView } from './view.js';
 import { Refusal, linkShape, systemOf, tag, wordlessDocument, wordlessEmail } from './tools.js';
 
@@ -267,7 +268,7 @@ export function flowIndex(flow, grounding = {}) {
 // An email whose words the assistant writes (write_email). Its subject and body are the assistant's: on a flow whose steps it wrote, or an email its procedure gives no words.
 const emailWritable = (flow, p) => p.role === 'email' && (flow.procedure?.from === DESCRIBED || wordlessEmail(flow, p));
 // A document whose words the assistant writes (write_document): on a flow whose steps it wrote, or one its procedure
-// gives no words; never one made from the person's Word template.
+// gives no words; never one made from the person's Word or Excel template.
 const documentWritable = (flow, p) => p.role === 'document' && !p.document?.template && (flow.procedure?.from === DESCRIBED || wordlessDocument(flow, p));
 const front = (pairs) => ['---', ...pairs.map(([k, v]) => `${k}: ${JSON.stringify(v ?? null)}`), '---'].join('\n');
 
@@ -304,7 +305,7 @@ export function pageFile(flow, p, { snapshot = false, grounding = {}, decisions 
   if (p.role === 'email') lines.push(`- Recipient: ${String(p.email?.to || '').trim() ? 'set' : 'not set'}${String(p.email?.cc || '').trim() ? '; a copy is set' : ''}${emailWritable(flow, p) ? '; subject and body are in its front matter' : String(p.email?.subject || p.email?.body || '').trim() ? '; subject and body are written (the procedure’s, or the person’s): not yours to change' : ''}`);
   // A document: whose words it has, and whether they are the assistant's to write; never the words themselves
   // when they aren't (the procedure's or the person's can hold anything).
-  if (p.role === 'document') lines.push(`- A document the caseworker makes from the case and saves: ${p.document?.template ? 'from a Word template the person gave: not yours to change' : documentWritable(flow, p) ? `its words (markdown) and file name are in its front matter${p.documentBy === 'ai' ? ', written by you' : ''}` : documentWords(p.document).trim() ? 'its words are written (the procedure’s, or the person’s): not yours to change' : 'it has no words yet: the person writes them or gives a Word template'}`);
+  if (p.role === 'document') lines.push(`- A document the caseworker makes from the case and saves: ${p.document?.template ? `from ${aTemplate(p.document.template)} the person gave: not yours to change` : documentWritable(flow, p) ? `its words (markdown) and file name are in its front matter${p.documentBy === 'ai' ? ', written by you' : ''}` : documentWords(p.document).trim() ? 'its words are written (the procedure’s, or the person’s): not yours to change' : 'it has no words yet: the person writes them or gives a Word or Excel template'}`);
   // A form in an external application: its values in the order the caseworker copies them, in its front matter.
   if (p.role === 'external') lines.push(`- A form in ${String(p.external?.system || '').trim() || 'an external application'}, outside the browser: the caseworker copies its values across, in the order of its front matter's fields`);
   if (snapshot) lines.push(`- What you saw of it: /tab/${p.id}.txt`);

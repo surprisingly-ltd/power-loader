@@ -30,7 +30,7 @@ export const SCHEMA_3 = 'powerloader-procedure/3';
 /**
  * Version 4: version 3, and the kind `document`, a document the caseworker makes from the case (a letter), its
  * words in markdown (`document.markdown`, with {valueId} for a value) or none, for the flow's author to write or give
- * as a Word template. A version 1 to 3 file is read exactly as before; there a document step is a kind it doesn't
+ * as a Word or Excel template. A version 1 to 3 file is read exactly as before; there a document step is a kind it doesn't
  * know, so other.
  */
 export const SCHEMA_4 = 'powerloader-procedure/4';
@@ -498,7 +498,7 @@ const documentOf = (step) => {
 };
 // What the person must check about a document drafted from a step: words to write, and {names} copied.
 const documentNotes = (step, doc) => {
-  if (!doc.markdown) return [{ code: 'document-no-words', step: step.id, text: `Step ${step.id} makes a document the procedure gives no words for: write them, or choose a Word template, in the Flow builder` }];
+  if (!doc.markdown) return [{ code: 'document-no-words', step: step.id, text: `Step ${step.id} makes a document the procedure gives no words for: write them, or choose a Word or Excel template, in the Flow builder` }];
   const names = [...new Set([doc.markdown, doc.filename].flatMap((t) => templateVars(t)))];
   return names.length ? [{ code: 'document-placeholder', step: step.id, text: `Step ${step.id}’s document has ${names.map((k) => `{${k}}`).join(', ')} from the procedure: check each is the case reference or one of the flow’s fields` }] : [];
 };

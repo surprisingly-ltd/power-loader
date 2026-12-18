@@ -13,7 +13,7 @@ import { recordFailure } from './diagnostics.js';
 import { LIBRARY_FORMAT, LOWEST_FORMAT } from './schemas.js';
 import { zipEntries, zipRead } from './unzip.js';
 
-// A library file, at most: 4 MB, so a flow's steps.json holds a 2 MB Word template as base64 (lib/docx.js).
+// A library file, at most: 4 MB, so a flow's steps.json holds a 2 MB Word or Excel template as base64 (lib/templates.js).
 const MAX_FILE = 4_000_000;
 // GitLab's zip of a commit, at most: past this it isn't read, and the files are fetched one by one.
 export const MAX_ARCHIVE = 64_000_000;

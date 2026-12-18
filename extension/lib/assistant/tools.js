@@ -12,6 +12,7 @@ import { EMAIL_PARTS, ROLES, addLink, cleanDef, patternUses, patternsOf, setPatt
 import { FILENAME_MAX, LINK_VAR, MAX_CONDITIONS, conditionsOf, documentKeys, documentWords, fillTemplate, sameAddress, templateErrors, templateVars, whenErrors } from '../journey.js';
 import { MARKDOWN_MAX } from '../markdown-docx.js';
 import { TODAY } from '../docx.js';
+import { aTemplate } from '../templates.js';
 import { exampleResults, linkWords } from '../link-preview.js';
 import { PATTERN_NAME, patternErrors } from '../value-rules.js';
 import { typeOf } from '../fields.js';
@@ -648,13 +649,13 @@ export function wordlessDocument(flow, p) {
  * write_document(page, markdown?, filename?): the words of a document the flow makes, in markdown, and what it is
  * saved as, on a flow whose steps the assistant wrote or a document its procedure gives no words: {ref}, {today} and
  * {key} for a field's value, filled in from each case. Marked for the person to check. Refused for a document with a
- * Word template (the person's); words the person wrote; a {name} that isn't the case reference, today or a field; a
+ * Word or Excel template (the person's); words the person wrote; a {name} that isn't the case reference, today or a field; a
  * web or email address (the person's to write); words too long, or nothing given.
  */
 export function writeDocument(flow, { page, markdown, filename }, { known = [] } = {}) {
   const p = pageNamed(flow, page);
   if (p.role !== 'document') refuse(`${tag(p.id)} isn’t a document to make`);
-  if (p.document?.template) refuse(`${tag(p.id)} is made from a Word template the person gave: they change it in the Flow builder`);
+  if (p.document?.template) refuse(`${tag(p.id)} is made from ${aTemplate(p.document.template)} the person gave: they change it in the Flow builder`);
   const fromProcedure = flow.procedure?.from !== DESCRIBED;
   if (fromProcedure && !wordlessDocument(flow, p)) refuse(`${tag(p.id)}’s words are written already, the procedure’s or the person’s: the flow makes it as written, and only the person changes them, in the Flow builder`);
   const parts = Object.entries({ markdown, filename }).filter(([, v]) => v !== undefined);

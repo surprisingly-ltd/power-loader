@@ -38,7 +38,9 @@ import { DESCRIBED, addressFromSystem, confirmVisits, flattenSteps, pageSources,
 import { CLIP_DELAYS, COLOURS, MAX_CONDITIONS, MAX_REQUESTS, MAX_WAIT, SHAPES, WHEN_IS, caseVars, colourOf, conditionsOf, documentUnknown, documentWords, REF_LABEL, linkNames, PATTERNS } from '../lib/journey.js';
 import { conditionText, deriveText, isAny, isCompare } from '../lib/logic.js';
 import { itemWords } from '../lib/lists.js';
-import { DOCX_TYPE, MAX_TEMPLATE, TODAY, mergeKey, templateFields, toBase64 } from '../lib/docx.js';
+import { DOCX_TYPE, MAX_TEMPLATE, TODAY, mergeKey, toBase64 } from '../lib/docx.js';
+import { KINDS, TEMPLATE_ACCEPT, kindOf, templateInfo } from '../lib/templates.js';
+import { exampleCard } from './template-scan.js';
 import { markdownDocx } from '../lib/markdown-docx.js';
 import { ANNOTATION_TYPES, STYLE_PRESETS } from '../lib/annotations.js';
 import { noteState } from './annotate.js';
@@ -2127,14 +2129,17 @@ function emailCard(context, flow, page) {
     Paragraph({ muted: true }, `Names it can use: ${VAR_HINT(flow)}. Dates and amounts are written as a person reads them.`));
 }
 
-// A document step's Word template, read here for the names it uses, kept in the flow; and its file's name.
+// What making a template from an example needs from the Flows tab (sidebar/template-scan.js).
+const exampleHelp = (context) => ({ changePage, caseOf: caseOfFlow, toAiSettings, flowLib: (flow) => flowLib(flow, context.data.lib) });
+
+// A document step's Word or Excel template, read here for its kind and the names it uses, kept in the flow.
 async function attachTemplate(context, file) {
   if (!file) return;
   try {
     if (file.size > MAX_TEMPLATE) throw new Error(`${file.name} is over ${MAX_TEMPLATE / 1_000_000} MB. Take large pictures out of it, or make it smaller, and try again`);
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const { names, merge } = await templateFields(bytes);
-    await changePage(context, (f, p) => setDocument(p, { template: { name: file.name, data: toBase64(bytes), uses: names, merge } }), `${file.name} is the template`);
+    const { kind, names, merge } = await templateInfo(bytes);
+    await changePage(context, (f, p) => setDocument(p, { template: { name: file.name, kind, data: toBase64(bytes), uses: names, merge } }), `${file.name} is the template`);
   } catch (e) { announce(`Couldn’t use ${file.name}: ${describeError(e)}`, { error: true }); }
 }
 
@@ -2186,13 +2191,14 @@ function wordsPart(context, flow, page) {
         },
       }, h('option', { value: '' }, 'Put a value in…'), [...fieldChoices(flow), [TODAY, 'The day it’s made']].map(([k, lbl]) => h('option', { value: k }, `${lbl} {${k}}`))),
       Button({ size: 's', 'data-key': 'fl-doc-sample', disabled: !words.trim(), onclick: () => sampleDocument(flow, page, typed()) }, 'Make a sample'),
-      Button({ variant: 'link', size: 's', 'data-key': 'fl-doc-choose', onclick: () => document.getElementById(inputId)?.click() }, 'Use a Word template instead…'),
-      h('input', { type: 'file', id: inputId, accept: '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document', hidden: true, 'aria-label': 'Word template', onchange: async (e) => {
+      Button({ variant: 'link', size: 's', 'data-key': 'fl-doc-choose', onclick: () => document.getElementById(inputId)?.click() }, 'Use a Word or Excel template instead…'),
+      h('input', { type: 'file', id: inputId, accept: TEMPLATE_ACCEPT, hidden: true, 'aria-label': 'Word or Excel template', onchange: async (e) => {
         const f = e.target.files?.[0];
         e.target.value = '';
-        if (f && words.trim() && !(await confirmDialog({ title: 'Use a Word template instead?', text: 'The words written here go, and the template is used.', confirm: 'Use the template' }))) return;
+        if (f && words.trim() && !(await confirmDialog({ title: 'Use a template instead?', text: 'The words written here go, and the template is used.', confirm: 'Use the template' }))) return;
         attachTemplate(context, f);
-      } })));
+      } })),
+    exampleCard(context, flow, page, { replacing: words.trim() ? 'words' : null, help: exampleHelp(context) }));
 }
 
 // A sample of a written document, with each value its field's name in brackets: to see it in Word without a case.
@@ -2207,31 +2213,37 @@ async function sampleDocument(flow, page, words) {
   }
 }
 
-// A document's Word template: the names it fills in, Replace and Remove.
+// A document's Word or Excel template: the names it fills in, Replace and Remove.
 function templatePart(context, flow, page) {
   const d = page.document || {};
   const t = d.template;
   const inputId = `fl-doc-file-${page.id}`;
   const unknown = documentUnknown(d, flow.fields);
   const label = (k) => (k === 'ref' ? REF_LABEL : flow.fields[k]?.label || (k === TODAY ? 'The day it’s made' : k));
+  const kind = kindOf(t);
   const used = [...t.uses.map((n) => ({ text: `{${n}}`, key: n === 'ref' || n === TODAY || flow.fields[n] ? n : null })), ...t.merge.map((n) => ({ text: `«${n}»`, key: mergeKey(n, flow.fields) }))];
   return h('div', { class: 'stack', style: 'gap:6px' },
     h('div', { class: 'field' },
-      h('div', { class: 'row', style: 'gap:6px' }, h('span', {}, 'Word template'),
-        Info({ label: 'How to write the template', 'data-key': 'fl-doc-template-info' },
+      h('div', { class: 'row', style: 'gap:6px' }, h('span', { 'data-key': 'fl-doc-kind' }, `${KINDS[kind].app} template`),
+        Info({ label: 'How to write the template', 'data-key': 'fl-doc-template-info' }, kind === 'xlsx' ? [
+          Paragraph({}, 'In Excel, write {field} in a cell where a value goes, such as {lastName}, or Ref: {ref}. {today} is the day the workbook is made.'),
+          Paragraph({}, 'A cell that holds only {field} gets the value as Excel’s own: an amount or a number as a number, a date as a date, so formulas and number formats work with it. Formulas are worked out again when it opens.'),
+        ] : [
           Paragraph({}, 'In Word, write {field} where a value goes, such as Dear {title} {lastName}, or use Mailings › Insert Merge Field with a field’s name. {today}, or a merge field called Today, is the day the document is made.'),
-          Paragraph({}, 'Dates are written as 3 Mar 2026; to write one another way, give its merge field a date format, such as MERGEFIELD Today \\@ "d MMMM yyyy" for 3 March 2026.'))),
+          Paragraph({}, 'Dates are written as 3 Mar 2026; to write one another way, give its merge field a date format, such as MERGEFIELD Today \\@ "d MMMM yyyy" for 3 March 2026.'),
+        ])),
       h('div', { class: 'row', style: 'gap:8px' },
         h('b', { 'data-key': 'fl-doc-template' }, t.name), h('span', { class: 'muted' }, `${Math.max(1, Math.round(t.size / 1000))} KB`),
         Button({ size: 's', 'data-key': 'fl-doc-replace', onclick: () => document.getElementById(inputId)?.click() }, 'Replace…'),
         Button({ variant: 'link', size: 's', 'data-key': 'fl-doc-remove', onclick: () => changePage(context, (f, p) => setDocument(p, { template: null }), 'Template taken off: write its words here, or choose another') }, 'Remove')),
-      h('input', { type: 'file', id: inputId, accept: '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document', hidden: true, 'aria-label': 'Word template', onchange: (e) => { const f = e.target.files?.[0]; e.target.value = ''; attachTemplate(context, f); } })),
+      h('input', { type: 'file', id: inputId, accept: TEMPLATE_ACCEPT, hidden: true, 'aria-label': 'Word or Excel template', onchange: (e) => { const f = e.target.files?.[0]; e.target.value = ''; attachTemplate(context, f); } })),
     used.length
       ? h('div', { class: 'stack', style: 'gap:2px', 'data-key': 'fl-doc-uses' },
         h('span', { class: 'muted' }, 'It fills in:'),
         h('ul', { style: 'margin:0;padding-left:18px' }, used.map((u) => h('li', {}, u.text, ' ', u.key ? h('span', { class: 'muted' }, `· ${label(u.key)}`) : h('span', { class: 'pill bad' }, 'not a field')))))
-      : Paragraph({ class: 'notice warn', 'data-key': 'fl-doc-none' }, 'The template has no {field} or merge field in it, so every document will be the same. Put {field} where each value goes.'),
-    unknown.merge.length || unknown.names.length ? Paragraph({ muted: true }, 'A name that isn’t a field is left in the document as it is. Add the field to the flow, or correct the name in the template and choose it again.') : null);
+      : Paragraph({ class: 'notice warn', 'data-key': 'fl-doc-none' }, `The template has no {field}${kind === 'xlsx' ? '' : ' or merge field'} in it, so every document will be the same. Put {field} where each value goes, or make it from an example.`),
+    unknown.merge.length || unknown.names.length ? Paragraph({ muted: true }, 'A name that isn’t a field is left in the document as it is. Add the field to the flow, or correct the name in the template and choose it again.') : null,
+    exampleCard(context, flow, page, { replacing: 'template', help: exampleHelp(context) }));
 }
 
 // What a screenshot step reads: each value is the text after its label, or the first text with its shape.

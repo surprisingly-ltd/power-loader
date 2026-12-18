@@ -100,6 +100,16 @@ export function display(def, v) {
   return String(v);
 }
 
+/**
+ * The ways a date (YYYY-MM-DD) is written in a letter or on a page: 3 Mar 2026, 03/03/2026, 3/3/2026, 3 March 2026.
+ * Shared by the privacy check (lib/privacy-detect.js) and finding a case's values in an example (lib/template-scan.js).
+ */
+export function dateVariants(iso) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso))) return [];
+  const [y, m, d] = String(iso).split('-');
+  return [display({ type: 'date' }, iso), `${d}/${m}/${y}`, `${Number(d)}/${Number(m)}/${y}`, new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })];
+}
+
 export const RULE_KINDS = ['before', 'after', 'below', 'above', 'equals'];
 
 // A rule's limit in its default message: money with two decimals and commas, as "100,000.00".

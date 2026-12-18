@@ -210,7 +210,7 @@ export function flowView(flow) {
 const CHECK_ABOUT = {
   leaks: 'a person’s details appear in its template', blocked: 'the site rules block it', 'blocked-some': 'the site rules block some of its pages',
   'fetch-address': 'an address to fetch is wrong', 'link-bad': 'a link’s address is wrong', 'email-bad': 'its email has a {name} that isn’t a field',
-  'document-bad': 'its document has no words or Word template, or has a {name} that isn’t a field',
+  'document-bad': 'its document has no words or Word or Excel template, or has a {name} that isn’t a field',
   library: 'the flow’s files don’t pass the library’s checks', 'background-off': 'reading pages in the background is turned off',
 };
 

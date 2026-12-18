@@ -34,7 +34,7 @@ test('in a flow, a document step keeps its template, checks its names, compiles 
   addField(flow, { label: 'Postcode', type: 'postcode' });
   const page = addPage(flow, 'document');
   assert.equal(page.name, 'Document to make 1');
-  assert.ok(validateFlow(flow).some((i) => i.code === 'document-bad' && /needs its words, or a Word template/.test(i.text)), 'a step with no template is a problem');
+  assert.ok(validateFlow(flow).some((i) => i.code === 'document-bad' && /needs its words, or a Word or Excel template/.test(i.text)), 'a step with no template is a problem');
   setDocument(page, { template: await template('Dear {lastName}, about {shoeSize}'), filename: '{ref} {lastName} letter' });
   assert.ok(validateFlow(flow).some((i) => i.code === 'document-bad' && /\{shoeSize\}/.test(i.text)), 'a name that isn’t a field is a problem');
   setDocument(page, { template: await template('Dear {lastName},') });
@@ -76,7 +76,7 @@ test('a flow’s document step is untrusted: a bad one is reported', () => {
   const errs = lib.problems.find((p) => p.path === 'steps.json')?.errors || [];
   assert.ok(errs.some((e) => /the document template must be a \.docx/.test(e)), errs.join('\n'));
   assert.ok(errs.some((e) => /\{nope\}/.test(e)), errs.join('\n'));
-  assert.deepEqual(documentErrors(null, {}), ['needs its words, or a Word template']);
+  assert.deepEqual(documentErrors(null, {}), ['needs its words, or a Word or Excel template']);
 });
 
 test('on the Case tab a document step makes the document from the case and saves it, once it has every value', async () => {
@@ -148,8 +148,8 @@ test('a document step written in markdown: checked, compiled to steps /4 in a fl
   assert.equal(page.document.markdown, undefined, 'a template takes the words’ place');
   setDocument(page, { markdown: 'Dear {lastName}' });
   assert.equal(page.document.template, null, 'words take the template’s place');
-  assert.ok(documentErrors({ template: (await template('x')), markdown: 'x' }, {}).includes('has both its own words and a Word template: keep one'));
-  assert.deepEqual(documentErrors({ markdown: '   ' }, {}), ['needs its words, or a Word template']);
+  assert.ok(documentErrors({ template: (await template('x')), markdown: 'x' }, {}).includes('has both its own words and a template: keep one'));
+  assert.deepEqual(documentErrors({ markdown: '   ' }, {}), ['needs its words, or a Word or Excel template']);
   assert.match(documentErrors({ markdown: 'x'.repeat(20_001) }, {})[0], /at most 20,000 characters/);
 
   // The assistant's words are marked for the person to check; the person's edit, or Keep it, takes the mark off.
